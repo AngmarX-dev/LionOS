@@ -6,8 +6,8 @@ This document maps the production scheduler-fairness instrumentation and its
 synchronization contracts. The instrumentation is observational only and does
 not establish starvation freedom or a finite service bound.
 
-The audit is based on the current `feature/graphics-engine-v2` source at
-commit `6d0360eb41fd38afdb02288863a0fbe1cfe5991b`.
+The audit is based on the current `feature/graphics-engine-v2` source. The
+latest dispatch-reset correction is described in the production path map.
 
 ## Production path map
 
@@ -15,7 +15,7 @@ commit `6d0360eb41fd38afdb02288863a0fbe1cfe5991b`.
 |---|---|---|
 | General READY transition | `process_transition_state_locked()` in `src/process.c` | Caller holds `process_lock`. READY insertion acquires the selected per-CPU run-queue lock after the process lock. The process state is published only after enqueue succeeds. |
 | Scheduler requeue of the outgoing task | `process_schedule()` in `src/process.c` | After a successful non-blocking acquisition of `process_lock`, the current RUNNING non-idle task is appended directly to its local run queue. This is the second production enqueue path and does not call the general transition helper. |
-| READY dispatch | `process_schedule()` in `src/process.c` | Local selection uses `runqueue_pick_next_locked()`; idle-destination stealing can also select the just-moved candidate inside `process_try_steal_locked()`. Both return to the same scheduler decision path, which installs the selected process as RUNNING while `process_lock` remains held. |
+| READY dispatch | `process_schedule()` in `src/process.c` | Local selection uses `runqueue_pick_next_locked()`; idle-destination stealing can also select the just-moved candidate inside `process_try_steal_locked()`. Both return to the same scheduler decision path, which installs the selected process as RUNNING while `process_lock` remains held. READY-age measurement occurs only after a valid queue-selection pass, but the selected process's READY stamp is cleared after selection even if queue validation fails. |
 | READY migration | `process_try_steal_locked()` in `src/process.c` and `runqueue_move_locked()` in `src/runqueue.c` | The caller holds `process_lock` and both queue locks in ascending CPU order. The move updates intrusive queue links and queue ownership; it does not rewrite the process record. READY-age metadata stored in the process record can therefore remain unchanged across a successful move. |
 | Scheduler lock deferral | The `spinlock_try_acquire(&process_lock)` failure branch in `process_schedule()` | This is the production interrupt-context scheduling deferral point. It returns without spinning, preserves accumulated timer ticks in the per-CPU pending counter, and may send a retry IPI for an explicit reschedule. Count this failure once per CPU here, not at unrelated probe try-lock sites. |
 | Process-slot lifecycle | `clear_process()` and `process_init()` in `src/process.c` | `clear_process()` resets the process record and intrusive run-queue node. New READY-age fields must be reset here. Global epoch and per-CPU deferral statistics must be initialized in `process_init()`. |

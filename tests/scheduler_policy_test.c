@@ -410,6 +410,17 @@ static int scheduler_ready_age_lifecycle_test(void) {
         scheduler_ready_age_reset(0) == 0 ||
         scheduler_ready_age_measure(&age, 0u, 0) == 0)
         return 8;
+
+    /* The READY-age record can be reset after its dispatch-age measurement. */
+    if (scheduler_ready_age_start(&age, 17u) != 0 ||
+        scheduler_ready_age_measure(&age, 23u, &measured) != 0 ||
+        measured != 6u)
+        return 9;
+    measured = 0xC3C3C3C3u;
+    if (scheduler_ready_age_reset(&age) != 0 ||
+        scheduler_ready_age_measure(&age, 24u, &measured) == 0 ||
+        measured != 0xC3C3C3C3u)
+        return 10;
     return 0;
 }
 

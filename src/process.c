@@ -3983,9 +3983,14 @@ uint32_t *process_schedule(uint32_t *frame){
                               &scheduler_max_ready_age[cpu],&observed,
                               ready_age,0,__ATOMIC_RELAXED,__ATOMIC_RELAXED)){}
                 }
-                (void)scheduler_ready_age_reset(&next->ready_age);
             }
         }
+        /*
+         * A selected task has already been dequeued and published RUNNING.
+         * Clear its READY stamp even when queue validation failed; diagnostics
+         * must not leave stale READY metadata on a running process.
+         */
+        if(next)(void)scheduler_ready_age_reset(&next->ready_age);
         /*
          * Once a local task has been selected, use the remaining queued
          * backlog for bounded balancing. The selected task stays RUNNING;

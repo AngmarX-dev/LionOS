@@ -43,10 +43,13 @@ delta, ambiguous intervals, and unchanged output on failure. This is only a meas
 32-bit `scheduler_ready_age` record with reset, enqueue-stamp, and measurement
 helpers. Host tests cover slot reset, invalid metadata, wraparound, half-range
 rejection, unchanged output on failure, and preservation when the record is
-copied as part of a migrated process. The record is not yet embedded in
-`struct process`, and production READY transitions, dispatch accounting, and
-lock-deferral counters remain uninstrumented. Do not introduce 64-bit atomics unless
-the target guarantees they are lock-free and the 32-bit toolchain/runtime
+copied as part of a migrated process. The record is embedded in `struct process`; both production READY
+enqueue paths stamp it after successful insertion, dispatch measures it, and
+transitions out of READY or enqueue rollback clear it. Migration preserves the
+stamp. Per-CPU process-lock deferrals are counted and exposed through kernel
+inspection accessors. This instrumentation is observational and does not
+establish the workload bounds specified below. Do not introduce 64-bit atomics
+unless the target guarantees they are lock-free and the 32-bit toolchain/runtime
 contract is documented.
 
 The current production call-site map and lock/ownership constraints are
