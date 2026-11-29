@@ -1896,6 +1896,45 @@ int main(void)
     if (high_pin_capacity_test(memory_high_free_pages()) != 0)
         return fail(127, "high-page pin metadata exhaustion was not fail-closed or leaked allocator inventory");
 
+    /*
+     * A contiguous high-memory release may contain several independently
+     * pinned pages. Unpinned pages must be reclaimed immediately, while each
+     * pinned page remains allocated until its own final unpin. Repeating the
+     * release must not double-count any page.
+     */
+    const uint32_t multi_pin_inventory = memory_high_free_pages();
+    uint64_t multi_pin_run = 0u;
+    if (page_alloc_high_contiguous(4u, &multi_pin_run) != 0 ||
+        memory_high_free_pages() != multi_pin_inventory - 4u ||
+        memory_high_page_pin(multi_pin_run + PAGE_SIZE) != 0 ||
+        memory_high_page_pin(multi_pin_run + 3u * PAGE_SIZE) != 0)
+        return fail(174, "could not prepare independently pinned pages in a contiguous high-memory run");
+
+    page_free_high_contiguous(multi_pin_run, 4u);
+    if (memory_high_page_is_allocated(multi_pin_run) != 0 ||
+        memory_high_page_is_allocated(multi_pin_run + PAGE_SIZE) != 1 ||
+        memory_high_page_is_allocated(multi_pin_run + 2u * PAGE_SIZE) != 0 ||
+        memory_high_page_is_allocated(multi_pin_run + 3u * PAGE_SIZE) != 1 ||
+        memory_high_free_pages() != multi_pin_inventory - 2u ||
+        memory_high_page_pin(multi_pin_run + PAGE_SIZE) != -1 ||
+        memory_high_page_pin(multi_pin_run + 3u * PAGE_SIZE) != -1)
+        return fail(175, "contiguous release did not isolate independently pinned pages");
+
+    page_free_high_contiguous(multi_pin_run, 4u);
+    if (memory_high_free_pages() != multi_pin_inventory - 2u)
+        return fail(176, "repeated contiguous release double-counted a deferred page");
+
+    if (memory_high_page_unpin(multi_pin_run + PAGE_SIZE) != 0 ||
+        memory_high_page_is_allocated(multi_pin_run + PAGE_SIZE) != 0 ||
+        memory_high_page_is_allocated(multi_pin_run + 3u * PAGE_SIZE) != 1 ||
+        memory_high_free_pages() != multi_pin_inventory - 1u)
+        return fail(177, "first final unpin did not reclaim only its own high page");
+
+    if (memory_high_page_unpin(multi_pin_run + 3u * PAGE_SIZE) != 0 ||
+        memory_high_page_is_allocated(multi_pin_run + 3u * PAGE_SIZE) != 0 ||
+        memory_high_free_pages() != multi_pin_inventory)
+        return fail(178, "last final unpin did not restore complete high-page inventory");
+
     puts("physical allocator low/high range, pin lifecycle, concurrency, and fail-closed tests passed");
     return 0;
 }
