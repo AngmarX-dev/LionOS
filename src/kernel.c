@@ -2018,6 +2018,18 @@ void kernel_main(uint32_t magic, uint32_t multiboot_info){
         console_write("[ERR] High-memory mapping / deferred-release lifecycle self-test\n");
     }
 
+    int high_user_mapping_test = paging_high_user_mapping_selftest();
+    if (high_user_mapping_test == 0) {
+        debug_write("LIONOS:HIGH-USER-PAGING-SELFTEST-OK\\n");
+        console_write("[ OK ] 64-bit high-RAM user PTE mapping / pin lifecycle self-test\\n");
+    } else if (high_user_mapping_test == 1) {
+        debug_write("LIONOS:HIGH-USER-PAGING-SELFTEST-SKIP-NO-RAM\\n");
+        console_write("[ -- ] High-RAM user PTE self-test skipped (no allocatable high RAM)\\n");
+    } else {
+        debug_write("LIONOS:HIGH-USER-PAGING-SELFTEST-FAIL\\n");
+        console_write("[ERR] 64-bit high-RAM user PTE mapping / pin lifecycle self-test\\n");
+    }
+
     if (intel_gpu_mmio_pat_selftest() == 0) {
         console_write("[ OK ] Intel MMIO PAT cache-index self-test\n");
     } else {

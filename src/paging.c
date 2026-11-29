@@ -832,6 +832,214 @@ cleanup:
 }
 
 
+
+/*
+ * High user pages are backed by 64-bit physical addresses. The page-table
+ * hierarchy itself remains low-memory/identity-mapped; only the leaf page
+ * may reside in high RAM. Each installed leaf owns one PMM pin until unmap
+ * or address-space destruction.
+ */
+int paging_map_user_high_page_in(uint32_t pd_physical, uint32_t virtual_address,
+                                 uint64_t physical_address, uint32_t flags)
+{
+    if (!pd_physical || pd_physical == paging_kernel_directory() ||
+        (pd_physical & (PAGE_SIZE - 1u)) != 0u ||
+        virtual_address >= USER_LIMIT ||
+        (virtual_address & (PAGE_SIZE - 1u)) != 0u ||
+        physical_address < 0x10000000ULL ||
+        (physical_address & (PAGE_SIZE - 1u)) != 0u ||
+        (physical_address & ~PTE_ADDR_MASK) != 0u ||
+        memory_high_page_is_allocated(physical_address) != 1)
+        return -1;
+
+    if (memory_high_page_pin(physical_address) != 0)
+        return -1;
+
+    uint32_t pdpt_index = virtual_address >> 30;
+    uint32_t pd_index = (virtual_address >> 21) & 0x1FFu;
+    uint32_t pt_index = (virtual_address >> 12) & 0x1FFu;
+    uint64_t *directory = pd_ptr(pd_physical, pdpt_index);
+    if (!directory) {
+        (void)memory_high_page_unpin(physical_address);
+        return -1;
+    }
+
+    uint64_t pde = directory[pd_index];
+    uint64_t *table;
+    if (pde & PTE_PRESENT) {
+        if (!(pde & PTE_USER) || (pde & PDE_PAGE_SIZE)) {
+            (void)memory_high_page_unpin(physical_address);
+            return -1;
+        }
+        table = pt_ptr(pde);
+    } else {
+        if (pde != 0u) {
+            (void)memory_high_page_unpin(physical_address);
+            return -1;
+        }
+        table = (uint64_t *)page_alloc();
+        if (!table) {
+            (void)memory_high_page_unpin(physical_address);
+            return -1;
+        }
+        zero_words(table, PAE_PT_ENTRIES);
+        pte_store_atomic(&directory[pd_index],
+            ((uint64_t)(uintptr_t)table & PTE_ADDR_MASK) |
+            PTE_PRESENT | PTE_WRITABLE | PTE_USER);
+    }
+
+    if (table[pt_index] != 0u) {
+        (void)memory_high_page_unpin(physical_address);
+        return -1;
+    }
+
+    uint64_t value = (physical_address & PTE_ADDR_MASK) |
+                     ((uint64_t)flags & PTE_FLAGS_MASK) |
+                     PTE_PRESENT | PTE_USER;
+    if (cpu_nx_enabled() && !(flags & PTE_EXECUTABLE))
+        value |= PTE_NX;
+    pte_store_atomic(&table[pt_index], value);
+
+    if (*current_directory_slot() == pd_physical)
+        __asm__ volatile ("invlpg (%0)" : : "r"(virtual_address) : "memory");
+    return 0;
+}
+
+int paging_get_user_page64(uint32_t pd_physical, uint32_t virtual_address,
+                           uint64_t *physical_address, uint32_t *flags)
+{
+    if (!pd_physical || virtual_address >= USER_LIMIT)
+        return -1;
+
+    uint32_t pdpt_index = virtual_address >> 30;
+    uint32_t pd_index = (virtual_address >> 21) & 0x1FFu;
+    uint32_t pt_index = (virtual_address >> 12) & 0x1FFu;
+    uint64_t *directory = pd_ptr(pd_physical, pdpt_index);
+    if (!directory)
+        return -1;
+
+    uint64_t pde = directory[pd_index];
+    if (!(pde & PTE_PRESENT) || !(pde & PTE_USER) ||
+        (pde & PDE_PAGE_SIZE))
+        return -1;
+
+    uint64_t pte = pt_ptr(pde)[pt_index];
+    if (!(pte & PTE_PRESENT) || !(pte & PTE_USER))
+        return -1;
+
+    if (physical_address)
+        *physical_address = pte & PTE_ADDR_MASK;
+    if (flags)
+        *flags = (uint32_t)(pte & PTE_FLAGS_MASK);
+    return 0;
+}
+
+int paging_unmap_user_high_page_in(uint32_t pd_physical,
+                                   uint32_t virtual_address,
+                                   uint64_t expected_physical_address)
+{
+    if (!pd_physical || virtual_address >= USER_LIMIT ||
+        (virtual_address & (PAGE_SIZE - 1u)) != 0u ||
+        expected_physical_address < 0x10000000ULL ||
+        (expected_physical_address & (PAGE_SIZE - 1u)) != 0u)
+        return -1;
+
+    uint32_t pdpt_index = virtual_address >> 30;
+    uint32_t pd_index = (virtual_address >> 21) & 0x1FFu;
+    uint32_t pt_index = (virtual_address >> 12) & 0x1FFu;
+    uint64_t *directory = pd_ptr(pd_physical, pdpt_index);
+    if (!directory)
+        return -1;
+
+    uint64_t pde = directory[pd_index];
+    if (!(pde & PTE_PRESENT) || !(pde & PTE_USER) ||
+        (pde & PDE_PAGE_SIZE))
+        return -1;
+
+    uint64_t *table = pt_ptr(pde);
+    uint64_t pte = table[pt_index];
+    if (!(pte & PTE_PRESENT) || !(pte & PTE_USER) ||
+        (pte & PTE_ADDR_MASK) != expected_physical_address)
+        return -1;
+
+    pte_store_atomic(&table[pt_index], 0u);
+    if (pd_physical == paging_current_address_space())
+        __asm__ volatile ("invlpg (%0)" : : "r"(virtual_address) : "memory");
+
+    return memory_high_page_unpin(expected_physical_address);
+}
+
+int paging_high_user_mapping_selftest(void)
+{
+    const uint32_t user_va = 0x50000000u;
+    uint32_t initial_free_pages = memory_high_free_pages();
+    uint32_t pd_physical = 0u;
+    uint64_t physical_address = 0u;
+    uint64_t observed_physical = 0u;
+    uint32_t observed_flags = 0u;
+    uint32_t allocated = 0u;
+    uint32_t mapped = 0u;
+    uint32_t release_requested = 0u;
+    int result = -1;
+
+    if (initial_free_pages == 0u)
+        return 1;
+    if (page_alloc_high(&physical_address) != 0)
+        return -1;
+    allocated = 1u;
+
+    pd_physical = paging_create_address_space();
+    if (!pd_physical)
+        goto cleanup;
+
+    if (paging_map_user_high_page_in(pd_physical, user_va, physical_address,
+                                     PTE_WRITABLE) != 0)
+        goto cleanup;
+    mapped = 1u;
+
+    if (paging_get_user_page64(pd_physical, user_va, &observed_physical,
+                               &observed_flags) != 0 ||
+        observed_physical != physical_address ||
+        !(observed_flags & PTE_WRITABLE))
+        goto cleanup;
+
+    /* A pending free must not reclaim a page while a user PTE owns its pin. */
+    page_free_high(physical_address);
+    release_requested = 1u;
+    if (memory_high_page_is_allocated(physical_address) != 1)
+        goto cleanup;
+
+    if (paging_unmap_user_high_page_in(pd_physical, user_va,
+                                       physical_address) != 0)
+        goto cleanup;
+    mapped = 0u;
+    allocated = 0u;
+
+    if (memory_high_page_is_allocated(physical_address) != 0 ||
+        memory_high_free_pages() != initial_free_pages)
+        goto cleanup;
+
+    result = 0;
+
+cleanup:
+    if (mapped) {
+        if (paging_unmap_user_high_page_in(pd_physical, user_va,
+                                           physical_address) == 0)
+            mapped = 0u;
+    }
+    if (pd_physical)
+        paging_destroy_address_space(pd_physical);
+    if (allocated && !mapped) {
+        if (!release_requested)
+            page_free_high(physical_address);
+        allocated = 0u;
+    }
+    if (mapped || allocated ||
+        memory_high_free_pages() != initial_free_pages)
+        return -1;
+    return result;
+}
+
 int paging_unmap_user_page_in(uint32_t pd_physical,uint32_t virtual_address,
                               uint32_t expected_physical_address){
     if(!pd_physical||virtual_address>=USER_LIMIT||
@@ -938,8 +1146,18 @@ void paging_destroy_address_space(uint32_t pd_physical) {
              * PTE_USER clear. Only private userspace page tables are freed.
              */
             if ((pde & (PTE_PRESENT | PTE_USER)) == (PTE_PRESENT | PTE_USER) &&
-                !(pde & PDE_PAGE_SIZE))
+                !(pde & PDE_PAGE_SIZE)) {
+                uint64_t *table = pt_ptr(pde);
+                for (uint32_t k = 0u; k < PAE_PT_ENTRIES; ++k) {
+                    uint64_t pte = table[k];
+                    uint64_t mapped_physical = pte & PTE_ADDR_MASK;
+                    if ((pte & (PTE_PRESENT | PTE_USER)) ==
+                            (PTE_PRESENT | PTE_USER) &&
+                        mapped_physical >= 0x10000000ULL)
+                        (void)memory_high_page_unpin(mapped_physical);
+                }
                 page_free((void *)(uintptr_t)(pde & PTE_ADDR_MASK));
+            }
         }
         root[i] = 0;
     }

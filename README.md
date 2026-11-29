@@ -85,6 +85,8 @@ A passing CI run alone does not guarantee operation on every physical hardware c
 | Memory accounting and guard pages | ⬜ |
 | Swap and memory-pressure management | ⬜ |
 
+**High-memory user-page progress:** The paging API now has an explicit 64-bit physical-address path for mapping, querying, and unmapping allocated high-RAM user pages. A mapping owns a high-page pin; explicit unmap or address-space destruction releases that pin, and the boot self-test checks the deferred-free lifecycle. This is an incremental backing-page path only: page-directory/page-table storage remains low-memory and identity-mapped, while COW cloning/resolution and process fault paths still use the legacy low-page reference-count API. Full high-memory COW and page-table backing are not yet implemented.
+
 **High-memory paging limitation:** The physical allocator tracks RAM from 256 MiB through the 64 GiB exclusive limit, and the kernel has a temporary mapping path for allocated high pages. However, process page-directory/page-table storage is still allocated from the low identity-mapped allocator, while user-page mapping and lookup interfaces still accept/return 32-bit physical addresses. Consequently, physical pages above 4 GiB cannot yet be used as user-page backing, and high RAM is not yet a general backing store for paging structures. These gaps remain part of the Phase B page-management task; high-memory allocator coverage does not imply complete PAE paging support across the full managed range.
 
 ### Processes, Threads, Scheduler, and IPC
