@@ -1178,17 +1178,31 @@ int process_resolve_cow(uint32_t virtual_address){
 }
 
 static int write_user_u32(struct process *p,uint32_t ptr,uint32_t value) {
-    uint32_t physical,flags;
+    uint64_t physical;
+    uint32_t flags,mapped=0u;
     if(!p||ptr<0x10000000u||ptr>0xBFFFFFFCu||(ptr&3u))return -1;
     uint32_t page=ptr&~(PAGE_SIZE-1u);
-    if(paging_get_user_page(p->page_directory,page,&physical,&flags)!=0)
+    if(paging_get_user_page64(p->page_directory,page,&physical,&flags)!=0)
         return -1;
     if(!(flags&0x2u)){
         if(!(flags&0x200u)||process_resolve_cow_locked(p,page)!=0)return -1;
-        if(paging_get_user_page(p->page_directory,page,&physical,&flags)!=0||
+        if(paging_get_user_page64(p->page_directory,page,&physical,&flags)!=0||
            !(flags&0x2u))return -1;
     }
-    *(uint32_t *)(uintptr_t)(physical+(ptr&(PAGE_SIZE-1u)))=value;
+
+    uint32_t offset=ptr&(PAGE_SIZE-1u);
+    if(physical>=0x10000000ULL){
+        /*
+         * High user pages are not identity mapped. Use the pinned temporary
+         * high-memory window instead of truncating the physical address.
+         * This path intentionally inherits the BSP-only high-map constraint.
+         */
+        if(paging_map_high_page(physical,0x2u,&mapped)!=0)return -1;
+        *(volatile uint32_t *)(uintptr_t)(mapped+offset)=value;
+        return paging_unmap_high_page(mapped);
+    }
+
+    *(volatile uint32_t *)(uintptr_t)((uint32_t)physical+offset)=value;
     return 0;
 }
 static void clear_process(struct process *p) { if(p){uint32_t index;if(process_slot_index(p,&index)==0){runqueue_node_init(&runqueue_nodes[index]);__atomic_store_n(&scheduler_execution_cpu[index],0u,__ATOMIC_RELEASE);}} (void)scheduler_ready_age_reset(&p->ready_age);p->pid=0;p->state=PROCESS_UNUSED;p->parent_pid=0;p->adopted_by_init=0u;p->pgid=0;p->sid=0;p->exit_code=0;p->wait_pid=0;p->wait_status_ptr=0;p->wait_options=0;p->stop_event_pending=0;p->stop_signal=0;p->continued_event_pending=0;p->wait_channel=0;p->wait_kind=0;__atomic_store_n(&p->wait_frame_saved,0,__ATOMIC_RELEASE);p->wait_timeout_active=0;p->wait_timeout_ticks=0;p->wait_deadline=0;p->wait_cpu=0;p->wait_timeout_result=0; p->reap_pending=0;p->deferred_kernel_stack=0;p->page_directory=0;p->entry=0;p->user_stack=0; p->kernel_stack_top=0;__atomic_store_n(&p->saved_frame,0,__ATOMIC_RELEASE);p->user_code_page=0;p->user_stack_page=0;p->user_page_count=0;p->pending_signals=0;p->signal_active=0u;p->signal_active_restorer=0u;for(uint32_t i=0u;i<32u;++i){p->signal_handlers[i]=LIONOS_SIG_DFL;p->signal_restorers[i]=0u;}for(uint32_t i=0u;i<PROCESS_CONTEXT_WORDS;++i)p->signal_saved_frame[i]=0u;p->cpu_owner=0;p->migration_count=0;p->migration_eligible=0;p->priority=PROCESS_PRIORITY_DEFAULT;p->base_priority=PROCESS_PRIORITY_DEFAULT;p->time_slice=0;p->ticks_used=0;p->fpu_valid=0;p->tid=0;p->thread_group_pid=0;p->is_thread=0;p->owns_address_space=0;p->thread_stack_page=0;p->thread_stack_high_page=0u;p->thread_stack_va=0;p->join_tid=0;p->join_status_ptr=0;p->pipe_read_mask=0;p->pipe_write_mask=0;p->fd_closing=0; for(uint32_t i=0;i<PROCESS_FD_MAX;++i){p->fd_used[i]=0;p->fd_object[i]=0;p->fd_backend[i]=0;p->fd_flags[i]=0;p->fd_offset[i]=0;p->fd_path[i][0]=0;} for(uint32_t i=0;i<LIONOS_PROCESS_MAX_USER_PAGES;++i){p->user_pages[i]=0;p->user_high_pages[i]=0u;p->user_page_vas[i]=0;} for(uint32_t i=0;i<PROCESS_FD_MAX;++i){p->fd_used[i]=0;p->fd_backend[i]=0;p->fd_flags[i]=0;p->fd_offset[i]=0;p->fd_path[i][0]=0;} }
