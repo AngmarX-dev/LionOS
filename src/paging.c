@@ -491,6 +491,99 @@ int paging_unmap_high_page(uint32_t virtual_address){
     return 0;
 }
 
+/*
+ * Exercise the complete temporary high-RAM mapping lifetime on the BSP.
+ * A release requested while mapped must remain deferred until the mapping's
+ * TLB shootdown has completed and its pin is dropped.
+ *
+ * Returns 1 when the firmware exposes no allocatable high RAM, 0 on success,
+ * and -1 on a mapping, data-integrity, or allocator-accounting regression.
+ */
+int paging_high_mapping_selftest(void)
+{
+    const uint32_t pattern_a = 0x4C494F4Eu;
+    const uint32_t pattern_b = 0x534D454Du;
+    const uint32_t invalid_virtual_sentinel = 0xA55AA55Au;
+    uint64_t physical_address = 0u;
+    uint32_t virtual_address = invalid_virtual_sentinel;
+    uint32_t initial_free_pages = memory_high_free_pages();
+    uint32_t allocated = 0u;
+    uint32_t mapped = 0u;
+    uint32_t release_requested = 0u;
+    int result = -1;
+
+    if (cpu_current_index() != 0u)
+        return -1;
+    if (initial_free_pages == 0u)
+        return 1;
+
+    /* Invalid input must not publish a partially initialized virtual address. */
+    if (paging_map_high_page(0x10000001ULL, PTE_WRITABLE,
+                             &virtual_address) == 0 ||
+        virtual_address != invalid_virtual_sentinel)
+        return -1;
+
+    if (page_alloc_high(&physical_address) != 0)
+        return -1;
+    allocated = 1u;
+
+    if (paging_map_high_page(physical_address, PTE_WRITABLE,
+                             &virtual_address) != 0)
+        goto cleanup;
+    mapped = 1u;
+
+    volatile uint32_t *mapped_words =
+        (volatile uint32_t *)(uintptr_t)virtual_address;
+    mapped_words[0] = pattern_a;
+    mapped_words[1] = ~pattern_a;
+    if (mapped_words[0] != pattern_a ||
+        mapped_words[1] != ~pattern_a)
+        goto cleanup;
+
+    /*
+     * Request physical release while the mapping is live. The PMM must defer
+     * reuse, and reject new pins, until unmap completes its TLB shootdown.
+     */
+    page_free_high(physical_address);
+    release_requested = 1u;
+    if (memory_high_page_is_allocated(physical_address) != 1 ||
+        memory_high_page_pin(physical_address) == 0)
+        goto cleanup;
+
+    mapped_words[0] = pattern_b;
+    mapped_words[1] = ~pattern_b;
+    if (mapped_words[0] != pattern_b ||
+        mapped_words[1] != ~pattern_b)
+        goto cleanup;
+
+    if (paging_unmap_high_page(virtual_address) != 0)
+        goto cleanup;
+    mapped = 0u;
+    allocated = 0u; /* final unpin completed the pending release */
+
+    if (memory_high_page_is_allocated(physical_address) != 0 ||
+        memory_high_free_pages() != initial_free_pages)
+        goto cleanup;
+
+    result = 0;
+
+cleanup:
+    if (mapped && paging_unmap_high_page(virtual_address) == 0)
+        mapped = 0u;
+    if (allocated && !mapped) {
+        if (release_requested)
+            allocated = 0u;
+        else {
+            page_free_high(physical_address);
+            allocated = 0u;
+        }
+    }
+    if (mapped || allocated ||
+        memory_high_free_pages() != initial_free_pages)
+        return -1;
+    return result;
+}
+
 uint32_t paging_create_address_space(void) {
     void *block = page_alloc_contiguous(PROCESS_PAGING_PAGES);
     if (!block) return 0;
