@@ -1364,13 +1364,27 @@ int paging_high_user_cow_selftest(void)
         paging_mark_user_high_cow_in(child_pd, user_va) != 0)
         goto cleanup;
 
+    /* Both address spaces must expose a read-only COW mapping before a write. */
+    uint32_t parent_flags = 0u, child_flags = 0u;
+    if (paging_get_user_page64(parent_pd, user_va, 0, &parent_flags) != 0 ||
+        paging_get_user_page64(child_pd, user_va, 0, &child_flags) != 0 ||
+        !(parent_flags & PTE_COW) || (parent_flags & PTE_WRITABLE) ||
+        !(child_flags & PTE_COW) || (child_flags & PTE_WRITABLE))
+        goto cleanup;
+
     paging_switch_address_space(child_pd);
     if (paging_resolve_user_high_cow_in(child_pd, user_va) != 0)
         goto cleanup;
-    if (paging_get_user_page64(child_pd, user_va, &child_physical, 0) != 0 ||
+    if (paging_get_user_page64(child_pd, user_va, &child_physical,
+                               &child_flags) != 0 ||
         child_physical == shared_physical ||
+        !(child_flags & PTE_WRITABLE) || (child_flags & PTE_COW) ||
         memory_high_page_is_allocated(shared_physical) != 1 ||
         memory_high_page_is_allocated(child_physical) != 1)
+        goto cleanup;
+
+    /* Resolving an already-private writable page must not succeed as COW. */
+    if (paging_resolve_user_high_cow_in(child_pd, user_va) == 0)
         goto cleanup;
 
     volatile uint32_t *child_words = (volatile uint32_t *)(uintptr_t)user_va;
@@ -1381,6 +1395,9 @@ int paging_high_user_cow_selftest(void)
         goto cleanup;
 
     paging_switch_address_space(parent_pd);
+    if (paging_get_user_page64(parent_pd, user_va, 0, &parent_flags) != 0 ||
+        !(parent_flags & PTE_COW) || (parent_flags & PTE_WRITABLE))
+        goto cleanup;
     volatile uint32_t *parent_words = (volatile uint32_t *)(uintptr_t)user_va;
     if (parent_words[0] != pattern || parent_words[1] != ~pattern)
         goto cleanup;
