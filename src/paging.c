@@ -1012,8 +1012,16 @@ int paging_high_user_mapping_selftest(void)
     allocated = 1u;
 
     pd_physical = paging_create_address_space();
-    if (!pd_physical)
+    if (!pd_physical) {
+        /*
+         * The current PAE hierarchy is intentionally backed by low,
+         * identity-mapped pages. High RAM being available does not imply
+         * that this low contiguous paging pool can satisfy a new address
+         * space. Report that resource limitation separately from a PTE bug.
+         */
+        result = 2;
         goto cleanup;
+    }
 
     if (paging_map_user_high_page_in(pd_physical, user_va, physical_address,
                                      PTE_WRITABLE) != 0)
