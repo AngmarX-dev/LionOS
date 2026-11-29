@@ -2006,6 +2006,18 @@ void kernel_main(uint32_t magic, uint32_t multiboot_info){
         console_write("[ERR] User paging ownership and mapping lifecycle self-test\n");
     }
 
+    int high_mapping_test = paging_high_mapping_selftest();
+    if (high_mapping_test == 0) {
+        debug_write("LIONOS:HIGH-MEMORY-MAPPING-SELFTEST-OK\n");
+        console_write("[ OK ] High-memory mapping / deferred-release lifecycle self-test\n");
+    } else if (high_mapping_test == 1) {
+        debug_write("LIONOS:HIGH-MEMORY-MAPPING-SELFTEST-SKIP-NO-RAM\n");
+        console_write("[ -- ] High-memory mapping self-test skipped (no allocatable high RAM)\n");
+    } else {
+        debug_write("LIONOS:HIGH-MEMORY-MAPPING-SELFTEST-FAIL\n");
+        console_write("[ERR] High-memory mapping / deferred-release lifecycle self-test\n");
+    }
+
     if (intel_gpu_mmio_pat_selftest() == 0) {
         console_write("[ OK ] Intel MMIO PAT cache-index self-test\n");
     } else {
