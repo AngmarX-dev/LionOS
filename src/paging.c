@@ -1148,10 +1148,10 @@ int paging_mark_user_high_cow_in(uint32_t pd_physical, uint32_t virtual_address)
 
     uint64_t cow_pte = (pte & ~PTE_WRITABLE) | PTE_COW;
     pte_store_atomic(&table[index], cow_pte);
-    if (pd_physical == paging_current_address_space()) {
+    /* A shared address space may be active on another CPU even if it is not current here. */
+    if (pd_physical == paging_current_address_space())
         __asm__ volatile ("invlpg (%0)" : : "r"(virtual_address) : "memory");
-        paging_kernel_tlb_shootdown_range(virtual_address, 1u);
-    }
+    paging_kernel_tlb_shootdown_range(virtual_address, 1u);
     return 0;
 }
 
