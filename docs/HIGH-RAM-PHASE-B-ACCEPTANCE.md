@@ -85,7 +85,8 @@ The missing test needs a kernel-controlled fixture or test-only provisioning pat
 ## Validation status
 
 - [x] Existing paging-level high-page COW and ownership tests are documented in the project README.
-- [x] Boot paging-level COW regression covers two distinct high-backed user pages, bidirectional data isolation, repeated-fault rejection, and exact allocator accounting.\n- [x] Boot process rollback-primitive regression covers partial parent COW mutation, selective restoration, and exact high-page allocator accounting.
+- [x] Boot paging-level COW regression covers two distinct high-backed user pages, bidirectional data isolation, repeated-fault rejection, and exact allocator accounting.
+- [x] Boot process rollback-primitive regression covers partial parent COW mutation, selective restoration, and exact high-page allocator accounting.
 - [x] Existing host usercopy tests cover high-backed single-page and cross-page validation/COW cases.
 - [ ] Dedicated process-level High-RAM fork/COW regression.
 - [ ] AP-side TLB shootdown implementation and SMP regression suite.
