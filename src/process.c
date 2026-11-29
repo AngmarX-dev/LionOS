@@ -1748,6 +1748,27 @@ int process_exec_replace_current(uint32_t entry,uint32_t stack,uint32_t pd,
     return 0;
 }
 
+static void process_fork_restore_parent_mappings(
+    struct process *parent,
+    const uint32_t *vas,
+    const uint64_t *high_pages,
+    const uint32_t *old_flags,
+    const uint8_t *high_mapping,
+    const uint8_t *parent_cowed,
+    uint32_t count)
+{
+    for(uint32_t i=0u;i<count;++i){
+        if(!parent_cowed[i])continue;
+        int restored=high_mapping[i]?
+            paging_set_user_high_page_flags_in(parent->page_directory,
+                vas[i],high_pages[i],old_flags[i]):
+            paging_set_user_page_flags(parent->page_directory,vas[i],
+                                       old_flags[i]);
+        if(restored!=0)
+            debug_write("LIONOS:FORK-ROLLBACK-PARENT-PTE-FAIL\n");
+    }
+}
+
 uint32_t process_fork_current(uint32_t *parent_frame){
     uint32_t flags=spinlock_irqsave_acquire(&process_lock);
     struct process*parent=current_local();
@@ -1846,6 +1867,8 @@ uint32_t process_fork_current(uint32_t *parent_frame){
             if(slot->state==PROCESS_STOPPED)(void)process_transition_state_locked(slot,PROCESS_ZOMBIE);
             spinlock_irqrestore_release(&process_lock,cleanup_flags);
             (void)process_reap_pid(result);
+            process_fork_restore_parent_mappings(parent,vas,high_pages,
+                old_flags,high_mapping,parent_cowed,count);
             return PROCESS_SYSCALL_ERR;
         }
         if(pipe_fork(parent_owner,slot)!=0){
@@ -1857,6 +1880,8 @@ uint32_t process_fork_current(uint32_t *parent_frame){
             if(slot->state==PROCESS_STOPPED)(void)process_transition_state_locked(slot,PROCESS_ZOMBIE);
             spinlock_irqrestore_release(&process_lock,cleanup_flags);
             (void)process_reap_pid(result);
+            process_fork_restore_parent_mappings(parent,vas,high_pages,
+                old_flags,high_mapping,parent_cowed,count);
             return PROCESS_SYSCALL_ERR;
         }
         cleanup_flags=spinlock_irqsave_acquire(&process_lock);
@@ -1867,21 +1892,16 @@ uint32_t process_fork_current(uint32_t *parent_frame){
             pipe_close_all(slot);
             vfs_close_all_process(slot);
             (void)process_reap_pid(result);
+            process_fork_restore_parent_mappings(parent,vas,high_pages,
+                old_flags,high_mapping,parent_cowed,count);
             return PROCESS_SYSCALL_ERR;
         }
         spinlock_irqrestore_release(&process_lock,cleanup_flags);
         return result;
     }
 restore:
-    for(uint32_t i=0u;i<count;++i){
-        if(!parent_cowed[i])continue;
-        if(high_mapping[i])
-            (void)paging_set_user_high_page_flags_in(parent->page_directory,
-                vas[i],high_pages[i],old_flags[i]);
-        else
-            (void)paging_set_user_page_flags(parent->page_directory,vas[i],
-                                             old_flags[i]);
-    }
+    process_fork_restore_parent_mappings(parent,vas,high_pages,old_flags,
+                                         high_mapping,parent_cowed,count);
 fail:
     for(uint32_t i=0u;i<count;++i)
         if(pages[i])page_free((void*)(uintptr_t)pages[i]);
