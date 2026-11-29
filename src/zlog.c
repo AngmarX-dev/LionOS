@@ -87,13 +87,15 @@ static int append_log_file_locked(const char *line, uint32_t length) {
         ? DISKFS_MAX_FILE_SIZE : 4096u;
     if (length > limit) return -1;
 
-    if (st.size + length > limit) {
+    if (st.size > limit || length > limit - st.size) {
         int fd = vfs_open(KLOG_FILE_PATH, KLOG_VFS_READ);
         if (fd < 0) return -1;
         int read_count = st.size
             ? vfs_read(fd, persistence_io_buffer, st.size) : 0;
-        (void)vfs_close(fd);
-        if (read_count < 0) return -1;
+        int close_result = vfs_close(fd);
+        if (read_count < 0 || (uint32_t)read_count != st.size ||
+            close_result != 0)
+            return -1;
 
         uint32_t keep = limit > 128u ? limit - 128u : limit / 2u;
         uint32_t start = (uint32_t)read_count > keep
@@ -104,19 +106,26 @@ static int append_log_file_locked(const char *line, uint32_t length) {
             if (start < (uint32_t)read_count) ++start;
         }
 
-        if (vfs_remove(KLOG_FILE_PATH) != 0) return -1;
+        /*
+         * Rewrite the existing file from offset zero instead of removing it
+         * and creating a replacement. A failed reopen must never leave the
+         * log path absent merely because compaction started.
+         */
+        uint32_t retained = (uint32_t)read_count - start;
         fd = vfs_open(KLOG_FILE_PATH, KLOG_VFS_WRITE);
         if (fd < 0) return -1;
-        uint32_t retained = (uint32_t)read_count - start;
-        int written = retained
-            ? vfs_write(fd, persistence_io_buffer + start, retained) : 0;
-        (void)vfs_close(fd);
-        if (written < 0 || (uint32_t)written != retained) return -1;
+        int written = vfs_write(fd, persistence_io_buffer + start, retained);
+        close_result = vfs_close(fd);
+        if (written < 0 || (uint32_t)written != retained ||
+            close_result != 0)
+            return -1;
 
-        if (vfs_stat_path(KLOG_FILE_PATH, &st) != 0) return -1;
+        if (vfs_stat_path(KLOG_FILE_PATH, &st) != 0 ||
+            st.size != retained)
+            return -1;
         limit = st.backend == VFS_BACKEND_DISKFS
             ? DISKFS_MAX_FILE_SIZE : 4096u;
-        if (st.size + length > limit) return -1;
+        if (st.size > limit || length > limit - st.size) return -1;
     }
 
     int fd = vfs_open(KLOG_FILE_PATH, KLOG_VFS_WRITE | KLOG_VFS_APPEND);
