@@ -1307,7 +1307,7 @@ int paging_resolve_user_high_cow_in(uint32_t pd_physical,
     paging_kernel_tlb_shootdown_range(virtual_address, 1u);
 
     if (memory_high_page_unpin(old_physical) != 0) {
-        debug_write("LIONOS:HIGH-COW-OLD-PAGE-UNPIN-ERROR\\n");
+        debug_write("LIONOS:HIGH-COW-OLD-PAGE-UNPIN-ERROR\n");
         return -1;
     }
     return 0;
@@ -1484,19 +1484,19 @@ int paging_high_user_cow_selftest(void)
 cleanup:
     if (result != 0) {
         switch (failure_stage) {
-        case 1u: debug_write("LIONOS:HIGH-COW-STAGE-01-ALLOC-SHARED-FAIL\\n"); break;
-        case 2u: debug_write("LIONOS:HIGH-COW-STAGE-02-CREATE-PARENT-FAIL\\n"); break;
-        case 3u: debug_write("LIONOS:HIGH-COW-STAGE-03-CREATE-CHILD-FAIL\\n"); break;
-        case 4u: debug_write("LIONOS:HIGH-COW-STAGE-04-MAP-OR-SEED-FAIL\\n"); break;
-        case 5u: debug_write("LIONOS:HIGH-COW-STAGE-05-RELEASE-SHARED-FAIL\\n"); break;
-        case 6u: debug_write("LIONOS:HIGH-COW-STAGE-06-MARK-COW-FAIL\\n"); break;
-        case 7u: debug_write("LIONOS:HIGH-COW-STAGE-07-SWITCH-CHILD-FAIL\\n"); break;
-        case 8u: debug_write("LIONOS:HIGH-COW-STAGE-08-RESOLVE-CHILD-FAIL\\n"); break;
-        case 9u: debug_write("LIONOS:HIGH-COW-STAGE-09-SWITCH-PARENT-FAIL\\n"); break;
-        case 10u: debug_write("LIONOS:HIGH-COW-STAGE-10-RESOLVE-PARENT-FAIL\\n"); break;
-        case 11u: debug_write("LIONOS:HIGH-COW-STAGE-11-RESTORE-CHILD-FAIL\\n"); break;
-        case 12u: debug_write("LIONOS:HIGH-COW-STAGE-12-CHILD-ISOLATION-FAIL\\n"); break;
-        default: debug_write("LIONOS:HIGH-COW-STAGE-UNKNOWN-FAIL\\n"); break;
+        case 1u: debug_write("LIONOS:HIGH-COW-STAGE-01-ALLOC-SHARED-FAIL\n"); break;
+        case 2u: debug_write("LIONOS:HIGH-COW-STAGE-02-CREATE-PARENT-FAIL\n"); break;
+        case 3u: debug_write("LIONOS:HIGH-COW-STAGE-03-CREATE-CHILD-FAIL\n"); break;
+        case 4u: debug_write("LIONOS:HIGH-COW-STAGE-04-MAP-OR-SEED-FAIL\n"); break;
+        case 5u: debug_write("LIONOS:HIGH-COW-STAGE-05-RELEASE-SHARED-FAIL\n"); break;
+        case 6u: debug_write("LIONOS:HIGH-COW-STAGE-06-MARK-COW-FAIL\n"); break;
+        case 7u: debug_write("LIONOS:HIGH-COW-STAGE-07-SWITCH-CHILD-FAIL\n"); break;
+        case 8u: debug_write("LIONOS:HIGH-COW-STAGE-08-RESOLVE-CHILD-FAIL\n"); break;
+        case 9u: debug_write("LIONOS:HIGH-COW-STAGE-09-SWITCH-PARENT-FAIL\n"); break;
+        case 10u: debug_write("LIONOS:HIGH-COW-STAGE-10-RESOLVE-PARENT-FAIL\n"); break;
+        case 11u: debug_write("LIONOS:HIGH-COW-STAGE-11-RESTORE-CHILD-FAIL\n"); break;
+        case 12u: debug_write("LIONOS:HIGH-COW-STAGE-12-CHILD-ISOLATION-FAIL\n"); break;
+        default: debug_write("LIONOS:HIGH-COW-STAGE-UNKNOWN-FAIL\n"); break;
         }
     }
     paging_switch_address_space(paging_kernel_directory());
@@ -1510,7 +1510,7 @@ cleanup:
         if (shared_allocated[i] && !release_requested[i])
             page_free_high(shared[i]);
     if (memory_high_free_pages() != initial_free) {
-        debug_write("LIONOS:HIGH-COW-CLEANUP-ACCOUNTING-FAIL\\n");
+        debug_write("LIONOS:HIGH-COW-CLEANUP-ACCOUNTING-FAIL\n");
         return -1;
     }
     return result;
