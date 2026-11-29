@@ -1398,8 +1398,31 @@ int paging_high_user_cow_selftest(void)
     if (paging_get_user_page64(parent_pd, user_va, 0, &parent_flags) != 0 ||
         !(parent_flags & PTE_COW) || (parent_flags & PTE_WRITABLE))
         goto cleanup;
+
+    /* The parent must also split cleanly; its write cannot affect the child. */
+    uint64_t parent_physical = 0u;
+    if (paging_resolve_user_high_cow_in(parent_pd, user_va) != 0 ||
+        paging_get_user_page64(parent_pd, user_va, &parent_physical,
+                               &parent_flags) != 0 ||
+        parent_physical == shared_physical ||
+        parent_physical == child_physical ||
+        !(parent_flags & PTE_WRITABLE) || (parent_flags & PTE_COW) ||
+        memory_high_page_is_allocated(shared_physical) != 0 ||
+        memory_high_page_is_allocated(parent_physical) != 1)
+        goto cleanup;
+
     volatile uint32_t *parent_words = (volatile uint32_t *)(uintptr_t)user_va;
     if (parent_words[0] != pattern || parent_words[1] != ~pattern)
+        goto cleanup;
+    parent_words[0] = 0x50415245u;
+    if (parent_words[0] != 0x50415245u)
+        goto cleanup;
+
+    paging_switch_address_space(child_pd);
+    child_words = (volatile uint32_t *)(uintptr_t)user_va;
+    if (child_words[0] != 0x434F5750u ||
+        child_words[1] != ~pattern ||
+        memory_high_page_is_allocated(child_physical) != 1)
         goto cleanup;
 
     result = 0;
