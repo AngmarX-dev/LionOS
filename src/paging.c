@@ -1095,7 +1095,7 @@ int paging_unmap_user_page_in(uint32_t pd_physical,uint32_t virtual_address,
     uint64_t*table=pt_ptr(pde);
     uint64_t pte=table[pt_index];
     if(!(pte&PTE_PRESENT)||!(pte&PTE_USER)||
-       (pte&PTE_ADDR_MASK)>UINT32_MAX||
+       (pte&PTE_ADDR_MASK)>=0x10000000ULL||
        (uint32_t)(pte&PTE_ADDR_MASK)!=expected_physical_address)return -1;
     pte_store_atomic(&table[pt_index],0u);
     if(pd_physical==paging_current_address_space())
@@ -1110,7 +1110,7 @@ int paging_set_user_page_flags(uint32_t pd_physical,uint32_t virtual_address,uin
     if(!(pde&PTE_PRESENT)||!(pde&PTE_USER)||(pde&PDE_PAGE_SIZE))return-1;
     uint64_t*table=pt_ptr(pde);uint64_t pte=table[pt_index];
     if(!(pte&PTE_PRESENT)||!(pte&PTE_USER)||
-       (pte&PTE_ADDR_MASK)>UINT32_MAX)return-1;
+       (pte&PTE_ADDR_MASK)>=0x10000000ULL)return-1;
     pte_store_atomic(&table[pt_index],user_pte_value((uint32_t)(pte&PTE_ADDR_MASK),flags));
     if(pd_physical==paging_current_address_space())__asm__ volatile("invlpg (%0)"::"r"(virtual_address):"memory");
     return 0;
@@ -1129,7 +1129,7 @@ int paging_resolve_cow(uint32_t pd_physical,uint32_t virtual_address){
     uint64_t pde=directory[pd_index];if(!(pde&PTE_PRESENT)||!(pde&PTE_USER)||(pde&PDE_PAGE_SIZE))return-1;
     uint64_t*table=pt_ptr(pde);uint64_t pte=table[pt_index];
     if(!(pte&PTE_PRESENT)||!(pte&PTE_USER)||!(pte&PTE_COW))return-1;
-    if((pte&PTE_ADDR_MASK)>UINT32_MAX)return-1;
+    if((pte&PTE_ADDR_MASK)>=0x10000000ULL)return-1;
     uint32_t old_phys=(uint32_t)(pte&PTE_ADDR_MASK),old_flags=(uint32_t)(pte&PTE_FLAGS_MASK);
     uint32_t refs=page_refcount((void*)(uintptr_t)old_phys);if(!refs)return-1;
     if(refs==1u){
@@ -1501,7 +1501,7 @@ int paging_get_user_page(uint32_t pd_physical, uint32_t virtual_address,
     uint64_t *table = pt_ptr(pde);
     uint64_t pte = table[pt_index];
     if (!(pte & PTE_PRESENT) || !(pte & PTE_USER) ||
-        (pte & PTE_ADDR_MASK) > UINT32_MAX) return -1;
+        (pte & PTE_ADDR_MASK) >= 0x10000000ULL) return -1;
 
     if (physical_address) *physical_address = (uint32_t)(pte & PTE_ADDR_MASK);
     if (flags) *flags = (uint32_t)(pte & PTE_FLAGS_MASK);
