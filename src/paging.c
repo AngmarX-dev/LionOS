@@ -1338,6 +1338,7 @@ int paging_high_user_cow_selftest(void)
     uint8_t shared_allocated[TEST_PAGES] = {0u, 0u};
     uint8_t release_requested[TEST_PAGES] = {0u, 0u};
     int result = -1;
+    uint32_t failure_stage = 0u;
 
     /* Two shared pages, two child copies, and one in-flight parent copy. */
     if (initial_free < TEST_PAGES * 2u + 1u)
@@ -1345,17 +1346,20 @@ int paging_high_user_cow_selftest(void)
     if (cpu_current_index() != 0u)
         return -1;
 
+    failure_stage = 1u;
     for (uint32_t i = 0u; i < TEST_PAGES; ++i) {
         if (page_alloc_high(&shared[i]) != 0)
             goto cleanup;
         shared_allocated[i] = 1u;
     }
 
+    failure_stage = 2u;
     parent_pd = paging_create_address_space();
     if (!parent_pd) {
         result = 2;
         goto cleanup;
     }
+    failure_stage = 3u;
     child_pd = paging_create_address_space();
     if (!child_pd) {
         /* Keep the partially created parent in the normal cleanup path. */
@@ -1363,6 +1367,7 @@ int paging_high_user_cow_selftest(void)
         goto cleanup;
     }
 
+    failure_stage = 4u;
     for (uint32_t i = 0u; i < TEST_PAGES; ++i) {
         if (paging_map_high_page(shared[i], PTE_WRITABLE,
                                  &temporary_virtual) != 0)
@@ -1385,6 +1390,7 @@ int paging_high_user_cow_selftest(void)
             goto cleanup;
     }
 
+    failure_stage = 5u;
     /* The two address spaces now own all persistent pins. */
     for (uint32_t i = 0u; i < TEST_PAGES; ++i) {
         page_free_high(shared[i]);
@@ -1392,6 +1398,7 @@ int paging_high_user_cow_selftest(void)
         shared_allocated[i] = 0u;
     }
 
+    failure_stage = 6u;
     for (uint32_t i = 0u; i < TEST_PAGES; ++i) {
         if (paging_mark_user_high_cow_in(parent_pd, user_va[i]) != 0 ||
             paging_mark_user_high_cow_in(child_pd, user_va[i]) != 0)
@@ -1409,7 +1416,9 @@ int paging_high_user_cow_selftest(void)
     }
 
     /* Resolve both child pages and verify each receives independent backing. */
+    failure_stage = 7u;
     paging_switch_address_space(child_pd);
+    failure_stage = 8u;
     for (uint32_t i = 0u; i < TEST_PAGES; ++i) {
         if (paging_resolve_user_high_cow_in(child_pd, user_va[i]) != 0)
             goto cleanup;
@@ -1433,7 +1442,9 @@ int paging_high_user_cow_selftest(void)
     }
 
     /* The parent remains COW until it independently resolves each page. */
+    failure_stage = 9u;
     paging_switch_address_space(parent_pd);
+    failure_stage = 10u;
     for (uint32_t i = 0u; i < TEST_PAGES; ++i) {
         uint32_t flags = 0u;
         if (paging_get_user_page64(parent_pd, user_va[i], 0, &flags) != 0 ||
@@ -1457,7 +1468,9 @@ int paging_high_user_cow_selftest(void)
     }
 
     /* Switching back must preserve both child pages and their independent data. */
+    failure_stage = 11u;
     paging_switch_address_space(child_pd);
+    failure_stage = 12u;
     for (uint32_t i = 0u; i < TEST_PAGES; ++i) {
         volatile uint32_t *words =
             (volatile uint32_t *)(uintptr_t)user_va[i];
@@ -1469,6 +1482,23 @@ int paging_high_user_cow_selftest(void)
     result = 0;
 
 cleanup:
+    if (result != 0) {
+        switch (failure_stage) {
+        case 1u: debug_write("LIONOS:HIGH-COW-STAGE-01-ALLOC-SHARED-FAIL\\n"); break;
+        case 2u: debug_write("LIONOS:HIGH-COW-STAGE-02-CREATE-PARENT-FAIL\\n"); break;
+        case 3u: debug_write("LIONOS:HIGH-COW-STAGE-03-CREATE-CHILD-FAIL\\n"); break;
+        case 4u: debug_write("LIONOS:HIGH-COW-STAGE-04-MAP-OR-SEED-FAIL\\n"); break;
+        case 5u: debug_write("LIONOS:HIGH-COW-STAGE-05-RELEASE-SHARED-FAIL\\n"); break;
+        case 6u: debug_write("LIONOS:HIGH-COW-STAGE-06-MARK-COW-FAIL\\n"); break;
+        case 7u: debug_write("LIONOS:HIGH-COW-STAGE-07-SWITCH-CHILD-FAIL\\n"); break;
+        case 8u: debug_write("LIONOS:HIGH-COW-STAGE-08-RESOLVE-CHILD-FAIL\\n"); break;
+        case 9u: debug_write("LIONOS:HIGH-COW-STAGE-09-SWITCH-PARENT-FAIL\\n"); break;
+        case 10u: debug_write("LIONOS:HIGH-COW-STAGE-10-RESOLVE-PARENT-FAIL\\n"); break;
+        case 11u: debug_write("LIONOS:HIGH-COW-STAGE-11-RESTORE-CHILD-FAIL\\n"); break;
+        case 12u: debug_write("LIONOS:HIGH-COW-STAGE-12-CHILD-ISOLATION-FAIL\\n"); break;
+        default: debug_write("LIONOS:HIGH-COW-STAGE-UNKNOWN-FAIL\\n"); break;
+        }
+    }
     paging_switch_address_space(paging_kernel_directory());
     if (temporary_mapped)
         (void)paging_unmap_high_page(temporary_virtual);
@@ -1479,8 +1509,10 @@ cleanup:
     for (uint32_t i = 0u; i < TEST_PAGES; ++i)
         if (shared_allocated[i] && !release_requested[i])
             page_free_high(shared[i]);
-    if (memory_high_free_pages() != initial_free)
+    if (memory_high_free_pages() != initial_free) {
+        debug_write("LIONOS:HIGH-COW-CLEANUP-ACCOUNTING-FAIL\\n");
         return -1;
+    }
     return result;
 }
 
