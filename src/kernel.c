@@ -278,6 +278,18 @@ static void high_memory_selftest(void){
         console_write("[ERR] High memory mapping self-test: map failed\n");
         return;
     }
+    /*
+     * The temporary high-RAM window is not a generic MMIO aperture. Neither
+     * single-page nor range mapping may replace a slot whose lifetime is
+     * protected by the high-page pin table.
+     */
+    if(paging_map_kernel_page(virtual_address,physical+PAGE_SIZE,0x2u)==0 ||
+       paging_map_kernel_range(virtual_address,physical+PAGE_SIZE,PAGE_SIZE,0x2u)==0){
+        (void)paging_unmap_high_page(virtual_address);
+        page_free_high(physical);
+        console_write("[ERR] High memory mapping self-test: protected slot was replaceable\n");
+        return;
+    }
     volatile uint32_t *words=(volatile uint32_t *)(uintptr_t)virtual_address;
     uint32_t ok=1u;
     for(uint32_t i=0u;i<1024u;++i)words[i]=0x4C494F4Eu^(i*0x9E3779B9u);
