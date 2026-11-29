@@ -1816,6 +1816,31 @@ int main(void)
         return fail(123, "high-page pin API accepted invalid or unowned page state");
 
     /*
+     * Repeated free requests must remain idempotent while mappings still pin
+     * the page. The final unpin, not either free request, owns reclamation.
+     */
+    const uint32_t duplicate_free_inventory = memory_high_free_pages();
+    if (page_alloc_high(&high_address) != 0 ||
+        memory_high_page_pin(high_address) != 0 ||
+        memory_high_page_pin(high_address) != 0)
+        return fail(179, "could not prepare a multiply pinned page for duplicate-free testing");
+    page_free_high(high_address);
+    page_free_high(high_address);
+    if (memory_high_page_is_allocated(high_address) != 1 ||
+        memory_high_free_pages() != duplicate_free_inventory - 1u ||
+        memory_high_page_pin(high_address) != -1)
+        return fail(180, "duplicate high-page free released a still-pinned page or changed accounting");
+    if (memory_high_page_unpin(high_address) != 0 ||
+        memory_high_page_is_allocated(high_address) != 1 ||
+        memory_high_free_pages() != duplicate_free_inventory - 1u)
+        return fail(181, "first unpin reclaimed a page with another live pin");
+    if (memory_high_page_unpin(high_address) != 0 ||
+        memory_high_page_is_allocated(high_address) != 0 ||
+        memory_high_free_pages() != duplicate_free_inventory ||
+        memory_high_page_unpin(high_address) != -1)
+        return fail(182, "final unpin did not reclaim the duplicate-freed page exactly once");
+
+    /*
      * Saturate the per-page pin reference counter. The next pin must fail
      * without wrapping the 16-bit count, and a deferred free must remain
      * unavailable until every accepted reference has been released.
