@@ -2022,6 +2022,9 @@ void kernel_main(uint32_t magic, uint32_t multiboot_info){
     if (high_user_mapping_test == 0) {
         debug_write("LIONOS:HIGH-USER-PAGING-SELFTEST-OK\n");
         console_write("[ OK ] 64-bit high-RAM user PTE mapping / pin lifecycle self-test\n");
+    } else if (high_user_mapping_test == 2) {
+        debug_write("LIONOS:HIGH-USER-PAGING-SELFTEST-SKIP-LOW-MEMORY\n");
+        console_write("[ -- ] High-RAM user PTE self-test skipped (low paging-structure memory unavailable)\n");
     } else if (high_user_mapping_test == 1) {
         debug_write("LIONOS:HIGH-USER-PAGING-SELFTEST-SKIP-NO-RAM\n");
         console_write("[ -- ] High-RAM user PTE self-test skipped (no allocatable high RAM)\n");
@@ -2034,6 +2037,9 @@ void kernel_main(uint32_t magic, uint32_t multiboot_info){
     if (high_user_cow_test == 0) {
         debug_write("LIONOS:HIGH-USER-COW-SELFTEST-OK\n");
         console_write("[ OK ] High-RAM user copy-on-write isolation self-test\n");
+    } else if (high_user_cow_test == 2) {
+        debug_write("LIONOS:HIGH-USER-COW-SELFTEST-SKIP-LOW-MEMORY\n");
+        console_write("[ -- ] High-RAM user COW self-test skipped (low paging-structure memory unavailable)\n");
     } else if (high_user_cow_test == 1) {
         debug_write("LIONOS:HIGH-USER-COW-SELFTEST-SKIP-NO-RAM\n");
         console_write("[ -- ] High-RAM user COW self-test skipped (insufficient high RAM)\n");

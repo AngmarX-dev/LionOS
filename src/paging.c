@@ -705,8 +705,11 @@ int paging_user_mapping_selftest(void)
     int result = -1;
 
     pd_physical = paging_create_address_space();
-    if (!pd_physical)
+    if (!pd_physical) {
+        /* High RAM may exist while the low contiguous paging pool is exhausted. */
+        result = 2;
         goto cleanup;
+    }
 
     first_page = page_alloc();
     second_page = page_alloc();
@@ -1341,9 +1344,16 @@ int paging_high_user_cow_selftest(void)
     }
 
     parent_pd = paging_create_address_space();
-    child_pd = paging_create_address_space();
-    if (!parent_pd || !child_pd)
+    if (!parent_pd) {
+        result = 2;
         goto cleanup;
+    }
+    child_pd = paging_create_address_space();
+    if (!child_pd) {
+        /* Keep the partially created parent in the normal cleanup path. */
+        result = 2;
+        goto cleanup;
+    }
 
     for (uint32_t i = 0u; i < TEST_PAGES; ++i) {
         if (paging_map_high_page(shared[i], PTE_WRITABLE,

@@ -101,3 +101,8 @@ Intel, *Intel 64 and IA-32 Architectures Software Developer's Manual*, Volume 3A
 - Volume 3A PDF: https://cdrdv2-public.intel.com/843856/253668-sdm-vol-3a-dec-24.pdf
 
 No Ubuntu or other operating-system implementation code is imported by this document.
+
+
+### CI resource classification
+
+The high-RAM user-PTE and COW boot self-tests distinguish unavailable high RAM (return code 1) from failure to allocate the required low-memory PAE address-space structures (return code 2). The latter is reported as an explicit resource skip, not as a passing test. The corresponding Phase B acceptance items remain unchecked until the tests execute successfully on a configuration with sufficient low paging-structure memory.
