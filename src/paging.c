@@ -61,6 +61,7 @@ static volatile uint32_t shootdown_acks;
  */
 #define HIGH_MAP_BASE 0xF2000000u
 #define HIGH_MAP_PAGES 0x2000u /* 32 MiB; ends immediately before framebuffer space. */
+#define HIGH_MAP_END (HIGH_MAP_BASE + HIGH_MAP_PAGES * PAGE_SIZE)
 static uint32_t high_map_bitmap[HIGH_MAP_PAGES/32u];
 static uint32_t high_map_unmapping_bitmap[HIGH_MAP_PAGES/32u];
 static uint64_t high_map_physical[HIGH_MAP_PAGES];
@@ -211,7 +212,9 @@ int paging_map_kernel_page(uint32_t virtual_address, uint64_t physical_address, 
     if ((virtual_address & (PAGE_SIZE - 1u)) ||
         (physical_address & (PAGE_SIZE - 1u)) ||
         (physical_address & ~PTE_ADDR_MASK)) return -1;
-    if (virtual_address < KERNEL_MMIO_BASE) return -1;
+    if (virtual_address < KERNEL_MMIO_BASE ||
+        (virtual_address >= HIGH_MAP_BASE && virtual_address < HIGH_MAP_END))
+        return -1;
     /* Kernel-wide MMIO mappings are serialized by a BSP-owned IPI transaction. */
     if (cpu_current_index() != 0u) return -1;
 
@@ -258,6 +261,11 @@ static int paging_kernel_range_valid(uint32_t virtual_address,
     if (((virtual_address >> 21) & 0x1FFu) < KERNEL_MMIO_PD_INDEX)
         return 0;
 
+    /* The temporary high-RAM window is owned exclusively by the pin/map API. */
+    if ((uint64_t)virtual_address < (uint64_t)HIGH_MAP_END &&
+        virtual_end > (uint64_t)HIGH_MAP_BASE)
+        return 0;
+
     physical_end = physical_address + size;
     if (physical_end < physical_address ||
         physical_end > (PTE_ADDR_MASK + PAGE_SIZE))
@@ -282,7 +290,12 @@ int paging_kernel_range_selftest(void)
         paging_kernel_range_valid(0xF8000000u, 0x0000006202000000ULL,
                                   PAGE_SIZE, (uint32_t)PTE_USER) ||
         paging_kernel_range_valid(0xF8000000u, 0x0000006202000000ULL,
-                                  PAGE_SIZE, (uint32_t)PTE_COW))
+                                  PAGE_SIZE, (uint32_t)PTE_COW) ||
+        paging_kernel_range_valid(HIGH_MAP_BASE, 0x0000006202000000ULL,
+                                  PAGE_SIZE, 0x2u) ||
+        paging_kernel_range_valid(HIGH_MAP_BASE - PAGE_SIZE,
+                                  0x0000006202000000ULL,
+                                  2u * PAGE_SIZE, 0x2u))
         return -1;
     return 0;
 }
@@ -337,6 +350,53 @@ int paging_map_kernel_range(uint32_t virtual_address, uint64_t physical_address,
     return 0;
 }
 
+static int paging_map_high_window_page(uint32_t virtual_address,
+                                         uint64_t physical_address,
+                                         uint32_t flags)
+{
+    uint32_t pd_index;
+    uint32_t pt_index;
+    uint32_t mmio_index;
+    uint32_t irq;
+
+    if (virtual_address < HIGH_MAP_BASE || virtual_address >= HIGH_MAP_END ||
+        (virtual_address & (PAGE_SIZE - 1u)) != 0u ||
+        physical_address < 0x10000000ULL ||
+        (physical_address & (PAGE_SIZE - 1u)) != 0u ||
+        (physical_address & ~PTE_ADDR_MASK) != 0u ||
+        (flags & PTE_KERNEL_FORBIDDEN_FLAGS) != 0u ||
+        cpu_current_index() != 0u)
+        return -1;
+
+    pd_index = (virtual_address >> 21) & 0x1FFu;
+    pt_index = (virtual_address >> 12) & 0x1FFu;
+    if (pd_index < KERNEL_MMIO_PD_INDEX)
+        return -1;
+    mmio_index = pd_index - KERNEL_MMIO_PD_INDEX;
+    if (mmio_index >= KERNEL_MMIO_PT_COUNT)
+        return -1;
+
+    irq = spinlock_irqsave_acquire(&kernel_map_lock);
+    /*
+     * A high-map slot is reserved by its owner before this point. Refuse
+     * stale or foreign PTEs rather than replacing a mapping whose lifetime
+     * is not covered by this physical page's pin record.
+     */
+    if (kernel_mmio_pt[mmio_index][pt_index] != 0u) {
+        spinlock_irqrestore_release(&kernel_map_lock, irq);
+        return -1;
+    }
+
+    pte_store_atomic(&kernel_mmio_pt[mmio_index][pt_index],
+                     (physical_address & PTE_ADDR_MASK) |
+                     ((uint64_t)flags & PTE_FLAGS_MASK) |
+                     PTE_PRESENT);
+    __asm__ volatile ("invlpg (%0)" : : "r"(virtual_address) : "memory");
+    paging_kernel_tlb_shootdown_range(virtual_address, 1u);
+    spinlock_irqrestore_release(&kernel_map_lock, irq);
+    return 0;
+}
+
 int paging_map_high_page(uint64_t physical_address,uint32_t flags,uint32_t *virtual_address){
     if(!virtual_address||(physical_address&(PAGE_SIZE-1u))||
        physical_address<0x10000000ULL||(physical_address&~PTE_ADDR_MASK)||
@@ -363,7 +423,7 @@ int paging_map_high_page(uint64_t physical_address,uint32_t flags,uint32_t *virt
     spinlock_irqrestore_release(&high_map_lock,irq);
 
     uint32_t address=HIGH_MAP_BASE+slot*PAGE_SIZE;
-    if(paging_map_kernel_page(address,physical_address,flags)!=0){
+    if(paging_map_high_window_page(address,physical_address,flags)!=0){
         irq=spinlock_irqsave_acquire(&high_map_lock);
         high_map_bitmap[slot>>5]&=~(1u<<(slot&31u));
         high_map_physical[slot]=0u;
