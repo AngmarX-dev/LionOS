@@ -42,28 +42,52 @@ def main() -> int:
     if struct.unpack_from("<I", raw, 8)[0] != VERSION:
         return fail("unsupported LionFS version")
 
+    file_count = struct.unpack_from("<I", raw, 12)[0]
+    if file_count > MAX_FILES:
+        return fail("invalid LionFS file count")
+
     directory = raw[DIR_LBA * SECTOR_SIZE:
                     (DIR_LBA + DIR_SECTORS) * SECTOR_SIZE]
     log_data = None
+    seen_names = set()
+    actual_count = 0
+    image_sectors = len(raw) // SECTOR_SIZE
     for index in range(MAX_FILES):
         entry = directory[index * ENTRY_SIZE:(index + 1) * ENTRY_SIZE]
         name = entry[:64].split(b"\0", 1)[0]
         if not name:
             continue
+        actual_count += 1
+        if name in seen_names:
+            return fail(f"duplicate LionFS directory entry: {name!r}")
+        seen_names.add(name)
+
         size, start_lba = struct.unpack_from("<II", entry, 64)
+        expected_lba = DATA_LBA + index * SECTORS_PER_FILE
         if size > MAX_FILE_SIZE:
             return fail(f"invalid file size for {name!r}")
-        if start_lba != DATA_LBA + index * SECTORS_PER_FILE:
+        if start_lba != expected_lba:
             return fail(f"invalid data location for {name!r}")
+        if start_lba + SECTORS_PER_FILE > image_sectors:
+            return fail(f"file extent outside image for {name!r}")
         if name == LOG_NAME:
             start = start_lba * SECTOR_SIZE
             log_data = raw[start:start + size]
-            break
+            if len(log_data) != size:
+                return fail("persistent log data is truncated")
 
+    if actual_count != file_count:
+        return fail(
+            f"superblock file count mismatch: {file_count} != {actual_count}"
+        )
     if log_data is None:
         return fail("var/log/lionos.log entry missing")
     if not log_data:
         return fail("log file is empty")
+    if not log_data.endswith(b"\n"):
+        return fail("persistent log ends with an incomplete record")
+    if b"\0" in log_data:
+        return fail("persistent log contains an unexpected NUL byte")
     if SESSION_MARKER not in log_data:
         return fail(f"expected log marker missing: {SESSION_MARKER.decode()}")
     if b"INFO: Virtual filesystem initialized" not in log_data:
