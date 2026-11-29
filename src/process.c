@@ -1769,6 +1769,80 @@ static void process_fork_restore_parent_mappings(
     }
 }
 
+
+int process_fork_rollback_selftest(void)
+{
+    enum { TEST_PAGES = 2u };
+    const uint32_t vas[TEST_PAGES] = {0x54000000u, 0x54001000u};
+    uint64_t physical[TEST_PAGES] = {0u, 0u};
+    uint32_t old_flags[TEST_PAGES] = {0x2u, 0x2u};
+    uint8_t high_mapping[TEST_PAGES] = {1u, 1u};
+    uint8_t parent_cowed[TEST_PAGES] = {0u, 0u};
+    uint32_t initial_free = memory_high_free_pages();
+    uint32_t pd = 0u;
+    uint8_t allocated[TEST_PAGES] = {0u, 0u};
+    struct process parent = {0};
+    int result = -1;
+
+    if (cpu_current_index() != 0u)
+        return 1;
+    if (initial_free < TEST_PAGES)
+        return 1;
+
+    for (uint32_t i = 0u; i < TEST_PAGES; ++i) {
+        if (page_alloc_high(&physical[i]) != 0)
+            goto cleanup;
+        allocated[i] = 1u;
+    }
+
+    pd = paging_create_address_space();
+    if (!pd)
+        goto cleanup;
+    parent.page_directory = pd;
+
+    for (uint32_t i = 0u; i < TEST_PAGES; ++i) {
+        if (paging_map_user_high_page_in(pd, vas[i], physical[i],
+                                         old_flags[i]) != 0)
+            goto cleanup;
+        page_free_high(physical[i]);
+        allocated[i] = 0u;
+    }
+
+    /*
+     * Model a fork failure after the first parent PTE became COW but before
+     * the next parent mapping was changed. The rollback must restore only
+     * the recorded mutation and leave the untouched PTE writable.
+     */
+    if (paging_mark_user_high_cow_in(pd, vas[0]) != 0)
+        goto cleanup;
+    parent_cowed[0] = 1u;
+    process_fork_restore_parent_mappings(&parent, vas, physical, old_flags,
+                                         high_mapping, parent_cowed,
+                                         TEST_PAGES);
+
+    for (uint32_t i = 0u; i < TEST_PAGES; ++i) {
+        uint64_t observed = 0u;
+        uint32_t flags = 0u;
+        if (paging_get_user_page64(pd, vas[i], &observed, &flags) != 0 ||
+            observed != physical[i] || !(flags & 0x2u) ||
+            (flags & 0x200u))
+            goto cleanup;
+        if (memory_high_page_is_allocated(physical[i]) != 1)
+            goto cleanup;
+    }
+    result = 0;
+
+cleanup:
+    if (pd)
+        paging_destroy_address_space(pd);
+    for (uint32_t i = 0u; i < TEST_PAGES; ++i)
+        if (allocated[i])
+            page_free_high(physical[i]);
+    if (memory_high_free_pages() != initial_free)
+        return -1;
+    return result;
+}
+
 uint32_t process_fork_current(uint32_t *parent_frame){
     uint32_t flags=spinlock_irqsave_acquire(&process_lock);
     struct process*parent=current_local();

@@ -2032,14 +2032,14 @@ void kernel_main(uint32_t magic, uint32_t multiboot_info){
 
     int high_user_cow_test = paging_high_user_cow_selftest();
     if (high_user_cow_test == 0) {
-        debug_write("LIONOS:HIGH-USER-COW-SELFTEST-OK\\n");
-        console_write("[ OK ] High-RAM user copy-on-write isolation self-test\\n");
+        debug_write("LIONOS:HIGH-USER-COW-SELFTEST-OK\n");
+        console_write("[ OK ] High-RAM user copy-on-write isolation self-test\n");
     } else if (high_user_cow_test == 1) {
-        debug_write("LIONOS:HIGH-USER-COW-SELFTEST-SKIP-NO-RAM\\n");
-        console_write("[ -- ] High-RAM user COW self-test skipped (insufficient high RAM)\\n");
+        debug_write("LIONOS:HIGH-USER-COW-SELFTEST-SKIP-NO-RAM\n");
+        console_write("[ -- ] High-RAM user COW self-test skipped (insufficient high RAM)\n");
     } else {
-        debug_write("LIONOS:HIGH-USER-COW-SELFTEST-FAIL\\n");
-        console_write("[ERR] High-RAM user copy-on-write isolation self-test\\n");
+        debug_write("LIONOS:HIGH-USER-COW-SELFTEST-FAIL\n");
+        console_write("[ERR] High-RAM user copy-on-write isolation self-test\n");
     }
 
     if (intel_gpu_mmio_pat_selftest() == 0) {
@@ -2232,6 +2232,17 @@ void kernel_main(uint32_t magic, uint32_t multiboot_info){
     BOOT_STAGE(62u, "KERNEL SERVICES READY");
 
     process_init();
+    int fork_rollback_test = process_fork_rollback_selftest();
+    if (fork_rollback_test == 0) {
+        debug_write("LIONOS:FORK-ROLLBACK-SELFTEST-OK\n");
+        console_write("[ OK ] High-RAM fork rollback restores partial parent COW changes\n");
+    } else if (fork_rollback_test > 0) {
+        debug_write("LIONOS:FORK-ROLLBACK-SELFTEST-SKIP\n");
+        console_write("[ -- ] High-RAM fork rollback self-test skipped (CPU/RAM constraint)\n");
+    } else {
+        debug_write("LIONOS:FORK-ROLLBACK-SELFTEST-FAIL\n");
+        console_write("[ERR] High-RAM fork rollback self-test\n");
+    }
     console_write("[ OK ] Software TTY core / session ownership / canonical input queue\n");
     console_write("[ OK ] Process table / MLFQ scheduler / per-CPU run queues\n");
     console_write(cpu_fpu_sse_init()==0 ? "[ OK ] FPU / SSE context switching enabled\n" : "[ -- ] FPU / SSE unavailable\n");

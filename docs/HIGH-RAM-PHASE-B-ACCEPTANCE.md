@@ -24,6 +24,10 @@ Keep these restrictions visible until the corresponding acceptance tests pass.
 
 A paging-level PTE self-test or a host usercopy test does not satisfy this process-level acceptance gate.
 
+### Fork rollback primitive regression (implemented; not process-level acceptance)
+
+The boot-time `process_fork_rollback_selftest` creates two high-backed user mappings, marks only the first parent PTE COW to model a mid-loop fork failure, invokes the same rollback helper used by `process_fork_current`, and verifies that the changed mapping returns to writable/non-COW while the untouched mapping remains writable. It also checks that both physical frames remain owned until address-space teardown and that the high-page free count returns exactly to baseline. This validates the rollback primitive and partial-mutation bookkeeping; it does not yet inject a failure through the complete VFS/pipe/process-slot fork lifecycle.
+
 ### Paging-level multi-page regression (implemented; not process-level acceptance)
 
 The boot-time `paging_high_user_cow_selftest` now maps two independently allocated high physical pages into separate parent/child address spaces. It checks read-only COW state for both mappings, resolves both child pages, checks private backing and contents, resolves both parent pages, verifies symmetric isolation, and requires high-memory free-page accounting to return to its initial value after address-space teardown. This strengthens the paging-level regression but does not satisfy the process-level checklist above: it does not call `process_fork_current`, exercise process-slot creation/reaping, or force a partial process-fork failure.
@@ -81,7 +85,7 @@ The missing test needs a kernel-controlled fixture or test-only provisioning pat
 ## Validation status
 
 - [x] Existing paging-level high-page COW and ownership tests are documented in the project README.
-- [x] Boot paging-level COW regression covers two distinct high-backed user pages, bidirectional data isolation, repeated-fault rejection, and exact allocator accounting.
+- [x] Boot paging-level COW regression covers two distinct high-backed user pages, bidirectional data isolation, repeated-fault rejection, and exact allocator accounting.\n- [x] Boot process rollback-primitive regression covers partial parent COW mutation, selective restoration, and exact high-page allocator accounting.
 - [x] Existing host usercopy tests cover high-backed single-page and cross-page validation/COW cases.
 - [ ] Dedicated process-level High-RAM fork/COW regression.
 - [ ] AP-side TLB shootdown implementation and SMP regression suite.
