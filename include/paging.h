@@ -13,6 +13,7 @@ int paging_map_kernel_page(uint32_t virtual_address, uint64_t physical_address, 
 int paging_map_kernel_range(uint32_t virtual_address, uint64_t physical_address,
                             uint32_t size, uint32_t flags);
 int paging_kernel_range_selftest(void);
+int paging_user_mapping_selftest(void);
 void paging_tlb_shootdown_interrupt(void);
 int paging_map_high_page(uint64_t physical_address, uint32_t flags, uint32_t *virtual_address);
 int paging_unmap_high_page(uint32_t virtual_address);

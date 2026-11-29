@@ -511,8 +511,12 @@ uint32_t paging_create_address_space(void) {
 
 int paging_map_user_page_in(uint32_t pd_physical, uint32_t virtual_address,
                             uint32_t physical_address, uint32_t flags) {
-    if (!pd_physical || virtual_address >= USER_LIMIT ||
-        (virtual_address & (PAGE_SIZE - 1u)) || (physical_address & (PAGE_SIZE - 1u))) return -1;
+    if (!pd_physical || pd_physical == paging_kernel_directory() ||
+        (pd_physical & (PAGE_SIZE - 1u)) != 0u ||
+        virtual_address >= USER_LIMIT ||
+        (virtual_address & (PAGE_SIZE - 1u)) != 0u ||
+        (physical_address & (PAGE_SIZE - 1u)) != 0u)
+        return -1;
 
     uint32_t pdpt_index = virtual_address >> 30;
     uint32_t pd_index = (virtual_address >> 21) & 0x1FFu;
@@ -523,22 +527,142 @@ int paging_map_user_page_in(uint32_t pd_physical, uint32_t virtual_address,
 
     uint64_t pde = directory[pd_index];
     uint64_t *table;
-    if ((pde & PTE_PRESENT) && (pde & PTE_USER)) {
+    if (pde & PTE_PRESENT) {
+        /*
+         * Address spaces inherit supervisor-only kernel PDEs. Never replace
+         * one with a user page table: doing so would discard the inherited
+         * mapping from this address space.
+         */
+        if (!(pde & PTE_USER))
+            return -1;
         table = pt_ptr(pde);
     } else {
+        /* A non-present but nonzero PDE may carry software-owned state. */
+        if (pde != 0u)
+            return -1;
         table = (uint64_t *)page_alloc();
         if (!table) return -1;
         zero_words(table, PAE_PT_ENTRIES);
-        directory[pd_index] =
+        pte_store_atomic(&directory[pd_index],
             ((uint64_t)(uintptr_t)table & PTE_ADDR_MASK) |
-            PTE_PRESENT | PTE_WRITABLE | PTE_USER;
+            PTE_PRESENT | PTE_WRITABLE | PTE_USER);
     }
 
-    pte_store_atomic(&table[pt_index],user_pte_value(physical_address,flags));
+    /*
+     * Mapping is an insert operation, not a replacement operation. Replacing
+     * a live PTE here would silently orphan its physical-page reference and
+     * break process ownership/COW accounting.
+     */
+    if (table[pt_index] != 0u)
+        return -1;
+
+    pte_store_atomic(&table[pt_index], user_pte_value(physical_address, flags));
 
     if (*current_directory_slot() == pd_physical)
         __asm__ volatile ("invlpg (%0)" : : "r"(virtual_address) : "memory");
     return 0;
+}
+
+int paging_user_mapping_selftest(void)
+{
+    const uint32_t user_va = 0x40000000u;
+    const uint32_t supervisor_va = 0x00001000u;
+    const uint32_t stale_pde_va = 0x40200000u;
+    uint32_t pd_physical = 0u;
+    uint32_t mapped_state = 0u;
+    void *first_page = 0;
+    void *second_page = 0;
+    uint64_t *kernel_identity_directory;
+    uint64_t *user_directory;
+    uint64_t expected_kernel_pde;
+    uint32_t physical = 0u;
+    int result = -1;
+
+    pd_physical = paging_create_address_space();
+    if (!pd_physical)
+        goto cleanup;
+
+    first_page = page_alloc();
+    second_page = page_alloc();
+    if (!first_page || !second_page)
+        goto cleanup;
+
+    kernel_identity_directory = pd_ptr(pd_physical, 0u);
+    user_directory = pd_ptr(pd_physical, 1u);
+    if (!kernel_identity_directory || !user_directory)
+        goto cleanup;
+    expected_kernel_pde = kernel_pd[0][0] & ~PTE_USER;
+
+    /* Neither the kernel root nor inherited supervisor PDEs may be modified. */
+    if (paging_map_user_page_in(paging_kernel_directory(), user_va,
+                                (uint32_t)(uintptr_t)first_page, 3u) == 0 ||
+        kernel_identity_directory[0] != expected_kernel_pde ||
+        paging_map_user_page_in(pd_physical, supervisor_va,
+                                (uint32_t)(uintptr_t)first_page, 3u) == 0 ||
+        kernel_identity_directory[0] != expected_kernel_pde)
+        goto cleanup;
+
+    /* Preserve non-present software state instead of treating it as an empty PDE. */
+    user_directory[1] = PTE_COW;
+    if (paging_map_user_page_in(pd_physical, stale_pde_va,
+                                (uint32_t)(uintptr_t)first_page, 3u) == 0 ||
+        user_directory[1] != PTE_COW)
+        goto cleanup;
+    user_directory[1] = 0u;
+
+    if (paging_map_user_page_in(pd_physical, user_va,
+                                (uint32_t)(uintptr_t)first_page, 3u) != 0)
+        goto cleanup;
+    mapped_state = 1u;
+
+    if (paging_get_user_page(pd_physical, user_va, &physical, 0) != 0 ||
+        physical != (uint32_t)(uintptr_t)first_page)
+        goto cleanup;
+
+    /* Duplicate insertion and mismatched unmap must leave the first PTE intact. */
+    if (paging_map_user_page_in(pd_physical, user_va,
+                                (uint32_t)(uintptr_t)second_page, 3u) == 0 ||
+        paging_unmap_user_page_in(pd_physical, user_va,
+                                  (uint32_t)(uintptr_t)second_page) == 0 ||
+        paging_get_user_page(pd_physical, user_va, &physical, 0) != 0 ||
+        physical != (uint32_t)(uintptr_t)first_page)
+        goto cleanup;
+
+    if (paging_unmap_user_page_in(pd_physical, user_va,
+                                  (uint32_t)(uintptr_t)first_page) != 0)
+        goto cleanup;
+    mapped_state = 0u;
+    if (paging_get_user_page(pd_physical, user_va, &physical, 0) == 0)
+        goto cleanup;
+
+    /* A cleared PTE can be inserted again without allocating another table. */
+    if (paging_map_user_page_in(pd_physical, user_va,
+                                (uint32_t)(uintptr_t)second_page, 3u) != 0)
+        goto cleanup;
+    mapped_state = 2u;
+    if (paging_get_user_page(pd_physical, user_va, &physical, 0) != 0 ||
+        physical != (uint32_t)(uintptr_t)second_page ||
+        paging_unmap_user_page_in(pd_physical, user_va,
+                                  (uint32_t)(uintptr_t)second_page) != 0)
+        goto cleanup;
+    mapped_state = 0u;
+    result = 0;
+
+cleanup:
+    if (pd_physical) {
+        if (mapped_state == 1u)
+            (void)paging_unmap_user_page_in(pd_physical, user_va,
+                                            (uint32_t)(uintptr_t)first_page);
+        else if (mapped_state == 2u)
+            (void)paging_unmap_user_page_in(pd_physical, user_va,
+                                            (uint32_t)(uintptr_t)second_page);
+        paging_destroy_address_space(pd_physical);
+    }
+    if (first_page)
+        page_free(first_page);
+    if (second_page)
+        page_free(second_page);
+    return result;
 }
 
 

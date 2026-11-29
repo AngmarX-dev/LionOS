@@ -1998,6 +1998,14 @@ void kernel_main(uint32_t magic, uint32_t multiboot_info){
         console_write("[ERR] Kernel MMIO range validation self-test\n");
     }
 
+    if (paging_user_mapping_selftest() == 0) {
+        debug_write("LIONOS:USER-PAGING-SELFTEST-OK\\n");
+        console_write("[ OK ] User paging ownership and mapping lifecycle self-test\\n");
+    } else {
+        debug_write("LIONOS:USER-PAGING-SELFTEST-FAIL\\n");
+        console_write("[ERR] User paging ownership and mapping lifecycle self-test\\n");
+    }
+
     if (intel_gpu_mmio_pat_selftest() == 0) {
         console_write("[ OK ] Intel MMIO PAT cache-index self-test\n");
     } else {
