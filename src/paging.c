@@ -1160,12 +1160,16 @@ int paging_mark_user_high_cow_in(uint32_t pd_physical, uint32_t virtual_address)
         return -1;
 
     uint64_t *directory = pd_ptr(pd_physical, virtual_address >> 30);
-    if (!directory)
+    if (!directory) {
+        debug_write("LIONOS:HIGH-COW-RESOLVE-DIRECTORY-FAIL\n");
         return -1;
+    }
     uint64_t pde = directory[(virtual_address >> 21) & 0x1FFu];
     if (!(pde & PTE_PRESENT) || !(pde & PTE_USER) ||
-        (pde & PDE_PAGE_SIZE))
+        (pde & PDE_PAGE_SIZE)) {
+        debug_write("LIONOS:HIGH-COW-RESOLVE-PDE-FAIL\n");
         return -1;
+    }
 
     uint64_t *table = pt_ptr(pde);
     uint32_t index = (virtual_address >> 12) & 0x1FFu;
@@ -1235,8 +1239,10 @@ int paging_resolve_user_high_cow_in(uint32_t pd_physical,
     if (!pd_physical || pd_physical != paging_current_address_space() ||
         cpu_current_index() != 0u ||
         (virtual_address & (PAGE_SIZE - 1u)) != 0u ||
-        virtual_address >= USER_LIMIT)
+        virtual_address >= USER_LIMIT) {
+        debug_write("LIONOS:HIGH-COW-RESOLVE-GUARD-FAIL\n");
         return -1;
+    }
 
     uint64_t *directory = pd_ptr(pd_physical, virtual_address >> 30);
     if (!directory)
@@ -1252,8 +1258,10 @@ int paging_resolve_user_high_cow_in(uint32_t pd_physical,
     uint64_t old_physical = old_pte & PTE_ADDR_MASK;
     if (!(old_pte & PTE_PRESENT) || !(old_pte & PTE_USER) ||
         !(old_pte & PTE_COW) || old_physical < 0x10000000ULL ||
-        memory_high_page_is_allocated(old_physical) != 1)
+        memory_high_page_is_allocated(old_physical) != 1) {
+        debug_write("LIONOS:HIGH-COW-RESOLVE-OLD-PTE-FAIL\n");
         return -1;
+    }
 
     uint64_t new_physical = 0u;
     uint32_t temporary_virtual = 0u;
@@ -1261,13 +1269,17 @@ int paging_resolve_user_high_cow_in(uint32_t pd_physical,
     uint32_t new_allocated = 0u;
     uint32_t new_pinned = 0u;
 
-    if (page_alloc_high(&new_physical) != 0)
+    if (page_alloc_high(&new_physical) != 0) {
+        debug_write("LIONOS:HIGH-COW-RESOLVE-ALLOC-FAIL\n");
         return -1;
+    }
     new_allocated = 1u;
 
     if (paging_map_high_page(new_physical, PTE_WRITABLE,
-                             &temporary_virtual) != 0)
+                             &temporary_virtual) != 0) {
+        debug_write("LIONOS:HIGH-COW-RESOLVE-MAP-NEW-FAIL\n");
         goto fail;
+    }
     temporary_mapped = 1u;
 
     const volatile uint8_t *source =
@@ -1277,13 +1289,17 @@ int paging_resolve_user_high_cow_in(uint32_t pd_physical,
     for (uint32_t i = 0u; i < PAGE_SIZE; ++i)
         destination[i] = source[i];
 
-    if (paging_unmap_high_page(temporary_virtual) != 0)
+    if (paging_unmap_high_page(temporary_virtual) != 0) {
+        debug_write("LIONOS:HIGH-COW-RESOLVE-UNMAP-NEW-FAIL\n");
         goto fail;
+    }
     temporary_mapped = 0u;
 
     /* Transfer one persistent pin from the allocator to the new user PTE. */
-    if (memory_high_page_pin(new_physical) != 0)
+    if (memory_high_page_pin(new_physical) != 0) {
+        debug_write("LIONOS:HIGH-COW-RESOLVE-PIN-NEW-FAIL\n");
         goto fail;
+    }
     new_pinned = 1u;
 
     uint64_t new_pte = (new_physical & PTE_ADDR_MASK) |
@@ -1295,8 +1311,10 @@ int paging_resolve_user_high_cow_in(uint32_t pd_physical,
      * A shared address space can be modified by another CPU while the page
      * copy is in progress. Publish only if the original COW PTE is unchanged.
      */
-    if (!pte_compare_exchange(&table[index], old_pte, new_pte))
+    if (!pte_compare_exchange(&table[index], old_pte, new_pte)) {
+        debug_write("LIONOS:HIGH-COW-RESOLVE-PTE-CAS-FAIL\n");
         goto fail;
+    }
 
     /* The PTE pin now owns the page; defer physical release until it is unmapped. */
     page_free_high(new_physical);
@@ -1420,25 +1438,45 @@ int paging_high_user_cow_selftest(void)
     paging_switch_address_space(child_pd);
     failure_stage = 8u;
     for (uint32_t i = 0u; i < TEST_PAGES; ++i) {
-        if (paging_resolve_user_high_cow_in(child_pd, user_va[i]) != 0)
+        if (paging_resolve_user_high_cow_in(child_pd, user_va[i]) != 0) {
+            debug_write(i == 0u
+                ? "LIONOS:HIGH-COW-CHILD-API-FAIL-0\n"
+                : "LIONOS:HIGH-COW-CHILD-API-FAIL-1\n");
             goto cleanup;
+        }
         uint32_t flags = 0u;
         if (paging_get_user_page64(child_pd, user_va[i], &child_physical[i],
                                    &flags) != 0 ||
             child_physical[i] == shared[i] ||
             !(flags & PTE_WRITABLE) || (flags & PTE_COW) ||
             memory_high_page_is_allocated(shared[i]) != 1 ||
-            memory_high_page_is_allocated(child_physical[i]) != 1)
+            memory_high_page_is_allocated(child_physical[i]) != 1) {
+            debug_write(i == 0u
+                ? "LIONOS:HIGH-COW-CHILD-VERIFY-FAIL-0\n"
+                : "LIONOS:HIGH-COW-CHILD-VERIFY-FAIL-1\n");
             goto cleanup;
+        }
         volatile uint32_t *words =
             (volatile uint32_t *)(uintptr_t)user_va[i];
-        if (words[0] != pattern[i] || words[1] != ~pattern[i])
+        if (words[0] != pattern[i] || words[1] != ~pattern[i]) {
+            debug_write(i == 0u
+                ? "LIONOS:HIGH-COW-CHILD-DATA-FAIL-0\n"
+                : "LIONOS:HIGH-COW-CHILD-DATA-FAIL-1\n");
             goto cleanup;
+        }
         words[0] = child_value[i];
-        if (words[0] != child_value[i])
+        if (words[0] != child_value[i]) {
+            debug_write(i == 0u
+                ? "LIONOS:HIGH-COW-CHILD-WRITE-FAIL-0\n"
+                : "LIONOS:HIGH-COW-CHILD-WRITE-FAIL-1\n");
             goto cleanup;
-        if (paging_resolve_user_high_cow_in(child_pd, user_va[i]) == 0)
+        }
+        if (paging_resolve_user_high_cow_in(child_pd, user_va[i]) == 0) {
+            debug_write(i == 0u
+                ? "LIONOS:HIGH-COW-CHILD-REPEAT-RESOLVE-FAIL-0\n"
+                : "LIONOS:HIGH-COW-CHILD-REPEAT-RESOLVE-FAIL-1\n");
             goto cleanup;
+        }
     }
 
     /* The parent remains COW until it independently resolves each page. */
