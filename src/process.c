@@ -1716,10 +1716,12 @@ int process_exec_replace_current(uint32_t entry,uint32_t stack,uint32_t pd,
     c->deferred_kernel_stack=old_ks;
     for(uint32_t i=0;i<count;++i){
         c->user_pages[i]=pages[i];
+        c->user_high_pages[i]=0u;
         c->user_page_vas[i]=vas[i];
     }
     for(uint32_t i=count;i<LIONOS_PROCESS_MAX_USER_PAGES;++i){
         c->user_pages[i]=0;
+        c->user_high_pages[i]=0u;
         c->user_page_vas[i]=0;
     }
     paging_switch_address_space(pd);
@@ -1762,12 +1764,14 @@ uint32_t process_fork_current(uint32_t *parent_frame){
         if(physical64>=0x10000000ULL){
             high_mapping[i]=1u;
             high_pages[i]=physical64;
+            parent->user_high_pages[i]=physical64;
             if(paging_map_user_high_page_in(pd,vas[i],physical64,
                                             child_flags)!=0){
                 debug_write("LIONOS:FORK-FAIL-HIGH-PAGE-MAP\n");goto fail;
             }
         }else{
             pages[i]=(uint32_t)physical64;
+            parent->user_high_pages[i]=0u;
             if(paging_map_user_page_in(pd,vas[i],pages[i],child_flags)!=0){
                 debug_write("LIONOS:FORK-FAIL-PAGE-MAP\n");goto fail;
             }
