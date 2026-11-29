@@ -1313,117 +1313,140 @@ fail:
 
 int paging_high_user_cow_selftest(void)
 {
-    const uint32_t user_va = 0x52000000u;
-    const uint32_t pattern = 0x4C494F4Eu;
+    enum { TEST_PAGES = 2u };
+    const uint32_t user_va[TEST_PAGES] = {0x52000000u, 0x52001000u};
+    const uint32_t pattern[TEST_PAGES] = {0x4C494F30u, 0x4C494F31u};
+    const uint32_t child_value[TEST_PAGES] = {0x434F5730u, 0x434F5731u};
+    const uint32_t parent_value[TEST_PAGES] = {0x50415230u, 0x50415231u};
     uint32_t initial_free = memory_high_free_pages();
-    uint64_t shared_physical = 0u, child_physical = 0u;
+    uint64_t shared[TEST_PAGES] = {0u, 0u};
+    uint64_t child_physical[TEST_PAGES] = {0u, 0u};
+    uint64_t parent_physical[TEST_PAGES] = {0u, 0u};
     uint32_t parent_pd = 0u, child_pd = 0u;
     uint32_t temporary_virtual = 0u, temporary_mapped = 0u;
-    uint32_t shared_allocated = 0u, release_requested = 0u;
+    uint8_t shared_allocated[TEST_PAGES] = {0u, 0u};
+    uint8_t release_requested[TEST_PAGES] = {0u, 0u};
     int result = -1;
 
-    if (initial_free < 2u)
+    /* Two shared pages plus two private copies per address space at peak. */
+    if (initial_free < TEST_PAGES * 3u)
         return 1;
     if (cpu_current_index() != 0u)
         return -1;
-    if (page_alloc_high(&shared_physical) != 0)
-        return -1;
-    shared_allocated = 1u;
+
+    for (uint32_t i = 0u; i < TEST_PAGES; ++i) {
+        if (page_alloc_high(&shared[i]) != 0)
+            goto cleanup;
+        shared_allocated[i] = 1u;
+    }
 
     parent_pd = paging_create_address_space();
     child_pd = paging_create_address_space();
     if (!parent_pd || !child_pd)
         goto cleanup;
 
-    if (paging_map_high_page(shared_physical, PTE_WRITABLE,
-                             &temporary_virtual) != 0)
-        goto cleanup;
-    temporary_mapped = 1u;
-    volatile uint32_t *words =
-        (volatile uint32_t *)(uintptr_t)temporary_virtual;
-    words[0] = pattern;
-    words[1] = ~pattern;
-    if (words[0] != pattern || words[1] != ~pattern)
-        goto cleanup;
-    if (paging_unmap_high_page(temporary_virtual) != 0)
-        goto cleanup;
-    temporary_mapped = 0u;
+    for (uint32_t i = 0u; i < TEST_PAGES; ++i) {
+        if (paging_map_high_page(shared[i], PTE_WRITABLE,
+                                 &temporary_virtual) != 0)
+            goto cleanup;
+        temporary_mapped = 1u;
+        volatile uint32_t *words =
+            (volatile uint32_t *)(uintptr_t)temporary_virtual;
+        words[0] = pattern[i];
+        words[1] = ~pattern[i];
+        if (words[0] != pattern[i] || words[1] != ~pattern[i])
+            goto cleanup;
+        if (paging_unmap_high_page(temporary_virtual) != 0)
+            goto cleanup;
+        temporary_mapped = 0u;
 
-    if (paging_map_user_high_page_in(parent_pd, user_va, shared_physical,
-                                     PTE_WRITABLE) != 0 ||
-        paging_map_user_high_page_in(child_pd, user_va, shared_physical,
-                                     PTE_WRITABLE) != 0)
-        goto cleanup;
+        if (paging_map_user_high_page_in(parent_pd, user_va[i], shared[i],
+                                         PTE_WRITABLE) != 0 ||
+            paging_map_user_high_page_in(child_pd, user_va[i], shared[i],
+                                         PTE_WRITABLE) != 0)
+            goto cleanup;
+    }
 
-    /* Both PTEs now own pins; release the allocator's original ownership. */
-    page_free_high(shared_physical);
-    release_requested = 1u;
-    shared_allocated = 0u;
+    /* The two address spaces now own all persistent pins. */
+    for (uint32_t i = 0u; i < TEST_PAGES; ++i) {
+        page_free_high(shared[i]);
+        release_requested[i] = 1u;
+        shared_allocated[i] = 0u;
+    }
 
-    if (paging_mark_user_high_cow_in(parent_pd, user_va) != 0 ||
-        paging_mark_user_high_cow_in(child_pd, user_va) != 0)
-        goto cleanup;
+    for (uint32_t i = 0u; i < TEST_PAGES; ++i) {
+        if (paging_mark_user_high_cow_in(parent_pd, user_va[i]) != 0 ||
+            paging_mark_user_high_cow_in(child_pd, user_va[i]) != 0)
+            goto cleanup;
+        uint32_t parent_flags = 0u, child_flags = 0u;
+        uint64_t parent_mapping = 0u, child_mapping = 0u;
+        if (paging_get_user_page64(parent_pd, user_va[i], &parent_mapping,
+                                   &parent_flags) != 0 ||
+            paging_get_user_page64(child_pd, user_va[i], &child_mapping,
+                                   &child_flags) != 0 ||
+            parent_mapping != shared[i] || child_mapping != shared[i] ||
+            !(parent_flags & PTE_COW) || (parent_flags & PTE_WRITABLE) ||
+            !(child_flags & PTE_COW) || (child_flags & PTE_WRITABLE))
+            goto cleanup;
+    }
 
-    /* Both address spaces must expose a read-only COW mapping before a write. */
-    uint32_t parent_flags = 0u, child_flags = 0u;
-    if (paging_get_user_page64(parent_pd, user_va, 0, &parent_flags) != 0 ||
-        paging_get_user_page64(child_pd, user_va, 0, &child_flags) != 0 ||
-        !(parent_flags & PTE_COW) || (parent_flags & PTE_WRITABLE) ||
-        !(child_flags & PTE_COW) || (child_flags & PTE_WRITABLE))
-        goto cleanup;
-
+    /* Resolve both child pages and verify each receives independent backing. */
     paging_switch_address_space(child_pd);
-    if (paging_resolve_user_high_cow_in(child_pd, user_va) != 0)
-        goto cleanup;
-    if (paging_get_user_page64(child_pd, user_va, &child_physical,
-                               &child_flags) != 0 ||
-        child_physical == shared_physical ||
-        !(child_flags & PTE_WRITABLE) || (child_flags & PTE_COW) ||
-        memory_high_page_is_allocated(shared_physical) != 1 ||
-        memory_high_page_is_allocated(child_physical) != 1)
-        goto cleanup;
+    for (uint32_t i = 0u; i < TEST_PAGES; ++i) {
+        if (paging_resolve_user_high_cow_in(child_pd, user_va[i]) != 0)
+            goto cleanup;
+        uint32_t flags = 0u;
+        if (paging_get_user_page64(child_pd, user_va[i], &child_physical[i],
+                                   &flags) != 0 ||
+            child_physical[i] == shared[i] ||
+            !(flags & PTE_WRITABLE) || (flags & PTE_COW) ||
+            memory_high_page_is_allocated(shared[i]) != 1 ||
+            memory_high_page_is_allocated(child_physical[i]) != 1)
+            goto cleanup;
+        volatile uint32_t *words =
+            (volatile uint32_t *)(uintptr_t)user_va[i];
+        if (words[0] != pattern[i] || words[1] != ~pattern[i])
+            goto cleanup;
+        words[0] = child_value[i];
+        if (words[0] != child_value[i])
+            goto cleanup;
+        if (paging_resolve_user_high_cow_in(child_pd, user_va[i]) == 0)
+            goto cleanup;
+    }
 
-    /* Resolving an already-private writable page must not succeed as COW. */
-    if (paging_resolve_user_high_cow_in(child_pd, user_va) == 0)
-        goto cleanup;
-
-    volatile uint32_t *child_words = (volatile uint32_t *)(uintptr_t)user_va;
-    if (child_words[0] != pattern || child_words[1] != ~pattern)
-        goto cleanup;
-    child_words[0] = 0x434F5750u;
-    if (child_words[0] != 0x434F5750u)
-        goto cleanup;
-
+    /* The parent remains COW until it independently resolves each page. */
     paging_switch_address_space(parent_pd);
-    if (paging_get_user_page64(parent_pd, user_va, 0, &parent_flags) != 0 ||
-        !(parent_flags & PTE_COW) || (parent_flags & PTE_WRITABLE))
-        goto cleanup;
+    for (uint32_t i = 0u; i < TEST_PAGES; ++i) {
+        uint32_t flags = 0u;
+        if (paging_get_user_page64(parent_pd, user_va[i], 0, &flags) != 0 ||
+            !(flags & PTE_COW) || (flags & PTE_WRITABLE) ||
+            paging_resolve_user_high_cow_in(parent_pd, user_va[i]) != 0 ||
+            paging_get_user_page64(parent_pd, user_va[i], &parent_physical[i],
+                                   &flags) != 0 ||
+            parent_physical[i] == shared[i] ||
+            parent_physical[i] == child_physical[i] ||
+            !(flags & PTE_WRITABLE) || (flags & PTE_COW) ||
+            memory_high_page_is_allocated(shared[i]) != 0 ||
+            memory_high_page_is_allocated(parent_physical[i]) != 1)
+            goto cleanup;
+        volatile uint32_t *words =
+            (volatile uint32_t *)(uintptr_t)user_va[i];
+        if (words[0] != pattern[i] || words[1] != ~pattern[i])
+            goto cleanup;
+        words[0] = parent_value[i];
+        if (words[0] != parent_value[i])
+            goto cleanup;
+    }
 
-    /* The parent must also split cleanly; its write cannot affect the child. */
-    uint64_t parent_physical = 0u;
-    if (paging_resolve_user_high_cow_in(parent_pd, user_va) != 0 ||
-        paging_get_user_page64(parent_pd, user_va, &parent_physical,
-                               &parent_flags) != 0 ||
-        parent_physical == shared_physical ||
-        parent_physical == child_physical ||
-        !(parent_flags & PTE_WRITABLE) || (parent_flags & PTE_COW) ||
-        memory_high_page_is_allocated(shared_physical) != 0 ||
-        memory_high_page_is_allocated(parent_physical) != 1)
-        goto cleanup;
-
-    volatile uint32_t *parent_words = (volatile uint32_t *)(uintptr_t)user_va;
-    if (parent_words[0] != pattern || parent_words[1] != ~pattern)
-        goto cleanup;
-    parent_words[0] = 0x50415245u;
-    if (parent_words[0] != 0x50415245u)
-        goto cleanup;
-
+    /* Switching back must preserve both child pages and their independent data. */
     paging_switch_address_space(child_pd);
-    child_words = (volatile uint32_t *)(uintptr_t)user_va;
-    if (child_words[0] != 0x434F5750u ||
-        child_words[1] != ~pattern ||
-        memory_high_page_is_allocated(child_physical) != 1)
-        goto cleanup;
+    for (uint32_t i = 0u; i < TEST_PAGES; ++i) {
+        volatile uint32_t *words =
+            (volatile uint32_t *)(uintptr_t)user_va[i];
+        if (words[0] != child_value[i] || words[1] != ~pattern[i] ||
+            memory_high_page_is_allocated(child_physical[i]) != 1)
+            goto cleanup;
+    }
 
     result = 0;
 
@@ -1435,8 +1458,9 @@ cleanup:
         paging_destroy_address_space(child_pd);
     if (parent_pd)
         paging_destroy_address_space(parent_pd);
-    if (shared_allocated && !release_requested)
-        page_free_high(shared_physical);
+    for (uint32_t i = 0u; i < TEST_PAGES; ++i)
+        if (shared_allocated[i] && !release_requested[i])
+            page_free_high(shared[i]);
     if (memory_high_free_pages() != initial_free)
         return -1;
     return result;
