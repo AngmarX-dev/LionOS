@@ -1328,8 +1328,8 @@ int paging_high_user_cow_selftest(void)
     uint8_t release_requested[TEST_PAGES] = {0u, 0u};
     int result = -1;
 
-    /* Two shared pages plus two private copies per address space at peak. */
-    if (initial_free < TEST_PAGES * 3u)
+    /* Two shared pages, two child copies, and one in-flight parent copy. */
+    if (initial_free < TEST_PAGES * 2u + 1u)
         return 1;
     if (cpu_current_index() != 0u)
         return -1;
