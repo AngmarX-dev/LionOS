@@ -111,6 +111,22 @@ int main(void) {
                       usercopy_validate_write(0x10000020u, 8u), 1);
 
     reset_pages();
+    pages[0].physical = 0x100000000ULL + 0x12345000ULL;
+    pages[1].physical = 0x100000000ULL + 0x22345000ULL;
+    failures += check("cross-page high physical range remains readable",
+                      usercopy_validate_read(0x10000FF0u, 32u), 1);
+    failures += check("cross-page high physical range remains writable",
+                      usercopy_validate_write(0x10000FF0u, 32u), 1);
+
+    reset_pages();
+    pages[0].physical = 0x100000000ULL + 0x32345000ULL;
+    pages[1].present = 0;
+    failures += check("high physical first page cannot hide missing second page",
+                      usercopy_validate_read(0x10000FF0u, 32u), 0);
+    failures += check("high physical preflight rejects incomplete range",
+                      usercopy_validate_write(0x10000FF0u, 32u), 0);
+
+    reset_pages();
     pages[0].flags = PTE_COW;
     failures += check("COW page becomes writable",
                       usercopy_validate_write(0x10000020u, 8u), 1);
