@@ -650,8 +650,9 @@ void page_free_physical_contiguous(uint64_t physical_address,
 {
     const uint64_t low_memory_limit = (uint64_t)MAX_PAGES * PAGE_SIZE;
     const uint64_t low_reserved_limit = (uint64_t)RESERVED_PAGES * PAGE_SIZE;
-    uint64_t remaining;
-    uint64_t low_count;
+    uint64_t low_count = 0u;
+    uint64_t high_first_page = 0u;
+    uint64_t high_count = 0u;
 
     if (count == 0u || (physical_address & (PAGE_SIZE - 1u)) != 0u ||
         physical_address < low_reserved_limit ||
@@ -659,23 +660,59 @@ void page_free_physical_contiguous(uint64_t physical_address,
         (uint64_t)count > (HIGH_MEMORY_LIMIT - physical_address) / PAGE_SIZE)
         return;
 
-    remaining = count;
     if (physical_address < low_memory_limit) {
         low_count = (low_memory_limit - physical_address) / PAGE_SIZE;
-        if (low_count > remaining)
-            low_count = remaining;
-
-        for (uint64_t page = 0u; page < low_count; ++page) {
-            uint64_t address = physical_address + page * PAGE_SIZE;
-            page_free((void *)(uintptr_t)address);
-        }
-
-        physical_address += low_count * PAGE_SIZE;
-        remaining -= low_count;
+        if (low_count > count)
+            low_count = count;
+    }
+    high_count = (uint64_t)count - low_count;
+    if (high_count != 0u) {
+        uint64_t high_address = physical_address + low_count * PAGE_SIZE;
+        if (high_address < HIGH_MEMORY_BASE ||
+            high_address >= HIGH_MEMORY_LIMIT)
+            return;
+        high_first_page = (high_address - HIGH_MEMORY_BASE) / PAGE_SIZE;
+        if (high_first_page >= HIGH_MEMORY_PAGES ||
+            high_count > (uint64_t)HIGH_MEMORY_PAGES - high_first_page)
+            return;
     }
 
-    if (remaining != 0u)
-        page_free_high_contiguous(physical_address, (uint32_t)remaining);
+    /*
+     * A unified run may straddle the adjacent low/high allocator windows.
+     * Release both portions under one lock so concurrent allocators can
+     * never observe a partially released physical run.
+     */
+    uint32_t irq = spinlock_irqsave_acquire(&memory_lock);
+    for (uint64_t i = 0u; i < low_count; ++i) {
+        uint32_t page = (uint32_t)(physical_address / PAGE_SIZE + i);
+        if (page < RESERVED_PAGES || page >= MAX_PAGES ||
+            is_free(page) || page_refs[page] == 0u)
+            continue;
+        if (--page_refs[page] == 0u) {
+            mark_free(page);
+            ++free_pages;
+        }
+    }
+
+    for (uint64_t i = 0u; i < high_count; ++i) {
+        uint32_t page = (uint32_t)(high_first_page + i);
+        if (!high_bit_get(high_allocated, page))
+            continue;
+
+        int pin_slot = high_pin_find(page);
+        if (pin_slot >= 0) {
+            high_page_pins[(uint32_t)pin_slot].pending_free = 1u;
+            continue;
+        }
+
+        high_bit_clear(high_allocated, page);
+        if (high_bit_get(high_available, page)) {
+            ++high_free_pages;
+            if (page < high_scan_hint)
+                high_scan_hint = page;
+        }
+    }
+    spinlock_irqrestore_release(&memory_lock, irq);
 }
 void page_retain(void*ptr){uint32_t a=(uint32_t)(uintptr_t)ptr;if((a&(PAGE_SIZE-1u))!=0)return;uint32_t p=a/PAGE_SIZE;if(p<RESERVED_PAGES||p>=MAX_PAGES)return;uint32_t irq=spinlock_irqsave_acquire(&memory_lock);if(!is_free(p)&&page_refs[p]!=0u&&page_refs[p]<0xFFFFu)++page_refs[p];spinlock_irqrestore_release(&memory_lock,irq);}
 uint32_t page_refcount(void*ptr){uint32_t a=(uint32_t)(uintptr_t)ptr;if((a&(PAGE_SIZE-1u))!=0)return 0u;uint32_t p=a/PAGE_SIZE;if(p<RESERVED_PAGES||p>=MAX_PAGES)return 0u;uint32_t irq=spinlock_irqsave_acquire(&memory_lock);uint32_t n=is_free(p)?0u:(uint32_t)page_refs[p];spinlock_irqrestore_release(&memory_lock,irq);return n;}
