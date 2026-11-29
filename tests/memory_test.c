@@ -1512,10 +1512,24 @@ int main(void)
         memory_free_pages() != 0u ||
         memory_high_free_pages() != combined_high_pages - 2u)
         return fail(167, "unified contiguous allocation did not span the low/high seam");
+    /*
+     * Pin the first high page in the seam-spanning run. Releasing the unified
+     * run must free its low pages and unpinned high page while deferring only
+     * the pinned page until its final unpin.
+     */
+    if (memory_high_page_pin(LOW_MEMORY_LIMIT) != 0)
+        return fail(171, "could not pin high page in unified seam run");
     page_free_physical_contiguous(unified_run, 4u);
     if (memory_free_pages() != 2u ||
-        memory_high_free_pages() != combined_high_pages)
-        return fail(168, "cross-seam contiguous release did not restore both inventories");
+        memory_high_free_pages() != combined_high_pages - 1u ||
+        memory_high_page_is_allocated(LOW_MEMORY_LIMIT) != 1 ||
+        memory_high_page_pin(LOW_MEMORY_LIMIT) != -1)
+        return fail(172, "cross-seam release did not defer only the pinned high page");
+    if (memory_high_page_unpin(LOW_MEMORY_LIMIT) != 0 ||
+        memory_free_pages() != 2u ||
+        memory_high_free_pages() != combined_high_pages ||
+        memory_high_page_is_allocated(LOW_MEMORY_LIMIT) != 0)
+        return fail(173, "final unpin did not complete cross-seam release accounting");
     for (uint32_t i = 0u; i < combined_low_pages; ++i)
         page_free((void *)((uintptr_t)boundary_low_pages +
                            (uint64_t)i * PAGE_SIZE));
