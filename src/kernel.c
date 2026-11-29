@@ -283,8 +283,8 @@ static void high_memory_selftest(void){
      * single-page nor range mapping may replace a slot whose lifetime is
      * protected by the high-page pin table.
      */
-    if(paging_map_kernel_page(virtual_address,physical+PAGE_SIZE,0x2u)==0 ||
-       paging_map_kernel_range(virtual_address,physical+PAGE_SIZE,PAGE_SIZE,0x2u)==0){
+    if(paging_map_kernel_page(virtual_address,physical+4096u,0x2u)==0 ||
+       paging_map_kernel_range(virtual_address,physical+4096u,4096u,0x2u)==0){
         (void)paging_unmap_high_page(virtual_address);
         page_free_high(physical);
         console_write("[ERR] High memory mapping self-test: protected slot was replaceable\n");
