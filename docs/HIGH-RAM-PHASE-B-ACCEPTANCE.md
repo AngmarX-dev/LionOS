@@ -39,6 +39,27 @@ Before enabling AP-side COW:
 - [ ] Add deterministic SMP tests for simultaneous write faults, stale translations, delayed acknowledgements, and CPU-membership races.
 - [ ] Keep the feature BSP-only if any of these guarantees are missing.
 
+## Source audit: existing kernel TLB shootdown is not user-address-space shootdown
+
+The current `src/paging.c` implementation has a kernel-mapping shootdown transaction with one shared address, page count, and acknowledgement counter. Its callers are kernel mapping operations, and the mapping API is BSP-restricted and serialized by the kernel mapping lock. The IPI handler invalidates the supplied virtual range and increments the shared acknowledgement count.
+
+This is useful for the kernel-wide MMIO mapping path, but it is not yet a general process-address-space shootdown protocol:
+
+- It does not track which CPUs currently use a particular process address space.
+- It does not snapshot or synchronize per-address-space CPU membership during a fork/COW transition.
+- Its single shared transaction state must not be treated as a queue for overlapping independent address-space shootdowns.
+- The current process high-page fork/COW path remains BSP-only; the existing kernel mapping IPI path does not remove that restriction.
+
+Required follow-up before reusing or generalizing this mechanism:
+
+- [ ] Introduce explicit per-address-space active-CPU membership with race-safe entry/exit and CR3-switch ordering.
+- [ ] Define a serialized or uniquely identified shootdown request so acknowledgements cannot be attributed to a different request.
+- [ ] Make target selection cover every CPU that could retain translations, including CPUs whose APIC IDs are not representable by the current xAPIC-only path, or reject unsupported configurations explicitly.
+- [ ] Add deterministic tests for concurrent requests, delayed IPI handling, address-space switches during shootdown, and acknowledgement accounting.
+- [ ] Keep process high-page COW restricted to the BSP until these tests and the frame-reuse ordering checks pass.
+
+This audit does not claim the existing kernel mapping shootdown is broken; it distinguishes its current kernel-wide use from the stronger process-scoped protocol required for SMP COW.
+
 ## High-memory page-table backing
 
 - [ ] Specify how page-table pages above 4 GiB are mapped for kernel access.
@@ -46,6 +67,12 @@ Before enabling AP-side COW:
 - [ ] Ensure all page-table walkers handle the full physical-address width without truncation.
 - [ ] Prove temporary mappings cannot alias or outlive the owning address space.
 - [ ] Add allocation-failure, concurrent-walker, and address-space teardown tests before enabling high-backed page tables.
+
+## Source audit: process fork integration
+
+The current `process_fork_current` path queries each parent user mapping through the 64-bit physical lookup, uses the high-page mapping API for high frames, marks writable mappings COW, and records which parent mappings were changed so the failure path can restore their original flags. Child address-space destruction is responsible for releasing installed high-page mapping pins. The normal userland `cow_test.elf` exercises fork, write isolation, nested fork, wait/reap, and allocation pressure, but its user pages are not deliberately provisioned from high physical memory. Therefore it is not evidence for the dedicated High-RAM process acceptance test above.
+
+The missing test needs a kernel-controlled fixture or test-only provisioning path that installs multiple high-backed pages into a real user process without adding a general-purpose user syscall. It must also be able to force a failure after at least one child high mapping is installed, so rollback and pin accounting are observed rather than inferred from code inspection.
 
 ## Validation status
 
