@@ -1177,6 +1177,47 @@ int paging_mark_user_high_cow_in(uint32_t pd_physical, uint32_t virtual_address)
     return 0;
 }
 
+int paging_set_user_high_page_flags_in(uint32_t pd_physical,
+                                       uint32_t virtual_address,
+                                       uint64_t expected_physical_address,
+                                       uint32_t flags)
+{
+    if (!pd_physical || cpu_current_index() != 0u ||
+        virtual_address >= USER_LIMIT ||
+        (virtual_address & (PAGE_SIZE - 1u)) != 0u ||
+        expected_physical_address < 0x10000000ULL ||
+        (expected_physical_address & (PAGE_SIZE - 1u)) != 0u)
+        return -1;
+
+    uint64_t *directory = pd_ptr(pd_physical, virtual_address >> 30);
+    if (!directory)
+        return -1;
+    uint64_t pde = directory[(virtual_address >> 21) & 0x1FFu];
+    if (!(pde & PTE_PRESENT) || !(pde & PTE_USER) ||
+        (pde & PDE_PAGE_SIZE))
+        return -1;
+
+    uint64_t *table = pt_ptr(pde);
+    uint32_t index = (virtual_address >> 12) & 0x1FFu;
+    uint64_t old_pte = table[index];
+    if (!(old_pte & PTE_PRESENT) || !(old_pte & PTE_USER) ||
+        (old_pte & PTE_ADDR_MASK) != expected_physical_address)
+        return -1;
+
+    uint64_t new_pte = (old_pte & PTE_ADDR_MASK) |
+                       ((uint64_t)flags & PTE_FLAGS_MASK) |
+                       PTE_PRESENT | PTE_USER;
+    if (cpu_nx_enabled() && !(flags & PTE_EXECUTABLE))
+        new_pte |= PTE_NX;
+    if (!pte_compare_exchange(&table[index], old_pte, new_pte))
+        return -1;
+
+    if (pd_physical == paging_current_address_space())
+        __asm__ volatile ("invlpg (%0)" : : "r"(virtual_address) : "memory");
+    paging_kernel_tlb_shootdown_range(virtual_address, 1u);
+    return 0;
+}
+
 int paging_resolve_user_high_cow_in(uint32_t pd_physical,
                                     uint32_t virtual_address)
 {

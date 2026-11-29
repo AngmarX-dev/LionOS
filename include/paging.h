@@ -29,6 +29,8 @@ int paging_get_user_page64(uint32_t page_directory, uint32_t virtual_address,
 int paging_unmap_user_high_page_in(uint32_t page_directory, uint32_t virtual_address,
                                    uint64_t expected_physical_address);
 int paging_mark_user_high_cow_in(uint32_t page_directory, uint32_t virtual_address);
+int paging_set_user_high_page_flags_in(uint32_t page_directory, uint32_t virtual_address,
+                                       uint64_t expected_physical_address, uint32_t flags);
 int paging_resolve_user_high_cow_in(uint32_t page_directory, uint32_t virtual_address);
 int paging_unmap_user_page_in(uint32_t page_directory, uint32_t virtual_address,
                               uint32_t expected_physical_address);

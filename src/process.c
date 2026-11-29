@@ -1134,15 +1134,37 @@ static int process_resolve_cow_locked(struct process *process,uint32_t page){
         if(page_slot==LIONOS_PROCESS_MAX_USER_PAGES)return -1;
     }
 
-    if(paging_resolve_cow(process->page_directory,page)!=0)return -1;
-    uint32_t physical=0u,flags=0u;
-    if(paging_get_user_page(process->page_directory,page,&physical,&flags)!=0||
+    uint64_t physical64=0u;
+    uint32_t flags=0u;
+    if(paging_get_user_page64(process->page_directory,page,&physical64,&flags)!=0)
+        return -1;
+
+    if(physical64>=0x10000000ULL){
+        if(paging_resolve_user_high_cow_in(process->page_directory,page)!=0||
+           paging_get_user_page64(process->page_directory,page,&physical64,&flags)!=0||
+           !(flags&0x2u))return -1;
+        /* High-page PTE pins are released by address-space teardown; do not
+           pass their 64-bit physical addresses to the legacy PMM helpers. */
+        if(thread_stack)process->thread_stack_high_page=physical64;
+        else owner->user_high_pages[page_slot]=physical64;
+        if(thread_stack)process->thread_stack_page=0u;
+        else owner->user_pages[page_slot]=0u;
+        return 0;
+    }
+
+    uint32_t physical=(uint32_t)physical64;
+    if(paging_resolve_cow(process->page_directory,page)!=0||
+       paging_get_user_page(process->page_directory,page,&physical,&flags)!=0||
        !(flags&0x2u))return -1;
 
-    /* reap_process() releases these physical-page references. Keep its
-       ownership metadata synchronized with the PTE after every COW split. */
-    if(thread_stack)process->thread_stack_page=physical;
-    else owner->user_pages[page_slot]=physical;
+    /* reap_process() releases low physical-page references explicitly. */
+    if(thread_stack){
+        process->thread_stack_page=physical;
+        process->thread_stack_high_page=0u;
+    }else{
+        owner->user_pages[page_slot]=physical;
+        owner->user_high_pages[page_slot]=0u;
+    }
     return 0;
 }
 
@@ -1169,7 +1191,7 @@ static int write_user_u32(struct process *p,uint32_t ptr,uint32_t value) {
     *(uint32_t *)(uintptr_t)(physical+(ptr&(PAGE_SIZE-1u)))=value;
     return 0;
 }
-static void clear_process(struct process *p) { if(p){uint32_t index;if(process_slot_index(p,&index)==0){runqueue_node_init(&runqueue_nodes[index]);__atomic_store_n(&scheduler_execution_cpu[index],0u,__ATOMIC_RELEASE);}} (void)scheduler_ready_age_reset(&p->ready_age);p->pid=0;p->state=PROCESS_UNUSED;p->parent_pid=0;p->adopted_by_init=0u;p->pgid=0;p->sid=0;p->exit_code=0;p->wait_pid=0;p->wait_status_ptr=0;p->wait_options=0;p->stop_event_pending=0;p->stop_signal=0;p->continued_event_pending=0;p->wait_channel=0;p->wait_kind=0;__atomic_store_n(&p->wait_frame_saved,0,__ATOMIC_RELEASE);p->wait_timeout_active=0;p->wait_timeout_ticks=0;p->wait_deadline=0;p->wait_cpu=0;p->wait_timeout_result=0; p->reap_pending=0;p->deferred_kernel_stack=0;p->page_directory=0;p->entry=0;p->user_stack=0; p->kernel_stack_top=0;__atomic_store_n(&p->saved_frame,0,__ATOMIC_RELEASE);p->user_code_page=0;p->user_stack_page=0;p->user_page_count=0;p->pending_signals=0;p->signal_active=0u;p->signal_active_restorer=0u;for(uint32_t i=0u;i<32u;++i){p->signal_handlers[i]=LIONOS_SIG_DFL;p->signal_restorers[i]=0u;}for(uint32_t i=0u;i<PROCESS_CONTEXT_WORDS;++i)p->signal_saved_frame[i]=0u;p->cpu_owner=0;p->migration_count=0;p->migration_eligible=0;p->priority=PROCESS_PRIORITY_DEFAULT;p->base_priority=PROCESS_PRIORITY_DEFAULT;p->time_slice=0;p->ticks_used=0;p->fpu_valid=0;p->tid=0;p->thread_group_pid=0;p->is_thread=0;p->owns_address_space=0;p->thread_stack_page=0;p->thread_stack_va=0;p->join_tid=0;p->join_status_ptr=0;p->pipe_read_mask=0;p->pipe_write_mask=0;p->fd_closing=0; for(uint32_t i=0;i<PROCESS_FD_MAX;++i){p->fd_used[i]=0;p->fd_object[i]=0;p->fd_backend[i]=0;p->fd_flags[i]=0;p->fd_offset[i]=0;p->fd_path[i][0]=0;} for(uint32_t i=0;i<LIONOS_PROCESS_MAX_USER_PAGES;++i){p->user_pages[i]=0;p->user_page_vas[i]=0;} for(uint32_t i=0;i<PROCESS_FD_MAX;++i){p->fd_used[i]=0;p->fd_backend[i]=0;p->fd_flags[i]=0;p->fd_offset[i]=0;p->fd_path[i][0]=0;} }
+static void clear_process(struct process *p) { if(p){uint32_t index;if(process_slot_index(p,&index)==0){runqueue_node_init(&runqueue_nodes[index]);__atomic_store_n(&scheduler_execution_cpu[index],0u,__ATOMIC_RELEASE);}} (void)scheduler_ready_age_reset(&p->ready_age);p->pid=0;p->state=PROCESS_UNUSED;p->parent_pid=0;p->adopted_by_init=0u;p->pgid=0;p->sid=0;p->exit_code=0;p->wait_pid=0;p->wait_status_ptr=0;p->wait_options=0;p->stop_event_pending=0;p->stop_signal=0;p->continued_event_pending=0;p->wait_channel=0;p->wait_kind=0;__atomic_store_n(&p->wait_frame_saved,0,__ATOMIC_RELEASE);p->wait_timeout_active=0;p->wait_timeout_ticks=0;p->wait_deadline=0;p->wait_cpu=0;p->wait_timeout_result=0; p->reap_pending=0;p->deferred_kernel_stack=0;p->page_directory=0;p->entry=0;p->user_stack=0; p->kernel_stack_top=0;__atomic_store_n(&p->saved_frame,0,__ATOMIC_RELEASE);p->user_code_page=0;p->user_stack_page=0;p->user_page_count=0;p->pending_signals=0;p->signal_active=0u;p->signal_active_restorer=0u;for(uint32_t i=0u;i<32u;++i){p->signal_handlers[i]=LIONOS_SIG_DFL;p->signal_restorers[i]=0u;}for(uint32_t i=0u;i<PROCESS_CONTEXT_WORDS;++i)p->signal_saved_frame[i]=0u;p->cpu_owner=0;p->migration_count=0;p->migration_eligible=0;p->priority=PROCESS_PRIORITY_DEFAULT;p->base_priority=PROCESS_PRIORITY_DEFAULT;p->time_slice=0;p->ticks_used=0;p->fpu_valid=0;p->tid=0;p->thread_group_pid=0;p->is_thread=0;p->owns_address_space=0;p->thread_stack_page=0;p->thread_stack_high_page=0u;p->thread_stack_va=0;p->join_tid=0;p->join_status_ptr=0;p->pipe_read_mask=0;p->pipe_write_mask=0;p->fd_closing=0; for(uint32_t i=0;i<PROCESS_FD_MAX;++i){p->fd_used[i]=0;p->fd_object[i]=0;p->fd_backend[i]=0;p->fd_flags[i]=0;p->fd_offset[i]=0;p->fd_path[i][0]=0;} for(uint32_t i=0;i<LIONOS_PROCESS_MAX_USER_PAGES;++i){p->user_pages[i]=0;p->user_high_pages[i]=0u;p->user_page_vas[i]=0;} for(uint32_t i=0;i<PROCESS_FD_MAX;++i){p->fd_used[i]=0;p->fd_backend[i]=0;p->fd_flags[i]=0;p->fd_offset[i]=0;p->fd_path[i][0]=0;} }
 static void init_interrupt_frame(struct process *p) { uint32_t *f=(uint32_t *)(uintptr_t)(p->kernel_stack_top-PROCESS_CONTEXT_WORDS*4u); for(uint32_t i=0;i<PROCESS_CONTEXT_WORDS;++i) f[i]=0; f[0]=USER_DATA_SEL;f[1]=USER_DATA_SEL;f[2]=USER_DATA_SEL;f[3]=USER_DATA_SEL; f[14]=p->entry;f[15]=USER_CODE_SEL;f[16]=0x202u;f[17]=p->user_stack;f[18]=USER_DATA_SEL; __atomic_store_n(&p->saved_frame,(uint32_t)(uintptr_t)f,__ATOMIC_RELEASE); }
 static void init_bootstrap_frame(void) { struct process *b=&processes[0]; void *s=page_alloc(); if(!s){b->kernel_stack_top=0;__atomic_store_n(&b->saved_frame,0,__ATOMIC_RELEASE);return;} b->kernel_stack_top=(uint32_t)(uintptr_t)s+4096u;b->page_directory=paging_kernel_directory(); b->entry=(uint32_t)(uintptr_t)&process_schedule;b->user_stack=b->kernel_stack_top; uint32_t *f=(uint32_t *)(uintptr_t)(b->kernel_stack_top-PROCESS_CONTEXT_WORDS*4u); for(uint32_t i=0;i<PROCESS_CONTEXT_WORDS;++i) f[i]=0; f[0]=0x10u;f[1]=0x10u;f[2]=0x10u;f[3]=0x10u;f[14]=(uint32_t)(uintptr_t)&lionos_kernel_idle; f[15]=0x08u;f[16]=0x202u;f[17]=b->kernel_stack_top;f[18]=0x10u; __atomic_store_n(&b->saved_frame,(uint32_t)(uintptr_t)f,__ATOMIC_RELEASE); }
 static int scheduler_idle_context_init(uint32_t cpu){
@@ -1514,7 +1536,7 @@ struct process *process_pipe_owner(void){
 struct process *process_fd_owner(void){return process_pipe_owner();}
 const char *process_state_name(uint32_t s){switch(s){case PROCESS_READY:return "READY";case PROCESS_RUNNING:return "RUNNING";case PROCESS_ZOMBIE:return "ZOMBIE";case PROCESS_WAITING:return "WAITING";case PROCESS_STOPPED:return "STOPPED";default:return "UNUSED";}}
 
-static struct process *process_create_ex_vas_locked(uint32_t entry,uint32_t stack,uint32_t pd,const uint32_t *pages,const uint32_t *vas,uint32_t count){ struct process*p=find_free_slot(); if(!p||!pd||!pages||!vas||!count||count>LIONOS_PROCESS_MAX_USER_PAGES)return 0; void *ks=page_alloc();if(!ks)return 0; p->pid=next_pid++;if(next_pid==0)next_pid=2;p->tid=next_tid++;if(next_tid==0)next_tid=1;p->thread_group_pid=p->pid;p->is_thread=0;p->owns_address_space=1;p->thread_stack_page=0;p->thread_stack_va=0;p->join_tid=0;p->join_status_ptr=0;p->state=PROCESS_STOPPED; struct process *parent=current_local();p->parent_pid=parent?parent->pid:1;p->adopted_by_init=0u;p->pgid=p->pid;p->sid=p->pid; p->exit_code=0;p->wait_pid=0;p->wait_status_ptr=0;p->wait_options=0;p->stop_event_pending=0;p->stop_signal=0;p->wait_channel=0;p->wait_kind=0;__atomic_store_n(&p->wait_frame_saved,0,__ATOMIC_RELEASE);p->reap_pending=0;p->deferred_kernel_stack=0; p->page_directory=pd;p->entry=entry;p->user_stack=stack;p->kernel_stack_top=(uint32_t)(uintptr_t)ks+4096u; __atomic_store_n(&p->saved_frame,0,__ATOMIC_RELEASE);p->user_page_count=count;p->user_code_page=pages[0];p->user_stack_page=pages[count-1u];p->pending_signals=0;p->signal_active=0u;p->signal_active_restorer=0u;for(uint32_t i=0u;i<32u;++i){p->signal_handlers[i]=LIONOS_SIG_DFL;p->signal_restorers[i]=0u;}for(uint32_t i=0u;i<PROCESS_CONTEXT_WORDS;++i)p->signal_saved_frame[i]=0u;p->capabilities=PROCESS_CAP_USER_DEFAULT;p->cpu_owner=cpu_current_index();p->migration_count=0u;p->migration_eligible=0u;p->priority=PROCESS_PRIORITY_DEFAULT;p->base_priority=PROCESS_PRIORITY_DEFAULT;p->time_slice=scheduler_priority_quantum(PROCESS_PRIORITY_DEFAULT);p->ticks_used=0;p->fpu_valid=0;p->pipe_read_mask=0;p->pipe_write_mask=0; for(uint32_t i=0;i<count;++i){p->user_pages[i]=pages[i];p->user_page_vas[i]=vas[i];} for(uint32_t i=count;i<LIONOS_PROCESS_MAX_USER_PAGES;++i){p->user_pages[i]=0;p->user_page_vas[i]=0;} init_interrupt_frame(p);return p;}
+static struct process *process_create_ex_vas_locked(uint32_t entry,uint32_t stack,uint32_t pd,const uint32_t *pages,const uint32_t *vas,uint32_t count){ struct process*p=find_free_slot(); if(!p||!pd||!pages||!vas||!count||count>LIONOS_PROCESS_MAX_USER_PAGES)return 0; void *ks=page_alloc();if(!ks)return 0; p->pid=next_pid++;if(next_pid==0)next_pid=2;p->tid=next_tid++;if(next_tid==0)next_tid=1;p->thread_group_pid=p->pid;p->is_thread=0;p->owns_address_space=1;p->thread_stack_page=0;p->thread_stack_high_page=0u;p->thread_stack_va=0;p->join_tid=0;p->join_status_ptr=0;p->state=PROCESS_STOPPED; struct process *parent=current_local();p->parent_pid=parent?parent->pid:1;p->adopted_by_init=0u;p->pgid=p->pid;p->sid=p->pid; p->exit_code=0;p->wait_pid=0;p->wait_status_ptr=0;p->wait_options=0;p->stop_event_pending=0;p->stop_signal=0;p->wait_channel=0;p->wait_kind=0;__atomic_store_n(&p->wait_frame_saved,0,__ATOMIC_RELEASE);p->reap_pending=0;p->deferred_kernel_stack=0; p->page_directory=pd;p->entry=entry;p->user_stack=stack;p->kernel_stack_top=(uint32_t)(uintptr_t)ks+4096u; __atomic_store_n(&p->saved_frame,0,__ATOMIC_RELEASE);p->user_page_count=count;p->user_code_page=pages[0];p->user_stack_page=pages[count-1u];p->pending_signals=0;p->signal_active=0u;p->signal_active_restorer=0u;for(uint32_t i=0u;i<32u;++i){p->signal_handlers[i]=LIONOS_SIG_DFL;p->signal_restorers[i]=0u;}for(uint32_t i=0u;i<PROCESS_CONTEXT_WORDS;++i)p->signal_saved_frame[i]=0u;p->capabilities=PROCESS_CAP_USER_DEFAULT;p->cpu_owner=cpu_current_index();p->migration_count=0u;p->migration_eligible=0u;p->priority=PROCESS_PRIORITY_DEFAULT;p->base_priority=PROCESS_PRIORITY_DEFAULT;p->time_slice=scheduler_priority_quantum(PROCESS_PRIORITY_DEFAULT);p->ticks_used=0;p->fpu_valid=0;p->pipe_read_mask=0;p->pipe_write_mask=0; for(uint32_t i=0;i<count;++i){p->user_pages[i]=pages[i];p->user_high_pages[i]=0u;p->user_page_vas[i]=vas[i];} for(uint32_t i=count;i<LIONOS_PROCESS_MAX_USER_PAGES;++i){p->user_pages[i]=0;p->user_high_pages[i]=0u;p->user_page_vas[i]=0;} init_interrupt_frame(p);return p;}
 static int process_create_ex_vas_internal(uint32_t entry,uint32_t stack,
     uint32_t pd,const uint32_t *pages,const uint32_t *vas,uint32_t count,
     uint32_t migration_eligible,uint32_t *pid_out,
@@ -1723,20 +1745,45 @@ uint32_t process_fork_current(uint32_t *parent_frame){
     uint32_t pages[LIONOS_PROCESS_MAX_USER_PAGES]={0};
     uint32_t vas[LIONOS_PROCESS_MAX_USER_PAGES]={0};
     uint32_t old_flags[LIONOS_PROCESS_MAX_USER_PAGES]={0};
-    uint32_t count=parent->user_page_count,retained=0,cowed=0;
+    uint64_t high_pages[LIONOS_PROCESS_MAX_USER_PAGES]={0};
+    uint8_t high_mapping[LIONOS_PROCESS_MAX_USER_PAGES]={0};
+    uint8_t parent_cowed[LIONOS_PROCESS_MAX_USER_PAGES]={0};
+    uint32_t count=parent->user_page_count;
 
     for(uint32_t i=0;i<count;++i){
-        if(paging_get_user_page(parent->page_directory,parent->user_page_vas[i],&pages[i],&old_flags[i])!=0){debug_write("LIONOS:FORK-FAIL-PAGE-LOOKUP\n");goto fail;}
+        uint64_t physical64=0u;
         vas[i]=parent->user_page_vas[i];
+        if(paging_get_user_page64(parent->page_directory,vas[i],
+                                  &physical64,&old_flags[i])!=0){
+            debug_write("LIONOS:FORK-FAIL-PAGE-LOOKUP\n");goto fail;
+        }
         uint32_t child_flags=old_flags[i];
         if(old_flags[i]&0x2u)child_flags=(old_flags[i]&~0x2u)|0x200u;
-        if(paging_map_user_page_in(pd,vas[i],pages[i],child_flags)!=0){debug_write("LIONOS:FORK-FAIL-PAGE-MAP\n");goto fail;}
-        page_retain((void*)(uintptr_t)pages[i]);++retained;
+        if(physical64>=0x10000000ULL){
+            high_mapping[i]=1u;
+            high_pages[i]=physical64;
+            if(paging_map_user_high_page_in(pd,vas[i],physical64,
+                                            child_flags)!=0){
+                debug_write("LIONOS:FORK-FAIL-HIGH-PAGE-MAP\n");goto fail;
+            }
+        }else{
+            pages[i]=(uint32_t)physical64;
+            if(paging_map_user_page_in(pd,vas[i],pages[i],child_flags)!=0){
+                debug_write("LIONOS:FORK-FAIL-PAGE-MAP\n");goto fail;
+            }
+            page_retain((void*)(uintptr_t)pages[i]);
+        }
     }
     for(uint32_t i=0;i<count;++i){
         if(!(old_flags[i]&0x2u))continue;
-        if(paging_set_user_page_flags(parent->page_directory,vas[i],(old_flags[i]&~0x2u)|0x200u)!=0){debug_write("LIONOS:FORK-FAIL-PARENT-COW\n");goto restore;}
-        ++cowed;
+        int marked=high_mapping[i]?
+            paging_mark_user_high_cow_in(parent->page_directory,vas[i]):
+            paging_set_user_page_flags(parent->page_directory,vas[i],
+                                       (old_flags[i]&~0x2u)|0x200u);
+        if(marked!=0){
+            debug_write("LIONOS:FORK-FAIL-PARENT-COW\n");goto restore;
+        }
+        parent_cowed[i]=1u;
     }
 
     /* fork() duplicates the caller's architectural FPU/SSE state. FXSAVE is
@@ -1744,6 +1791,8 @@ uint32_t process_fork_current(uint32_t *parent_frame){
     fpu_save(parent);
     slot=process_create_ex_vas_locked(parent->entry,parent->user_stack,pd,pages,vas,count);
     if(!slot){debug_write("LIONOS:FORK-FAIL-PROCESS-CREATE\n");goto restore;}
+    for(uint32_t i=0u;i<count;++i)
+        slot->user_high_pages[i]=high_pages[i];
     if(fpu_enabled&&parent->fpu_valid){
         for(uint32_t i=0u;i<sizeof(parent->fpu_state);++i)
             slot->fpu_state[i]=parent->fpu_state[i];
@@ -1806,9 +1855,18 @@ uint32_t process_fork_current(uint32_t *parent_frame){
         return result;
     }
 restore:
-    for(uint32_t i=0;i<cowed;++i)paging_set_user_page_flags(parent->page_directory,vas[i],old_flags[i]);
+    for(uint32_t i=0u;i<count;++i){
+        if(!parent_cowed[i])continue;
+        if(high_mapping[i])
+            (void)paging_set_user_high_page_flags_in(parent->page_directory,
+                vas[i],high_pages[i],old_flags[i]);
+        else
+            (void)paging_set_user_page_flags(parent->page_directory,vas[i],
+                                             old_flags[i]);
+    }
 fail:
-    for(uint32_t i=0;i<retained;++i)page_free((void*)(uintptr_t)pages[i]);
+    for(uint32_t i=0u;i<count;++i)
+        if(pages[i])page_free((void*)(uintptr_t)pages[i]);
     paging_destroy_address_space(pd);
     spinlock_irqrestore_release(&process_lock,flags);
     return PROCESS_SYSCALL_ERR;
@@ -1884,9 +1942,15 @@ static void reap_process(struct process*p){
             }
         }
         if(p->thread_stack_page){
+            if(p->thread_stack_high_page){
+            if(paging_unmap_user_high_page_in(p->page_directory,p->thread_stack_va,
+                                              p->thread_stack_high_page)!=0)return;
+            p->thread_stack_high_page=0u;
+        }else{
             if(paging_unmap_user_page_in(p->page_directory,p->thread_stack_va,
                                          p->thread_stack_page)!=0)return;
             page_free((void *)(uintptr_t)p->thread_stack_page);
+        }
         }
         if(p->kernel_stack_top)
             page_free((void *)(uintptr_t)(p->kernel_stack_top-PAGE_SIZE));

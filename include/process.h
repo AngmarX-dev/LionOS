@@ -62,6 +62,7 @@ struct process {
     uint32_t user_code_page;
     uint32_t user_stack_page;
     uint32_t user_pages[LIONOS_PROCESS_MAX_USER_PAGES];
+    uint64_t user_high_pages[LIONOS_PROCESS_MAX_USER_PAGES];
     uint32_t user_page_vas[LIONOS_PROCESS_MAX_USER_PAGES];
     uint32_t user_page_count;
     uint32_t pending_signals;
@@ -86,6 +87,7 @@ struct process {
     uint32_t is_thread;
     uint32_t owns_address_space;
     uint32_t thread_stack_page;
+    uint64_t thread_stack_high_page;
     uint32_t thread_stack_va;
     uint32_t join_tid;
     uint32_t join_status_ptr;
