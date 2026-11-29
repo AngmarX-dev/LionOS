@@ -25,6 +25,7 @@
 #define PTE_PRESENT 0x1ULL
 #define PTE_WRITABLE 0x2ULL
 #define PTE_USER 0x4ULL
+#define PDE_PAGE_SIZE 0x80ULL /* PAE 2 MiB page-directory entry */
 #define PTE_COW 0x200ULL
 #define PTE_KERNEL_FORBIDDEN_FLAGS (PTE_USER | PTE_COW)
 #define PTE_EXECUTABLE ((uint64_t)PAGING_USER_EXECUTABLE)
@@ -535,7 +536,7 @@ int paging_map_user_page_in(uint32_t pd_physical, uint32_t virtual_address,
          * one with a user page table: doing so would discard the inherited
          * mapping from this address space.
          */
-        if (!(pde & PTE_USER))
+        if (!(pde & PTE_USER) || (pde & PDE_PAGE_SIZE))
             return -1;
         table = pt_ptr(pde);
     } else {
@@ -570,13 +571,20 @@ int paging_user_mapping_selftest(void)
     const uint32_t user_va = 0x40000000u;
     const uint32_t supervisor_va = 0x00001000u;
     const uint32_t stale_pde_va = 0x40200000u;
+    const uint32_t large_page_va = 0x40400000u;
+    const uint32_t large_page_pt_index =
+        (large_page_va >> 12) & (PAE_PT_ENTRIES - 1u);
     uint32_t pd_physical = 0u;
     uint32_t mapped_state = 0u;
+    uint32_t large_page_installed = 0u;
     void *first_page = 0;
     void *second_page = 0;
     uint64_t *kernel_identity_directory;
-    uint64_t *user_directory;
+    uint64_t *user_directory = 0;
+    uint64_t *large_page_backing;
     uint64_t expected_kernel_pde;
+    uint64_t large_page_pde;
+    uint64_t large_page_test_pte;
     uint32_t physical = 0u;
     int result = -1;
 
@@ -654,6 +662,58 @@ int paging_user_mapping_selftest(void)
                                   (uint32_t)(uintptr_t)second_page) != 0)
         goto cleanup;
     mapped_state = 0u;
+
+    /*
+     * A synthetic PAE large-page PDE must never be followed as a page-table
+     * pointer. The backing page is ordinary allocated RAM and is not mapped
+     * into the active address space by this self-test.
+     */
+    if (user_directory[2] != 0u)
+        goto cleanup;
+    large_page_backing = (uint64_t *)second_page;
+    large_page_backing[large_page_pt_index] = 0u;
+    large_page_pde = ((uint64_t)(uintptr_t)second_page & PTE_ADDR_MASK) |
+                     PTE_PRESENT | PTE_WRITABLE | PTE_USER | PDE_PAGE_SIZE;
+    user_directory[2] = large_page_pde;
+    large_page_installed = 1u;
+
+    if (paging_map_user_page_in(pd_physical, large_page_va,
+                                (uint32_t)(uintptr_t)first_page, 3u) == 0 ||
+        large_page_backing[large_page_pt_index] != 0u ||
+        user_directory[2] != large_page_pde)
+        goto cleanup;
+
+    large_page_test_pte = user_pte_value(
+        (uint32_t)(uintptr_t)first_page, (uint32_t)PTE_COW);
+    large_page_backing[large_page_pt_index] = large_page_test_pte;
+    if (paging_get_user_page(pd_physical, large_page_va, &physical, 0) == 0 ||
+        large_page_backing[large_page_pt_index] != large_page_test_pte ||
+        user_directory[2] != large_page_pde)
+        goto cleanup;
+
+    if (paging_unmap_user_page_in(pd_physical, large_page_va,
+                                  (uint32_t)(uintptr_t)first_page) == 0 ||
+        large_page_backing[large_page_pt_index] != large_page_test_pte ||
+        user_directory[2] != large_page_pde)
+        goto cleanup;
+
+    if (paging_set_user_page_flags(pd_physical, large_page_va, 3u) == 0 ||
+        large_page_backing[large_page_pt_index] != large_page_test_pte ||
+        user_directory[2] != large_page_pde)
+        goto cleanup;
+
+    if (paging_resolve_cow(pd_physical, large_page_va) == 0 ||
+        large_page_backing[large_page_pt_index] != large_page_test_pte ||
+        user_directory[2] != large_page_pde)
+        goto cleanup;
+
+    /* Keep the synthetic large-page PDE installed during destruction. */
+    paging_destroy_address_space(pd_physical);
+    pd_physical = 0u;
+    large_page_installed = 0u;
+    if (page_refcount(second_page) != 1u)
+        goto cleanup;
+
     result = 0;
 
 cleanup:
@@ -664,11 +724,13 @@ cleanup:
         else if (mapped_state == 2u)
             (void)paging_unmap_user_page_in(pd_physical, user_va,
                                             (uint32_t)(uintptr_t)second_page);
+        if (large_page_installed && user_directory)
+            user_directory[2] = 0u;
         paging_destroy_address_space(pd_physical);
     }
-    if (first_page)
+    if (first_page && page_refcount(first_page) != 0u)
         page_free(first_page);
-    if (second_page)
+    if (second_page && page_refcount(second_page) != 0u)
         page_free(second_page);
     return result;
 }
@@ -685,7 +747,7 @@ int paging_unmap_user_page_in(uint32_t pd_physical,uint32_t virtual_address,
     uint64_t*directory=pd_ptr(pd_physical,pdpt_index);
     if(!directory)return -1;
     uint64_t pde=directory[pd_index];
-    if(!(pde&PTE_PRESENT)||!(pde&PTE_USER))return -1;
+    if(!(pde&PTE_PRESENT)||!(pde&PTE_USER)||(pde&PDE_PAGE_SIZE))return -1;
     uint64_t*table=pt_ptr(pde);
     uint64_t pte=table[pt_index];
     if(!(pte&PTE_PRESENT)||!(pte&PTE_USER)||
@@ -700,7 +762,7 @@ int paging_set_user_page_flags(uint32_t pd_physical,uint32_t virtual_address,uin
     if(!pd_physical||virtual_address>=USER_LIMIT||(virtual_address&(PAGE_SIZE-1u)))return-1;
     uint32_t pdpt_index=virtual_address>>30,pd_index=(virtual_address>>21)&0x1FFu,pt_index=(virtual_address>>12)&0x1FFu;
     uint64_t*directory=pd_ptr(pd_physical,pdpt_index);if(!directory)return-1;uint64_t pde=directory[pd_index];
-    if(!(pde&PTE_PRESENT)||!(pde&PTE_USER))return-1;
+    if(!(pde&PTE_PRESENT)||!(pde&PTE_USER)||(pde&PDE_PAGE_SIZE))return-1;
     uint64_t*table=pt_ptr(pde);uint64_t pte=table[pt_index];
     if(!(pte&PTE_PRESENT)||!(pte&PTE_USER))return-1;
     pte_store_atomic(&table[pt_index],user_pte_value((uint32_t)(pte&PTE_ADDR_MASK),flags));
@@ -718,7 +780,7 @@ int paging_resolve_cow(uint32_t pd_physical,uint32_t virtual_address){
     if(!pd_physical||virtual_address>=USER_LIMIT||(virtual_address&(PAGE_SIZE-1u)))return-1;
     uint32_t pdpt_index=virtual_address>>30,pd_index=(virtual_address>>21)&0x1FFu,pt_index=(virtual_address>>12)&0x1FFu;
     uint64_t*directory=pd_ptr(pd_physical,pdpt_index);if(!directory)return-1;
-    uint64_t pde=directory[pd_index];if(!(pde&PTE_PRESENT)||!(pde&PTE_USER))return-1;
+    uint64_t pde=directory[pd_index];if(!(pde&PTE_PRESENT)||!(pde&PTE_USER)||(pde&PDE_PAGE_SIZE))return-1;
     uint64_t*table=pt_ptr(pde);uint64_t pte=table[pt_index];
     if(!(pte&PTE_PRESENT)||!(pte&PTE_USER)||!(pte&PTE_COW))return-1;
     uint32_t old_phys=(uint32_t)(pte&PTE_ADDR_MASK),old_flags=(uint32_t)(pte&PTE_FLAGS_MASK);
@@ -747,7 +809,8 @@ int paging_get_user_page(uint32_t pd_physical, uint32_t virtual_address,
     uint64_t *directory = pd_ptr(pd_physical, pdpt_index);
     if (!directory) return -1;
     uint64_t pde = directory[pd_index];
-    if (!(pde & PTE_PRESENT) || !(pde & PTE_USER)) return -1;
+    if (!(pde & PTE_PRESENT) || !(pde & PTE_USER) ||
+        (pde & PDE_PAGE_SIZE)) return -1;
 
     uint64_t *table = pt_ptr(pde);
     uint64_t pte = table[pt_index];
@@ -778,7 +841,8 @@ void paging_destroy_address_space(uint32_t pd_physical) {
              * Kernel-shared mappings are supervisor-only and therefore have
              * PTE_USER clear. Only private userspace page tables are freed.
              */
-            if ((pde & (PTE_PRESENT | PTE_USER)) == (PTE_PRESENT | PTE_USER))
+            if ((pde & (PTE_PRESENT | PTE_USER)) == (PTE_PRESENT | PTE_USER) &&
+                !(pde & PDE_PAGE_SIZE))
                 page_free((void *)(uintptr_t)(pde & PTE_ADDR_MASK));
         }
         root[i] = 0;
