@@ -1115,6 +1115,225 @@ int paging_resolve_cow(uint32_t pd_physical,uint32_t virtual_address){
     return 0;
 }
 
+
+/*
+ * High-RAM COW operations are deliberately explicit. They only operate on
+ * high physical leaf pages and never pass those addresses through legacy
+ * uint32_t page-reference helpers.
+ */
+int paging_mark_user_high_cow_in(uint32_t pd_physical, uint32_t virtual_address)
+{
+    if (!pd_physical || pd_physical == paging_kernel_directory() ||
+        (virtual_address & (PAGE_SIZE - 1u)) != 0u ||
+        virtual_address >= USER_LIMIT)
+        return -1;
+
+    uint64_t *directory = pd_ptr(pd_physical, virtual_address >> 30);
+    if (!directory)
+        return -1;
+    uint64_t pde = directory[(virtual_address >> 21) & 0x1FFu];
+    if (!(pde & PTE_PRESENT) || !(pde & PTE_USER) ||
+        (pde & PDE_PAGE_SIZE))
+        return -1;
+
+    uint64_t *table = pt_ptr(pde);
+    uint32_t index = (virtual_address >> 12) & 0x1FFu;
+    uint64_t pte = table[index];
+    uint64_t physical = pte & PTE_ADDR_MASK;
+    if (!(pte & PTE_PRESENT) || !(pte & PTE_USER) ||
+        physical < 0x10000000ULL ||
+        memory_high_page_is_allocated(physical) != 1 ||
+        !(pte & PTE_WRITABLE) || (pte & PTE_COW))
+        return -1;
+
+    uint64_t cow_pte = (pte & ~PTE_WRITABLE) | PTE_COW;
+    pte_store_atomic(&table[index], cow_pte);
+    if (pd_physical == paging_current_address_space()) {
+        __asm__ volatile ("invlpg (%0)" : : "r"(virtual_address) : "memory");
+        paging_kernel_tlb_shootdown_range(virtual_address, 1u);
+    }
+    return 0;
+}
+
+int paging_resolve_user_high_cow_in(uint32_t pd_physical,
+                                    uint32_t virtual_address)
+{
+    if (!pd_physical || pd_physical != paging_current_address_space() ||
+        cpu_current_index() != 0u ||
+        (virtual_address & (PAGE_SIZE - 1u)) != 0u ||
+        virtual_address >= USER_LIMIT)
+        return -1;
+
+    uint64_t *directory = pd_ptr(pd_physical, virtual_address >> 30);
+    if (!directory)
+        return -1;
+    uint64_t pde = directory[(virtual_address >> 21) & 0x1FFu];
+    if (!(pde & PTE_PRESENT) || !(pde & PTE_USER) ||
+        (pde & PDE_PAGE_SIZE))
+        return -1;
+
+    uint64_t *table = pt_ptr(pde);
+    uint32_t index = (virtual_address >> 12) & 0x1FFu;
+    uint64_t old_pte = table[index];
+    uint64_t old_physical = old_pte & PTE_ADDR_MASK;
+    if (!(old_pte & PTE_PRESENT) || !(old_pte & PTE_USER) ||
+        !(old_pte & PTE_COW) || old_physical < 0x10000000ULL ||
+        memory_high_page_is_allocated(old_physical) != 1)
+        return -1;
+
+    uint64_t new_physical = 0u;
+    uint32_t temporary_virtual = 0u;
+    uint32_t temporary_mapped = 0u;
+    uint32_t new_allocated = 0u;
+    uint32_t new_pinned = 0u;
+
+    if (page_alloc_high(&new_physical) != 0)
+        return -1;
+    new_allocated = 1u;
+
+    if (paging_map_high_page(new_physical, PTE_WRITABLE,
+                             &temporary_virtual) != 0)
+        goto fail;
+    temporary_mapped = 1u;
+
+    const volatile uint8_t *source =
+        (const volatile uint8_t *)(uintptr_t)virtual_address;
+    volatile uint8_t *destination =
+        (volatile uint8_t *)(uintptr_t)temporary_virtual;
+    for (uint32_t i = 0u; i < PAGE_SIZE; ++i)
+        destination[i] = source[i];
+
+    if (paging_unmap_high_page(temporary_virtual) != 0)
+        goto fail;
+    temporary_mapped = 0u;
+
+    /* Transfer one persistent pin from the allocator to the new user PTE. */
+    if (memory_high_page_pin(new_physical) != 0)
+        goto fail;
+    new_pinned = 1u;
+
+    uint64_t new_pte = (new_physical & PTE_ADDR_MASK) |
+                       (old_pte & PTE_FLAGS_MASK);
+    new_pte = (new_pte | PTE_PRESENT | PTE_USER | PTE_WRITABLE) & ~PTE_COW;
+    if (cpu_nx_enabled() && !(old_pte & PTE_EXECUTABLE))
+        new_pte |= PTE_NX;
+    pte_store_atomic(&table[index], new_pte);
+
+    /* The PTE pin now owns the page; defer physical release until it is unmapped. */
+    page_free_high(new_physical);
+    new_allocated = 0u;
+    new_pinned = 0u;
+
+    __asm__ volatile ("invlpg (%0)" : : "r"(virtual_address) : "memory");
+    paging_kernel_tlb_shootdown_range(virtual_address, 1u);
+
+    if (memory_high_page_unpin(old_physical) != 0) {
+        debug_write("LIONOS:HIGH-COW-OLD-PAGE-UNPIN-ERROR\\n");
+        return -1;
+    }
+    return 0;
+
+fail:
+    if (temporary_mapped)
+        (void)paging_unmap_high_page(temporary_virtual);
+    if (new_pinned)
+        (void)memory_high_page_unpin(new_physical);
+    if (new_allocated)
+        page_free_high(new_physical);
+    return -1;
+}
+
+int paging_high_user_cow_selftest(void)
+{
+    const uint32_t user_va = 0x52000000u;
+    const uint32_t pattern = 0x4C494F4Eu;
+    uint32_t initial_free = memory_high_free_pages();
+    uint64_t shared_physical = 0u, child_physical = 0u;
+    uint32_t parent_pd = 0u, child_pd = 0u;
+    uint32_t temporary_virtual = 0u, temporary_mapped = 0u;
+    uint32_t shared_allocated = 0u, release_requested = 0u;
+    int result = -1;
+
+    if (initial_free < 2u)
+        return 1;
+    if (cpu_current_index() != 0u)
+        return -1;
+    if (page_alloc_high(&shared_physical) != 0)
+        return -1;
+    shared_allocated = 1u;
+
+    parent_pd = paging_create_address_space();
+    child_pd = paging_create_address_space();
+    if (!parent_pd || !child_pd)
+        goto cleanup;
+
+    if (paging_map_high_page(shared_physical, PTE_WRITABLE,
+                             &temporary_virtual) != 0)
+        goto cleanup;
+    temporary_mapped = 1u;
+    volatile uint32_t *words =
+        (volatile uint32_t *)(uintptr_t)temporary_virtual;
+    words[0] = pattern;
+    words[1] = ~pattern;
+    if (words[0] != pattern || words[1] != ~pattern)
+        goto cleanup;
+    if (paging_unmap_high_page(temporary_virtual) != 0)
+        goto cleanup;
+    temporary_mapped = 0u;
+
+    if (paging_map_user_high_page_in(parent_pd, user_va, shared_physical,
+                                     PTE_WRITABLE) != 0 ||
+        paging_map_user_high_page_in(child_pd, user_va, shared_physical,
+                                     PTE_WRITABLE) != 0)
+        goto cleanup;
+
+    /* Both PTEs now own pins; release the allocator's original ownership. */
+    page_free_high(shared_physical);
+    release_requested = 1u;
+    shared_allocated = 0u;
+
+    if (paging_mark_user_high_cow_in(parent_pd, user_va) != 0 ||
+        paging_mark_user_high_cow_in(child_pd, user_va) != 0)
+        goto cleanup;
+
+    paging_switch_address_space(child_pd);
+    if (paging_resolve_user_high_cow_in(child_pd, user_va) != 0)
+        goto cleanup;
+    if (paging_get_user_page64(child_pd, user_va, &child_physical, 0) != 0 ||
+        child_physical == shared_physical ||
+        memory_high_page_is_allocated(shared_physical) != 1 ||
+        memory_high_page_is_allocated(child_physical) != 1)
+        goto cleanup;
+
+    volatile uint32_t *child_words = (volatile uint32_t *)(uintptr_t)user_va;
+    if (child_words[0] != pattern || child_words[1] != ~pattern)
+        goto cleanup;
+    child_words[0] = 0x434F5750u;
+    if (child_words[0] != 0x434F5750u)
+        goto cleanup;
+
+    paging_switch_address_space(parent_pd);
+    volatile uint32_t *parent_words = (volatile uint32_t *)(uintptr_t)user_va;
+    if (parent_words[0] != pattern || parent_words[1] != ~pattern)
+        goto cleanup;
+
+    result = 0;
+
+cleanup:
+    paging_switch_address_space(paging_kernel_directory());
+    if (temporary_mapped)
+        (void)paging_unmap_high_page(temporary_virtual);
+    if (child_pd)
+        paging_destroy_address_space(child_pd);
+    if (parent_pd)
+        paging_destroy_address_space(parent_pd);
+    if (shared_allocated && !release_requested)
+        page_free_high(shared_physical);
+    if (memory_high_free_pages() != initial_free)
+        return -1;
+    return result;
+}
+
 int paging_get_user_page(uint32_t pd_physical, uint32_t virtual_address,
                          uint32_t *physical_address, uint32_t *flags) {
     if (!pd_physical || virtual_address >= USER_LIMIT) return -1;

@@ -15,6 +15,7 @@ int paging_map_kernel_range(uint32_t virtual_address, uint64_t physical_address,
 int paging_kernel_range_selftest(void);
 int paging_high_mapping_selftest(void);
 int paging_high_user_mapping_selftest(void);
+int paging_high_user_cow_selftest(void);
 int paging_user_mapping_selftest(void);
 void paging_tlb_shootdown_interrupt(void);
 int paging_map_high_page(uint64_t physical_address, uint32_t flags, uint32_t *virtual_address);
@@ -27,6 +28,8 @@ int paging_get_user_page64(uint32_t page_directory, uint32_t virtual_address,
                            uint64_t *physical_address, uint32_t *flags);
 int paging_unmap_user_high_page_in(uint32_t page_directory, uint32_t virtual_address,
                                    uint64_t expected_physical_address);
+int paging_mark_user_high_cow_in(uint32_t page_directory, uint32_t virtual_address);
+int paging_resolve_user_high_cow_in(uint32_t page_directory, uint32_t virtual_address);
 int paging_unmap_user_page_in(uint32_t page_directory, uint32_t virtual_address,
                               uint32_t expected_physical_address);
 int paging_set_user_page_flags(uint32_t page_directory, uint32_t virtual_address, uint32_t flags);
