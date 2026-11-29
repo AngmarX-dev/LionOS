@@ -28,7 +28,7 @@ static int validate_pages(uint32_t address, uint32_t length, int write) {
     /* Preflight every page before resolving COW or allowing a caller to copy. */
     for (uint32_t current = page; current < end; current += PAGE_SIZE) {
         uint32_t flags = 0u;
-        if (paging_get_user_page(pd, current, 0, &flags) != 0) return 0;
+        if (paging_get_user_page64(pd, current, 0, &flags) != 0) return 0;
         if (write && !(flags & PTE_WRITABLE) && !(flags & PTE_COW))
             return 0;
     }
@@ -37,7 +37,7 @@ static int validate_pages(uint32_t address, uint32_t length, int write) {
 
     for (uint32_t current = page; current < end; current += PAGE_SIZE) {
         uint32_t flags = 0u;
-        if (paging_get_user_page(pd, current, 0, &flags) != 0) return 0;
+        if (paging_get_user_page64(pd, current, 0, &flags) != 0) return 0;
         if (!(flags & PTE_WRITABLE)) {
             if (!(flags & PTE_COW)) return 0;
             if (process_resolve_cow(current) != 0) {
@@ -46,7 +46,7 @@ static int validate_pages(uint32_t address, uint32_t length, int write) {
                  * page after the initial read. Accept only a verified writable
                  * PTE; the process resolver remains responsible for metadata.
                  */
-                if (paging_get_user_page(pd, current, 0, &flags) != 0 ||
+                if (paging_get_user_page64(pd, current, 0, &flags) != 0 ||
                     !(flags & PTE_WRITABLE))
                     return 0;
             }
@@ -55,7 +55,7 @@ static int validate_pages(uint32_t address, uint32_t length, int write) {
 
     for (uint32_t current = page; current < end; current += PAGE_SIZE) {
         uint32_t flags = 0u;
-        if (paging_get_user_page(pd, current, 0, &flags) != 0 ||
+        if (paging_get_user_page64(pd, current, 0, &flags) != 0 ||
             !(flags & PTE_WRITABLE))
             return 0;
     }

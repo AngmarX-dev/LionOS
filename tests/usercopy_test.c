@@ -24,6 +24,7 @@ int process_resolve_cow(uint32_t address) {
 
 struct fake_page {
     uint32_t address;
+    uint64_t physical;
     uint32_t flags;
     int present;
 };
@@ -32,12 +33,12 @@ static struct fake_page pages[TEST_PAGES];
 
 uint32_t paging_current_address_space(void) { return 1u; }
 
-int paging_get_user_page(uint32_t pd, uint32_t address,
-                         uint32_t *physical, uint32_t *flags) {
+int paging_get_user_page64(uint32_t pd, uint32_t address,
+                           uint64_t *physical, uint32_t *flags) {
     if (pd != 1u) return -1;
     for (uint32_t i = 0u; i < TEST_PAGES; ++i) {
         if (pages[i].present && pages[i].address == address) {
-            if (physical) *physical = 0x200000u + i * PAGE_SIZE;
+            if (physical) *physical = pages[i].physical;
             if (flags) *flags = pages[i].flags;
             return 0;
         }
@@ -62,6 +63,7 @@ static void reset_pages(void) {
     simulate_resolver_race = 0u;
     for (uint32_t i = 0u; i < TEST_PAGES; ++i) {
         pages[i].address = 0x10000000u + i * PAGE_SIZE;
+        pages[i].physical = 0x200000u + (uint64_t)i * PAGE_SIZE;
         pages[i].flags = PTE_WRITABLE;
         pages[i].present = 1;
     }
@@ -98,6 +100,14 @@ int main(void) {
     failures += check("cross-page missing mapping",
                       usercopy_validate_read(0x10003FF0u, 32u), 0);
     failures += check("writable page",
+                      usercopy_validate_write(0x10000020u, 8u), 1);
+
+    /* PAE user mappings may be backed by physical pages above 4 GiB.
+       Validation needs only the PTE flags, so it must use the 64-bit query. */
+    pages[0].physical = 0x100000000ULL + 0x12345000ULL;
+    failures += check("high physical page remains readable",
+                      usercopy_validate_read(0x10000020u, 8u), 1);
+    failures += check("high physical page remains writable",
                       usercopy_validate_write(0x10000020u, 8u), 1);
 
     reset_pages();
