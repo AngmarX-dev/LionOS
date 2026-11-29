@@ -166,6 +166,24 @@ int main(void) {
                       (pages[0].flags & PTE_WRITABLE) != 0u, 1);
 
     reset_pages();
+    pages[0].physical = 0x100000000ULL + 0x42345000ULL;
+    pages[1].physical = 0x100000000ULL + 0x52345000ULL;
+    pages[0].flags = PTE_COW;
+    pages[1].flags = PTE_COW;
+    failures += check("cross-page high physical COW range",
+                      usercopy_validate_write(0x10000FF0u, 32u), 1);
+    failures += check("high physical cross-page COW resolves both owners",
+                      (int)cow_resolver_calls, 2);
+    failures += check("first high physical COW page becomes writable",
+                      (pages[0].flags & PTE_WRITABLE) != 0u, 1);
+    failures += check("second high physical COW page becomes writable",
+                      (pages[1].flags & PTE_WRITABLE) != 0u, 1);
+    failures += check("first high physical COW page clears COW",
+                      (pages[0].flags & PTE_COW) != 0u, 0);
+    failures += check("second high physical COW page clears COW",
+                      (pages[1].flags & PTE_COW) != 0u, 0);
+
+    reset_pages();
     pages[0].flags = 0u;
     failures += check("read-only page remains readable",
                       usercopy_validate_read(0x10000020u, 8u), 1);
