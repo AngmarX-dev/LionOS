@@ -95,6 +95,25 @@ static void pte_store_atomic(volatile uint64_t *entry,uint64_t value){
         : "eax","edx","memory","cc");
 }
 
+static int pte_compare_exchange(volatile uint64_t *entry,
+                                uint64_t expected, uint64_t desired)
+{
+    uint32_t expected_low = (uint32_t)expected;
+    uint32_t expected_high = (uint32_t)(expected >> 32);
+    uint32_t desired_low = (uint32_t)desired;
+    uint32_t desired_high = (uint32_t)(desired >> 32);
+    uint8_t exchanged;
+
+    __asm__ volatile(
+        "lock; cmpxchg8b %1\n"
+        "sete %0"
+        : "=q"(exchanged), "+m"(*entry),
+          "+a"(expected_low), "+d"(expected_high)
+        : "b"(desired_low), "c"(desired_high)
+        : "memory", "cc");
+    return exchanged != 0u;
+}
+
 static uint64_t user_pte_value(uint32_t physical_address,uint32_t flags){
     uint64_t value=((uint64_t)physical_address&PTE_ADDR_MASK)|
                    ((uint64_t)flags&PTE_FLAGS_MASK)|PTE_PRESENT|PTE_USER;
@@ -1124,6 +1143,7 @@ int paging_resolve_cow(uint32_t pd_physical,uint32_t virtual_address){
 int paging_mark_user_high_cow_in(uint32_t pd_physical, uint32_t virtual_address)
 {
     if (!pd_physical || pd_physical == paging_kernel_directory() ||
+        cpu_current_index() != 0u ||
         (virtual_address & (PAGE_SIZE - 1u)) != 0u ||
         virtual_address >= USER_LIMIT)
         return -1;
@@ -1147,7 +1167,9 @@ int paging_mark_user_high_cow_in(uint32_t pd_physical, uint32_t virtual_address)
         return -1;
 
     uint64_t cow_pte = (pte & ~PTE_WRITABLE) | PTE_COW;
-    pte_store_atomic(&table[index], cow_pte);
+    /* Do not overwrite a concurrent unmap/remap or permission update. */
+    if (!pte_compare_exchange(&table[index], pte, cow_pte))
+        return -1;
     /* A shared address space may be active on another CPU even if it is not current here. */
     if (pd_physical == paging_current_address_space())
         __asm__ volatile ("invlpg (%0)" : : "r"(virtual_address) : "memory");
@@ -1217,7 +1239,12 @@ int paging_resolve_user_high_cow_in(uint32_t pd_physical,
     new_pte = (new_pte | PTE_PRESENT | PTE_USER | PTE_WRITABLE) & ~PTE_COW;
     if (cpu_nx_enabled() && !(old_pte & PTE_EXECUTABLE))
         new_pte |= PTE_NX;
-    pte_store_atomic(&table[index], new_pte);
+    /*
+     * A shared address space can be modified by another CPU while the page
+     * copy is in progress. Publish only if the original COW PTE is unchanged.
+     */
+    if (!pte_compare_exchange(&table[index], old_pte, new_pte))
+        goto fail;
 
     /* The PTE pin now owns the page; defer physical release until it is unmapped. */
     page_free_high(new_physical);
