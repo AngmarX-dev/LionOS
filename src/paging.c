@@ -515,7 +515,9 @@ int paging_map_user_page_in(uint32_t pd_physical, uint32_t virtual_address,
         (pd_physical & (PAGE_SIZE - 1u)) != 0u ||
         virtual_address >= USER_LIMIT ||
         (virtual_address & (PAGE_SIZE - 1u)) != 0u ||
-        (physical_address & (PAGE_SIZE - 1u)) != 0u)
+        (physical_address & (PAGE_SIZE - 1u)) != 0u ||
+        /* User mappings may reference only live low-memory allocations. */
+        page_refcount((void *)(uintptr_t)physical_address) == 0u)
         return -1;
 
     uint32_t pdpt_index = virtual_address >> 30;
@@ -600,6 +602,12 @@ int paging_user_mapping_selftest(void)
         paging_map_user_page_in(pd_physical, supervisor_va,
                                 (uint32_t)(uintptr_t)first_page, 3u) == 0 ||
         kernel_identity_directory[0] != expected_kernel_pde)
+        goto cleanup;
+
+    /* Reject reserved, unallocated, and high-window pages as user backing. */
+    if (paging_map_user_page_in(pd_physical, user_va, 0u, 3u) == 0 ||
+        paging_map_user_page_in(pd_physical, user_va, PAGE_SIZE, 3u) == 0 ||
+        paging_map_user_page_in(pd_physical, user_va, 0x10000000u, 3u) == 0)
         goto cleanup;
 
     /* Preserve non-present software state instead of treating it as an empty PDE. */
