@@ -322,7 +322,7 @@ Project validation is performed at several levels:
 - ISO and disk image generation
 - QEMU boot and smoke tests
 - Memory, VFS, and Copy-on-Write tests
-- Persistence checks across reboot
+- Persistence checks across reboot, including LionFS directory consistency, bounded log extents, and complete newline-terminated records
 - SMP tests with multiple CPU configurations
 - xHCI USB mouse tests in QEMU
 
