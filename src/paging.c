@@ -546,9 +546,12 @@ int paging_high_mapping_selftest(void)
      */
     page_free_high(physical_address);
     release_requested = 1u;
-    if (memory_high_page_is_allocated(physical_address) != 1 ||
-        memory_high_page_pin(physical_address) == 0)
+    if (memory_high_page_is_allocated(physical_address) != 1)
         goto cleanup;
+    if (memory_high_page_pin(physical_address) == 0) {
+        (void)memory_high_page_unpin(physical_address);
+        goto cleanup;
+    }
 
     mapped_words[0] = pattern_b;
     mapped_words[1] = ~pattern_b;
