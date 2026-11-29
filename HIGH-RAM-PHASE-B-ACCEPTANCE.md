@@ -1,0 +1,66 @@
+# High-RAM Phase B: Process and SMP Acceptance Gates
+
+This document records the remaining validation gates for High-RAM support. It is a test plan, not a claim that these capabilities are implemented.
+
+## Current implementation boundary
+
+- High-page process fork/COW integration is BSP-only.
+- AP-side high-page COW and cross-CPU TLB shootdown are not enabled.
+- Process page-directory/page-table storage remains allocated from the low identity-mapped region.
+- A dedicated end-to-end process-level High-RAM fork/COW regression is still outstanding.
+- Physical hardware validation remains deferred.
+
+Keep these restrictions visible until the corresponding acceptance tests pass.
+
+## Dedicated process-level High-RAM fork/COW test
+
+- [ ] Start a user process with at least two user pages backed by physical frames above 4 GiB.
+- [ ] Fork it and verify that parent and child mappings refer to the expected shared high frames.
+- [ ] Verify both address spaces have the expected read-only/COW PTE state.
+- [ ] Write to a child page and verify the child receives a private frame while the parent mapping and contents remain unchanged.
+- [ ] Repeat from the parent and verify symmetric isolation.
+- [ ] Exercise partial fork failure and verify rollback restores parent permissions and releases every child pin exactly once.
+- [ ] Exit and reap both processes; verify high-frame ownership and allocator accounting return to baseline.
+
+A paging-level PTE self-test or a host usercopy test does not satisfy this process-level acceptance gate.
+
+## AP-side COW and TLB shootdown
+
+Intel SDM Volume 3A, section 5.10.5, explains that paging-structure changes may leave translations cached on logical processors other than the one changing the entry. It identifies memory-based synchronization and/or interprocessor interrupts (IPIs) as mechanisms for propagating invalidations.
+
+Before enabling AP-side COW:
+
+- [ ] Define address-space CPU membership and a race-safe snapshot/coordination protocol.
+- [ ] Publish PTE changes with the required memory ordering before remote invalidation requests.
+- [ ] Notify every logical processor that may retain translations derived from the modified paging structures.
+- [ ] Require each target CPU to perform the appropriate invalidation and acknowledge completion.
+- [ ] Do not release or reuse the old physical frame until all required acknowledgements have completed.
+- [ ] Define behavior for CPUs entering or leaving an address space while a shootdown is in flight.
+- [ ] Add deterministic SMP tests for simultaneous write faults, stale translations, delayed acknowledgements, and CPU-membership races.
+- [ ] Keep the feature BSP-only if any of these guarantees are missing.
+
+## High-memory page-table backing
+
+- [ ] Specify how page-table pages above 4 GiB are mapped for kernel access.
+- [ ] Define ownership, pinning, teardown, and rollback for each paging-structure level.
+- [ ] Ensure all page-table walkers handle the full physical-address width without truncation.
+- [ ] Prove temporary mappings cannot alias or outlive the owning address space.
+- [ ] Add allocation-failure, concurrent-walker, and address-space teardown tests before enabling high-backed page tables.
+
+## Validation status
+
+- [x] Existing paging-level high-page COW and ownership tests are documented in the project README.
+- [x] Existing host usercopy tests cover high-backed single-page and cross-page validation/COW cases.
+- [ ] Dedicated process-level High-RAM fork/COW regression.
+- [ ] AP-side TLB shootdown implementation and SMP regression suite.
+- [ ] High-memory page-table backing and lifecycle tests.
+- [ ] Physical hardware validation.
+
+## Official reference
+
+Intel, *Intel 64 and IA-32 Architectures Software Developer's Manual*, Volume 3A, section 5.10.5, “Propagation of Paging-Structure Changes to Multiple Processors.” The section describes the need to account for cached translations on other logical processors and outlines synchronization/IPI-based shootdown approaches.
+
+- Manual landing page: https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html
+- Volume 3A PDF: https://cdrdv2-public.intel.com/843856/253668-sdm-vol-3a-dec-24.pdf
+
+No Ubuntu or other operating-system implementation code is imported by this document.
