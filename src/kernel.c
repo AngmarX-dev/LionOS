@@ -2032,14 +2032,14 @@ void kernel_main(uint32_t magic, uint32_t multiboot_info){
 
     int high_user_cow_test = paging_high_user_cow_selftest();
     if (high_user_cow_test == 0) {
-        debug_write("LIONOS:HIGH-USER-COW-SELFTEST-OK\\n");
-        console_write("[ OK ] High-RAM user copy-on-write isolation self-test\\n");
+        debug_write("LIONOS:HIGH-USER-COW-SELFTEST-OK\n");
+        console_write("[ OK ] High-RAM user copy-on-write isolation self-test\n");
     } else if (high_user_cow_test == 1) {
-        debug_write("LIONOS:HIGH-USER-COW-SELFTEST-SKIP-NO-RAM\\n");
-        console_write("[ -- ] High-RAM user COW self-test skipped (insufficient high RAM)\\n");
+        debug_write("LIONOS:HIGH-USER-COW-SELFTEST-SKIP-NO-RAM\n");
+        console_write("[ -- ] High-RAM user COW self-test skipped (insufficient high RAM)\n");
     } else {
-        debug_write("LIONOS:HIGH-USER-COW-SELFTEST-FAIL\\n");
-        console_write("[ERR] High-RAM user copy-on-write isolation self-test\\n");
+        debug_write("LIONOS:HIGH-USER-COW-SELFTEST-FAIL\n");
+        console_write("[ERR] High-RAM user copy-on-write isolation self-test\n");
     }
 
     if (intel_gpu_mmio_pat_selftest() == 0) {
