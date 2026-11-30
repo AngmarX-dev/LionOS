@@ -45,32 +45,29 @@ static void debug_hex32(uint32_t value) {
         debug_putc(digits[(value >> (uint32_t)shift) & 0xFu]);
 }
 
-static void panic_raw_write(const char *text) {
+static uint32_t panic_cursor;
+
+static void panic_raw_char(char c) {
     volatile uint16_t *vga = (volatile uint16_t *)0xB8000u;
-    static uint32_t cursor;
-    while (*text) {
-        char c = *text++;
-        if (c == '\n') {
-            cursor = ((cursor / 80u) + 1u) * 80u;
-            continue;
-        }
-        if (cursor >= 80u * 25u) cursor = 0u;
-        vga[cursor++] = (uint16_t)(0x4Fu << 8) | (uint8_t)c;
+    if (c == '\n') {
+        panic_cursor = ((panic_cursor / 80u) + 1u) * 80u;
         debug_putc(c);
+        return;
     }
+    if (panic_cursor >= 80u * 25u) panic_cursor = 0u;
+    vga[panic_cursor++] = (uint16_t)(0x4Fu << 8) | (uint8_t)c;
+    debug_putc(c);
+}
+
+static void panic_raw_write(const char *text) {
+    while (*text) panic_raw_char(*text++);
 }
 
 static void panic_raw_hex(const char *label, uint32_t value) {
     static const char digits[] = "0123456789ABCDEF";
     panic_raw_write(label);
     for (int shift = 28; shift >= 0; shift -= 4)
-        debug_putc(digits[(value >> (uint32_t)shift) & 0x0Fu]);
-    {
-        volatile uint16_t *vga = (volatile uint16_t *)0xB8000u;
-        static uint32_t cursor;
-        (void)vga;
-        (void)cursor;
-    }
+        panic_raw_char(digits[(value >> (uint32_t)shift) & 0x0Fu]);
 }
 
 void kernel_panic(uint32_t vector, uint32_t error, uint32_t eip, uint32_t cs, uint32_t eflags) {
@@ -83,13 +80,7 @@ void kernel_panic(uint32_t vector, uint32_t error, uint32_t eip, uint32_t cs, ui
     /* Emergency path: do not call kernel_log(), console_write(), or debug_write().
        Any of those may be the code path that faulted or owns a lock. */
     panic_raw_write("\nLIONOS FATAL EXCEPTION\n");
-    panic_raw_write("vector=");
-    {
-        static const char digits[] = "0123456789ABCDEF";
-        uint32_t value = vector;
-        for (int shift = 28; shift >= 0; shift -= 4)
-            debug_putc(digits[(value >> (uint32_t)shift) & 0x0Fu]);
-    }
+    panic_raw_hex("vector=", vector);
     panic_raw_hex(" error=", error);
     panic_raw_hex(" eip=", eip);
     panic_raw_hex(" cs=", cs);
