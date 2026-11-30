@@ -36,6 +36,12 @@ The boot-time `paging_high_user_cow_selftest` now maps two independently allocat
 
 `process_fork_current` derives each child mapping from the authoritative parent PTE. It must not rewrite the parent's `user_high_pages` bookkeeping while the child address space is still being assembled: a later mapping, COW-publication, VFS, pipe, or READY-publication failure can abort the fork. The parent metadata is updated by the actual COW fault path when a high-backed page is resolved; fork setup therefore leaves it untouched. Child high-page ownership remains recorded on the child process after slot creation, while PTE pins remain the source of truth for address-space teardown.
 
+### AP probe interruptible-wait validation
+
+The AP lifecycle probe treats each `sti; hlt` as an interruptible wait, not as proof that its target event occurred. Intel's instruction reference specifies that an enabled interrupt resumes execution after HLT. The probe therefore rechecks the protected wait metadata after every wake and continues waiting until the intended channel wake is published; its timeout stage similarly loops until the timeout result is consumed. This prevents unrelated reschedule/TLB IPIs from being mistaken for the probe wake or timer expiry.
+
+Official reference: Intel, *Intel 64 and IA-32 Architectures Software Developer's Manual*, Volume 2, HLT instruction. https://cdrdv2-public.intel.com/874240/325462-090-sdm-vol-1-2abcd-3abcd-4.pdf
+
 ### AP probe stop ownership validation
 
 The AP-local lifecycle probe stops itself only while its context is current and `PROCESS_RUNNING`. Because kernel probe threads are excluded from work stealing, the executing CPU is authoritative for ownership. Under `process_lock`, the stop helper rejects duplicate installation on another CPU, repairs stale `cpu_owner` metadata, and checks the `RUNNING -> STOPPED` transition result before publishing reschedule state. This keeps the test from reporting a false lifecycle failure due to stale owner bookkeeping while preserving the single-CPU execution invariant.

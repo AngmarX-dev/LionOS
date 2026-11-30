@@ -60,6 +60,7 @@ static void process_kernel_thread_return_trap(void){
 }
 
 static int process_scheduler_ap_probe_stop_current(void);
+static int process_scheduler_ap_probe_wait_complete(uintptr_t channel);
 
 static void process_scheduler_ap_probe(uint32_t expected_cpu){
     if(expected_cpu==0u||expected_cpu>=LIONOS_MAX_CPUS){
@@ -88,11 +89,20 @@ static void process_scheduler_ap_probe(uint32_t expected_cpu){
      * HLT is an atomic interruptible handoff on x86: the AP remains asleep
      * until its owner-local reschedule IPI selects this task again.
      */
-    __asm__ volatile("sti; hlt" ::: "memory");
+    /*
+     * HLT is interruptible, not event-specific: unrelated IPIs may resume
+     * this instruction before the BSP has actually published the wake.
+     * Keep waiting until the wait metadata proves the intended wake completed.
+     */
+    while(!process_scheduler_ap_probe_wait_complete(
+              (uintptr_t)&scheduler_ap_probe_wait_token))
+        __asm__ volatile("sti; hlt" ::: "memory");
     /*
      * Exercise the AP-local timer timeout path after the remote wake. The
      * scheduler arms the deadline when this task first switches out in
-     * WAITING; only that AP's Local APIC timer may expire it.
+     * WAITING; only that AP's Local APIC timer may expire it. HLT may also
+     * return for unrelated enabled interrupts, so consume the timeout result
+     * in a predicate loop rather than treating the first interrupt as expiry.
      */
     uint32_t timeout_flags=spinlock_irqsave_acquire(probe_wait_lock);
     int32_t timeout_wait=process_sleep_on_timeout(
@@ -103,8 +113,11 @@ static void process_scheduler_ap_probe(uint32_t expected_cpu){
         process_exit_current(2u);
         for(;;)__asm__ volatile("sti; hlt");
     }
-    __asm__ volatile("sti; hlt" ::: "memory");
     int32_t timeout_result=process_consume_timeout();
+    while(timeout_result==0){
+        __asm__ volatile("sti; hlt" ::: "memory");
+        timeout_result=process_consume_timeout();
+    }
     int32_t timeout_consumed_twice=process_consume_timeout();
 
     uint32_t actual_cpu=cpu_current_index();
@@ -2771,6 +2784,15 @@ static uint32_t continue_process_locked(struct process *process){
         wake_mask|=wake_waiting_parent_continued(process);
     if(resume_waitpid)wake_mask|=wake_pending_waitpid_event(process);
     return wake_mask;
+}
+
+static int process_scheduler_ap_probe_wait_complete(uintptr_t channel){
+    uint32_t flags=spinlock_irqsave_acquire(&process_lock);
+    struct process *current=current_local();
+    int complete=current&&current->state==PROCESS_RUNNING&&
+        current->wait_channel!=(uint32_t)channel&&current->wait_kind==0u;
+    spinlock_irqrestore_release(&process_lock,flags);
+    return complete;
 }
 
 static int process_scheduler_ap_probe_stop_current(void){
