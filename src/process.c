@@ -1840,6 +1840,20 @@ int process_fork_rollback_selftest(void)
         if (paging_map_user_high_page_in(parent_pd, vas[i], physical[i],
                                          old_flags[i]) != 0)
             goto cleanup;
+    }
+
+    /*
+     * Pin both address spaces while the allocator reference is still held.
+     * Releasing it first marks the page pending-free and correctly prevents
+     * a later mapping from acquiring a new pin.
+     */
+    for (uint32_t i = 0u; i < TEST_PAGES; ++i) {
+        uint32_t child_flags = (old_flags[i] & ~0x2u) | 0x200u;
+        if (paging_map_user_high_page_in(child_pd, vas[i], physical[i],
+                                         child_flags) != 0)
+            goto cleanup;
+    }
+    for (uint32_t i = 0u; i < TEST_PAGES; ++i) {
         page_free_high(physical[i]);
         allocated[i] = 0u;
     }
@@ -1849,12 +1863,6 @@ int process_fork_rollback_selftest(void)
      * receives read-only COW PTEs before the parent is changed. Simulate a
      * partial parent conversion failure after the first parent PTE changes.
      */
-    for (uint32_t i = 0u; i < TEST_PAGES; ++i) {
-        uint32_t child_flags = (old_flags[i] & ~0x2u) | 0x200u;
-        if (paging_map_user_high_page_in(child_pd, vas[i], physical[i],
-                                         child_flags) != 0)
-            goto cleanup;
-    }
 
     if (paging_mark_user_high_cow_in(parent_pd, vas[0]) != 0)
         goto cleanup;
