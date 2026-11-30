@@ -14,7 +14,7 @@ Keep these restrictions visible until the corresponding acceptance tests pass.
 
 ## Low-page runtime reservation concurrency regression
 
-The host allocator suite now races two pthread workers performing repeated page retain/release operations against a runtime reservation of the same low physical page. The acceptance condition is independent of lock acquisition order: the reserved page must end with zero references, remain unavailable to subsequent allocation, and leave the exact free-page inventory unchanged from the expected one-page reservation delta. The test reinitializes its fixture after joining both workers so later allocator regressions remain isolated.
+The host allocator suite races two pthread workers performing repeated page retain/release operations against a runtime reservation of the same low physical page. The test runs after an earlier case has already reserved the first low page, so it deliberately uses the next available page. The acceptance condition is independent of lock acquisition order: the newly reserved page must end with zero references, remain unavailable to subsequent allocation, and leave the exact free-page inventory unchanged from the expected one-page reservation delta. After verifying the race, the test rebuilds the standard fixture and reapplies the earlier first-page reservation, restoring the exact allocator state expected by subsequent regressions. The initial version incorrectly assumed the first page was still free and failed its own fixture check; this is corrected.
 
 The test covers the allocator's serialized ownership transition; it does not claim lock-free operation or replace physical-hardware testing. Intel's System Programming Guide documents the paging structures and physical page-frame model used by the kernel's memory-management path.
 
@@ -129,7 +129,7 @@ High-RAM fork/COW acceptance gate remains open.
 - [x] Boot paging-level COW regression covers two distinct high-backed user pages, bidirectional data isolation, repeated-fault rejection, and exact allocator accounting.
 - [x] Boot process rollback-primitive regression covers partial parent COW mutation, selective restoration, and exact high-page allocator accounting.
 - [x] Existing host usercopy tests cover high-backed single-page and cross-page validation/COW cases.
-- [ ] Host pthread regression for concurrent low-page reference updates and runtime reservation (awaiting exact-commit CI).\n- [ ] Dedicated process-level High-RAM fork/COW regression.
+- [ ] Host pthread regression for concurrent low-page reference updates and runtime reservation (fixture corrected; exact-commit CI pending).\n- [ ] Dedicated process-level High-RAM fork/COW regression.
 - [ ] AP-side TLB shootdown implementation and SMP regression suite.
 - [ ] High-memory page-table backing and lifecycle tests.
 - [ ] Physical hardware validation.

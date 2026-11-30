@@ -733,7 +733,12 @@ static int low_reservation_concurrency_test(void)
     uint32_t inventory = memory_free_pages();
     void *allocation = page_alloc();
 
-    if (!allocation || (uintptr_t)allocation != LOW_AVAILABLE_START ||
+    /*
+     * The preceding regression permanently reserved LOW_AVAILABLE_START.
+     * Exercise the next page, then restore the original fixture below.
+     */
+    if (!allocation ||
+        (uintptr_t)allocation != LOW_AVAILABLE_START + PAGE_SIZE ||
         memory_free_pages() != inventory - 1u)
         return -1;
     context.address = (uintptr_t)allocation;
@@ -769,7 +774,8 @@ static int low_reservation_concurrency_test(void)
         return -1;
 
     void *next = page_alloc();
-    if (!next || (uintptr_t)next == context.address) {
+    if (!next || (uintptr_t)next == context.address ||
+        (uintptr_t)next == LOW_AVAILABLE_START) {
         if (next)
             page_free(next);
         return -1;
@@ -778,9 +784,16 @@ static int low_reservation_concurrency_test(void)
     if (memory_free_pages() != inventory - 1u)
         return -1;
 
-    /* Restore the fixture so this isolated race does not affect later cases. */
-    if (memory_init((uint32_t)(uintptr_t)boot_info) != 0 ||
-        memory_free_pages() != inventory)
+    /*
+     * Rebuild the standard fixture, then reapply the reservation established
+     * by the preceding test. The raced page is intentionally returned to the
+     * available pool so this test has no side effects on later regressions.
+     */
+    if (memory_init((uint32_t)(uintptr_t)boot_info) != 0)
+        return -1;
+    memory_reserve_physical_range(LOW_AVAILABLE_START,
+                                  LOW_AVAILABLE_START + PAGE_SIZE);
+    if (memory_free_pages() != inventory)
         return -1;
     return 0;
 }
