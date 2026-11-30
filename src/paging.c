@@ -24,6 +24,8 @@
 
 #define PTE_PRESENT 0x1ULL
 #define PTE_WRITABLE 0x2ULL
+#define PTE_ACCESSED 0x20ULL
+#define PTE_DIRTY 0x40ULL
 #define PTE_USER 0x4ULL
 #define PDE_PAGE_SIZE 0x80ULL /* PAE 2 MiB page-directory entry */
 #define PTE_COW 0x200ULL
@@ -112,6 +114,23 @@ static int pte_compare_exchange(volatile uint64_t *entry,
         : "b"(desired_low), "c"(desired_high)
         : "memory", "cc");
     return exchanged != 0u;
+}
+
+/*
+ * Atomically read a PAE entry on 32-bit x86. A failed cmpxchg8b returns
+ * the observed 64-bit value in EDX:EAX without modifying the entry.
+ */
+static uint64_t pte_load_atomic(volatile uint64_t *entry)
+{
+    uint32_t low = 0u;
+    uint32_t high = 0u;
+
+    __asm__ volatile(
+        "lock; cmpxchg8b %2"
+        : "+a"(low), "+d"(high), "+m"(*entry)
+        : "b"(0u), "c"(0u)
+        : "memory", "cc");
+    return ((uint64_t)high << 32) | low;
 }
 
 static uint64_t user_pte_value(uint32_t physical_address,uint32_t flags){
@@ -1254,7 +1273,7 @@ int paging_resolve_user_high_cow_in(uint32_t pd_physical,
 
     uint64_t *table = pt_ptr(pde);
     uint32_t index = (virtual_address >> 12) & 0x1FFu;
-    uint64_t old_pte = table[index];
+    uint64_t old_pte = pte_load_atomic(&table[index]);
     uint64_t old_physical = old_pte & PTE_ADDR_MASK;
     if (!(old_pte & PTE_PRESENT) || !(old_pte & PTE_USER) ||
         !(old_pte & PTE_COW) || old_physical < 0x10000000ULL ||
@@ -1308,11 +1327,26 @@ int paging_resolve_user_high_cow_in(uint32_t pd_physical,
     if (cpu_nx_enabled() && !(old_pte & PTE_EXECUTABLE))
         new_pte |= PTE_NX;
     /*
-     * A shared address space can be modified by another CPU while the page
-     * copy is in progress. Publish only if the original COW PTE is unchanged.
+     * The processor may set Accessed/Dirty while the source page is read.
+     * Retry using the latest entry, accepting only those hardware-managed
+     * bit changes and rejecting any concurrent software mapping update.
      */
-    if (!pte_compare_exchange(&table[index], old_pte, new_pte)) {
-        debug_write("LIONOS:HIGH-COW-RESOLVE-PTE-CAS-FAIL\n");
+    uint32_t published = 0u;
+    const uint64_t hardware_bits = PTE_ACCESSED | PTE_DIRTY;
+    const uint64_t stable_mask = ~hardware_bits;
+    for (uint32_t attempt = 0u; attempt < 4u; ++attempt) {
+        uint64_t current_pte = pte_load_atomic(&table[index]);
+        if ((current_pte & stable_mask) != (old_pte & stable_mask))
+            break;
+
+        uint64_t publish_pte = new_pte | (current_pte & hardware_bits);
+        if (pte_compare_exchange(&table[index], current_pte, publish_pte)) {
+            published = 1u;
+            break;
+        }
+    }
+    if (!published) {
+        debug_write("LIONOS:HIGH-COW-RESOLVE-PTE-CAS-FAIL\\n");
         goto fail;
     }
 
