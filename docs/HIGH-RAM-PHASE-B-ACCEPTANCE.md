@@ -36,6 +36,10 @@ The boot-time `paging_high_user_cow_selftest` now maps two independently allocat
 
 `process_fork_current` derives each child mapping from the authoritative parent PTE. It must not rewrite the parent's `user_high_pages` bookkeeping while the child address space is still being assembled: a later mapping, COW-publication, VFS, pipe, or READY-publication failure can abort the fork. The parent metadata is updated by the actual COW fault path when a high-backed page is resolved; fork setup therefore leaves it untouched. Child high-page ownership remains recorded on the child process after slot creation, while PTE pins remain the source of truth for address-space teardown.
 
+### AP probe stop ownership validation
+
+The AP-local lifecycle probe stops itself only while its context is current and `PROCESS_RUNNING`. Because kernel probe threads are excluded from work stealing, the executing CPU is authoritative for ownership. Under `process_lock`, the stop helper rejects duplicate installation on another CPU, repairs stale `cpu_owner` metadata, and checks the `RUNNING -> STOPPED` transition result before publishing reschedule state. This keeps the test from reporting a false lifecycle failure due to stale owner bookkeeping while preserving the single-CPU execution invariant.
+
 ## AP-side COW and TLB shootdown
 
 Intel SDM Volume 3A, section 5.10.5, explains that paging-structure changes may leave translations cached on logical processors other than the one changing the entry. It identifies memory-based synchronization and/or interprocessor interrupts (IPIs) as mechanisms for propagating invalidations.

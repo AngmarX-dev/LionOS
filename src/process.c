@@ -2775,19 +2775,43 @@ static uint32_t continue_process_locked(struct process *process){
 
 static int process_scheduler_ap_probe_stop_current(void){
     uint32_t flags=spinlock_irqsave_acquire(&process_lock);
+    uint32_t cpu=cpu_current_index();
     struct process *current=current_local();
     if(!current||!current->is_thread||current->thread_group_pid!=0u||
        current->entry!=(uint32_t)(uintptr_t)&process_scheduler_ap_probe||
-       current->cpu_owner!=cpu_current_index()||current->state!=PROCESS_RUNNING){
+       current->state!=PROCESS_RUNNING||cpu>=LIONOS_MAX_CPUS){
         spinlock_irqrestore_release(&process_lock,flags);
         return -1;
     }
-    uint32_t wake_mask=stop_process_locked(current,LIONOS_SIG_STOP);
+
+    /*
+     * A running context is owned by the CPU executing it. Kernel probe
+     * threads are excluded from work stealing, so a stale cpu_owner here is
+     * metadata drift, not a migration request. First prove that no other CPU
+     * has this context installed, then repair the owner before changing state.
+     */
+    for(uint32_t other=0u;other<LIONOS_MAX_CPUS;++other){
+        if(other!=cpu&&current_cpu_load(other)==current){
+            spinlock_irqrestore_release(&process_lock,flags);
+            debug_write("LIONOS:SMP-AP-PROBE-DUPLICATE-CURRENT-FAIL\n");
+            return -1;
+        }
+    }
+    if(current->cpu_owner!=cpu){
+        debug_write("LIONOS:SMP-AP-PROBE-OWNER-REPAIRED\n");
+        current->cpu_owner=cpu;
+    }
+
+    current->pending_signals|=1u<<(LIONOS_SIG_STOP-1u);
+    if(process_transition_state_locked(current,PROCESS_STOPPED)!=0){
+        spinlock_irqrestore_release(&process_lock,flags);
+        debug_write("LIONOS:SMP-AP-PROBE-STOP-TRANSITION-FAIL\n");
+        return -1;
+    }
+    __atomic_store_n(&reschedule_requested[cpu],1u,__ATOMIC_RELEASE);
     int stopped=current->state==PROCESS_STOPPED&&
         runqueue_nodes[process_index(current)].queued==0u;
     spinlock_irqrestore_release(&process_lock,flags);
-    for(uint32_t cpu=0u;cpu<LIONOS_MAX_CPUS;++cpu)
-        if(wake_mask&(1u<<cpu))process_kick_cpu(cpu);
     return stopped?0:-1;
 }
 
