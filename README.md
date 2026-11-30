@@ -524,3 +524,5 @@ Use GitHub Issues and Pull Requests to propose features, report bugs, or contrib
 ## License
 
 This project is released under the MIT License. See the [LICENSE](LICENSE) file for details.
+
+- 🟡 AP run-queue lifecycle regression: a multi-vCPU CI run failed with `LIONOS:SMP-AP-RUNQUEUE-LIFECYCLE-FAIL` while Build and xHCI passed. Added first-failure reason reporting to separate AP wake/timeout/ownership failures from BSP lifecycle and queue-validation failures; this is diagnostic instrumentation, not a passing acceptance result. Exact-commit Phase 26 CI remains required.

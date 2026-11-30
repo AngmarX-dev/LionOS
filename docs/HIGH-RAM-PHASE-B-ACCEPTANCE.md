@@ -147,3 +147,8 @@ No Ubuntu or other operating-system implementation code is imported by this docu
 ### CI resource classification
 
 The high-RAM user-PTE and COW boot self-tests distinguish unavailable high RAM (return code 1) from failure to allocate the required low-memory PAE address-space structures (return code 2). The latter is reported as an explicit resource skip, not as a passing test. The corresponding Phase B acceptance items remain unchecked until the tests execute successfully on a configuration with sufficient low paging-structure memory.
+
+
+### AP run-queue lifecycle failure diagnostics
+
+The AP lifecycle probe now records the first failure site in an atomic reason field and emits `LIONOS:SMP-AP-PROBE-FAULT-REASON` before the lifecycle failure marker. This distinguishes worker-side wake/timeout/ownership failures from BSP-side STOP/CONTINUE, queue-validation, and probe-reaping failures in the multi-vCPU QEMU matrix. The reason is diagnostic metadata only; it does not relax acceptance criteria. Exact-commit CI is required to identify and validate the next corrective change.

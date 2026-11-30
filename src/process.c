@@ -42,6 +42,7 @@ static volatile uint32_t process_scheduler_ready;
 static volatile uint32_t scheduler_ap_probe_expected;
 static volatile uint32_t scheduler_ap_probe_seen;
 static volatile uint32_t scheduler_ap_probe_fault;
+static volatile uint32_t scheduler_ap_probe_fault_reason;
 static volatile uint32_t scheduler_ap_probe_reported;
 static volatile uint32_t scheduler_ap_probe_reaped;
 static volatile uint32_t scheduler_ap_probe_expected_count;
@@ -62,9 +63,16 @@ static void process_kernel_thread_return_trap(void){
 static int process_scheduler_ap_probe_stop_current(void);
 static int process_scheduler_ap_probe_wait_complete(uintptr_t channel);
 
+static void process_scheduler_ap_probe_fail(uint32_t reason){
+    uint32_t expected=0u;
+    (void)__atomic_compare_exchange_n(&scheduler_ap_probe_fault_reason,
+        &expected,reason,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE);
+    process_scheduler_ap_probe_fail(1u);
+}
+
 static void process_scheduler_ap_probe(uint32_t expected_cpu){
     if(expected_cpu==0u||expected_cpu>=LIONOS_MAX_CPUS){
-        __atomic_store_n(&scheduler_ap_probe_fault,1u,__ATOMIC_RELEASE);
+        process_scheduler_ap_probe_fail(2u);
         process_exit_current(1u);
         for(;;)__asm__ volatile("sti; hlt");
     }
@@ -79,7 +87,7 @@ static void process_scheduler_ap_probe(uint32_t expected_cpu){
         (uintptr_t)&scheduler_ap_probe_wait_token,
         probe_wait_lock,wait_flags);
     if(wait_result!=PROCESS_WAIT_BLOCKED){
-        __atomic_store_n(&scheduler_ap_probe_fault,1u,__ATOMIC_RELEASE);
+        process_scheduler_ap_probe_fail(3u);
         process_exit_current(1u);
         for(;;)__asm__ volatile("sti; hlt");
     }
@@ -109,7 +117,7 @@ static void process_scheduler_ap_probe(uint32_t expected_cpu){
         (uintptr_t)&scheduler_ap_probe_timeout_token,
         probe_wait_lock,timeout_flags,2u);
     if(timeout_wait!=PROCESS_WAIT_BLOCKED){
-        __atomic_store_n(&scheduler_ap_probe_fault,1u,__ATOMIC_RELEASE);
+        process_scheduler_ap_probe_fail(4u);
         process_exit_current(2u);
         for(;;)__asm__ volatile("sti; hlt");
     }
@@ -124,7 +132,7 @@ static void process_scheduler_ap_probe(uint32_t expected_cpu){
     if(actual_cpu!=expected_cpu||actual_cpu==0u||
        actual_cpu>=LIONOS_MAX_CPUS||timeout_result!=1||
        timeout_consumed_twice!=0){
-        __atomic_store_n(&scheduler_ap_probe_fault,1u,__ATOMIC_RELEASE);
+        process_scheduler_ap_probe_fail(5u);
     }else{
         uint32_t bit=1u<<actual_cpu;
         __atomic_fetch_or(&scheduler_ap_probe_timeout_seen,bit,__ATOMIC_ACQ_REL);
@@ -136,14 +144,14 @@ static void process_scheduler_ap_probe(uint32_t expected_cpu){
      * context, proving remote queue removal and reinsertion.
      */
     if(process_scheduler_ap_probe_stop_current()!=0){
-        __atomic_store_n(&scheduler_ap_probe_fault,1u,__ATOMIC_RELEASE);
+        process_scheduler_ap_probe_fail(6u);
         process_exit_current(3u);
         for(;;)__asm__ volatile("sti; hlt");
     }
     __asm__ volatile("sti; hlt" ::: "memory");
     actual_cpu=cpu_current_index();
     if(actual_cpu!=expected_cpu||actual_cpu==0u||actual_cpu>=LIONOS_MAX_CPUS){
-        __atomic_store_n(&scheduler_ap_probe_fault,1u,__ATOMIC_RELEASE);
+        process_scheduler_ap_probe_fail(7u);
     }else{
         __atomic_fetch_or(&scheduler_ap_probe_continue_seen,1u<<actual_cpu,
                           __ATOMIC_ACQ_REL);
@@ -712,7 +720,7 @@ static void process_scheduler_ap_probe_report(void){
                 }
             }
             if(missing_target){
-                __atomic_store_n(&scheduler_ap_probe_fault,1u,__ATOMIC_RELEASE);
+                process_scheduler_ap_probe_fail(8u);
             }else if(all_stopped){
                 __atomic_store_n(&scheduler_ap_probe_stop_continue_issued,1u,
                                  __ATOMIC_RELEASE);
@@ -739,8 +747,7 @@ static void process_scheduler_ap_probe_report(void){
                            LIONOS_RUNQUEUE_INVALID_INDEX||
                        runqueue_nodes[process_index(target)].queue_cpu!=
                            LIONOS_RUNQUEUE_INVALID_INDEX){
-                        __atomic_store_n(&scheduler_ap_probe_fault,1u,
-                                         __ATOMIC_RELEASE);
+                        process_scheduler_ap_probe_fail(14u);
                         continue;
                     }
                     /*
@@ -760,8 +767,7 @@ static void process_scheduler_ap_probe_report(void){
                            LIONOS_RUNQUEUE_INVALID_INDEX||
                        runqueue_nodes[process_index(target)].queue_cpu!=
                            LIONOS_RUNQUEUE_INVALID_INDEX){
-                        __atomic_store_n(&scheduler_ap_probe_fault,1u,
-                                         __ATOMIC_RELEASE);
+                        process_scheduler_ap_probe_fail(15u);
                         continue;
                     }
                     /*
@@ -788,8 +794,7 @@ static void process_scheduler_ap_probe_report(void){
                            LIONOS_RUNQUEUE_INVALID_INDEX||
                        runqueue_nodes[target_index].queue_cpu!=
                            LIONOS_RUNQUEUE_INVALID_INDEX){
-                        __atomic_store_n(&scheduler_ap_probe_fault,1u,
-                                         __ATOMIC_RELEASE);
+                        process_scheduler_ap_probe_fail(16u);
                         continue;
                     }
                     target->cpu_owner=LIONOS_RUNQUEUE_INVALID_INDEX;
@@ -817,8 +822,7 @@ static void process_scheduler_ap_probe_report(void){
                     if(!transition_unchanged||
                        process_runqueue_validate_locked(0u)!=0||
                        process_runqueue_validate_locked(cpu)!=0){
-                        __atomic_store_n(&scheduler_ap_probe_fault,1u,
-                                         __ATOMIC_RELEASE);
+                        process_scheduler_ap_probe_fail(17u);
                         continue;
                     }
                     wake_mask|=continue_process_locked(target);
@@ -844,8 +848,7 @@ static void process_scheduler_ap_probe_report(void){
                         uint32_t ready_queue_cpu=ready_node->queue_cpu;
                         uint32_t ready_node_priority=ready_node->priority;
                         if(ready_priority>=PROCESS_PRIORITY_LEVELS){
-                            __atomic_store_n(&scheduler_ap_probe_fault,1u,
-                                             __ATOMIC_RELEASE);
+                            process_scheduler_ap_probe_fail(18u);
                             continue;
                         }
                         uint32_t saved_runqueue_fault=
@@ -862,8 +865,7 @@ static void process_scheduler_ap_probe_report(void){
                            ready_count==0u||ready_head>=LIONOS_PROCESS_MAX||
                            ready_tail>=LIONOS_PROCESS_MAX){
                             spinlock_release(&runqueues[cpu].lock);
-                            __atomic_store_n(&scheduler_ap_probe_fault,1u,
-                                             __ATOMIC_RELEASE);
+                            process_scheduler_ap_probe_fail(19u);
                             continue;
                         }
                         runqueues[cpu].tail[ready_priority]=
@@ -906,8 +908,7 @@ static void process_scheduler_ap_probe_report(void){
                            requeue_fault==saved_runqueue_fault||
                            !requeue_queue_unchanged||!requeue_process_unchanged||
                            process_runqueue_validate_locked(cpu)!=0){
-                            __atomic_store_n(&scheduler_ap_probe_fault,1u,
-                                             __ATOMIC_RELEASE);
+                            process_scheduler_ap_probe_fail(20u);
                             continue;
                         }
 
@@ -948,8 +949,7 @@ static void process_scheduler_ap_probe_report(void){
                            failed_ready_transition!=-1||!queue_unchanged||
                            !process_unchanged||
                            process_runqueue_validate_locked(cpu)!=0){
-                            __atomic_store_n(&scheduler_ap_probe_fault,1u,
-                                             __ATOMIC_RELEASE);
+                            process_scheduler_ap_probe_fail(21u);
                             continue;
                         }
                     }
@@ -977,13 +977,11 @@ static void process_scheduler_ap_probe_report(void){
                        runqueue_nodes[process_index(target)].queued!=1u||
                        runqueue_nodes[process_index(target)].queue_cpu!=cpu||
                        runqueue_nodes[process_index(target)].priority!=next_priority)
-                        __atomic_store_n(&scheduler_ap_probe_fault,1u,
-                                         __ATOMIC_RELEASE);
+                        process_scheduler_ap_probe_fail(22u);
                 }
                 for(uint32_t cpu=0u;cpu<online;++cpu)
                     if(process_runqueue_validate_locked(cpu)!=0)
-                        __atomic_store_n(&scheduler_ap_probe_fault,1u,
-                                         __ATOMIC_RELEASE);
+                        process_scheduler_ap_probe_fail(23u);
             }
             spinlock_release(&process_lock);
             process_kick_mask(wake_mask,cpu_current_index());
@@ -1101,7 +1099,7 @@ static void process_scheduler_ap_probe_report(void){
         for(uint32_t cpu=0u;cpu<online;++cpu){
             if(process_runqueue_validate_locked(cpu)!=0){
                 fault=1u;
-                __atomic_store_n(&scheduler_ap_probe_fault,1u,__ATOMIC_RELEASE);
+                process_scheduler_ap_probe_fail(9u);
                 break;
             }
         }
@@ -1118,6 +1116,12 @@ static void process_scheduler_ap_probe_report(void){
         debug_write("LIONOS:SMP-AP-RUNQUEUE-TRANSITION-FAILURE-ATOMIC-OK\n");
         debug_write("LIONOS:SMP-AP-RUNQUEUE-PRIORITY-REQUEUE-OK\n");
         debug_write("LIONOS:SMP-AP-RUNQUEUE-REAP-VALIDATION-OK\n");
+    }
+    if(fault){
+        debug_write("LIONOS:SMP-AP-PROBE-FAULT-REASON=");
+        process_scheduler_ap_probe_diag_hex(__atomic_load_n(
+            &scheduler_ap_probe_fault_reason,__ATOMIC_ACQUIRE));
+        debug_write("\n");
     }
     debug_write(fault?"LIONOS:SMP-AP-RUNQUEUE-LIFECYCLE-FAIL\n":
                       "LIONOS:SMP-AP-RUNQUEUE-LIFECYCLE-OK\n");
@@ -1341,13 +1345,14 @@ void process_init(void) {
     __atomic_store_n(&scheduler_ap_probe_stop_continue_issued,0u,__ATOMIC_RELEASE);
     __atomic_store_n(&scheduler_ap_probe_continue_seen,0u,__ATOMIC_RELEASE);
     __atomic_store_n(&scheduler_ap_probe_fault,0u,__ATOMIC_RELEASE);
+    __atomic_store_n(&scheduler_ap_probe_fault_reason,0u,__ATOMIC_RELEASE);
     __atomic_store_n(&scheduler_ap_probe_reported,0u,__ATOMIC_RELEASE);
     __atomic_store_n(&scheduler_ap_probe_reaped,0u,__ATOMIC_RELEASE);
     for(uint32_t cpu=1u;cpu<online;++cpu){
         if(!process_create_kernel_thread_on_cpu(
                 (uint32_t)(uintptr_t)&process_scheduler_ap_probe,
                 cpu,cpu))
-            __atomic_store_n(&scheduler_ap_probe_fault,1u,__ATOMIC_RELEASE);
+            process_scheduler_ap_probe_fail(10u);
     }
     process_scheduler_ap_probe_report();
 }
@@ -2055,12 +2060,12 @@ static void reap_process(struct process*p){
                !p->kernel_stack_top||
                p->kernel_stack_top<PAGE_SIZE||
                (p->kernel_stack_top&(PAGE_SIZE-1u))!=0u){
-                __atomic_store_n(&scheduler_ap_probe_fault,1u,__ATOMIC_RELEASE);
+                process_scheduler_ap_probe_fail(11u);
                 return;
             }
             for(uint32_t cpu=0u;cpu<LIONOS_MAX_CPUS;++cpu){
                 if(current_cpu_load(cpu)==p){
-                    __atomic_store_n(&scheduler_ap_probe_fault,1u,__ATOMIC_RELEASE);
+                    process_scheduler_ap_probe_fail(12u);
                     return;
                 }
             }
@@ -2085,7 +2090,7 @@ static void reap_process(struct process*p){
                runqueue_nodes[probe_index].next!=LIONOS_RUNQUEUE_INVALID_INDEX||
                runqueue_nodes[probe_index].previous!=LIONOS_RUNQUEUE_INVALID_INDEX||
                runqueue_nodes[probe_index].queue_cpu!=LIONOS_RUNQUEUE_INVALID_INDEX){
-                __atomic_store_n(&scheduler_ap_probe_fault,1u,__ATOMIC_RELEASE);
+                process_scheduler_ap_probe_fail(13u);
                 return;
             }
             __atomic_fetch_add(&scheduler_ap_probe_reaped,1u,__ATOMIC_ACQ_REL);
