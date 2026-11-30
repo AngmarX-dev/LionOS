@@ -491,6 +491,12 @@ grep -q 'LIONOS:SMP-AP-USER-FORK-WAITPID-OK' build/qemu-smp-2cpu.log
 grep -q 'LIONOS:SMP-WORK-STEAL-MULTI-PROCESS-OK' build/qemu-smp-2cpu.log
 grep -q 'LIONOS:SMP-WORK-STEAL-USER-PROCESS-OK' build/qemu-smp-2cpu.log
 
+# The 512 MiB boot must exercise real High-RAM user paging, COW, and
+# process-fork rollback. Require explicit markers so resource skips cannot
+# silently satisfy the Phase B validation gate.
+grep -q 'LIONOS:HIGH-USER-PAGING-SELFTEST-OK' build/qemu-highmem.log
+grep -q 'LIONOS:HIGH-USER-COW-SELFTEST-OK' build/qemu-highmem.log
+grep -q 'LIONOS:FORK-ROLLBACK-SELFTEST-OK' build/qemu-highmem.log
 grep -q 'LIONOS:HIGH-MEMORY-TEST-OK' build/qemu-highmem.log
 grep -q 'LIONOS:TLB-SHOOTDOWN-ACKED' build/qemu-highmem.log
 grep -q 'LIONOS:SMP-CPU-ONLINE' build/qemu-highmem.log

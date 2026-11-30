@@ -82,6 +82,25 @@ The current `process_fork_current` path queries each parent user mapping through
 
 The missing test needs a kernel-controlled fixture or test-only provisioning path that installs multiple high-backed pages into a real user process without adding a general-purpose user syscall. It must also be able to force a failure after at least one child high mapping is installed, so rollback and pin accounting are observed rather than inferred from code inspection.
 
+## CI enforcement
+
+The dedicated 512 MiB QEMU boot is the required High-RAM validation environment.
+The test runner must require all of these markers from that exact boot:
+- `HIGH-USER-PAGING-SELFTEST-OK`
+- `HIGH-USER-COW-SELFTEST-OK`
+- `FORK-ROLLBACK-SELFTEST-OK`
+
+A generic High-Memory marker is not a substitute for these gates. Explicit
+checks ensure a low-memory `SKIP-NO-RAM` boot cannot satisfy Phase B validation.
+
+The High-User-COW resolver tolerates processor-managed Accessed/Dirty flag
+updates while retaining compare-and-exchange protection against concurrent
+software PTE changes. Intel SDM Volume 3, section 4.8, specifies that processors
+set these flags during translation and writes. The implementation change was
+validated on commit `2645147a09666c2757186cff9eddd683b78c40a7`; its dedicated
+512 MiB QEMU boot emitted all three markers above. The broader process-level
+High-RAM fork/COW acceptance gate remains open.
+
 ## Validation status
 
 - [x] Existing paging-level high-page COW and ownership tests are documented in the project README.
