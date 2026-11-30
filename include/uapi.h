@@ -1,0 +1,118 @@
+#ifndef LIONOS_UAPI_H
+#define LIONOS_UAPI_H
+
+#include <stdint.h>
+#include "vfs_uapi.h"
+#include "ipc.h"
+#include "pipe.h"
+#include "net.h"
+
+#define LIONOS_UAPI_VERSION 23u
+#define LIONOS_SYSCALL_ABI 16u
+#define LIONOS_SYS_PUTC 1u
+#define LIONOS_SYS_GETPID 2u
+#define LIONOS_SYS_YIELD 3u
+#define LIONOS_SYS_EXIT 4u
+#define LIONOS_SYS_GETCHAR 5u
+#define LIONOS_SYS_KBD_AVAIL 6u
+#define LIONOS_SYS_WRITE 7u
+#define LIONOS_SYS_READ 8u
+#define LIONOS_SYS_CLEAR 9u
+#define LIONOS_SYS_MEMINFO 10u
+#define LIONOS_SYS_EXEC 11u
+#define LIONOS_SYS_FORK 12u
+#define LIONOS_SYS_WAITPID 13u
+#define LIONOS_SYS_IPC_SEND 20u
+#define LIONOS_SYS_IPC_RECV 21u
+#define LIONOS_SYS_IPC_PENDING 22u
+#define LIONOS_SYS_IPC_RECV_BLOCKING 43u
+#define LIONOS_SYS_GETPPID 23u
+#define LIONOS_SYS_KILL 24u
+#define LIONOS_SYS_GETSTATE 25u
+#define LIONOS_SYS_SIGPENDING 26u
+#define LIONOS_SYS_NET_SEND 27u
+#define LIONOS_SYS_NET_RECV 28u
+#define LIONOS_SYS_NET_PENDING 29u
+#define LIONOS_SYS_NET_GETIP 30u
+#define LIONOS_SYS_GETFILE 31u
+#define LIONOS_SYS_NET_PING 32u
+#define LIONOS_SYS_MOUSE_READ 33u
+#define LIONOS_SYS_MOUSE_PENDING 34u
+#define LIONOS_SYS_GETTID 35u
+#define LIONOS_SYS_THREAD_CREATE 36u
+#define LIONOS_SYS_THREAD_JOIN 37u
+#define LIONOS_SYS_THREAD_EXIT 38u
+#define LIONOS_SYS_PIPE_CREATE 39u
+#define LIONOS_SYS_PIPE_READ 40u
+#define LIONOS_SYS_PIPE_WRITE 41u
+#define LIONOS_SYS_PIPE_CLOSE 42u
+#define LIONOS_SYS_FUTEX_WAIT 47u
+#define LIONOS_SYS_FUTEX_WAKE 48u
+#define LIONOS_SYS_FUTEX_WAIT_TIMEOUT 49u
+#define LIONOS_SYS_GETPGID 50u
+#define LIONOS_SYS_SETPGID 51u
+#define LIONOS_SYS_KILLPG 52u
+#define LIONOS_SYS_SETSID 53u
+#define LIONOS_SYS_GETSID 54u
+#define LIONOS_SYS_TTY_CLAIM 55u
+#define LIONOS_SYS_TTY_GETPGRP 56u
+#define LIONOS_SYS_TTY_SETPGRP 57u
+#define LIONOS_SYS_TTY_READ 58u
+#define LIONOS_SYS_TTY_WRITE 59u
+#define LIONOS_SYS_TTY_GETATTR 60u
+#define LIONOS_SYS_TTY_SETATTR 61u
+#define LIONOS_SYS_WAITPID_OPTIONS 62u
+#define LIONOS_SYS_SIGACTION 63u
+#define LIONOS_SYS_SIGRETURN 64u
+
+#define LIONOS_WAIT_NOHANG 0x01u
+#define LIONOS_WAIT_UNTRACED 0x02u
+#define LIONOS_WAIT_CONTINUED 0x04u
+#define LIONOS_WAIT_OPTIONS_SUPPORTED (LIONOS_WAIT_NOHANG | LIONOS_WAIT_UNTRACED | LIONOS_WAIT_CONTINUED)
+#define LIONOS_WAIT_STATUS_STOPPED(signal) ((((uint32_t)(signal)) << 8) | 0x7Fu)
+#define LIONOS_WAIT_STATUS_CONTINUED 0xFFFFu
+
+#define LIONOS_TTY_ATTR_ECHO 0x01u
+#define LIONOS_TTY_ATTR_ISIG 0x02u
+#define LIONOS_TTY_ATTR_ICANON 0x04u
+#define LIONOS_TTY_ATTR_TOSTOP 0x08u
+
+#define LIONOS_TTY_ATTR_SUPPORTED (LIONOS_TTY_ATTR_ECHO | LIONOS_TTY_ATTR_ISIG | LIONOS_TTY_ATTR_ICANON | LIONOS_TTY_ATTR_TOSTOP)
+#define LIONOS_TTY_VMIN_MAX 255u
+#define LIONOS_TTY_VTIME_MAX 255u
+
+#define LIONOS_SYSCALL_OK 0u
+#define LIONOS_SYSCALL_ERR ((uint32_t)-1)
+#define LIONOS_EINTR (-4)
+#define LIONOS_PROCESS_STATE_WAITING 4u
+#define LIONOS_IPC_EMPTY ((uint32_t)-2)
+#define LIONOS_NET_EMPTY ((uint32_t)-2)
+#define LIONOS_MOUSE_BLOCKED ((uint32_t)-2)
+#define LIONOS_READ_BLOCKED ((uint32_t)-2)
+#define LIONOS_THREAD_BLOCKED ((uint32_t)-2)
+#define LIONOS_PIPE_BLOCKED ((uint32_t)-2)
+#define LIONOS_FUTEX_BLOCKED ((uint32_t)-2)
+#define LIONOS_FUTEX_TIMED_OUT 2u
+#define LIONOS_FUTEX_INTERRUPTED 3u
+#define LIONOS_TTY_EMPTY ((uint32_t)-2)
+
+struct lion_sigaction {
+    uint32_t handler;
+    uint32_t restorer;
+};
+
+struct lion_tty_attributes {
+    uint32_t flags;
+    uint32_t vmin;
+    uint32_t vtime;
+};
+
+struct lion_mouse_event {
+    int32_t dx;
+    int32_t dy;
+    uint8_t buttons;
+    uint8_t source;
+    uint8_t reserved[2];
+};
+
+#endif
