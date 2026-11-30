@@ -1873,14 +1873,13 @@ uint32_t process_fork_current(uint32_t *parent_frame){
         if(physical64>=0x10000000ULL){
             high_mapping[i]=1u;
             high_pages[i]=physical64;
-            parent->user_high_pages[i]=physical64;
+            /* Keep parent bookkeeping unchanged until a real COW fault. */
             if(paging_map_user_high_page_in(pd,vas[i],physical64,
                                             child_flags)!=0){
                 debug_write("LIONOS:FORK-FAIL-HIGH-PAGE-MAP\n");goto fail;
             }
         }else{
             pages[i]=(uint32_t)physical64;
-            parent->user_high_pages[i]=0u;
             if(paging_map_user_page_in(pd,vas[i],pages[i],child_flags)!=0){
                 debug_write("LIONOS:FORK-FAIL-PAGE-MAP\n");goto fail;
             }
