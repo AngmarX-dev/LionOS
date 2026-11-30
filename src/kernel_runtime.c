@@ -41,6 +41,7 @@ static void lionos_gui_or_shell_loop(void){
     uint32_t last_lapic=lapic_frame_ticks();
     uint32_t last_pit=interrupt_timer_ticks();
     uint32_t lapic_stalled=0u;
+    uint32_t fallback_reported=0u;
     debug_write("LIONOS:GUI-LOOP-ENTER\n");
 
     for(;;){
@@ -56,17 +57,23 @@ static void lionos_gui_or_shell_loop(void){
 
         if(lapic_frame_timer_active() && lapic_now!=last_lapic){
             last_lapic=lapic_now;
+            last_pit=pit_now;
             lapic_stalled=0u;
             frame_ready=1u;
         }else if(pit_now!=last_pit){
             last_pit=pit_now;
+            last_lapic=lapic_now;
+            lapic_stalled=0u;
             frame_ready=1u;
         }else if(++lapic_stalled>=100000u){
             /* Bounded fallback: keep input polling alive even if both clocks
                stop advancing; never enter an unbounded HLT wait here. */
             lapic_stalled=0u;
             frame_ready=1u;
-            debug_write("LIONOS:GUI-TIMER-POLL-FALLBACK\n");
+            if(!fallback_reported){
+                fallback_reported=1u;
+                debug_write("LIONOS:GUI-TIMER-POLL-FALLBACK\n");
+            }
         }
 
         if(frame_ready){
