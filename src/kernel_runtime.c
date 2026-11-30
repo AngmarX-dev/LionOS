@@ -1,6 +1,7 @@
 #include "gui.h"
 #include "shell.h"
 #include "lapic.h"
+#include "pit.h"
 #include "idt.h"
 #include "debug.h"
 
