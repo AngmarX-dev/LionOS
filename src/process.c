@@ -47,6 +47,7 @@ static volatile uint32_t scheduler_ap_probe_reported;
 static volatile uint32_t scheduler_ap_probe_reaped;
 static volatile uint32_t scheduler_ap_probe_expected_count;
 static struct spinlock scheduler_ap_probe_wait_locks[LIONOS_MAX_CPUS];
+static struct process *scheduler_ap_probe_processes[LIONOS_MAX_CPUS];
 static uint32_t scheduler_ap_probe_wait_token;
 static uint32_t scheduler_ap_probe_timeout_token;
 static volatile uint32_t scheduler_ap_probe_timeout_seen;
@@ -696,18 +697,12 @@ static void process_scheduler_ap_probe_report(void){
             if(online>LIONOS_MAX_CPUS)online=LIONOS_MAX_CPUS;
             for(uint32_t cpu=1u;cpu<online;++cpu){
                 if(!(expected&(1u<<cpu)))continue;
-                struct process *probe=0;
-                for(uint32_t i=1u;i<LIONOS_PROCESS_MAX;++i){
-                    struct process *candidate=&processes[i];
-                    if(candidate->state!=PROCESS_UNUSED&&candidate->is_thread&&
-                       candidate->thread_group_pid==0u&&
-                       candidate->entry==(uint32_t)(uintptr_t)&process_scheduler_ap_probe&&
-                       candidate->cpu_owner==cpu){
-                        probe=candidate;
-                        break;
-                    }
-                }
-                if(!probe){
+                struct process *probe=__atomic_load_n(
+                    &scheduler_ap_probe_processes[cpu],__ATOMIC_ACQUIRE);
+                if(!probe||process_index(probe)>=LIONOS_PROCESS_MAX||
+                   probe->state==PROCESS_UNUSED||!probe->is_thread||
+                   probe->thread_group_pid!=0u||
+                   probe->entry!=(uint32_t)(uintptr_t)&process_scheduler_ap_probe){
                     missing_target=1u;
                     all_stopped=0u;
                     break;
@@ -1300,6 +1295,7 @@ void process_init(void) {
     __atomic_store_n(&runqueue_fault_reported,0u,__ATOMIC_RELAXED);
     __atomic_store_n(&scheduler_decision_epoch,0u,__ATOMIC_RELAXED);
     for(uint32_t i=0u;i<LIONOS_MAX_CPUS;++i){
+        __atomic_store_n(&scheduler_ap_probe_processes[i],(struct process *)0,__ATOMIC_RELAXED);
         __atomic_store_n(&scheduler_lock_deferrals[i],0u,__ATOMIC_RELAXED);
         __atomic_store_n(&scheduler_max_ready_age[i],0u,__ATOMIC_RELAXED);
         runqueue_init(&runqueues[i],i);
@@ -3667,6 +3663,14 @@ struct process *process_create_kernel_thread_on_cpu(uint32_t entry,uint32_t arg,
         spinlock_irqrestore_release(&process_lock,flags);
         return 0;
     }
+    /*
+     * Publish the exact AP probe object before kicking its target CPU. The
+     * lifecycle reporter must not rediscover a stopped kernel thread by
+     * scanning mutable cpu_owner metadata under high SMP contention.
+     */
+    if(cpu>0u&&cpu<LIONOS_MAX_CPUS&&
+       entry==(uint32_t)(uintptr_t)&process_scheduler_ap_probe)
+        __atomic_store_n(&scheduler_ap_probe_processes[cpu],p,__ATOMIC_RELEASE);
     spinlock_irqrestore_release(&process_lock,flags);
     process_kick_cpu(cpu);
     return p;
