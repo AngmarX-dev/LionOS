@@ -49,15 +49,13 @@ uint32_t *interrupt_dispatch(uint32_t *frame){uint32_t vector=frame[12];kernel_d
             debug_write(message);
         }}process_futex_tick(timer_cpu);lapic_timer_tick();/* APIC drives AP scheduling; BSP frame ticks do not advance process time. */if(cpu_current_index()!=0u){process_scheduler_tick(timer_cpu);return schedule_tick(frame);}if(lapic_frame_timer_active()){mouse_poll();lapic_frame_timer_tick();}return frame;}if(vector==33){keyboard_irq_handler();legacy_irq_eoi(33u);}else if(vector==44){mouse_irq_handler();legacy_irq_eoi(44u);}else if(vector>=32&&vector<48){if(vector>=40)outb(0xA0,0x20);outb(0x20,0x20);}else if(vector==14){uint32_t fault_address;__asm__ volatile("mov %%cr2,%0":"=r"(fault_address));if((frame[15]&0x3u)==0x3u){uint32_t error=frame[13],page=fault_address&~0xFFFu;debug_write("LIONOS:USER-PAGE-FAULT PID=");debug_write_hex32(process_current_pid());debug_write(" CR2=");debug_write_hex32(fault_address);debug_write(" EIP=");debug_write_hex32(frame[14]);debug_write(" CS=");debug_write_hex32(frame[15]);debug_write(" ESP=");debug_write_hex32(frame[17]);debug_write(" SS=");debug_write_hex32(frame[18]);debug_write(" ERR=");debug_write_hex32(error);debug_write("\n");struct process*cur=process_current();if((error&0x7u)==0x7u&&cur){if(process_resolve_cow(page)==0){debug_write("LIONOS:COW-RESOLVED\n");return frame;}debug_write("LIONOS:COW-FAILED\n");}page_fault_dump(frame,fault_address);if(error&(1u<<4))debug_write("LIONOS:USER-INSTRUCTION-FETCH-FAULT\n");process_exit_current(139u);return schedule_tick(frame);}kernel_panic(14u,frame[13],frame[14],frame[15],frame[16]);}else if(vector<32){
     uint32_t user_fault=(frame[15]&0x3u)==0x3u;
-    console_write("\n[EXCEPTION] vector ");
-    console_write_dec(vector);
-    console_write(user_fault?" in user process\n":" in kernel\n");
     if(user_fault){
         process_exit_current(128u+vector);
         return schedule_tick(frame);
     }
-    console_write("[FATAL] kernel exception; system halted.\n");
-    for(;;)__asm__ volatile("cli; hlt");
+    /* Use the lockless emergency path: the regular console may be the
+       source of the fault or may be held by another CPU. */
+    kernel_panic(vector,frame[13],frame[14],frame[15],frame[16]);
 }
 return frame;
 }
