@@ -45,45 +45,59 @@ static void debug_hex32(uint32_t value) {
         debug_putc(digits[(value >> (uint32_t)shift) & 0xFu]);
 }
 
-void kernel_panic(uint32_t vector, uint32_t error, uint32_t eip, uint32_t cs, uint32_t eflags) {
-    uint32_t expected = 0u;
-    if (!__atomic_compare_exchange_n(&panic_active, &expected, 1u, 0, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
-        for (;;) __asm__ volatile("cli; hlt");
-
-    kernel_log(KLOG_PANIC, "kernel exception");
-    console_write("\n[FATAL] KERNEL PANIC\n");
-    console_write(" vector="); console_write_dec(vector);
-    console_write(" error=0x"); console_write_hex(error);
-    console_write(" eip=0x"); console_write_hex(eip);
-    console_write(" cs=0x"); console_write_hex(cs);
-    console_write(" eflags=0x"); console_write_hex(eflags);
-    if (vector == 14u) {
-        uint32_t cr2;
-        __asm__ volatile ("mov %%cr2, %0" : "=r"(cr2));
-        console_write(" CR2=");
-        console_write_hex(cr2);
+static void panic_raw_write(const char *text) {
+    volatile uint16_t *vga = (volatile uint16_t *)0xB8000u;
+    static uint32_t cursor;
+    while (*text) {
+        char c = *text++;
+        if (c == '\n') {
+            cursor = ((cursor / 80u) + 1u) * 80u;
+            continue;
+        }
+        if (cursor >= 80u * 25u) cursor = 0u;
+        vga[cursor++] = (uint16_t)(0x4Fu << 8) | (uint8_t)c;
+        debug_putc(c);
     }
-    console_write("\nSystem halted.\n");
-    debug_write("LIONOS:PANIC vector=");
-    debug_hex32(vector);
-    debug_write(" error=");
-    debug_hex32(error);
-    debug_write(" eip=");
-    debug_hex32(eip);
-    if (vector == 14u) {
-        uint32_t cr2;
-        __asm__ volatile ("mov %%cr2, %0" : "=r"(cr2));
-        debug_write(" cr2=");
-        debug_hex32(cr2);
-    }
-    debug_write(" cs=");
-    debug_hex32(cs);
-    debug_write(" eflags=");
-    debug_hex32(eflags);
-    debug_write("\n");
-    for (;;) __asm__ volatile("cli; hlt");
 }
 
+static void panic_raw_hex(const char *label, uint32_t value) {
+    static const char digits[] = "0123456789ABCDEF";
+    panic_raw_write(label);
+    for (int shift = 28; shift >= 0; shift -= 4)
+        debug_putc(digits[(value >> (uint32_t)shift) & 0x0Fu]);
+    {
+        volatile uint16_t *vga = (volatile uint16_t *)0xB8000u;
+        static uint32_t cursor;
+        (void)vga;
+        (void)cursor;
+    }
+}
+
+void kernel_panic(uint32_t vector, uint32_t error, uint32_t eip, uint32_t cs, uint32_t eflags) {
+    uint32_t expected = 0u;
+    __asm__ volatile("cli" ::: "memory");
+    if (!__atomic_compare_exchange_n(&panic_active, &expected, 1u, 0,
+                                     __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
+        for (;;) __asm__ volatile("hlt");
+
+    /* Emergency path: do not call kernel_log(), console_write(), or debug_write().
+       Any of those may be the code path that faulted or owns a lock. */
+    panic_raw_write("\nLIONOS FATAL EXCEPTION\n");
+    panic_raw_write("vector=");
+    {
+        static const char digits[] = "0123456789ABCDEF";
+        uint32_t value = vector;
+        for (int shift = 28; shift >= 0; shift -= 4)
+            debug_putc(digits[(value >> (uint32_t)shift) & 0x0Fu]);
+    }
+    panic_raw_hex(" error=", error);
+    panic_raw_hex(" eip=", eip);
+    panic_raw_hex(" cs=", cs);
+    panic_raw_hex(" eflags=", eflags);
+    panic_raw_hex(" cpu=", cpu_current_index());
+    panic_raw_write("\nSYSTEM HALTED\n");
+    for (;;) __asm__ volatile("hlt");
+}
 void kernel_diag_print(void) {
     console_write("[ OK ] Kernel diagnostics: log levels DEBUG/INFO/WARN/ERROR/PANIC\n");
     console_write("       log counts: ");
