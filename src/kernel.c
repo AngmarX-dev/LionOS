@@ -2353,12 +2353,24 @@ void kernel_main(uint32_t magic, uint32_t multiboot_info){
     debug_write("LIONOS:BOOT-REPORT-PAUSE-10S\n");
     if(lapic_frame_timer_active()){
         uint32_t pause_start=lapic_frame_ticks();
-        while((uint32_t)(lapic_frame_ticks()-pause_start)<1200u)
-            __asm__ volatile("hlt");
+        uint32_t guard=0u;
+        while((uint32_t)(lapic_frame_ticks()-pause_start)<1200u &&
+              guard<250000000u){
+            ++guard;
+            __asm__ volatile("pause");
+        }
+        if((uint32_t)(lapic_frame_ticks()-pause_start)<1200u)
+            debug_write("LIONOS:BOOT-REPORT-PAUSE-TIMER-STALL\n");
     }else{
         uint32_t pause_start=kernel_diag_interrupt_count(0u,32u);
-        while((uint32_t)(kernel_diag_interrupt_count(0u,32u)-pause_start)<1000u)
-            __asm__ volatile("hlt");
+        uint32_t guard=0u;
+        while((uint32_t)(kernel_diag_interrupt_count(0u,32u)-pause_start)<1000u &&
+              guard<250000000u){
+            ++guard;
+            __asm__ volatile("pause");
+        }
+        if((uint32_t)(kernel_diag_interrupt_count(0u,32u)-pause_start)<1000u)
+            debug_write("LIONOS:BOOT-REPORT-PIT-STALL\n");
     }
     debug_write("LIONOS:BOOT-REPORT-PAUSE-COMPLETE\n");
 
