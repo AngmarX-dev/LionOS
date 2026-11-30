@@ -691,12 +691,21 @@ static void process_scheduler_ap_probe_report(void){
         __atomic_load_n(&scheduler_ap_probe_stop_continue_issued,__ATOMIC_ACQUIRE);
     if((timeout_seen_for_continue&expected)==expected&&!continue_issued){
         struct process *targets[LIONOS_MAX_CPUS]={0};
+        /*
+         * A probe may finish and be auto-reaped as soon as its CONTINUE
+         * marker is published. Treat that per-CPU completion bit as the
+         * authoritative terminal state; do not dereference its recycled
+         * process-table slot during a later BSP scheduler pass.
+         */
+        uint32_t continued=
+            __atomic_load_n(&scheduler_ap_probe_continue_seen,__ATOMIC_ACQUIRE);
         uint32_t all_stopped=1u,missing_target=0u,wake_mask=0u;
         if(spinlock_try_acquire(&process_lock)){
             uint32_t online=smp_online_count();
             if(online>LIONOS_MAX_CPUS)online=LIONOS_MAX_CPUS;
             for(uint32_t cpu=1u;cpu<online;++cpu){
-                if(!(expected&(1u<<cpu)))continue;
+                uint32_t cpu_bit=1u<<cpu;
+                if(!(expected&cpu_bit)||(continued&cpu_bit))continue;
                 struct process *probe=__atomic_load_n(
                     &scheduler_ap_probe_processes[cpu],__ATOMIC_ACQUIRE);
                 if(!probe||process_index(probe)>=LIONOS_PROCESS_MAX||
@@ -720,7 +729,8 @@ static void process_scheduler_ap_probe_report(void){
                 __atomic_store_n(&scheduler_ap_probe_stop_continue_issued,1u,
                                  __ATOMIC_RELEASE);
                 for(uint32_t cpu=1u;cpu<online;++cpu){
-                    if(!(expected&(1u<<cpu)))continue;
+                    uint32_t cpu_bit=1u<<cpu;
+                    if(!(expected&cpu_bit)||(continued&cpu_bit))continue;
                     struct process *target=targets[cpu];
                     uint32_t stopped_priority=
                         (target->priority+1u)%PROCESS_PRIORITY_LEVELS;
@@ -987,8 +997,11 @@ static void process_scheduler_ap_probe_report(void){
            __atomic_load_n(&scheduler_ap_probe_fault,__ATOMIC_ACQUIRE)==0u){
             uint32_t online=smp_online_count();
             if(online>LIONOS_MAX_CPUS)online=LIONOS_MAX_CPUS;
-            for(uint32_t cpu=1u;cpu<online;++cpu)
-                if(expected&(1u<<cpu))process_kick_cpu(cpu);
+            for(uint32_t cpu=1u;cpu<online;++cpu){
+                uint32_t cpu_bit=1u<<cpu;
+                if((expected&cpu_bit)&&!(continued&cpu_bit))
+                    process_kick_cpu(cpu);
+            }
         }
     }
 
