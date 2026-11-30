@@ -696,6 +696,95 @@ static int high_pin_concurrent_release_test(uint32_t inventory)
 }
 
 
+#define LOW_RESERVATION_RACE_WORKERS 2u
+#define LOW_RESERVATION_RACE_ITERATIONS 20000u
+
+struct low_reservation_race_context {
+    uintptr_t address;
+    volatile uint32_t ready;
+    volatile uint32_t go;
+};
+
+static void *low_reservation_race_worker(void *opaque)
+{
+    struct low_reservation_race_context *context =
+        (struct low_reservation_race_context *)opaque;
+    __atomic_fetch_add(&context->ready, 1u, __ATOMIC_ACQ_REL);
+    while (__atomic_load_n(&context->go, __ATOMIC_ACQUIRE) == 0u)
+        __asm__ volatile("pause" ::: "memory");
+
+    for (uint32_t i = 0u; i < LOW_RESERVATION_RACE_ITERATIONS; ++i) {
+        page_retain((void *)context->address);
+        page_free((void *)context->address);
+    }
+    return 0;
+}
+
+/*
+ * Race reference-count traffic against a runtime low-memory reservation.
+ * Whichever operation acquires memory_lock first, the reserved page must
+ * finish unavailable with zero references and exact free-page accounting.
+ */
+static int low_reservation_concurrency_test(void)
+{
+    struct low_reservation_race_context context = {0u, 0u, 0u};
+    pthread_t workers[LOW_RESERVATION_RACE_WORKERS];
+    uint32_t created = 0u;
+    uint32_t inventory = memory_free_pages();
+    void *allocation = page_alloc();
+
+    if (!allocation || (uintptr_t)allocation != LOW_AVAILABLE_START ||
+        memory_free_pages() != inventory - 1u)
+        return -1;
+    context.address = (uintptr_t)allocation;
+
+    for (uint32_t i = 0u; i < LOW_RESERVATION_RACE_WORKERS; ++i) {
+        if (pthread_create(&workers[i], 0, low_reservation_race_worker,
+                           &context) != 0)
+            break;
+        ++created;
+    }
+
+    if (created != LOW_RESERVATION_RACE_WORKERS) {
+        __atomic_store_n(&context.go, 1u, __ATOMIC_RELEASE);
+        for (uint32_t i = 0u; i < created; ++i)
+            (void)pthread_join(workers[i], 0);
+        page_free(allocation);
+        return -1;
+    }
+
+    while (__atomic_load_n(&context.ready, __ATOMIC_ACQUIRE) !=
+           LOW_RESERVATION_RACE_WORKERS)
+        __asm__ volatile("pause" ::: "memory");
+    __atomic_store_n(&context.go, 1u, __ATOMIC_RELEASE);
+    memory_reserve_physical_range(context.address,
+                                  (uint64_t)context.address + PAGE_SIZE);
+
+    for (uint32_t i = 0u; i < LOW_RESERVATION_RACE_WORKERS; ++i)
+        if (pthread_join(workers[i], 0) != 0)
+            return -1;
+
+    if (page_refcount(allocation) != 0u ||
+        memory_free_pages() != inventory - 1u)
+        return -1;
+
+    void *next = page_alloc();
+    if (!next || (uintptr_t)next == context.address) {
+        if (next)
+            page_free(next);
+        return -1;
+    }
+    page_free(next);
+    if (memory_free_pages() != inventory - 1u)
+        return -1;
+
+    /* Restore the fixture so this isolated race does not affect later cases. */
+    if (memory_init((uint32_t)(uintptr_t)boot_info) != 0 ||
+        memory_free_pages() != inventory)
+        return -1;
+    return 0;
+}
+
 static int high_pin_capacity_test(uint32_t inventory)
 {
     const uint32_t pin_count = 8192u;
@@ -885,6 +974,9 @@ int main(void)
     page_free(low_allocation);
     if (memory_free_pages() != low_free_before_reserve)
         return fail(48, "low-page allocation after reservation did not release cleanly");
+
+    if (low_reservation_concurrency_test() != 0)
+        return fail(183, "concurrent low-page reservation raced reference updates or changed allocator accounting");
 
     if (page_alloc_high(&high_address) != 0 ||
         high_address != HIGH_AVAILABLE_START)
