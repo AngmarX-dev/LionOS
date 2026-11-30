@@ -1813,7 +1813,8 @@ int process_fork_rollback_selftest(void)
     uint8_t high_mapping[TEST_PAGES] = {1u, 1u};
     uint8_t parent_cowed[TEST_PAGES] = {0u, 0u};
     uint32_t initial_free = memory_high_free_pages();
-    uint32_t pd = 0u;
+    uint32_t parent_pd = 0u;
+    uint32_t child_pd = 0u;
     uint8_t allocated[TEST_PAGES] = {0u, 0u};
     struct process parent = {0};
     int result = -1;
@@ -1829,13 +1830,14 @@ int process_fork_rollback_selftest(void)
         allocated[i] = 1u;
     }
 
-    pd = paging_create_address_space();
-    if (!pd)
+    parent_pd = paging_create_address_space();
+    child_pd = paging_create_address_space();
+    if (!parent_pd || !child_pd)
         goto cleanup;
-    parent.page_directory = pd;
+    parent.page_directory = parent_pd;
 
     for (uint32_t i = 0u; i < TEST_PAGES; ++i) {
-        if (paging_map_user_high_page_in(pd, vas[i], physical[i],
+        if (paging_map_user_high_page_in(parent_pd, vas[i], physical[i],
                                          old_flags[i]) != 0)
             goto cleanup;
         page_free_high(physical[i]);
@@ -1843,11 +1845,18 @@ int process_fork_rollback_selftest(void)
     }
 
     /*
-     * Model a fork failure after the first parent PTE became COW but before
-     * the next parent mapping was changed. The rollback must restore only
-     * the recorded mutation and leave the untouched PTE writable.
+     * Exercise the same high-page sharing shape used by fork(): the child
+     * receives read-only COW PTEs before the parent is changed. Simulate a
+     * partial parent conversion failure after the first parent PTE changes.
      */
-    if (paging_mark_user_high_cow_in(pd, vas[0]) != 0)
+    for (uint32_t i = 0u; i < TEST_PAGES; ++i) {
+        uint32_t child_flags = (old_flags[i] & ~0x2u) | 0x200u;
+        if (paging_map_user_high_page_in(child_pd, vas[i], physical[i],
+                                         child_flags) != 0)
+            goto cleanup;
+    }
+
+    if (paging_mark_user_high_cow_in(parent_pd, vas[0]) != 0)
         goto cleanup;
     parent_cowed[0] = 1u;
     process_fork_restore_parent_mappings(&parent, vas, physical, old_flags,
@@ -1855,20 +1864,43 @@ int process_fork_rollback_selftest(void)
                                          TEST_PAGES);
 
     for (uint32_t i = 0u; i < TEST_PAGES; ++i) {
-        uint64_t observed = 0u;
-        uint32_t flags = 0u;
-        if (paging_get_user_page64(pd, vas[i], &observed, &flags) != 0 ||
-            observed != physical[i] || !(flags & 0x2u) ||
-            (flags & 0x200u))
-            goto cleanup;
-        if (memory_high_page_is_allocated(physical[i]) != 1)
+        uint64_t observed_parent = 0u;
+        uint64_t observed_child = 0u;
+        uint32_t parent_flags = 0u;
+        uint32_t child_flags = 0u;
+        if (paging_get_user_page64(parent_pd, vas[i], &observed_parent,
+                                   &parent_flags) != 0 ||
+            paging_get_user_page64(child_pd, vas[i], &observed_child,
+                                   &child_flags) != 0 ||
+            observed_parent != physical[i] ||
+            observed_child != physical[i] ||
+            !(parent_flags & 0x2u) || (parent_flags & 0x200u) ||
+            (child_flags & 0x2u) || !(child_flags & 0x200u) ||
+            memory_high_page_is_allocated(physical[i]) != 1)
             goto cleanup;
     }
+
+    /* Destroying the failed child must drop only its pins; parent mappings
+       must continue owning both physical pages until its own teardown. */
+    paging_destroy_address_space(child_pd);
+    child_pd = 0u;
+    for (uint32_t i = 0u; i < TEST_PAGES; ++i) {
+        uint64_t observed = 0u;
+        uint32_t flags = 0u;
+        if (paging_get_user_page64(parent_pd, vas[i], &observed, &flags) != 0 ||
+            observed != physical[i] || !(flags & 0x2u) ||
+            (flags & 0x200u) ||
+            memory_high_page_is_allocated(physical[i]) != 1)
+            goto cleanup;
+    }
+
     result = 0;
 
 cleanup:
-    if (pd)
-        paging_destroy_address_space(pd);
+    if (child_pd)
+        paging_destroy_address_space(child_pd);
+    if (parent_pd)
+        paging_destroy_address_space(parent_pd);
     for (uint32_t i = 0u; i < TEST_PAGES; ++i)
         if (allocated[i])
             page_free_high(physical[i]);
