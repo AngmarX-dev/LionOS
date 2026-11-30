@@ -67,7 +67,7 @@ static void process_scheduler_ap_probe_fail(uint32_t reason){
     uint32_t expected=0u;
     (void)__atomic_compare_exchange_n(&scheduler_ap_probe_fault_reason,
         &expected,reason,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE);
-    process_scheduler_ap_probe_fail(1u);
+    __atomic_store_n(&scheduler_ap_probe_fault,1u,__ATOMIC_RELEASE);
 }
 
 static void process_scheduler_ap_probe(uint32_t expected_cpu){
