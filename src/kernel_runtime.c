@@ -7,6 +7,7 @@
 
 static void lionos_gui_or_shell_loop(void);
 void lionos_kernel_idle(void);
+static void lionos_gui_bootstrap(void);
 
 #define gui_run lionos_gui_bootstrap
 #define shell_run lionos_gui_or_shell_loop
