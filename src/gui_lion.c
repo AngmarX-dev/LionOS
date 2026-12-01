@@ -1,6 +1,7 @@
 #include <stdint.h>
 #include "gui.h"
 #include "debug.h"
+#include "console.h"
 #include "framebuffer.h"
 #include "gfx.h"
 #include "keyboard.h"
@@ -1830,9 +1831,13 @@ static void handle_key(int key){
 
 void gui_start(void){
     debug_write("LIONOS:GUI-ENTER\n");
-    if(!framebuffer_available()){debug_write("LIONOS:GUI-NO-FRAMEBUFFER\n");return;}
+    console_set_color(CONSOLE_COLOR_YELLOW);
+    console_write("\n[GUI-DIAG] gui_start entered\n");
+    if(!framebuffer_available()){debug_write("LIONOS:GUI-NO-FRAMEBUFFER\n");console_write("[GUI-DIAG] framebuffer unavailable\n");return;}
+    console_write("[GUI-DIAG] framebuffer available\n");
     mouse_set_bounds(framebuffer_width(),framebuffer_height());
-    if(framebuffer_begin_desktop()!=0){debug_write("LIONOS:GUI-NO-DESKTOP-BUFFER\n");return;}
+    if(framebuffer_begin_desktop()!=0){debug_write("LIONOS:GUI-NO-DESKTOP-BUFFER\n");console_write("[GUI-DIAG] desktop buffer allocation failed\n");return;}
+    console_write("[GUI-DIAG] desktop buffer ready\n");
     /*
      * Bind the compositor-owned XRGB backbuffer to the generic graphics API.
      * This validates the adapter without changing the active rendering path.
@@ -1863,15 +1868,19 @@ void gui_start(void){
             debug_write("LIONOS:GFX-DESKTOP-XRGB8888-UNAVAILABLE\n");
         }
     }
+    console_write("[GUI-DIAG] graphics adapter check complete\n");
     drag_compositor_ready=(uint8_t)(framebuffer_compositor_selftest()==0);
     debug_write(drag_compositor_ready
         ? "LIONOS:FRAMEBUFFER-ARGB-SELFTEST-OK\n"
         : "LIONOS:FRAMEBUFFER-ARGB-SELFTEST-FAIL\n");
+    console_write("[GUI-DIAG] compositor self-test complete\n");
     while(keyboard_available())(void)keyboard_getchar();
     /* Use the framebuffer-drawn cursor for reliable visibility on all modes. */
     cursor_overlay=(uint8_t)(framebuffer_cursor_overlay_supported()!=0);
+    console_write("[GUI-DIAG] windows initialized; starting first render\n");
     init_windows();
     mouse_px_x=px();mouse_px_y=py();previous_buttons=mouse_buttons();render_all();
+    console_write("[GUI-DIAG] first render completed\n");
     if(cursor_overlay)framebuffer_cursor_move(mouse_px_x,mouse_px_y);
     kernel_log(KLOG_INFO, "Graphical desktop ready");
     debug_write("LIONOS:GUI-READY\n");
