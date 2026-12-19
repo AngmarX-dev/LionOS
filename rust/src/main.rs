@@ -320,7 +320,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] IRQ-safe SpinLock restores IF=1 after guard release\n");
 
-    let scheduler = scheduler::Scheduler::new();
+    let mut scheduler = scheduler::Scheduler::new();
     let task_a = match scheduler.create_task(0x0010_1000, 0x0020_0000, 0x0020_1000) {
         Ok(id) => id,
         Err(_) => {
