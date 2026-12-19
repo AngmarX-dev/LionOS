@@ -180,8 +180,9 @@ pub fn allocate_frame() -> Option<u32> {
         if FREE_FRAMES == 0 { return None; }
         for word_index in (core::ptr::read_volatile(core::ptr::addr_of!(FIRST_RUNTIME_FRAME)) / 32)..BITMAP_WORDS {
             let word = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[word_index]));
-            if word != 0 {
-                let bit = word.trailing_zeros() as usize;
+            let available = !word;
+            if available != 0 {
+                let bit = available.trailing_zeros() as usize;
                 let frame = word_index * 32 + bit;
                 if frame < MAX_FRAMES {
                     mark_used(frame);

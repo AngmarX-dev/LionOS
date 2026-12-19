@@ -95,8 +95,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                             serial_write("[INFO] Frame allocation test address=");
                             serial_hex(frame);
                             serial_write("\n");
+                            let freed = memory::free_frame(frame);
+                            let double_free_rejected = !memory::free_frame(frame);
                             if frame & (memory::PAGE_SIZE - 1) != 0
-                                || !memory::free_frame(frame)
+                                || !freed
+                                || !double_free_rejected
                                 || memory::free_frame_count() != before
                             {
                                 serial_write("[FAIL] Physical frame allocator self-test failed\n");
