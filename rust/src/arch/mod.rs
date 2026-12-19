@@ -3,6 +3,7 @@ pub mod cpu;
 pub mod gdt;
 pub mod idt;
 pub mod pic;
+pub mod pit;
 pub mod tss;
 
 /// Install the kernel descriptor tables while maskable interrupts remain disabled.

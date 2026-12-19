@@ -135,6 +135,7 @@ pub extern "C" fn lionos_irq_handler(frame: *const InterruptFrame) {
         crate::halt_forever();
     }
     let irq = (frame.vector - 32) as u8;
+    super::pit::handle_irq(irq);
     if !unsafe { super::pic::send_eoi(irq) } {
         crate::halt_forever();
     }

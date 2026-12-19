@@ -60,13 +60,15 @@ Implemented in the isolated Rust kernel:
 - The dual 8259 PIC is remapped to vectors 0x20–0x2F and all 16 IRQ lines remain masked.
 - IRQ stubs for vectors 0x20–0x2F normalize the stack frame and call a Rust dispatcher. The dispatcher validates the vector and acknowledges the corresponding PIC IRQ.
 - PIC EOI ordering is implemented and self-tested without issuing test I/O: master IRQs receive a master EOI; slave IRQs receive slave EOI followed by master EOI.
+- PIT channel 0 is programmed in square-wave mode at 100 Hz, with a checked 16-bit reload divisor and a monotonic atomic tick counter updated by the IRQ0 dispatcher. IRQ0 remains masked and CPU interrupts remain disabled.
 - CPUID feature discovery for PSE, PAE, APIC, SSE, and SSE2.
 - QEMU ISO boot validation and serial-marker checks are part of Rust CI.
 
 Remaining in this stage:
 - Add IRQ-specific runtime tests with a controlled, known in-service source before selectively unmasking any line.
 - Add a race-safe IRQ masking API and define which interrupt sources may be enabled.
-- Add PIT/HPET/APIC timer setup only after interrupt-frame behavior and acknowledgement are validated.
+- Add a race-safe IRQ masking API and controlled runtime IRQ delivery test before selectively unmasking IRQ0.
+- Validate timer tick delivery under QEMU before enabling preemption or relying on timer interrupts.
 - Specify interrupt-frame, stack, calling-convention, and per-CPU data layouts explicitly.
 - Keep unavoidable assembly small, documented, and covered by ABI tests.
 

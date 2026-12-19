@@ -1,0 +1,57 @@
+//! Programmable Interval Timer (8253/8254) channel 0.
+//!
+//! The PIT is configured at boot, but IRQ0 stays masked in the PIC and CPU
+//! interrupts remain disabled. This module deliberately does not execute STI.
+use core::arch::asm;
+use core::sync::atomic::{AtomicU32, Ordering};
+
+const PIT_INPUT_HZ: u32 = 1_193_182;
+const PIT_CHANNEL0: u16 = 0x40;
+const PIT_COMMAND: u16 = 0x43;
+const PIT_MODE_SQUARE_WAVE: u8 = 0x36;
+
+static TICKS: AtomicU32 = AtomicU32::new(0);
+
+#[inline]
+unsafe fn outb(port: u16, value: u8) {
+    asm!("out dx, al", in("dx") port, in("al") value, options(nomem, nostack, preserves_flags));
+}
+
+/// Convert a requested frequency into the 16-bit PIT reload divisor.
+pub const fn divisor_for_hz(hz: u32) -> Option<u16> {
+    if hz == 0 || hz > PIT_INPUT_HZ {
+        return None;
+    }
+    let divisor = (PIT_INPUT_HZ + hz / 2) / hz;
+    if divisor == 0 || divisor > u16::MAX as u32 {
+        None
+    } else {
+        Some(divisor as u16)
+    }
+}
+
+/// Program channel 0 in square-wave mode. Caller must keep IRQ0 masked.
+pub unsafe fn init(hz: u32) -> Option<u16> {
+    let divisor = divisor_for_hz(hz)?;
+    outb(PIT_COMMAND, PIT_MODE_SQUARE_WAVE);
+    outb(PIT_CHANNEL0, divisor as u8);
+    outb(PIT_CHANNEL0, (divisor >> 8) as u8);
+    Some(divisor)
+}
+
+/// Called by the IRQ dispatcher for IRQ0 only.
+pub fn handle_irq(irq: u8) {
+    if irq == 0 {
+        TICKS.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// Monotonic wrapping count of delivered PIT ticks.
+pub fn ticks() -> u32 {
+    TICKS.load(Ordering::Relaxed)
+}
+
+/// PIT channel 0 command byte for square-wave generation.
+pub const fn mode_command() -> u8 {
+    PIT_MODE_SQUARE_WAVE
+}

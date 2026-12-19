@@ -168,6 +168,24 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] PIC master/slave EOI ordering self-test passed\n");
 
+    if arch::pit::divisor_for_hz(100) != Some(11_932)
+        || arch::pit::divisor_for_hz(0).is_some()
+        || arch::pit::divisor_for_hz(1_193_183).is_some()
+        || arch::pit::mode_command() != 0x36
+    {
+        serial_write("[FAIL] PIT divisor/mode self-test failed\n");
+        halt_forever();
+    }
+    match unsafe { arch::pit::init(100) } {
+        Some(11_932) => {
+            serial_write("[ OK ] PIT channel 0 programmed for 100 Hz; IRQ0 remains masked\n");
+        }
+        _ => {
+            serial_write("[FAIL] PIT channel 0 initialization failed\n");
+            halt_forever();
+        }
+    }
+
     let cpu = arch::cpu::features();
     match unsafe { paging::init(cpu.pae) } {
         Ok(()) => {
