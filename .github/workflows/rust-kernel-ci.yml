@@ -83,14 +83,14 @@ jobs:
           grep -F "[ OK ] PAE paging enabled; 256 MiB identity map and MMIO window installed" build/rust-serial.log
           grep -F "[ OK ] PAE map/write/read/unmap self-test passed" build/rust-serial.log
           grep -F "[ OK ] Atomic SpinLock acquire/try_lock/release self-test passed" build/rust-serial.log
-          grep -F "[ OK ] Exception frame normalization self-test passed" build/rust-serial.log
+          grep -F "[ OK ] Page-fault CR2 and not-present error-code self-test passed" build/rust-serial.log
           grep -F "[ OK ] LionOS Rust stage-3 memory and synchronization milestone reached" build/rust-serial.log
 
       - name: Upload boot diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: lionos-rust-stage3-exception-diagnostics
+          name: lionos-rust-stage3-page-fault-diagnostics
           path: |
             build/rust-serial.log
             build/lionos-rust.iso

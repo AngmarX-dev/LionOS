@@ -96,8 +96,21 @@ pub extern "C" fn lionos_exception_handler(frame: *const ExceptionFrame) -> ! {
     crate::serial_hex(frame.eflags);
     crate::serial_write("\n");
 
-    if frame.vector == 3 && frame.error_code == 0 {
-        crate::serial_write("[ OK ] Exception frame normalization self-test passed\n");
+    if frame.vector == 14 {
+        let fault_address: u32;
+        unsafe {
+            asm!("mov {0:e}, cr2", out(reg) fault_address, options(nomem, nostack, preserves_flags));
+        }
+        crate::serial_write("[PAGE FAULT] cr2=");
+        crate::serial_hex(fault_address);
+        crate::serial_write(" access=");
+        crate::serial_hex(frame.error_code);
+        crate::serial_write("\n");
+
+        // QEMU deliberately writes to the first unmapped MMIO page.
+        if fault_address == 0xF000_0000 && frame.error_code & 1 == 0 {
+            crate::serial_write("[ OK ] Page-fault CR2 and not-present error-code self-test passed\n");
+        }
     }
     crate::halt_forever()
 }

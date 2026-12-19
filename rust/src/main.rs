@@ -212,9 +212,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
 
     serial_write("[ OK ] LionOS Rust stage-3 memory and synchronization milestone reached\n");
-    serial_write("[INFO] Triggering controlled breakpoint to validate normalized exception entry\n");
-    unsafe { asm!("int3"); }
-    serial_write("[FAIL] Breakpoint exception unexpectedly returned\n");
+    serial_write("[INFO] Triggering controlled not-present page fault at 0xF0000000\n");
+    unsafe {
+        core::ptr::write_volatile(0xF000_0000 as *mut u32, 0x4C49_4F4E);
+    }
+    serial_write("[FAIL] Unmapped-page access unexpectedly succeeded\n");
     halt_forever()
 }
 
