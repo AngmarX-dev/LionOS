@@ -151,11 +151,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     let cpu = arch::cpu::features();
     match unsafe { paging::init(cpu.pae) } {
         Ok(()) => {
-            serial_write("[ OK ] PAE paging enabled; 256 MiB identity map and MMIO window installed\\n");
+            serial_write("[ OK ] PAE paging enabled; 256 MiB identity map and MMIO window installed\n");
             if paging::self_test() {
-                serial_write("[ OK ] PAE map/write/read/unmap self-test passed\\n");
+                serial_write("[ OK ] PAE map/write/read/unmap self-test passed\n");
             } else {
-                serial_write("[FAIL] PAE mapping self-test failed\\n");
+                serial_write("[FAIL] PAE mapping self-test failed\n");
                 halt_forever();
             }
         }
@@ -165,7 +165,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                 paging::PagingError::UnsupportedPae => "CPU does not support PAE",
                 paging::PagingError::MisalignedStructures => "page-table alignment invalid",
             });
-            serial_write("\\n");
+            serial_write("\n");
             halt_forever();
         }
     }
