@@ -1,5 +1,5 @@
 //! Minimal freestanding memory primitive required by compiler-generated code.
-//! Keep this implementation in assembly so LLVM cannot lower its loop back to memcpy.
+//! Preserve all callee-saved registers while using x86 string-copy registers.
 
 use core::arch::asm;
 
@@ -8,12 +8,20 @@ pub unsafe extern "C" fn memcpy(dest: *mut u8, src: *const u8, len: usize) -> *m
     let result = dest;
     if len != 0 {
         asm!(
+            "push esi",
+            "push edi",
+            "push ecx",
+            "mov esi, {src:e}",
+            "mov edi, {dest:e}",
+            "mov ecx, {len:e}",
             "cld",
             "rep movsb",
-            inout("edi") dest => _,
-            inout("esi") src => _,
-            inout("ecx") len => _,
-            options(nostack),
+            "pop ecx",
+            "pop edi",
+            "pop esi",
+            src = in(reg) src,
+            dest = in(reg) dest,
+            len = in(reg) len,
         );
     }
     result
