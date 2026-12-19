@@ -78,13 +78,15 @@ jobs:
           grep -F "[ OK ] GDT loaded; kernel code/data segments active" build/rust-serial.log
           grep -F "[ OK ] 32-bit TSS loaded; ESP0=" build/rust-serial.log
           grep -F "[ OK ] 256-entry fail-closed IDT loaded" build/rust-serial.log
-          grep -F "[ OK ] LionOS Rust stage-2 boot milestone reached" build/rust-serial.log
+          grep -F "[ OK ] Physical frame allocator initialized" build/rust-serial.log
+          grep -F "[ OK ] Physical frame allocate/free self-test passed" build/rust-serial.log
+          grep -F "[ OK ] LionOS Rust stage-3 memory milestone reached" build/rust-serial.log
 
       - name: Upload boot diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: lionos-rust-stage2-diagnostics
+          name: lionos-rust-stage3-diagnostics
           path: |
             build/rust-serial.log
             build/lionos-rust.iso
