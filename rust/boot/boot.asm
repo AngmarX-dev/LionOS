@@ -111,9 +111,11 @@ lionos_exception_stub_table:
 
 lionos_exception_common:
     pushad
-    push esp
+    mov eax, esp
+    and esp, 0xFFFFFFF0
+    sub esp, 12
+    push eax
     call lionos_exception_handler
-    add esp, 4
 lionos_exception_halt_loop:
     cli
     hlt
