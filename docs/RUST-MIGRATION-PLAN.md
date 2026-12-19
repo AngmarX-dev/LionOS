@@ -67,9 +67,10 @@ Implemented in the isolated Rust kernel:
 
 Remaining in this stage:
 - Add IRQ-specific runtime tests with a controlled, known in-service source before selectively unmasking any line.
-- Add a controlled runtime IRQ delivery test before selectively unmasking IRQ0.
-- The PIC mask API now preserves the caller's IF state, validates IRQ numbers, and maintains the slave-to-master cascade invariant. Its critical section protects only the bootstrap CPU from local IRQ reentrancy; it is not SMP-safe until a global PIC lock is introduced.
-- Validate timer tick delivery under QEMU before enabling preemption or relying on timer interrupts.
+- Add broader IRQ runtime tests and an SMP-safe interrupt-controller synchronization strategy before AP startup.
+- The PIC mask API preserves the caller's IF state, validates IRQ numbers, and maintains the slave-to-master cascade invariant. Its critical section protects only the bootstrap CPU from local IRQ reentrancy; it is not SMP-safe until a global PIC lock is introduced.
+- QEMU runtime validation now resets the PIC, reprograms PIT channel 0, selectively unmasks IRQ0, enables CPU interrupts only for a bounded tick-delivery window, verifies that the atomic tick counter advances, then executes CLI and remasks IRQ0 before continuing.
+- Extend timer validation beyond the bounded bootstrap IRQ0 smoke test before enabling preemption or relying on timer interrupts.
 - Specify interrupt-frame, stack, calling-convention, and per-CPU data layouts explicitly.
 - Keep unavoidable assembly small, documented, and covered by ABI tests.
 

@@ -90,6 +90,7 @@ jobs:
           grep -F "[ OK ] Atomic SpinLock acquire/try_lock/release self-test passed" build/rust-serial.log
           grep -F "[ OK ] Page-fault CR2 and not-present error-code self-test passed" build/rust-serial.log
           grep -F "[ OK ] LionOS Rust stage-3 memory and synchronization milestone reached" build/rust-serial.log
+          grep -F "[ OK ] PIT IRQ0 delivered; ticks observed=" build/rust-serial.log
 
       - name: Upload boot diagnostics
         if: always()

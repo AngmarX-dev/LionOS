@@ -174,7 +174,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || arch::pic::mask_transition(0xFB, 0xFE, 2, true).is_some()
         || arch::pic::mask_transition(0xFF, 0xFF, 16, false).is_some()
     {
-        serial_write("[FAIL] PIC IRQ mask transition/cascade self-test failed\\n");
+        serial_write("[FAIL] PIC IRQ mask transition/cascade self-test failed\n");
         halt_forever();
     }
     if unsafe { arch::pic::is_masked(0) } != Some(true)
@@ -264,6 +264,49 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
 
     serial_write("[ OK ] LionOS Rust stage-3 memory and synchronization milestone reached\n");
+
+    // Reset the legacy PIC and re-arm the PIT immediately before the runtime
+    // test, so no stale masked IRQ request is mistaken for a fresh timer tick.
+    if !unsafe { arch::pic::init() } {
+        serial_write("[FAIL] PIC reset before timer IRQ test failed\n");
+        halt_forever();
+    }
+    if unsafe { arch::pit::init(100) } != Some(11_932) {
+        serial_write("[FAIL] PIT reprogramming before timer IRQ test failed\n");
+        halt_forever();
+    }
+    let initial_ticks = arch::pit::ticks();
+    if !unsafe { arch::pic::unmask_irq(0) }
+        || unsafe { arch::pic::is_masked(0) } != Some(false)
+    {
+        serial_write("[FAIL] IRQ0 could not be selectively unmasked\n");
+        halt_forever();
+    }
+
+    // Only IRQ0 is unmasked. The handler is lock-free and acknowledges the
+    // PIC before returning through the normalized interrupt frame.
+    unsafe { asm!("sti", options(nomem, nostack)); }
+    for _ in 0..100_000_000u32 {
+        if arch::pit::ticks() != initial_ticks {
+            break;
+        }
+        unsafe { asm!("pause", options(nomem, nostack, preserves_flags)); }
+    }
+    unsafe { asm!("cli", options(nomem, nostack)); }
+
+    let delivered_ticks = arch::pit::ticks().wrapping_sub(initial_ticks);
+    let irq0_remasked = unsafe { arch::pic::mask_irq(0) };
+    if delivered_ticks == 0
+        || !irq0_remasked
+        || unsafe { arch::pic::is_masked(0) } != Some(true)
+    {
+        serial_write("[FAIL] PIT IRQ0 runtime delivery or safe remask test failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] PIT IRQ0 delivered; ticks observed=");
+    serial_hex(delivered_ticks);
+    serial_write("; IRQ0 remasked with CPU interrupts disabled\n");
+
     serial_write("[INFO] Triggering controlled not-present page fault at 0xF0000000\n");
     unsafe {
         core::ptr::write_volatile(0xF000_0000 as *mut u32, 0x4C49_4F4E);
