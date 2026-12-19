@@ -1,0 +1,117 @@
+# LionOS Full-Rust Migration Plan
+
+## Goal
+
+Move LionOS to a Rust-first, ultimately C-free implementation while preserving the working capabilities of the current `main` branch. The migration is incremental and must never replace the known-good C implementation until the Rust equivalent passes the same regression gates.
+
+Assembly is permitted only where the hardware/ABI requires it (boot entry, interrupt/context-switch stubs, and tightly scoped architecture glue). All policy, memory safety boundaries, drivers, kernel services, userland, and applications are intended to be Rust.
+
+## Repository safety rules
+
+- This migration is isolated on `migration/rust-native-kernel`; do not commit migration work directly to `main`.
+- Keep the current C implementation and its workflows intact as the reference implementation during migration.
+- Do not merge `rewrite/rust-kernel` wholesale. It is a useful prototype, but it diverges substantially from current `main`, removes existing assets, userland, and three current CI workflows, and has a different boot/feature contract.
+- Port and adapt individual Rust modules only after reviewing their contracts and testing them against current behavior.
+- Every stage must build independently, pass its targeted tests, and preserve the previous stage's tests.
+- Do not claim a subsystem is implemented merely because a module or API exists. Track implementation, integration, and runtime validation separately.
+
+## Baseline from current main
+
+The current reference is a 32-bit x86 freestanding kernel built with GCC/NASM and GRUB/Multiboot2. It includes:
+
+- CPU setup, GDT/IDT/TSS, exceptions, PIC/PIT, APIC/SMP foundations.
+- Physical memory allocation, paging, kernel heap, per-process address spaces, COW.
+- Ring-3 processes, preemptive scheduling, context switching, fork/exec/wait, syscalls.
+- VFS, RAMFS, persistent LionFS, ATA PIO, ELF32 loading, userspace libc and command-line programs.
+- IPC, pipes, signals, networking (RTL8139, ARP/IPv4/ICMP), and experimental browser.
+- Framebuffer desktop, window/taskbar/launcher, PS/2 input, xHCI HID input, and Intel graphics discovery.
+- Existing Build, Phase 26, and xHCI regression workflows.
+
+This inventory is a compatibility target, not a claim that every feature is production-ready on all physical hardware. Existing caveats and hardware-specific test requirements remain in force.
+
+## Migration stages
+
+### Stage 0 — Baseline and migration controls (current)
+
+- Freeze the migration base at the current `main` commit.
+- Record the subsystem inventory and acceptance gates.
+- Keep migration isolated and preserve the existing CI workflows.
+- Review the existing Rust rewrite as a source of candidate modules, not as a replacement branch.
+
+**Exit criteria:** migration branch exists; baseline and no-regression rules are documented.
+
+### Stage 1 — Rust workspace and bootable vertical slice
+
+- Add a dedicated freestanding Rust kernel crate under `rust/` without changing the existing C build.
+- Establish reproducible toolchain, linker, panic, target, and artifact settings.
+- Add a separate Rust CI workflow that builds the kernel, validates the Multiboot2 image, and boots it in QEMU using serial boot markers.
+- Keep the C build and all existing workflows green.
+
+**Exit criteria:** both implementations build; Rust kernel reaches a deterministic QEMU boot marker; no existing CI workflow is removed or weakened.
+
+### Stage 2 — Architecture and boot contracts
+
+- Port Multiboot2 parsing, CPU feature checks, GDT, IDT, TSS, exception diagnostics, interrupt dispatch, PIC/APIC and timer setup.
+- Specify interrupt-frame, stack, calling-convention, and per-CPU data layouts explicitly.
+- Keep unavoidable assembly small, documented, and covered by ABI tests.
+
+**Exit criteria:** equivalent boot diagnostics and interrupt/exception tests; malformed boot metadata fails safely.
+
+### Stage 3 — Memory management and synchronization
+
+- Port physical frame allocation, reservations, paging, virtual address spaces, heap allocation, locks, and DMA/MMIO abstractions.
+- Define ownership and lifetime boundaries for physical memory, page tables, MMIO, and DMA buffers.
+- Add allocator, mapping, alignment, overflow, and concurrency tests.
+
+**Exit criteria:** memory tests and QEMU stress tests pass; no allocator or mapping regression against the baseline.
+
+### Stage 4 — Tasks, scheduler, processes, and system calls
+
+- Port context switching, preemption, per-CPU scheduling, process lifecycle, ring-3 transitions, syscall ABI, IPC, pipes, signals, fork/COW, exec, and wait.
+- Preserve user-visible syscall semantics and error codes.
+
+**Exit criteria:** existing process, COW, IPC, signal, and user-mode tests pass against Rust.
+
+### Stage 5 — VFS, filesystems, storage, and userland
+
+- Port VFS contracts, RAMFS, persistent LionFS, ATA/block layer, ELF loading, and user-space runtime.
+- Port shell and command-line programs to Rust.
+- Preserve on-disk compatibility or introduce an explicit, tested migration format.
+
+**Exit criteria:** persistence/reboot tests, VFS integration, ELF execution, and userland command tests pass.
+
+### Stage 6 — Device drivers and networking
+
+- Port PCI enumeration, PS/2, xHCI, USB HID, storage, RTL8139, ARP/IPv4/ICMP, and socket/syscall interfaces.
+- Keep hardware ownership, DMA constraints, cacheability, interrupt routing, and reset/recovery paths explicit.
+- Require QEMU regression coverage plus physical-hardware validation where the current project already requires it.
+
+**Exit criteria:** existing xHCI keyboard/mouse and network regression tests pass; unsupported hardware fails safely.
+
+### Stage 7 — Graphics, desktop, and applications
+
+- Port framebuffer primitives, compositor, windows, taskbar, launcher, input routing, settings, and applications.
+- Preserve the current LionOS visual assets and behavior; do not silently drop desktop capabilities.
+
+**Exit criteria:** Phase 26 GUI and desktop smoke tests pass on the Rust implementation.
+
+### Stage 8 — C removal and release qualification
+
+- Confirm all required kernel, userland, driver, and application code has Rust replacements.
+- Remove C sources only after their replacements are integrated and validated.
+- Keep assembly only for documented architecture-specific entry/exit glue.
+- Run the full CI matrix, ISO/USB build, QEMU boot, persistence, GUI, input, process, and network suites.
+
+**Exit criteria:** no production C implementation remains; all required CI and release checks pass; limitations are documented.
+
+## Validation policy
+
+- Keep the existing C implementation as a behavioral oracle until the Rust replacement reaches feature parity.
+- Add Rust tests at the module level and integration tests at subsystem boundaries.
+- Use QEMU for deterministic boot and regression tests; QEMU success does not replace physical-hardware validation.
+- Preserve build logs and boot serial markers as CI artifacts when useful.
+- A green compile alone is not a boot or correctness guarantee.
+
+## Known Rust prototype
+
+The existing `rewrite/rust-kernel` branch contains a substantial `no_std` i686 prototype and a successful historical GitHub Actions run. It is not a safe merge base: compared with current `main`, it is heavily diverged and removes the current userland, assets, and baseline workflows. Its modules and tests should be reviewed and selectively ported into this migration branch.
