@@ -6,6 +6,7 @@ pub const PAGE_SIZE: u32 = 4096;
 const MAX_FRAMES: usize = 65_536; // 256 MiB identity-mapped physical window / 4 KiB
 const BITMAP_WORDS: usize = MAX_FRAMES / 32;
 const FIRST_ALLOCATABLE_FRAME: usize = 256; // Keep the first MiB reserved.
+static mut FIRST_RUNTIME_FRAME: usize = FIRST_ALLOCATABLE_FRAME;
 const TAG_MEMORY_MAP: u32 = 6;
 
 static mut FRAME_BITMAP: [u32; BITMAP_WORDS] = [u32::MAX; BITMAP_WORDS];
@@ -134,7 +135,15 @@ pub unsafe fn init(boot_info: u32, total_size: u32) -> Result<MemoryStats, Memor
     }
     let kernel_start = core::ptr::addr_of!(_kernel_start) as u32;
     let kernel_end = core::ptr::addr_of!(_kernel_end) as u32;
-    if kernel_end < kernel_start { return Err(MemoryError::InvalidBootInfo); }
+    let physical_limit = (MAX_FRAMES as u64) * (PAGE_SIZE as u64);
+    if kernel_start < 0x0010_0000 || kernel_end <= kernel_start
+        || kernel_end as u64 > physical_limit {
+        return Err(MemoryError::InvalidBootInfo);
+    }
+    // Never hand out any page below the end of the linked kernel image, even if
+    // a malformed or overlapping firmware map reported that page as available.
+    FIRST_RUNTIME_FRAME = ((kernel_end as usize + PAGE_SIZE as usize - 1)
+        / PAGE_SIZE as usize).max(FIRST_ALLOCATABLE_FRAME);
     reserve_range(kernel_start as u64, (kernel_end - kernel_start) as u64);
     reserve_range(boot_info as u64, total_size as u64);
 
@@ -169,7 +178,7 @@ pub unsafe fn init(boot_info: u32, total_size: u32) -> Result<MemoryStats, Memor
 pub fn allocate_frame() -> Option<u32> {
     unsafe {
         if FREE_FRAMES == 0 { return None; }
-        for word_index in (FIRST_ALLOCATABLE_FRAME / 32)..BITMAP_WORDS {
+        for word_index in (core::ptr::read_volatile(core::ptr::addr_of!(FIRST_RUNTIME_FRAME)) / 32)..BITMAP_WORDS {
             let word = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[word_index]));
             if word != 0 {
                 let bit = word.trailing_zeros() as usize;
@@ -188,7 +197,7 @@ pub fn allocate_frame() -> Option<u32> {
 pub fn free_frame(address: u32) -> bool {
     if address == 0 || address & (PAGE_SIZE - 1) != 0 { return false; }
     let frame = (address / PAGE_SIZE) as usize;
-    if frame < FIRST_ALLOCATABLE_FRAME || frame >= MAX_FRAMES { return false; }
+    if frame < unsafe { core::ptr::read_volatile(core::ptr::addr_of!(FIRST_RUNTIME_FRAME)) } || frame >= MAX_FRAMES { return false; }
     unsafe {
         if !bit_is_set(frame) { return false; }
         mark_free(frame);
