@@ -9,6 +9,7 @@ mod bootinfo;
 mod memory;
 mod paging;
 mod sync;
+mod scheduler;
 
 const MULTIBOOT2_BOOT_MAGIC: u32 = 0x36D7_6289;
 const SERIAL_COM1: u16 = 0x3F8;
@@ -318,6 +319,74 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[ OK ] IRQ-safe SpinLock restores IF=1 after guard release\n");
+
+    let scheduler = scheduler::Scheduler::new();
+    let task_a = match scheduler.create_task(0x0010_1000, 0x0020_0000, 0x0020_1000) {
+        Ok(id) => id,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler rejected valid first task\n");
+            halt_forever();
+        }
+    };
+    let task_b = match scheduler.create_task(0x0010_2000, 0x0020_2000, 0x0020_3000) {
+        Ok(id) => id,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler rejected valid second task\n");
+            halt_forever();
+        }
+    };
+    if scheduler.state(task_a) != Some(scheduler::TaskState::Ready)
+        || scheduler.state(task_b) != Some(scheduler::TaskState::Ready)
+        || scheduler.create_task(0, 0x3000, 0x4000).is_ok()
+        || scheduler.create_task(0x1000, 0x3001, 0x4000).is_ok()
+    {
+        serial_write("[FAIL] Scheduler task validation/state initialization failed\n");
+        halt_forever();
+    }
+    if scheduler.select_next() != Ok(task_a)
+        || scheduler.current() != Some(task_a)
+        || scheduler.state(task_a) != Some(scheduler::TaskState::Running)
+        || scheduler.select_next().is_ok()
+    {
+        serial_write("[FAIL] Scheduler initial dispatch invariant failed\n");
+        halt_forever();
+    }
+    if !scheduler.yield_current()
+        || scheduler.current().is_some()
+        || scheduler.select_next() != Ok(task_b)
+        || !scheduler.block_current()
+        || scheduler.state(task_b) != Some(scheduler::TaskState::Blocked)
+        || scheduler.select_next() != Ok(task_a)
+    {
+        serial_write("[FAIL] Scheduler round-robin/block transition failed\n");
+        halt_forever();
+    }
+    if !scheduler.exit_current()
+        || scheduler.state(task_a) != Some(scheduler::TaskState::Exited)
+        || !scheduler.wake(task_b)
+        || scheduler.select_next() != Ok(task_b)
+        || !scheduler.exit_current()
+        || scheduler.select_next().is_ok()
+    {
+        serial_write("[FAIL] Scheduler wake/exit/no-runnable transition failed\n");
+        halt_forever();
+    }
+    let replacement_task = match scheduler.create_task(0x0010_3000, 0x0020_4000, 0x0020_5000) {
+        Ok(id) => id,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler could not reuse exited task slot\n");
+            halt_forever();
+        }
+    };
+    if replacement_task == task_a
+        || scheduler.state(task_a).is_some()
+        || scheduler.state(replacement_task) != Some(scheduler::TaskState::Ready)
+        || scheduler.context(replacement_task).map(|context| context.eflags) != Some(0x2)
+    {
+        serial_write("[FAIL] Scheduler task generation/context initialization failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Fixed-capacity scheduler task lifecycle and round-robin self-test passed\n");
 
     serial_write("[ OK ] LionOS Rust stage-3 memory and synchronization milestone reached\n");
 
