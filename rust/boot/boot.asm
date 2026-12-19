@@ -23,6 +23,7 @@ section .text
 global _start
 global lionos_fatal_interrupt
 extern rust_kernel_main
+extern lionos_exception_handler
 
 _start:
     cli
@@ -113,7 +114,7 @@ lionos_exception_common:
     push esp
     call lionos_exception_handler
     add esp, 4
-.exception_halt:
+lionos_exception_halt_loop:
     cli
     hlt
-    jmp .exception_halt
+    jmp lionos_exception_halt_loop
