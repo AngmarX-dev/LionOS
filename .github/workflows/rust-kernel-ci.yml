@@ -89,6 +89,7 @@ jobs:
           grep -F "[ OK ] PAE map/write/read/unmap self-test passed" build/rust-serial.log
           grep -F "[ OK ] Atomic SpinLock acquire/try_lock/release self-test passed" build/rust-serial.log
           grep -F "[ OK ] IRQ-safe SpinLock masks local IRQs and restores prior IF state" build/rust-serial.log
+          grep -F "[ OK ] IRQ-safe SpinLock restores IF=1 after guard release" build/rust-serial.log
           grep -F "[ OK ] Page-fault CR2 and not-present error-code self-test passed" build/rust-serial.log
           grep -F "[ OK ] LionOS Rust stage-3 memory and synchronization milestone reached" build/rust-serial.log
           grep -F "[ OK ] PIT IRQ0 delivered; ticks observed=" build/rust-serial.log

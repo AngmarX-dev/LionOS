@@ -1,6 +1,7 @@
 //! Minimal SMP-safe spin lock for kernel code.
-//! This lock does not mask local interrupts. Do not acquire it from an interrupt
-//! handler if interrupted code can hold the same lock; an irq-save variant is pending.
+//! The plain SpinLock does not mask local interrupts and must not be acquired
+//! from an interrupt handler if interrupted code can hold the same lock. Use
+//! IrqSpinLock for such shared state, while still following a bounded lock policy.
 use core::cell::UnsafeCell;
 use core::hint::spin_loop;
 use core::ops::{Deref, DerefMut};

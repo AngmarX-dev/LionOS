@@ -296,6 +296,29 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         }
     }
 
+    // All PIC lines are still masked here. Exercise the important enabled-IF
+    // case so guard Drop must restore IF=1 rather than merely leave CLI state.
+    unsafe { asm!("sti", options(nomem, nostack)); }
+    let enabled_flags_before: u32;
+    unsafe { asm!("pushfd", "pop {0:e}", out(reg) enabled_flags_before, options(nomem, preserves_flags)); }
+    {
+        let _guard = IRQ_LOCK_TEST.lock();
+        let flags_during: u32;
+        unsafe { asm!("pushfd", "pop {0:e}", out(reg) flags_during, options(nomem, preserves_flags)); }
+        if flags_during & (1 << 9) != 0 {
+            serial_write("[FAIL] IrqSpinLock failed to clear IF from enabled state\n");
+            halt_forever();
+        }
+    }
+    let enabled_flags_after: u32;
+    unsafe { asm!("pushfd", "pop {0:e}", out(reg) enabled_flags_after, options(nomem, preserves_flags)); }
+    unsafe { asm!("cli", options(nomem, nostack)); }
+    if enabled_flags_before & (1 << 9) == 0 || enabled_flags_after & (1 << 9) == 0 {
+        serial_write("[FAIL] IrqSpinLock did not restore previously enabled IF\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] IRQ-safe SpinLock restores IF=1 after guard release\n");
+
     serial_write("[ OK ] LionOS Rust stage-3 memory and synchronization milestone reached\n");
 
     // Reset the legacy PIC and re-arm the PIT immediately before the runtime
