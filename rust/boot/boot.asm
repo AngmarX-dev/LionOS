@@ -16,10 +16,12 @@ section .bss
 align 16
 stack_bottom:
     resb 16384
+global stack_top
 stack_top:
 
 section .text
 global _start
+global lionos_fatal_interrupt
 extern rust_kernel_main
 
 _start:
@@ -36,5 +38,12 @@ _start:
     cli
     hlt
     jmp .halt
+
+; Early IDT fallback: no IRET because exception vectors may push error codes.
+lionos_fatal_interrupt:
+    cli
+.fatal_halt:
+    hlt
+    jmp .fatal_halt
 
 section .note.GNU-stack noalloc noexec nowrite progbits
