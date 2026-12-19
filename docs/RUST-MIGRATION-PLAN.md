@@ -69,6 +69,7 @@ Remaining in this stage:
 - Add IRQ-specific runtime tests with a controlled, known in-service source before selectively unmasking any line.
 - Add broader IRQ runtime tests and an SMP-safe interrupt-controller synchronization strategy before AP startup.
 - The PIC mask API preserves the caller's IF state, validates IRQ numbers, and maintains the slave-to-master cascade invariant. Its critical section protects only the bootstrap CPU from local IRQ reentrancy; it is not SMP-safe until a global PIC lock is introduced.
+- `IrqSpinLock<T>` disables local maskable interrupts before spinning on its atomic lock, releases the lock before restoring the caller's saved EFLAGS, and supports nested guards by restoring the exact saved IF state. QEMU self-tests verify exclusion, IF masking while held, release, and reacquisition. It does not make arbitrary interrupt-handler locking safe: lock ordering and bounded handler behavior remain mandatory.
 - QEMU runtime validation now resets the PIC, reprograms PIT channel 0, selectively unmasks IRQ0, enables CPU interrupts only for a bounded tick-delivery window, verifies that the atomic tick counter advances, then executes CLI and remasks IRQ0 before continuing.
 - Extend timer validation beyond the bounded bootstrap IRQ0 smoke test before enabling preemption or relying on timer interrupts.
 - Specify interrupt-frame, stack, calling-convention, and per-CPU data layouts explicitly.
@@ -80,13 +81,13 @@ Remaining in this stage:
 
 - Implement a Multiboot2-backed physical frame allocator with low-memory, kernel, boot-information, and module reservations. The allocator is capped at the 256 MiB identity-mapped physical window.
 - Add 32-bit PAE paging: a 256 MiB 4 KiB identity map, a reserved F0000000..FFFFFFFF kernel MMIO window, CR0.WP enforcement, and page map/unmap primitives.
-- Add a minimal SMP-safe atomic spin lock with RAII guard, blocking acquisition, nonblocking try-lock, and release ordering. This initial lock does not disable interrupts; an IRQ-safe variant remains required before using locks from interrupt context.
+- Add an SMP-safe atomic spin lock with RAII guard, blocking acquisition, nonblocking try-lock, and release ordering. The plain variant does not disable interrupts and must not be acquired from an interrupt handler when interrupted code may hold it. An IRQ-safe variant disables local maskable interrupts before acquiring the atomic lock and restores the exact prior IF state after releasing it.
 - Continue with virtual address spaces, heap allocation, and DMA/MMIO abstractions.
 - Define ownership and lifetime boundaries for physical memory, page tables, MMIO, and DMA buffers.
 - Add QEMU validation for live page mapping, memory access through the mapped virtual address, invalidation, and unmapping.
 - Add allocator, mapping, alignment, overflow, and concurrency tests.
 
-**Current status:** physical frame allocation, early PAE kernel paging, and a minimal atomic spin lock are implemented. QEMU CI passed on commit `ad376184609ccaf5bcf145dab07ae2cedfc31744`, including live page map/write/read/unmap and allocator checks. The spin-lock validation, normalized exception-frame/page-fault CR2 tests, and masked PIC remapping pass in QEMU CI. Full virtual address spaces, heap, IRQ-safe synchronization, DMA and MMIO cache policy are not yet complete.
+**Current status:** physical frame allocation, early PAE kernel paging, a minimal atomic spin lock, and an IRQ-safe spin lock with nesting-aware IF save/restore are implemented. QEMU CI passed on commit `ad376184609ccaf5bcf145dab07ae2cedfc31744`, including live page map/write/read/unmap and allocator checks. The spin-lock validation, normalized exception-frame/page-fault CR2 tests, and masked PIC remapping pass in QEMU CI. Full virtual address spaces, heap, lock-order policy for interrupt handlers, global PIC synchronization for SMP, DMA and MMIO cache policy are not yet complete.
 
 **Exit criteria:** memory tests and QEMU stress tests pass; no allocator or mapping regression against the baseline.
 

@@ -60,3 +60,94 @@ impl<T: ?Sized> DerefMut for SpinLockGuard<'_, T> {
 impl<T: ?Sized> Drop for SpinLockGuard<'_, T> {
     fn drop(&mut self) { self.lock.held.store(false, Ordering::Release); }
 }
+
+
+/// A spin lock that disables local maskable interrupts before acquisition.
+///
+/// This prevents a local interrupt handler from preempting code that holds the
+/// same lock and then spinning forever on that lock. The atomic state still
+/// serializes access across CPUs. This is not a substitute for an IRQ-safe
+/// locking policy on every shared resource: handlers must remain bounded and
+/// must not acquire locks in an inconsistent order.
+pub struct IrqSpinLock<T: ?Sized> {
+    held: AtomicBool,
+    value: UnsafeCell<T>,
+}
+
+unsafe impl<T: ?Sized + Send> Send for IrqSpinLock<T> {}
+unsafe impl<T: ?Sized + Send> Sync for IrqSpinLock<T> {}
+
+impl<T> IrqSpinLock<T> {
+    pub const fn new(value: T) -> Self {
+        Self { held: AtomicBool::new(false), value: UnsafeCell::new(value) }
+    }
+
+    pub fn into_inner(self) -> T { self.value.into_inner() }
+}
+
+impl<T: ?Sized> IrqSpinLock<T> {
+    /// Acquire the lock after saving EFLAGS and disabling local interrupts.
+    pub fn lock(&self) -> IrqSpinLockGuard<'_, T> {
+        let interrupt_flags = unsafe { irq_save_disable() };
+        while self.held.compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() {
+            while self.held.load(Ordering::Relaxed) { spin_loop(); }
+        }
+        IrqSpinLockGuard { lock: self, interrupt_flags }
+    }
+
+    /// Try to acquire the lock; restore the caller's interrupt state on failure.
+    pub fn try_lock(&self) -> Option<IrqSpinLockGuard<'_, T>> {
+        let interrupt_flags = unsafe { irq_save_disable() };
+        match self.held.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed) {
+            Ok(_) => Some(IrqSpinLockGuard { lock: self, interrupt_flags }),
+            Err(_) => {
+                unsafe { irq_restore(interrupt_flags); }
+                None
+            }
+        }
+    }
+
+    pub fn is_locked(&self) -> bool { self.held.load(Ordering::Relaxed) }
+}
+
+/// Save the caller's interrupt-enable state and disable local maskable IRQs.
+#[inline]
+unsafe fn irq_save_disable() -> u32 {
+    let flags: u32;
+    core::arch::asm!("pushfd", "pop {0:e}", "cli", out(reg) flags, options(nomem));
+    flags
+}
+
+/// Restore the exact EFLAGS snapshot captured by irq_save_disable.
+#[inline]
+unsafe fn irq_restore(flags: u32) {
+    core::arch::asm!("push {0:e}", "popfd", in(reg) flags, options(nomem));
+}
+
+pub struct IrqSpinLockGuard<'a, T: ?Sized> {
+    lock: &'a IrqSpinLock<T>,
+    interrupt_flags: u32,
+}
+
+impl<T: ?Sized> Deref for IrqSpinLockGuard<'_, T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        // The guard uniquely owns the lock until Drop releases it.
+        unsafe { &*self.lock.value.get() }
+    }
+}
+
+impl<T: ?Sized> DerefMut for IrqSpinLockGuard<'_, T> {
+    fn deref_mut(&mut self) -> &mut T {
+        // The guard uniquely owns the lock until Drop releases it.
+        unsafe { &mut *self.lock.value.get() }
+    }
+}
+
+impl<T: ?Sized> Drop for IrqSpinLockGuard<'_, T> {
+    fn drop(&mut self) {
+        // Publish the protected data before restoring local interrupt delivery.
+        self.lock.held.store(false, Ordering::Release);
+        unsafe { irq_restore(self.interrupt_flags); }
+    }
+}

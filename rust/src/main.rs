@@ -181,10 +181,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || unsafe { arch::pic::is_masked(8) } != Some(true)
         || unsafe { arch::pic::is_masked(16) }.is_some()
     {
-        serial_write("[FAIL] PIC IRQ mask readback self-test failed\\n");
+        serial_write("[FAIL] PIC IRQ mask readback self-test failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] PIC IRQ mask API preserves flags and slave cascade invariants\\n");
+    serial_write("[ OK ] PIC IRQ mask API preserves flags and slave cascade invariants\n");
 
     if arch::pit::divisor_for_hz(100) != Some(11_932)
         || arch::pit::divisor_for_hz(0).is_some()
@@ -259,6 +259,39 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         }
         _ => {
             serial_write("[FAIL] SpinLock reacquisition self-test failed\n");
+            halt_forever();
+        }
+    }
+
+    static IRQ_LOCK_TEST: sync::IrqSpinLock<u32> = sync::IrqSpinLock::new(0);
+    let irq_flags_before: u32;
+    unsafe { asm!("pushfd", "pop {0:e}", out(reg) irq_flags_before, options(nomem, preserves_flags)); }
+    {
+        let mut guard = IRQ_LOCK_TEST.lock();
+        *guard = 0x4952_514C;
+        if IRQ_LOCK_TEST.try_lock().is_some() {
+            serial_write("[FAIL] IrqSpinLock allowed recursive acquisition\n");
+            halt_forever();
+        }
+        let flags_during: u32;
+        unsafe { asm!("pushfd", "pop {0:e}", out(reg) flags_during, options(nomem, preserves_flags)); }
+        if flags_during & (1 << 9) != 0 {
+            serial_write("[FAIL] IrqSpinLock left local interrupts enabled while held\n");
+            halt_forever();
+        }
+    }
+    let irq_flags_after: u32;
+    unsafe { asm!("pushfd", "pop {0:e}", out(reg) irq_flags_after, options(nomem, preserves_flags)); }
+    if IRQ_LOCK_TEST.is_locked() || (irq_flags_before & (1 << 9)) != (irq_flags_after & (1 << 9)) {
+        serial_write("[FAIL] IrqSpinLock release or interrupt-state restoration failed\n");
+        halt_forever();
+    }
+    match IRQ_LOCK_TEST.try_lock() {
+        Some(guard) if *guard == 0x4952_514C => {
+            serial_write("[ OK ] IRQ-safe SpinLock masks local IRQs and restores prior IF state\n");
+        }
+        _ => {
+            serial_write("[FAIL] IrqSpinLock reacquisition self-test failed\n");
             halt_forever();
         }
     }
