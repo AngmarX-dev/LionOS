@@ -49,13 +49,23 @@ This inventory is a compatibility target, not a claim that every feature is prod
 
 **Exit criteria:** both implementations build; Rust kernel reaches a deterministic QEMU boot marker; no existing CI workflow is removed or weakened.
 
-### Stage 2 — Architecture and boot contracts
+### Stage 2 — Architecture and boot contracts (in progress)
 
-- Port Multiboot2 parsing, CPU feature checks, GDT, IDT, TSS, exception diagnostics, interrupt dispatch, PIC/APIC and timer setup.
+Implemented in the isolated Rust kernel:
+- Bounded Multiboot2 information-block validation: pointer alignment, total-size bounds, reserved field, tag bounds/alignment, end tag, module minimum size, memory-map entry sizing, and framebuffer tag minimum size.
+- Flat 32-bit GDT with ring-0/ring-3 code/data descriptors and a 32-bit available TSS descriptor.
+- TSS loaded into TR with the bootstrap kernel stack configured as ESP0.
+- A 256-entry IDT installed with a fail-closed fatal handler. Dedicated normalized exception/IRQ stubs and dispatch are intentionally deferred; the current handler halts rather than attempting an unsafe IRET.
+- CPUID feature discovery for PSE, PAE, APIC, SSE, and SSE2.
+- QEMU ISO boot validation and serial-marker checks added to Rust CI.
+
+Remaining in this stage:
+- Add normalized exception stubs, error-code-aware interrupt frames, exception diagnostics, and safe dispatch.
+- Add PIC remapping/masking and timer setup only after interrupt-frame and EOI behavior is covered by tests.
 - Specify interrupt-frame, stack, calling-convention, and per-CPU data layouts explicitly.
 - Keep unavoidable assembly small, documented, and covered by ABI tests.
 
-**Exit criteria:** equivalent boot diagnostics and interrupt/exception tests; malformed boot metadata fails safely.
+**Exit criteria:** QEMU reaches the stage-2 serial marker; malformed boot metadata fails closed; GDT/TSS/IDT initialization is validated; exception and IRQ frame tests pass before enabling interrupts.
 
 ### Stage 3 — Memory management and synchronization
 
