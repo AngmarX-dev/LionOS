@@ -1,0 +1,45 @@
+name: LionOS Rust Kernel CI
+
+on:
+  push:
+    branches:
+      - migration/rust-native-kernel
+  pull_request:
+    branches:
+      - main
+      - migration/rust-native-kernel
+    paths:
+      - "rust/**"
+      - ".github/workflows/rust-kernel-ci.yml"
+      - "docs/RUST-MIGRATION-PLAN.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rust-kernel:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential gcc-multilib nasm grub-common
+
+      - name: Install Rust target
+        run: |
+          rustup update stable
+          rustup target add i686-unknown-linux-gnu
+
+      - name: Build freestanding Rust kernel
+        working-directory: rust
+        run: cargo build --release
+
+      - name: Validate Multiboot2 kernel
+        run: |
+          grub-file --is-x86-multiboot2 rust/target/i686-unknown-linux-gnu/release/lionos-rust-kernel
+          readelf -h rust/target/i686-unknown-linux-gnu/release/lionos-rust-kernel
+          file rust/target/i686-unknown-linux-gnu/release/lionos-rust-kernel
