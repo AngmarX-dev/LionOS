@@ -6,6 +6,9 @@ on:
 
 jobs:
   build:
+    # The Rust-native migration branch is validated by rust-kernel-ci.yml.
+    # Keep the legacy C/GUI build suite on its existing branches only.
+    if: github.ref != 'refs/heads/migration/rust-native-kernel'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
