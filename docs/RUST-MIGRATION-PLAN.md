@@ -61,13 +61,14 @@ Implemented in the isolated Rust kernel:
 - IRQ stubs for vectors 0x20–0x2F normalize the stack frame and call a Rust dispatcher. The dispatcher validates the vector and acknowledges the corresponding PIC IRQ.
 - PIC EOI ordering is implemented and self-tested without issuing test I/O: master IRQs receive a master EOI; slave IRQs receive slave EOI followed by master EOI.
 - PIT channel 0 is programmed in square-wave mode at 100 Hz, with a checked 16-bit reload divisor and a monotonic atomic tick counter updated by the IRQ0 dispatcher. IRQ0 remains masked and CPU interrupts remain disabled.
+- PIC IRQ mask/unmask/query APIs preserve the prior CPU interrupt-enable state, reject invalid IRQs, and automatically manage master cascade IRQ2 when slave IRQs are enabled or disabled. Pure transition tests cover cascade ordering and invalid operations.
 - CPUID feature discovery for PSE, PAE, APIC, SSE, and SSE2.
 - QEMU ISO boot validation and serial-marker checks are part of Rust CI.
 
 Remaining in this stage:
 - Add IRQ-specific runtime tests with a controlled, known in-service source before selectively unmasking any line.
-- Add a race-safe IRQ masking API and define which interrupt sources may be enabled.
-- Add a race-safe IRQ masking API and controlled runtime IRQ delivery test before selectively unmasking IRQ0.
+- Add a controlled runtime IRQ delivery test before selectively unmasking IRQ0.
+- The PIC mask API now preserves the caller's IF state, validates IRQ numbers, and maintains the slave-to-master cascade invariant. Its critical section protects only the bootstrap CPU from local IRQ reentrancy; it is not SMP-safe until a global PIC lock is introduced.
 - Validate timer tick delivery under QEMU before enabling preemption or relying on timer interrupts.
 - Specify interrupt-frame, stack, calling-convention, and per-CPU data layouts explicitly.
 - Keep unavoidable assembly small, documented, and covered by ABI tests.

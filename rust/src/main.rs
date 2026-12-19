@@ -168,6 +168,24 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] PIC master/slave EOI ordering self-test passed\n");
 
+    if arch::pic::mask_transition(0xFF, 0xFF, 0, false) != Some((0xFE, 0xFF))
+        || arch::pic::mask_transition(0xFF, 0xFF, 8, false) != Some((0xFB, 0xFE))
+        || arch::pic::mask_transition(0xFB, 0xFE, 8, true) != Some((0xFF, 0xFF))
+        || arch::pic::mask_transition(0xFB, 0xFE, 2, true).is_some()
+        || arch::pic::mask_transition(0xFF, 0xFF, 16, false).is_some()
+    {
+        serial_write("[FAIL] PIC IRQ mask transition/cascade self-test failed\\n");
+        halt_forever();
+    }
+    if unsafe { arch::pic::is_masked(0) } != Some(true)
+        || unsafe { arch::pic::is_masked(8) } != Some(true)
+        || unsafe { arch::pic::is_masked(16) }.is_some()
+    {
+        serial_write("[FAIL] PIC IRQ mask readback self-test failed\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] PIC IRQ mask API preserves flags and slave cascade invariants\\n");
+
     if arch::pit::divisor_for_hz(100) != Some(11_932)
         || arch::pit::divisor_for_hz(0).is_some()
         || arch::pit::divisor_for_hz(1_193_183).is_some()
