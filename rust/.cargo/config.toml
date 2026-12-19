@@ -12,7 +12,4 @@ rustflags = [
   "-C", "link-arg=-lgcc",
   "-C", "relocation-model=static",
   "-C", "panic=abort",
-  # The kernel has not initialized CR4.OSFXSR or the FPU/SSE state yet.
-  # Keep compiler-generated code on the baseline integer instruction set.
-  "-C", "target-feature=-mmx,-sse,-sse2",
 ]
