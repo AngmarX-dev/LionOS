@@ -11,7 +11,7 @@ pub struct CpuFeatures {
 
 pub fn features() -> CpuFeatures {
     #[cfg(target_arch = "x86")]
-    unsafe {
+    {
         let maximum = core::arch::x86::__cpuid(0).eax;
         if maximum == 0 {
             return CpuFeatures { cpuid:false, pse:false, pae:false, apic:false, sse:false, sse2:false };
