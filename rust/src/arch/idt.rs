@@ -32,7 +32,7 @@ static mut IDT: [IdtEntry; 256] = [IdtEntry::EMPTY; 256];
 extern "C" { fn lionos_fatal_interrupt() -> !; }
 
 pub unsafe fn init() {
-    let fatal = lionos_fatal_interrupt as usize as u32;
+    let fatal = lionos_fatal_interrupt as *const () as usize as u32;
     let gate = IdtEntry::interrupt_gate(fatal);
     for index in 0..256 {
         core::ptr::write_volatile(core::ptr::addr_of_mut!(IDT).cast::<IdtEntry>().add(index), gate);
