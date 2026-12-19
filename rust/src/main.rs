@@ -100,11 +100,15 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     let stack = core::ptr::addr_of!(stack_top) as u32;
     unsafe { arch::early_init(stack); }
     serial_write("[ OK ] GDT loaded; kernel code/data segments active\n");
-    serial_write("[ OK ] 32-bit TSS loaded; ESP0 configured\n");
+    serial_write("[ OK ] 32-bit TSS loaded; ESP0=");
+    serial_hex(arch::tss::kernel_stack());
+    serial_write("\n");
     serial_write("[ OK ] 256-entry fail-closed IDT loaded\n");
 
     let cpu = arch::cpu::features();
-    serial_write("[INFO] CPU features: PSE=");
+    serial_write("[INFO] CPU features: CPUID=");
+    serial_write(if cpu.cpuid { "yes" } else { "no" });
+    serial_write(" PSE=");
     serial_write(if cpu.pse { "yes" } else { "no" });
     serial_write(" PAE=");
     serial_write(if cpu.pae { "yes" } else { "no" });
