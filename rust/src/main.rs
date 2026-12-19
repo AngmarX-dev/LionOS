@@ -188,7 +188,30 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     serial_write(if cpu.sse2 { "yes" } else { "no" });
     serial_write("\n");
 
-    serial_write("[ OK ] LionOS Rust stage-3 memory milestone reached\n");
+    static LOCK_TEST: sync::SpinLock<u32> = sync::SpinLock::new(0);
+    {
+        let mut guard = LOCK_TEST.lock();
+        *guard = 0x4C49_4F4E;
+        if LOCK_TEST.try_lock().is_some() {
+            serial_write("[FAIL] SpinLock allowed recursive acquisition\n");
+            halt_forever();
+        }
+    }
+    if LOCK_TEST.is_locked() {
+        serial_write("[FAIL] SpinLock did not release after guard drop\n");
+        halt_forever();
+    }
+    match LOCK_TEST.try_lock() {
+        Some(guard) if *guard == 0x4C49_4F4E => {
+            serial_write("[ OK ] Atomic SpinLock acquire/try_lock/release self-test passed\n");
+        }
+        _ => {
+            serial_write("[FAIL] SpinLock reacquisition self-test failed\n");
+            halt_forever();
+        }
+    }
+
+    serial_write("[ OK ] LionOS Rust stage-3 memory and synchronization milestone reached\n");
     halt_forever()
 }
 
