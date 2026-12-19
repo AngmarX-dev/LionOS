@@ -80,13 +80,15 @@ jobs:
           grep -F "[ OK ] 256-entry fail-closed IDT loaded" build/rust-serial.log
           grep -F "[ OK ] Physical frame allocator initialized" build/rust-serial.log
           grep -F "[ OK ] Physical frame allocate/free self-test passed" build/rust-serial.log
+          grep -F "[ OK ] PAE paging enabled; 256 MiB identity map and MMIO window installed" build/rust-serial.log
+          grep -F "[ OK ] PAE map/write/read/unmap self-test passed" build/rust-serial.log
           grep -F "[ OK ] LionOS Rust stage-3 memory milestone reached" build/rust-serial.log
 
       - name: Upload boot diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: lionos-rust-stage3-diagnostics
+          name: lionos-rust-stage3-pae-diagnostics
           path: |
             build/rust-serial.log
             build/lionos-rust.iso

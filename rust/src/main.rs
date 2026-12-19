@@ -7,6 +7,7 @@ use core::panic::PanicInfo;
 mod arch;
 mod bootinfo;
 mod memory;
+mod paging;
 
 const MULTIBOOT2_BOOT_MAGIC: u32 = 0x36D7_6289;
 const SERIAL_COM1: u16 = 0x3F8;
@@ -115,6 +116,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                         memory::MemoryError::InvalidBootInfo => "invalid boot information",
                         memory::MemoryError::MissingMemoryMap => "memory map missing",
                         memory::MemoryError::InvalidMemoryMap => "memory map malformed",
+                        memory::MemoryError::InvalidModuleRange => "module range malformed",
                     });
                     serial_write("\n");
                     halt_forever();
@@ -147,6 +149,27 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     serial_write("[ OK ] 256-entry fail-closed IDT loaded\n");
 
     let cpu = arch::cpu::features();
+    match unsafe { paging::init(cpu.pae) } {
+        Ok(()) => {
+            serial_write("[ OK ] PAE paging enabled; 256 MiB identity map and MMIO window installed\\n");
+            if paging::self_test() {
+                serial_write("[ OK ] PAE map/write/read/unmap self-test passed\\n");
+            } else {
+                serial_write("[FAIL] PAE mapping self-test failed\\n");
+                halt_forever();
+            }
+        }
+        Err(error) => {
+            serial_write("[FAIL] PAE paging initialization failed: ");
+            serial_write(match error {
+                paging::PagingError::UnsupportedPae => "CPU does not support PAE",
+                paging::PagingError::MisalignedStructures => "page-table alignment invalid",
+            });
+            serial_write("\\n");
+            halt_forever();
+        }
+    }
+
     serial_write("[INFO] CPU features: CPUID=");
     serial_write(if cpu.cpuid { "yes" } else { "no" });
     serial_write(" PSE=");

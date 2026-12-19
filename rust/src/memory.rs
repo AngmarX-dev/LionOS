@@ -3,7 +3,7 @@
 use core::ptr::read_unaligned;
 
 pub const PAGE_SIZE: u32 = 4096;
-const MAX_FRAMES: usize = 1_048_576; // 4 GiB / 4 KiB
+const MAX_FRAMES: usize = 65_536; // 256 MiB identity-mapped physical window / 4 KiB
 const BITMAP_WORDS: usize = MAX_FRAMES / 32;
 const FIRST_ALLOCATABLE_FRAME: usize = 256; // Keep the first MiB reserved.
 const TAG_MEMORY_MAP: u32 = 6;
@@ -16,6 +16,7 @@ pub enum MemoryError {
     InvalidBootInfo,
     MissingMemoryMap,
     InvalidMemoryMap,
+    InvalidModuleRange,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -136,6 +137,27 @@ pub unsafe fn init(boot_info: u32, total_size: u32) -> Result<MemoryStats, Memor
     if kernel_end < kernel_start { return Err(MemoryError::InvalidBootInfo); }
     reserve_range(kernel_start as u64, (kernel_end - kernel_start) as u64);
     reserve_range(boot_info as u64, total_size as u64);
+
+    // Multiboot2 modules are outside the information block and must remain reserved.
+    let mut tag_offset = 8usize;
+    while tag_offset.checked_add(8).map_or(false, |end| end <= limit) {
+        let tag = base.add(tag_offset);
+        let kind = read_unaligned(tag.cast::<u32>());
+        let size = read_unaligned(tag.add(4).cast::<u32>()) as usize;
+        if size < 8 || tag_offset.checked_add(size).map_or(true, |end| end > limit) {
+            return Err(MemoryError::InvalidMemoryMap);
+        }
+        if kind == 3 {
+            if size < 16 { return Err(MemoryError::InvalidModuleRange); }
+            let module_start = read_unaligned(tag.add(8).cast::<u32>()) as u64;
+            let module_end = read_unaligned(tag.add(12).cast::<u32>()) as u64;
+            if module_end < module_start { return Err(MemoryError::InvalidModuleRange); }
+            reserve_range(module_start, module_end - module_start);
+        }
+        if kind == 0 { break; }
+        tag_offset = tag_offset.checked_add(size).and_then(|value| value.checked_add(7))
+            .map(|value| value & !7).ok_or(MemoryError::InvalidMemoryMap)?;
+    }
 
     Ok(MemoryStats {
         usable_frames: FREE_FRAMES,

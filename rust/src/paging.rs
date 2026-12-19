@@ -1,0 +1,103 @@
+//! Early 32-bit PAE paging: identity map RAM and reserve a high MMIO window.
+use core::arch::asm;
+const PAGE_SIZE: u32 = 4096;
+const IDENTITY_PT_COUNT: usize = 128;
+const MMIO_PT_COUNT: usize = 128;
+const MMIO_BASE: u32 = 0xF000_0000;
+const MMIO_FIRST_PDE: usize = 384;
+const PRESENT: u64 = 1;
+const WRITABLE: u64 = 2;
+const ADDRESS_MASK: u64 = 0x000F_FFFF_FFFF_F000;
+const FLAGS_MASK: u64 = 0x21F;
+#[repr(C, align(32))] struct Pdpt([u64; 4]);
+#[repr(C, align(4096))] #[derive(Clone, Copy)] struct PageTable([u64; 512]);
+static mut PAGE_ROOT: Pdpt = Pdpt([0; 4]);
+static mut KERNEL_PD: [PageTable; 4] = [PageTable([0; 512]); 4];
+static mut IDENTITY_PT: [PageTable; IDENTITY_PT_COUNT] = [PageTable([0; 512]); IDENTITY_PT_COUNT];
+static mut MMIO_PT: [PageTable; MMIO_PT_COUNT] = [PageTable([0; 512]); MMIO_PT_COUNT];
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PagingError { UnsupportedPae, MisalignedStructures }
+#[inline] unsafe fn table_ptr(table: *mut PageTable) -> *mut u64 { core::ptr::addr_of_mut!((*table).0).cast::<u64>() }
+#[inline] unsafe fn write_entry(table: *mut u64, index: usize, value: u64) { table.add(index).write_volatile(value); }
+pub unsafe fn init(pae_supported: bool) -> Result<(), PagingError> {
+    if !pae_supported { return Err(PagingError::UnsupportedPae); }
+    let root_address = core::ptr::addr_of!(PAGE_ROOT) as u32;
+    if root_address & 0x1F != 0 { return Err(PagingError::MisalignedStructures); }
+    let pdpt = core::ptr::addr_of_mut!(PAGE_ROOT.0).cast::<u64>();
+    for i in 0..4 {
+        write_entry(pdpt, i, 0);
+        let pd = core::ptr::addr_of_mut!(KERNEL_PD).cast::<PageTable>().add(i);
+        for j in 0..512 { write_entry(table_ptr(pd), j, 0); }
+    }
+    for i in 0..IDENTITY_PT_COUNT {
+        let pt = core::ptr::addr_of_mut!(IDENTITY_PT).cast::<PageTable>().add(i);
+        for page in 0..512 {
+            let physical = ((i * 512 + page) as u64) * PAGE_SIZE as u64;
+            write_entry(table_ptr(pt), page, physical | PRESENT | WRITABLE);
+        }
+        let pd = core::ptr::addr_of_mut!(KERNEL_PD).cast::<PageTable>();
+        write_entry(table_ptr(pd), i, (pt as u32 as u64 & ADDRESS_MASK) | PRESENT | WRITABLE);
+    }
+    for i in 0..MMIO_PT_COUNT {
+        let pt = core::ptr::addr_of_mut!(MMIO_PT).cast::<PageTable>().add(i);
+        let pd = core::ptr::addr_of_mut!(KERNEL_PD).cast::<PageTable>().add(3);
+        write_entry(table_ptr(pd), MMIO_FIRST_PDE + i, (pt as u32 as u64 & ADDRESS_MASK) | PRESENT | WRITABLE);
+    }
+    let pd_base = core::ptr::addr_of_mut!(KERNEL_PD).cast::<PageTable>();
+    for i in 0..4 {
+        let pd = pd_base.add(i);
+        write_entry(pdpt, i, (pd as u32 as u64 & ADDRESS_MASK) | PRESENT);
+    }
+    let mut cr4: u32;
+    asm!("mov {0:e}, cr4", out(reg) cr4, options(nomem, nostack, preserves_flags));
+    cr4 |= 1 << 5;
+    asm!("mov cr4, {0:e}", in(reg) cr4, options(nostack, preserves_flags));
+    asm!("mov cr3, {0:e}", in(reg) root_address, options(nostack, preserves_flags));
+    let mut cr0: u32;
+    asm!("mov {0:e}, cr0", out(reg) cr0, options(nomem, nostack, preserves_flags));
+    cr0 |= (1 << 31) | (1 << 16);
+    asm!("mov cr0, {0:e}", in(reg) cr0, options(nostack, preserves_flags));
+    asm!("jmp 2f; 2:", options(nostack));
+    Ok(())
+}
+pub unsafe fn map_kernel_page(virtual_address: u32, physical_address: u64, flags: u32) -> bool {
+    if virtual_address < MMIO_BASE || virtual_address & (PAGE_SIZE - 1) != 0
+        || physical_address & (PAGE_SIZE as u64 - 1) != 0 || physical_address & !ADDRESS_MASK != 0 { return false; }
+    let pdpt_index = (virtual_address >> 30) as usize;
+    let pd_index = ((virtual_address >> 21) & 0x1FF) as usize;
+    let pt_index = ((virtual_address >> 12) & 0x1FF) as usize;
+    if pdpt_index != 3 || pd_index < MMIO_FIRST_PDE { return false; }
+    let table_index = pd_index - MMIO_FIRST_PDE;
+    if table_index >= MMIO_PT_COUNT { return false; }
+    let pt = core::ptr::addr_of_mut!(MMIO_PT).cast::<PageTable>().add(table_index);
+    write_entry(table_ptr(pt), pt_index, (physical_address & ADDRESS_MASK) | ((flags as u64) & FLAGS_MASK) | PRESENT);
+    asm!("invlpg [{0:e}]", in(reg) virtual_address, options(nostack, preserves_flags));
+    true
+}
+pub unsafe fn unmap_kernel_page(virtual_address: u32) -> bool {
+    if virtual_address < MMIO_BASE || virtual_address & (PAGE_SIZE - 1) != 0 { return false; }
+    let pd_index = ((virtual_address >> 21) & 0x1FF) as usize;
+    let pt_index = ((virtual_address >> 12) & 0x1FF) as usize;
+    if pd_index < MMIO_FIRST_PDE { return false; }
+    let table_index = pd_index - MMIO_FIRST_PDE;
+    if table_index >= MMIO_PT_COUNT { return false; }
+    let pt = core::ptr::addr_of_mut!(MMIO_PT).cast::<PageTable>().add(table_index);
+    write_entry(table_ptr(pt), pt_index, 0);
+    asm!("invlpg [{0:e}]", in(reg) virtual_address, options(nostack, preserves_flags));
+    true
+}
+pub fn self_test() -> bool {
+    const TEST_VIRTUAL: u32 = MMIO_BASE;
+    const PATTERN: u32 = 0x4C49_4F4E;
+    let Some(frame) = crate::memory::allocate_frame() else { return false; };
+    if !unsafe { map_kernel_page(TEST_VIRTUAL, frame as u64, WRITABLE as u32) } {
+        crate::memory::free_frame(frame); return false;
+    }
+    unsafe {
+        (TEST_VIRTUAL as *mut u32).write_volatile(PATTERN);
+        let observed = (TEST_VIRTUAL as *const u32).read_volatile();
+        let unmapped = unmap_kernel_page(TEST_VIRTUAL);
+        let freed = crate::memory::free_frame(frame);
+        observed == PATTERN && unmapped && freed
+    }
+}

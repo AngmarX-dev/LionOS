@@ -67,11 +67,16 @@ Remaining in this stage:
 
 **Exit criteria:** QEMU reaches the stage-2 serial marker; malformed boot metadata fails closed; GDT/TSS/IDT initialization is validated; exception and IRQ frame tests pass before enabling interrupts.
 
-### Stage 3 — Memory management and synchronization
+### Stage 3 — Memory management and synchronization (in progress)
 
-- Port physical frame allocation, reservations, paging, virtual address spaces, heap allocation, locks, and DMA/MMIO abstractions.
+- Implement a Multiboot2-backed physical frame allocator with low-memory, kernel, boot-information, and module reservations. The allocator is capped at the 256 MiB identity-mapped physical window.
+- Add 32-bit PAE paging: a 256 MiB 4 KiB identity map, a reserved F0000000..FFFFFFFF kernel MMIO window, CR0.WP enforcement, and page map/unmap primitives.
+- Continue with virtual address spaces, heap allocation, locks, and DMA/MMIO abstractions.
 - Define ownership and lifetime boundaries for physical memory, page tables, MMIO, and DMA buffers.
+- Add QEMU validation for live page mapping, memory access through the mapped virtual address, invalidation, and unmapping.
 - Add allocator, mapping, alignment, overflow, and concurrency tests.
+
+**Current status:** physical frame allocation and early PAE kernel paging are implemented in the migration branch; runtime CI validation is pending for this commit. Full virtual address spaces, heap, synchronization, DMA and MMIO cache policy are not yet complete.
 
 **Exit criteria:** memory tests and QEMU stress tests pass; no allocator or mapping regression against the baseline.
 
