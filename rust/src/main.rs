@@ -213,7 +213,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
 
     serial_write("[ OK ] LionOS Rust stage-3 memory and synchronization milestone reached\n");
     serial_write("[INFO] Triggering controlled breakpoint to validate normalized exception entry\n");
-    unsafe { asm!("int3", options(nomem, nostack)); }
+    unsafe { asm!("int3"); }
     serial_write("[FAIL] Breakpoint exception unexpectedly returned\n");
     halt_forever()
 }
