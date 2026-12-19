@@ -6,6 +6,7 @@ use core::panic::PanicInfo;
 
 mod arch;
 mod bootinfo;
+mod memory;
 
 const MULTIBOOT2_BOOT_MAGIC: u32 = 0x36D7_6289;
 const SERIAL_COM1: u16 = 0x3F8;
@@ -79,6 +80,46 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             serial_write("       modules: "); serial_hex(info.modules); serial_write("\n");
             serial_write("       framebuffer: ");
             serial_write(if info.has_framebuffer { "present\n" } else { "absent\n" });
+
+            match unsafe { memory::init(boot_info, info.total_size) } {
+                Ok(stats) => {
+                    serial_write("[ OK ] Physical frame allocator initialized; free frames=");
+                    serial_hex(stats.usable_frames);
+                    serial_write(" bitmap bytes=");
+                    serial_hex(stats.bitmap_bytes);
+                    serial_write("\n");
+                    let before = memory::free_frame_count();
+                    match memory::allocate_frame() {
+                        Some(frame) => {
+                            serial_write("[INFO] Frame allocation test address=");
+                            serial_hex(frame);
+                            serial_write("\n");
+                            if frame & (memory::PAGE_SIZE - 1) != 0
+                                || !memory::free_frame(frame)
+                                || memory::free_frame_count() != before
+                            {
+                                serial_write("[FAIL] Physical frame allocator self-test failed\n");
+                                halt_forever();
+                            }
+                            serial_write("[ OK ] Physical frame allocate/free self-test passed\n");
+                        }
+                        None => {
+                            serial_write("[FAIL] No physical frame available for allocator self-test\n");
+                            halt_forever();
+                        }
+                    }
+                }
+                Err(error) => {
+                    serial_write("[FAIL] Physical memory initialization failed: ");
+                    serial_write(match error {
+                        memory::MemoryError::InvalidBootInfo => "invalid boot information",
+                        memory::MemoryError::MissingMemoryMap => "memory map missing",
+                        memory::MemoryError::InvalidMemoryMap => "memory map malformed",
+                    });
+                    serial_write("\n");
+                    halt_forever();
+                }
+            }
         }
         Err(error) => {
             serial_write("[FAIL] Multiboot2 information block rejected: ");
