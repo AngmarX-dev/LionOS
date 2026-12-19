@@ -10,6 +10,7 @@ mod memory;
 mod paging;
 mod sync;
 mod scheduler;
+mod memops;
 
 const MULTIBOOT2_BOOT_MAGIC: u32 = 0x36D7_6289;
 const SERIAL_COM1: u16 = 0x3F8;
