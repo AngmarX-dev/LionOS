@@ -45,14 +45,14 @@ fn serial_byte(byte: u8) {
     }
 }
 
-fn serial_write(message: &str) {
+pub(crate) fn serial_write(message: &str) {
     for byte in message.bytes() {
         if byte == b'\n' { serial_byte(b'\r'); }
         serial_byte(byte);
     }
 }
 
-fn serial_hex(value: u32) {
+pub(crate) fn serial_hex(value: u32) {
     const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
     serial_write("0x");
     for shift in (0..8).rev() {
@@ -212,10 +212,13 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
 
     serial_write("[ OK ] LionOS Rust stage-3 memory and synchronization milestone reached\n");
+    serial_write("[INFO] Triggering controlled breakpoint to validate normalized exception entry\n");
+    unsafe { asm!("int3", options(nomem, nostack)); }
+    serial_write("[FAIL] Breakpoint exception unexpectedly returned\n");
     halt_forever()
 }
 
-fn halt_forever() -> ! {
+pub(crate) fn halt_forever() -> ! {
     loop { unsafe { asm!("cli; hlt", options(nomem, nostack)); } }
 }
 

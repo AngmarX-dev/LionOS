@@ -55,7 +55,7 @@ Implemented in the isolated Rust kernel:
 - Bounded Multiboot2 information-block validation: pointer alignment, total-size bounds, reserved field, tag bounds/alignment, end tag, module minimum size, memory-map entry sizing, and framebuffer tag minimum size.
 - Flat 32-bit GDT with ring-0/ring-3 code/data descriptors and a 32-bit available TSS descriptor.
 - TSS loaded into TR with the bootstrap kernel stack configured as ESP0.
-- A 256-entry IDT installed with a fail-closed fatal handler. Dedicated normalized exception/IRQ stubs and dispatch are intentionally deferred; the current handler halts rather than attempting an unsafe IRET.
+- A 256-entry IDT with dedicated normalized stubs for CPU exceptions 0–31. Assembly normalizes exceptions with and without CPU-pushed error codes, saves general-purpose registers, and dispatches a stable diagnostic frame to Rust. Unhandled IRQ vectors 32–255 remain fail-closed.
 - CPUID feature discovery for PSE, PAE, APIC, SSE, and SSE2.
 - QEMU ISO boot validation and serial-marker checks added to Rust CI.
 
@@ -65,7 +65,7 @@ Remaining in this stage:
 - Specify interrupt-frame, stack, calling-convention, and per-CPU data layouts explicitly.
 - Keep unavoidable assembly small, documented, and covered by ABI tests.
 
-**Exit criteria:** QEMU reaches the stage-2 serial marker; malformed boot metadata fails closed; GDT/TSS/IDT initialization is validated; exception and IRQ frame tests pass before enabling interrupts.
+**Exit criteria:** QEMU reaches the stage-2 serial marker; malformed boot metadata fails closed; GDT/TSS/IDT initialization is validated; normalized exception-frame self-test passes; IRQ frame tests pass before enabling interrupts.
 
 ### Stage 3 — Memory management and synchronization (in progress)
 
@@ -77,7 +77,7 @@ Remaining in this stage:
 - Add QEMU validation for live page mapping, memory access through the mapped virtual address, invalidation, and unmapping.
 - Add allocator, mapping, alignment, overflow, and concurrency tests.
 
-**Current status:** physical frame allocation, early PAE kernel paging, and a minimal atomic spin lock are implemented. QEMU CI passed on commit `ad376184609ccaf5bcf145dab07ae2cedfc31744`, including live page map/write/read/unmap and allocator checks. The new spin-lock validation is pending. Full virtual address spaces, heap, IRQ-safe synchronization, DMA and MMIO cache policy are not yet complete.
+**Current status:** physical frame allocation, early PAE kernel paging, and a minimal atomic spin lock are implemented. QEMU CI passed on commit `ad376184609ccaf5bcf145dab07ae2cedfc31744`, including live page map/write/read/unmap and allocator checks. The spin-lock validation and normalized exception-frame self-test pass in QEMU CI. Full virtual address spaces, heap, IRQ-safe synchronization, DMA and MMIO cache policy are not yet complete.
 
 **Exit criteria:** memory tests and QEMU stress tests pass; no allocator or mapping regression against the baseline.
 
