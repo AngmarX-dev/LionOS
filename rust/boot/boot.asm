@@ -50,6 +50,8 @@ lionos_fatal_interrupt:
 section .note.GNU-stack noalloc noexec nowrite progbits
 
 
+section .text
+
 ; Normalize all architectural exception frames to:
 ; vector, error_code, eip, cs, eflags.
 %macro ISR_NO_ERROR 1
