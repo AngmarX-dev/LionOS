@@ -55,17 +55,17 @@ Implemented in the isolated Rust kernel:
 - Bounded Multiboot2 information-block validation: pointer alignment, total-size bounds, reserved field, tag bounds/alignment, end tag, module minimum size, memory-map entry sizing, and framebuffer tag minimum size.
 - Flat 32-bit GDT with ring-0/ring-3 code/data descriptors and a 32-bit available TSS descriptor.
 - TSS loaded into TR with the bootstrap kernel stack configured as ESP0.
-- A 256-entry IDT with dedicated normalized stubs for CPU exceptions 0–31. Assembly normalizes exceptions with and without CPU-pushed error codes, saves general-purpose registers, and dispatches a stable diagnostic frame to Rust. Page Fault diagnostics capture CR2 and the CPU error code. Unhandled IRQ vectors 32–255 remain fail-closed.
+- A 256-entry IDT with dedicated normalized stubs for CPU exceptions 0–31. Assembly normalizes exceptions with and without CPU-pushed error codes, saves general-purpose registers, and dispatches a stable diagnostic frame to Rust. Page Fault diagnostics capture CR2 and the CPU error code.\n- The dual 8259 PIC is remapped to vectors 0x20–0x2F and every IRQ line is masked; interrupts remain disabled and IRQ vectors retain the fail-closed fallback. Unhandled vectors remain fail-closed.
 - CPUID feature discovery for PSE, PAE, APIC, SSE, and SSE2.
 - QEMU ISO boot validation and serial-marker checks added to Rust CI.
 
 Remaining in this stage:
 - Add normalized exception stubs, error-code-aware interrupt frames, exception diagnostics, and safe dispatch.
-- Add PIC remapping/masking and timer setup only after interrupt-frame and EOI behavior is covered by tests.
+- Remap the dual 8259 PIC to vectors 0x20–0x2F and mask every line during early boot. No IRQ handlers are installed and IF remains clear.\n- Add IRQ stubs, per-vector dispatch, correct master/slave EOI handling, selective unmasking, and timer setup only after interrupt-frame behavior is covered by tests.
 - Specify interrupt-frame, stack, calling-convention, and per-CPU data layouts explicitly.
 - Keep unavoidable assembly small, documented, and covered by ABI tests.
 
-**Exit criteria:** QEMU reaches the stage-2 serial marker; malformed boot metadata fails closed; GDT/TSS/IDT initialization is validated; normalized exception-frame and page-fault CR2 self-tests pass; IRQ frame tests pass before enabling interrupts.
+**Exit criteria:** QEMU reaches the stage-2 serial marker; malformed boot metadata fails closed; GDT/TSS/IDT initialization is validated; normalized exception-frame and page-fault CR2 self-tests pass; PIC remapping/masking is verified; IRQ frame and EOI tests pass before enabling interrupts.
 
 ### Stage 3 — Memory management and synchronization (in progress)
 
@@ -77,7 +77,7 @@ Remaining in this stage:
 - Add QEMU validation for live page mapping, memory access through the mapped virtual address, invalidation, and unmapping.
 - Add allocator, mapping, alignment, overflow, and concurrency tests.
 
-**Current status:** physical frame allocation, early PAE kernel paging, and a minimal atomic spin lock are implemented. QEMU CI passed on commit `ad376184609ccaf5bcf145dab07ae2cedfc31744`, including live page map/write/read/unmap and allocator checks. The spin-lock validation and normalized exception-frame/page-fault CR2 self-tests pass in QEMU CI. Full virtual address spaces, heap, IRQ-safe synchronization, DMA and MMIO cache policy are not yet complete.
+**Current status:** physical frame allocation, early PAE kernel paging, and a minimal atomic spin lock are implemented. QEMU CI passed on commit `ad376184609ccaf5bcf145dab07ae2cedfc31744`, including live page map/write/read/unmap and allocator checks. The spin-lock validation, normalized exception-frame/page-fault CR2 tests, and masked PIC remapping pass in QEMU CI. Full virtual address spaces, heap, IRQ-safe synchronization, DMA and MMIO cache policy are not yet complete.
 
 **Exit criteria:** memory tests and QEMU stress tests pass; no allocator or mapping regression against the baseline.
 

@@ -2,6 +2,7 @@
 pub mod cpu;
 pub mod gdt;
 pub mod idt;
+pub mod pic;
 pub mod tss;
 
 /// Install the kernel descriptor tables while maskable interrupts remain disabled.
@@ -9,5 +10,5 @@ pub unsafe fn early_init(kernel_stack_top: u32) -> bool {
     gdt::init();
     tss::init(kernel_stack_top);
     idt::init();
-    true
+    pic::init()
 }

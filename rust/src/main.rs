@@ -145,12 +145,16 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
 
     let stack = core::ptr::addr_of!(stack_top) as u32;
-    unsafe { arch::early_init(stack); }
+    if !unsafe { arch::early_init(stack) } {
+        serial_write("[FAIL] Early architecture initialization failed\n");
+        halt_forever();
+    }
     serial_write("[ OK ] GDT loaded; kernel code/data segments active\n");
     serial_write("[ OK ] 32-bit TSS loaded; ESP0=");
     serial_hex(arch::tss::kernel_stack());
     serial_write("\n");
     serial_write("[ OK ] 256-entry fail-closed IDT loaded\n");
+    serial_write("[ OK ] 8259 PIC remapped to vectors 0x20-0x2F; all IRQ lines masked\n");
 
     let cpu = arch::cpu::features();
     match unsafe { paging::init(cpu.pae) } {
