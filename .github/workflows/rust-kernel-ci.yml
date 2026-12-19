@@ -27,7 +27,7 @@ jobs:
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential gcc-multilib nasm grub-common
+          sudo apt-get install -y build-essential gcc-multilib nasm grub-common grub-pc-bin xorriso qemu-system-x86
 
       - name: Install Rust target
         run: |
@@ -43,3 +43,49 @@ jobs:
           grub-file --is-x86-multiboot2 rust/target/i686-unknown-linux-gnu/release/lionos-rust-kernel
           readelf -h rust/target/i686-unknown-linux-gnu/release/lionos-rust-kernel
           file rust/target/i686-unknown-linux-gnu/release/lionos-rust-kernel
+
+      - name: Package Rust kernel ISO
+        run: |
+          mkdir -p build/rust-iso/boot/grub
+          cp rust/target/i686-unknown-linux-gnu/release/lionos-rust-kernel build/rust-iso/boot/lionos-rust.elf
+          cat > build/rust-iso/boot/grub/grub.cfg <<'EOF'
+          set timeout=0
+          set default=0
+          menuentry "LionOS Rust kernel" {
+              multiboot2 /boot/lionos-rust.elf
+              boot
+          }
+          EOF
+          grub-mkrescue -o build/lionos-rust.iso build/rust-iso
+
+      - name: Boot Rust kernel in QEMU
+        run: |
+          set +e
+          timeout 12s qemu-system-i386 \
+            -machine pc -cpu qemu32 -m 256M \
+            -cdrom build/lionos-rust.iso -boot d \
+            -display none -serial file:build/rust-serial.log \
+            -monitor none -no-reboot -no-shutdown
+          qemu_status=$?
+          set -e
+          if [ "$qemu_status" -ne 124 ] && [ "$qemu_status" -ne 0 ]; then
+            echo "QEMU exited unexpectedly with status $qemu_status"
+            cat build/rust-serial.log || true
+            exit 1
+          fi
+          cat build/rust-serial.log
+          grep -F "[ OK ] Multiboot2 information block validated" build/rust-serial.log
+          grep -F "[ OK ] GDT loaded; kernel code/data segments active" build/rust-serial.log
+          grep -F "[ OK ] 32-bit TSS loaded; ESP0 configured" build/rust-serial.log
+          grep -F "[ OK ] 256-entry fail-closed IDT loaded" build/rust-serial.log
+          grep -F "[ OK ] LionOS Rust stage-2 boot milestone reached" build/rust-serial.log
+
+      - name: Upload boot diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lionos-rust-stage2-diagnostics
+          path: |
+            build/rust-serial.log
+            build/lionos-rust.iso
+          if-no-files-found: ignore
