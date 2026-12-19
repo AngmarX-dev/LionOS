@@ -155,6 +155,18 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     serial_write("\n");
     serial_write("[ OK ] 256-entry fail-closed IDT loaded\n");
     serial_write("[ OK ] 8259 PIC remapped to vectors 0x20-0x2F; all IRQ lines masked\n");
+    serial_write("[ OK ] IRQ vectors 0x20-0x2F connected to normalized Rust dispatch stubs\n");
+    let irq0_eoi = arch::pic::eoi_ports(0);
+    let irq8_eoi = arch::pic::eoi_ports(8);
+    let invalid_irq_eoi = arch::pic::eoi_ports(16);
+    if irq0_eoi != Some((0x20, None))
+        || irq8_eoi != Some((0xA0, Some(0x20)))
+        || invalid_irq_eoi.is_some()
+    {
+        serial_write("[FAIL] PIC EOI ordering self-test failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] PIC master/slave EOI ordering self-test passed\n");
 
     let cpu = arch::cpu::features();
     match unsafe { paging::init(cpu.pae) } {

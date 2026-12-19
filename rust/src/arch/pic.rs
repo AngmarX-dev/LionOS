@@ -1,5 +1,4 @@
-//! 8259 Programmable Interrupt Controller setup.
-//! The PIC is remapped and fully masked. IRQ handlers/EOI are not enabled yet.
+//! 8259 PIC setup and interrupt acknowledgement.
 use core::arch::asm;
 
 const MASTER_COMMAND: u16 = 0x20;
@@ -29,27 +28,48 @@ unsafe fn io_wait() {
 
 /// Remap both 8259 PICs and mask all 16 IRQ lines. Does not execute STI.
 pub unsafe fn init() -> bool {
-    // Start initialization sequence (cascade mode, ICW4 required).
     outb(MASTER_COMMAND, 0x11); io_wait();
     outb(SLAVE_COMMAND, 0x11); io_wait();
 
-    // New vector offsets: master 0x20-0x27, slave 0x28-0x2F.
     outb(MASTER_DATA, MASTER_VECTOR_OFFSET); io_wait();
     outb(SLAVE_DATA, SLAVE_VECTOR_OFFSET); io_wait();
 
-    // Tell master a slave is connected to IRQ2; tell slave its cascade identity.
     outb(MASTER_DATA, 0x04); io_wait();
     outb(SLAVE_DATA, 0x02); io_wait();
 
-    // 8086/88 mode.
     outb(MASTER_DATA, 0x01); io_wait();
     outb(SLAVE_DATA, 0x01); io_wait();
 
-    // Keep every legacy IRQ masked until IDT stubs and EOI handling are ready.
+    // Keep every legacy IRQ masked until the kernel explicitly enables a source.
     outb(MASTER_DATA, 0xFF);
     outb(SLAVE_DATA, 0xFF);
 
     inb(MASTER_DATA) == 0xFF && inb(SLAVE_DATA) == 0xFF
+}
+
+/// Return the required EOI port order without performing hardware I/O.
+pub const fn eoi_ports(irq: u8) -> Option<(u16, Option<u16>)> {
+    if irq < 8 {
+        Some((MASTER_COMMAND, None))
+    } else if irq < 16 {
+        Some((SLAVE_COMMAND, Some(MASTER_COMMAND)))
+    } else {
+        None
+    }
+}
+
+/// Acknowledge an in-service legacy IRQ. Slave IRQs must be acknowledged first.
+pub unsafe fn send_eoi(irq: u8) -> bool {
+    match eoi_ports(irq) {
+        Some((first, second)) => {
+            outb(first, 0x20);
+            if let Some(port) = second {
+                outb(port, 0x20);
+            }
+            true
+        }
+        None => false,
+    }
 }
 
 /// Read back the current master/slave masks for diagnostics.

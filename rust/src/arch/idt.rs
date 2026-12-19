@@ -1,4 +1,4 @@
-//! 256-entry IDT with normalized CPU-exception frames and fail-closed IRQ fallback.
+//! 256-entry IDT with normalized exception and hardware-IRQ frames.
 use core::arch::asm;
 use core::mem::size_of;
 
@@ -26,7 +26,7 @@ impl IdtEntry {
 }
 
 #[repr(C)]
-struct ExceptionFrame {
+struct InterruptFrame {
     edi: u32,
     esi: u32,
     ebp: u32,
@@ -49,10 +49,10 @@ static mut IDT: [IdtEntry; 256] = [IdtEntry::EMPTY; 256];
 extern "C" {
     fn lionos_fatal_interrupt() -> !;
     static lionos_exception_stub_table: [u32; 32];
+    static lionos_irq_stub_table: [u32; 16];
 }
 
-/// Install exception-specific gates. All other vectors remain fail-closed until
-/// their IRQ routing, acknowledgement, and return paths are implemented.
+/// Install exception and IRQ gates. Other vectors remain fail-closed.
 pub unsafe fn init() {
     let fallback = lionos_fatal_interrupt as *const () as usize as u32;
     let fallback_gate = IdtEntry::interrupt_gate(fallback);
@@ -68,6 +68,17 @@ pub unsafe fn init() {
         core::ptr::write_volatile(core::ptr::addr_of_mut!(IDT).cast::<IdtEntry>().add(vector), gate);
     }
 
+    for irq in 0..16 {
+        let handler = core::ptr::read_volatile(
+            core::ptr::addr_of!(lionos_irq_stub_table).cast::<u32>().add(irq)
+        );
+        let gate = IdtEntry::interrupt_gate(handler);
+        core::ptr::write_volatile(
+            core::ptr::addr_of_mut!(IDT).cast::<IdtEntry>().add(32 + irq),
+            gate,
+        );
+    }
+
     let pointer = Idtr {
         limit: (size_of::<[IdtEntry; 256]>() - 1) as u16,
         base: core::ptr::addr_of!(IDT) as u32,
@@ -75,10 +86,9 @@ pub unsafe fn init() {
     asm!("lidt [{0}]", in(reg) &pointer, options(readonly, nostack, preserves_flags));
 }
 
-/// Called by the assembly common entry after it normalizes the CPU error-code
-/// layout and saves general-purpose registers. Exceptions are diagnostic and fatal.
+/// CPU exceptions are diagnostic and fatal.
 #[no_mangle]
-pub extern "C" fn lionos_exception_handler(frame: *const ExceptionFrame) -> ! {
+pub extern "C" fn lionos_exception_handler(frame: *const InterruptFrame) -> ! {
     if frame.is_null() {
         crate::serial_write("[EXCEPTION] invalid exception-frame pointer\n");
         crate::halt_forever();
@@ -107,10 +117,25 @@ pub extern "C" fn lionos_exception_handler(frame: *const ExceptionFrame) -> ! {
         crate::serial_hex(frame.error_code);
         crate::serial_write("\n");
 
-        // QEMU deliberately writes to the first unmapped MMIO page.
         if fault_address == 0xF000_0000 && frame.error_code & 1 == 0 {
             crate::serial_write("[ OK ] Page-fault CR2 and not-present error-code self-test passed\n");
         }
     }
     crate::halt_forever()
+}
+
+/// Acknowledge a remapped legacy IRQ. The PIC remains masked during this stage.
+#[no_mangle]
+pub extern "C" fn lionos_irq_handler(frame: *const InterruptFrame) {
+    if frame.is_null() {
+        crate::halt_forever();
+    }
+    let frame = unsafe { &*frame };
+    if !(32..48).contains(&frame.vector) {
+        crate::halt_forever();
+    }
+    let irq = (frame.vector - 32) as u8;
+    if !unsafe { super::pic::send_eoi(irq) } {
+        crate::halt_forever();
+    }
 }

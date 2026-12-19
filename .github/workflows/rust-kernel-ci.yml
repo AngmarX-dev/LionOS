@@ -79,6 +79,8 @@ jobs:
           grep -F "[ OK ] 32-bit TSS loaded; ESP0=" build/rust-serial.log
           grep -F "[ OK ] 256-entry fail-closed IDT loaded" build/rust-serial.log
           grep -F "[ OK ] 8259 PIC remapped to vectors 0x20-0x2F; all IRQ lines masked" build/rust-serial.log
+          grep -F "[ OK ] IRQ vectors 0x20-0x2F connected to normalized Rust dispatch stubs" build/rust-serial.log
+          grep -F "[ OK ] PIC master/slave EOI ordering self-test passed" build/rust-serial.log
           grep -F "[ OK ] Physical frame allocator initialized" build/rust-serial.log
           grep -F "[ OK ] Physical frame allocate/free self-test passed" build/rust-serial.log
           grep -F "[ OK ] PAE paging enabled; 256 MiB identity map and MMIO window installed" build/rust-serial.log

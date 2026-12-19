@@ -24,6 +24,7 @@ global _start
 global lionos_fatal_interrupt
 extern rust_kernel_main
 extern lionos_exception_handler
+extern lionos_irq_handler
 
 _start:
     cli
@@ -49,11 +50,9 @@ lionos_fatal_interrupt:
 
 section .note.GNU-stack noalloc noexec nowrite progbits
 
-
 section .text
 
-; Normalize all architectural exception frames to:
-; vector, error_code, eip, cs, eflags.
+; Normalize CPU exceptions to vector, error_code, eip, cs, eflags.
 %macro ISR_NO_ERROR 1
 global lionos_isr_%1
 lionos_isr_%1:
@@ -122,3 +121,53 @@ lionos_exception_halt_loop:
     cli
     hlt
     jmp lionos_exception_halt_loop
+
+; Hardware IRQs 0..15 map to vectors 0x20..0x2F.
+; IRQ gates are interrupt gates and IF remains clear until explicitly enabled.
+%macro IRQ_STUB 2
+global lionos_irq_%1
+lionos_irq_%1:
+    push dword 0
+    push dword %2
+    jmp lionos_irq_common
+%endmacro
+
+IRQ_STUB 0, 32
+IRQ_STUB 1, 33
+IRQ_STUB 2, 34
+IRQ_STUB 3, 35
+IRQ_STUB 4, 36
+IRQ_STUB 5, 37
+IRQ_STUB 6, 38
+IRQ_STUB 7, 39
+IRQ_STUB 8, 40
+IRQ_STUB 9, 41
+IRQ_STUB 10, 42
+IRQ_STUB 11, 43
+IRQ_STUB 12, 44
+IRQ_STUB 13, 45
+IRQ_STUB 14, 46
+IRQ_STUB 15, 47
+
+align 4
+global lionos_irq_stub_table
+lionos_irq_stub_table:
+%assign irq_vector 0
+%rep 16
+    dd lionos_irq_%+irq_vector
+%assign irq_vector irq_vector + 1
+%endrep
+
+lionos_irq_common:
+    pushad
+    ; Keep the normalized frame pointer in callee-saved EBP while aligning
+    ; the temporary call stack for the Rust i686 C ABI.
+    mov ebp, esp
+    and esp, 0xFFFFFFF0
+    sub esp, 12
+    push ebp
+    call lionos_irq_handler
+    mov esp, ebp
+    popad
+    add esp, 8
+    iretd
