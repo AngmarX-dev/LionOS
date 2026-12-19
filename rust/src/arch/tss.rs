@@ -33,7 +33,7 @@ impl TaskStateSegment {
 }
 
 static mut TSS: TaskStateSegment = TaskStateSegment::new();
-pub const TSS_SELECTOR: u16 = 0x20;
+pub const TSS_SELECTOR: u16 = 0x28;
 
 /// Install the TSS descriptor and load TR. The initial ESP0 is the bootstrap stack.
 pub unsafe fn init(kernel_stack_top: u32) {
