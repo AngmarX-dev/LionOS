@@ -161,7 +161,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     serial_write(if cpu.sse2 { "yes" } else { "no" });
     serial_write("\n");
 
-    serial_write("[ OK ] LionOS Rust stage-2 boot milestone reached\n");
+    serial_write("[ OK ] LionOS Rust stage-3 memory milestone reached\n");
     halt_forever()
 }
 
