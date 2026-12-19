@@ -1,0 +1,179 @@
+//! Early 32-bit physical frame allocator backed by a fixed bitmap.
+//! Frames are 4 KiB; physical addresses above the 32-bit address space are ignored.
+use core::ptr::read_unaligned;
+
+pub const PAGE_SIZE: u32 = 4096;
+const MAX_FRAMES: usize = 1_048_576; // 4 GiB / 4 KiB
+const BITMAP_WORDS: usize = MAX_FRAMES / 32;
+const FIRST_ALLOCATABLE_FRAME: usize = 256; // Keep the first MiB reserved.
+const TAG_MEMORY_MAP: u32 = 6;
+
+static mut FRAME_BITMAP: [u32; BITMAP_WORDS] = [u32::MAX; BITMAP_WORDS];
+static mut FREE_FRAMES: u32 = 0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MemoryError {
+    InvalidBootInfo,
+    MissingMemoryMap,
+    InvalidMemoryMap,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct MemoryStats {
+    pub usable_frames: u32,
+    pub bitmap_bytes: u32,
+}
+
+#[inline]
+fn bit_is_set(frame: usize) -> bool {
+    unsafe { (FRAME_BITMAP[frame / 32] & (1u32 << (frame % 32))) != 0 }
+}
+
+#[inline]
+unsafe fn mark_free(frame: usize) {
+    let mask = 1u32 << (frame % 32);
+    let word = &mut *core::ptr::addr_of_mut!(FRAME_BITMAP[frame / 32]);
+    if (*word & mask) != 0 {
+        *word &= !mask;
+        FREE_FRAMES = FREE_FRAMES.saturating_add(1);
+    }
+}
+
+#[inline]
+unsafe fn mark_used(frame: usize) {
+    let mask = 1u32 << (frame % 32);
+    let word = &mut *core::ptr::addr_of_mut!(FRAME_BITMAP[frame / 32]);
+    if (*word & mask) == 0 {
+        *word |= mask;
+        FREE_FRAMES = FREE_FRAMES.saturating_sub(1);
+    }
+}
+
+unsafe fn release_usable_range(base: u64, length: u64) {
+    if length == 0 { return; }
+    let end = base.saturating_add(length).min(0x1_0000_0000);
+    let start_aligned = match base.checked_add((PAGE_SIZE as u64) - 1) {
+        Some(value) => value & !((PAGE_SIZE as u64) - 1),
+        None => return,
+    };
+    let first = (start_aligned / PAGE_SIZE as u64) as usize;
+    let last = (end / PAGE_SIZE as u64) as usize;
+    let first = first.max(FIRST_ALLOCATABLE_FRAME).min(MAX_FRAMES);
+    let last = last.min(MAX_FRAMES);
+    if first >= last { return; }
+    for frame in first..last { mark_free(frame); }
+}
+
+unsafe fn reserve_range(base: u64, length: u64) {
+    if length == 0 { return; }
+    let end = base.saturating_add(length).min(0x1_0000_0000);
+    let first = (base / PAGE_SIZE as u64) as usize;
+    let last = (end.saturating_add(PAGE_SIZE as u64 - 1) / PAGE_SIZE as u64) as usize;
+    let first = first.min(MAX_FRAMES);
+    let last = last.min(MAX_FRAMES);
+    if first >= last { return; }
+    for frame in first..last { mark_used(frame); }
+}
+
+/// Initialize from the already-validated Multiboot2 information block.
+/// All non-available memory, low memory, the kernel image, and boot metadata stay reserved.
+pub unsafe fn init(boot_info: u32, total_size: u32) -> Result<MemoryStats, MemoryError> {
+    if boot_info == 0 || total_size < 16 { return Err(MemoryError::InvalidBootInfo); }
+
+    for word in 0..BITMAP_WORDS {
+        core::ptr::write_volatile(core::ptr::addr_of_mut!(FRAME_BITMAP[word]), u32::MAX);
+    }
+    FREE_FRAMES = 0;
+
+    let base = boot_info as *const u8;
+    let mut offset = 8usize;
+    let limit = total_size as usize;
+    let mut found_map = false;
+
+    while offset.checked_add(8).map_or(false, |end| end <= limit) {
+        let tag = base.add(offset);
+        let kind = read_unaligned(tag.cast::<u32>());
+        let size = read_unaligned(tag.add(4).cast::<u32>()) as usize;
+        if size < 8 || offset.checked_add(size).map_or(true, |end| end > limit) {
+            return Err(MemoryError::InvalidMemoryMap);
+        }
+
+        if kind == TAG_MEMORY_MAP {
+            if size < 16 { return Err(MemoryError::InvalidMemoryMap); }
+            let entry_size = read_unaligned(tag.add(8).cast::<u32>()) as usize;
+            if entry_size < 24 || (size - 16) % entry_size != 0 {
+                return Err(MemoryError::InvalidMemoryMap);
+            }
+            found_map = true;
+            let mut entry_offset = 16usize;
+            while entry_offset < size {
+                let entry = tag.add(entry_offset);
+                let region_base = read_unaligned(entry.cast::<u64>());
+                let region_length = read_unaligned(entry.add(8).cast::<u64>());
+                let region_type = read_unaligned(entry.add(16).cast::<u32>());
+                if region_type == 1 {
+                    release_usable_range(region_base, region_length);
+                }
+                entry_offset += entry_size;
+            }
+        }
+
+        if kind == 0 { break; }
+        offset = offset.checked_add(size).and_then(|value| value.checked_add(7))
+            .map(|value| value & !7).ok_or(MemoryError::InvalidMemoryMap)?;
+    }
+
+    if !found_map { return Err(MemoryError::MissingMemoryMap); }
+
+    // Re-apply reservations after exposing usable regions.
+    reserve_range(0, 1024 * 1024);
+    extern "C" {
+        static _kernel_start: u8;
+        static _kernel_end: u8;
+    }
+    let kernel_start = core::ptr::addr_of!(_kernel_start) as u32;
+    let kernel_end = core::ptr::addr_of!(_kernel_end) as u32;
+    if kernel_end < kernel_start { return Err(MemoryError::InvalidBootInfo); }
+    reserve_range(kernel_start as u64, (kernel_end - kernel_start) as u64);
+    reserve_range(boot_info as u64, total_size as u64);
+
+    Ok(MemoryStats {
+        usable_frames: FREE_FRAMES,
+        bitmap_bytes: (BITMAP_WORDS * core::mem::size_of::<u32>()) as u32,
+    })
+}
+
+/// Allocate one zeroed-state-independent physical frame. Returns its physical address.
+pub fn allocate_frame() -> Option<u32> {
+    unsafe {
+        if FREE_FRAMES == 0 { return None; }
+        for word_index in (FIRST_ALLOCATABLE_FRAME / 32)..BITMAP_WORDS {
+            let word = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[word_index]));
+            if word != 0 {
+                let bit = word.trailing_zeros() as usize;
+                let frame = word_index * 32 + bit;
+                if frame < MAX_FRAMES {
+                    mark_used(frame);
+                    return Some((frame as u32) * PAGE_SIZE);
+                }
+            }
+        }
+        None
+    }
+}
+
+/// Return a previously allocated frame to the allocator.
+pub fn free_frame(address: u32) -> bool {
+    if address == 0 || address & (PAGE_SIZE - 1) != 0 { return false; }
+    let frame = (address / PAGE_SIZE) as usize;
+    if frame < FIRST_ALLOCATABLE_FRAME || frame >= MAX_FRAMES { return false; }
+    unsafe {
+        if !bit_is_set(frame) { return false; }
+        mark_free(frame);
+    }
+    true
+}
+
+pub fn free_frame_count() -> u32 {
+    unsafe { core::ptr::read_volatile(core::ptr::addr_of!(FREE_FRAMES)) }
+}
