@@ -71,12 +71,13 @@ Remaining in this stage:
 
 - Implement a Multiboot2-backed physical frame allocator with low-memory, kernel, boot-information, and module reservations. The allocator is capped at the 256 MiB identity-mapped physical window.
 - Add 32-bit PAE paging: a 256 MiB 4 KiB identity map, a reserved F0000000..FFFFFFFF kernel MMIO window, CR0.WP enforcement, and page map/unmap primitives.
-- Continue with virtual address spaces, heap allocation, locks, and DMA/MMIO abstractions.
+- Add a minimal SMP-safe atomic spin lock with RAII guard, blocking acquisition, nonblocking try-lock, and release ordering. This initial lock does not disable interrupts; an IRQ-safe variant remains required before using locks from interrupt context.
+- Continue with virtual address spaces, heap allocation, and DMA/MMIO abstractions.
 - Define ownership and lifetime boundaries for physical memory, page tables, MMIO, and DMA buffers.
 - Add QEMU validation for live page mapping, memory access through the mapped virtual address, invalidation, and unmapping.
 - Add allocator, mapping, alignment, overflow, and concurrency tests.
 
-**Current status:** physical frame allocation and early PAE kernel paging are implemented in the migration branch; runtime CI validation is pending for this commit. Full virtual address spaces, heap, synchronization, DMA and MMIO cache policy are not yet complete.
+**Current status:** physical frame allocation, early PAE kernel paging, and a minimal atomic spin lock are implemented. QEMU CI passed on commit `ad376184609ccaf5bcf145dab07ae2cedfc31744`, including live page map/write/read/unmap and allocator checks. The new spin-lock validation is pending. Full virtual address spaces, heap, IRQ-safe synchronization, DMA and MMIO cache policy are not yet complete.
 
 **Exit criteria:** memory tests and QEMU stress tests pass; no allocator or mapping regression against the baseline.
 
