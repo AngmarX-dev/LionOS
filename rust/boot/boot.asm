@@ -31,9 +31,35 @@ _start:
     mov esp, stack_top
     xor ebp, ebp
     cld
+    ; Preserve Multiboot2 arguments before CPUID clobbers EAX/EBX.
     sub esp, 8
     push ebx
     push eax
+
+    ; The i686 Rust ABI may emit SSE2 instructions. Enable OS support
+    ; before entering compiler-generated Rust code.
+    mov eax, 1
+    cpuid
+    test edx, (1 << 26)             ; SSE2
+    jz .halt
+
+    mov eax, cr0
+    and eax, ~(1 << 2)              ; CR0.EM = 0
+    and eax, ~(1 << 3)              ; CR0.TS = 0
+    or eax, (1 << 1)                ; CR0.MP = 1
+    mov cr0, eax
+
+    mov eax, cr4
+    or eax, (1 << 9)                ; CR4.OSFXSR
+    or eax, (1 << 10)               ; CR4.OSXMMEXCPT
+    mov cr4, eax
+
+    fninit                          ; reset x87 state
+    sub esp, 4
+    mov dword [esp], 0x1F80         ; default MXCSR
+    ldmxcsr [esp]
+    add esp, 4
+
     call rust_kernel_main
 
 .halt:
