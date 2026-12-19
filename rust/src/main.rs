@@ -4,6 +4,9 @@
 use core::arch::asm;
 use core::panic::PanicInfo;
 
+mod arch;
+mod bootinfo;
+
 const MULTIBOOT2_BOOT_MAGIC: u32 = 0x36D7_6289;
 const SERIAL_COM1: u16 = 0x3F8;
 
@@ -31,8 +34,7 @@ fn serial_init() {
 
 fn serial_byte(byte: u8) {
     for _ in 0..100_000 {
-        let ready = unsafe { inb(SERIAL_COM1 + 5) & 0x20 != 0 };
-        if ready {
+        if unsafe { inb(SERIAL_COM1 + 5) } & 0x20 != 0 {
             unsafe { outb(SERIAL_COM1, byte) };
             return;
         }
@@ -42,36 +44,88 @@ fn serial_byte(byte: u8) {
 
 fn serial_write(message: &str) {
     for byte in message.bytes() {
-        if byte == b'\n' {
-            serial_byte(b'\r');
-        }
+        if byte == b'\n' { serial_byte(b'\r'); }
         serial_byte(byte);
     }
 }
 
+fn serial_hex(value: u32) {
+    const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
+    serial_write("0x");
+    for shift in (0..8).rev() {
+        serial_byte(DIGITS[((value >> (shift * 4)) & 0xF) as usize]);
+    }
+}
+
+extern "C" { static stack_top: u8; }
+
 #[no_mangle]
 pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     serial_init();
-    serial_write("\nLionOS Rust kernel: stage-1 entry\n");
+    serial_write("\nLionOS Rust kernel: stage-2 architecture bring-up\n");
 
     if boot_magic != MULTIBOOT2_BOOT_MAGIC {
         serial_write("[FAIL] Invalid Multiboot2 boot magic\n");
-    } else if boot_info == 0 || (boot_info & 7) != 0 {
-        serial_write("[FAIL] Invalid Multiboot2 information pointer\n");
-    } else {
-        serial_write("[ OK ] Multiboot2 entry verified\n");
-        serial_write("[ OK ] Rust no_std kernel reached its first boot milestone\n");
+        halt_forever();
     }
 
-    loop {
-        unsafe { asm!("cli; hlt", options(nomem, nostack)) };
+    serial_write("[ OK ] Multiboot2 boot magic verified\n");
+    match unsafe { bootinfo::validate(boot_info) } {
+        Ok(info) => {
+            serial_write("[ OK ] Multiboot2 information block validated\n");
+            serial_write("       total bytes: "); serial_hex(info.total_size); serial_write("\n");
+            serial_write("       tags: "); serial_hex(info.tag_count); serial_write("\n");
+            serial_write("       memory map entries: "); serial_hex(info.memory_map_entries); serial_write("\n");
+            serial_write("       modules: "); serial_hex(info.modules); serial_write("\n");
+            serial_write("       framebuffer: ");
+            serial_write(if info.has_framebuffer { "present\n" } else { "absent\n" });
+        }
+        Err(error) => {
+            serial_write("[FAIL] Multiboot2 information block rejected: ");
+            serial_write(match error {
+                bootinfo::BootInfoError::NullPointer => "null pointer",
+                bootinfo::BootInfoError::MisalignedPointer => "misaligned pointer",
+                bootinfo::BootInfoError::InvalidTotalSize => "invalid total size",
+                bootinfo::BootInfoError::InvalidReservedField => "reserved field is nonzero",
+                bootinfo::BootInfoError::TruncatedTagHeader => "truncated tag header",
+                bootinfo::BootInfoError::InvalidTagSize => "invalid tag size",
+                bootinfo::BootInfoError::InvalidMemoryMap => "invalid memory map tag",
+                bootinfo::BootInfoError::MissingEndTag => "missing end tag",
+            });
+            serial_write("\n");
+            halt_forever();
+        }
     }
+
+    let stack = core::ptr::addr_of!(stack_top) as u32;
+    unsafe { arch::early_init(stack); }
+    serial_write("[ OK ] GDT loaded; kernel code/data segments active\n");
+    serial_write("[ OK ] 32-bit TSS loaded; ESP0 configured\n");
+    serial_write("[ OK ] 256-entry fail-closed IDT loaded\n");
+
+    let cpu = arch::cpu::features();
+    serial_write("[INFO] CPU features: PSE=");
+    serial_write(if cpu.pse { "yes" } else { "no" });
+    serial_write(" PAE=");
+    serial_write(if cpu.pae { "yes" } else { "no" });
+    serial_write(" APIC=");
+    serial_write(if cpu.apic { "yes" } else { "no" });
+    serial_write(" SSE=");
+    serial_write(if cpu.sse { "yes" } else { "no" });
+    serial_write(" SSE2=");
+    serial_write(if cpu.sse2 { "yes" } else { "no" });
+    serial_write("\n");
+
+    serial_write("[ OK ] LionOS Rust stage-2 boot milestone reached\n");
+    halt_forever()
+}
+
+fn halt_forever() -> ! {
+    loop { unsafe { asm!("cli; hlt", options(nomem, nostack)); } }
 }
 
 #[panic_handler]
 fn panic(_info: &PanicInfo) -> ! {
     serial_write("[PANIC] Rust kernel panic\n");
-    loop {
-        unsafe { asm!("cli; hlt", options(nomem, nostack)) };
-    }
+    halt_forever()
 }
