@@ -844,6 +844,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
 
     let cpu = arch::cpu::features();
+    if !arch::cpu::self_test() {
+        serial_write("[FAIL] CPUID feature decoder self-test failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] CPUID feature decoder validates feature bits and topology fields\n");
     match unsafe { paging::init(cpu.pae) } {
         Ok(()) => {
             serial_write("[ OK ] PAE paging enabled; 256 MiB identity map and MMIO window installed\n");
@@ -877,6 +882,20 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     serial_write(if cpu.sse { "yes" } else { "no" });
     serial_write(" SSE2=");
     serial_write(if cpu.sse2 { "yes" } else { "no" });
+    serial_write(" SSE3=");
+    serial_write(if cpu.sse3 { "yes" } else { "no" });
+    serial_write(" SSSE3=");
+    serial_write(if cpu.ssse3 { "yes" } else { "no" });
+    serial_write(" SSE4.1=");
+    serial_write(if cpu.sse41 { "yes" } else { "no" });
+    serial_write(" SSE4.2=");
+    serial_write(if cpu.sse42 { "yes" } else { "no" });
+    serial_write(" AVX(OSXSAVE)=");
+    serial_write(if cpu.avx_osxsave { "yes" } else { "no" });
+    serial_write(" logical/package=");
+    serial_hex(cpu.logical_processors_per_package as u32);
+    serial_write(" initial-APIC-ID=");
+    serial_hex(cpu.initial_apic_id as u32);
     serial_write("\n");
 
     static LOCK_TEST: sync::SpinLock<u32> = sync::SpinLock::new(0);
