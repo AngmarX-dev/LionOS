@@ -363,6 +363,32 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] PS/2 configuration normalization clears IRQ/translation bits and preserves unrelated bits\\n");
 
+    let mut keyboard_port_safety_valid = true;
+    for raw in 0u16..=255 {
+        let configuration = raw as u8;
+        let expected_safe = configuration & 0x43 == 0;
+        if arch::keyboard::keyboard_port_configuration_is_safe(configuration)
+            != expected_safe
+        {
+            keyboard_port_safety_valid = false;
+            break;
+        }
+    }
+    if !keyboard_port_safety_valid
+        || arch::keyboard::classify_keyboard_bat_response(0xAA)
+            != arch::keyboard::KeyboardBatResponse::Passed
+        || arch::keyboard::classify_keyboard_bat_response(0xFC)
+            != arch::keyboard::KeyboardBatResponse::Failed(0xFC)
+        || arch::keyboard::classify_keyboard_bat_response(0xFD)
+            != arch::keyboard::KeyboardBatResponse::Failed(0xFD)
+        || arch::keyboard::classify_keyboard_bat_response(0x1C)
+            != arch::keyboard::KeyboardBatResponse::Other(0x1C)
+    {
+        serial_write("[FAIL] PS/2 port IRQ isolation or keyboard BAT classification test failed\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] PS/2 keyboard port safety and reset BAT response classification passed\\n");
+
     let mut ack_tracker = arch::keyboard::CommandAckTracker::new(2);
     if arch::keyboard::classify_device_command_response(0xFA)
             != arch::keyboard::DeviceCommandResponse::Ack

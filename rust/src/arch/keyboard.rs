@@ -156,6 +156,27 @@ pub(crate) const fn normalized_configuration(configuration: u8) -> u8 {
     configuration & !CONFIGURATION_CONTROLLED_BITS
 }
 
+/// True only while keyboard IRQ, auxiliary IRQ and translation remain disabled.
+pub const fn keyboard_port_configuration_is_safe(configuration: u8) -> bool {
+    configuration & CONFIGURATION_CONTROLLED_BITS == 0
+}
+
+/// Classify the keyboard's post-reset Basic Assurance Test byte.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum KeyboardBatResponse {
+    Passed,
+    Failed(u8),
+    Other(u8),
+}
+
+pub const fn classify_keyboard_bat_response(response: u8) -> KeyboardBatResponse {
+    match response {
+        0xAA => KeyboardBatResponse::Passed,
+        0xFC | 0xFD => KeyboardBatResponse::Failed(response),
+        value => KeyboardBatResponse::Other(value),
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ControllerError {
     InputBufferTimeout,
@@ -413,6 +434,102 @@ pub fn send_keyboard_command_byte(command: u8) -> Result<(), DeviceCommandIoErro
         }
         return Err(DeviceCommandIoError::ResponseTimeout);
     }
+}
+
+/// Failure while bringing the first PS/2 port and keyboard device online.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum KeyboardInitError {
+    Controller(ControllerError),
+    DeviceCommand(DeviceCommandIoError),
+    BatTimeout,
+    BatFailed(u8),
+    ScancodeQueueFull,
+}
+
+/// Enable the first PS/2 interface for polled device communication.
+///
+/// The controller's IRQ1, IRQ12 and translation configuration bits must stay
+/// clear. The PIC IRQ1 line is intentionally not unmasked by this function.
+pub fn enable_keyboard_port() -> Result<(), KeyboardInitError> {
+    controller_command(0x20).map_err(KeyboardInitError::Controller)?;
+    let before = read_controller_data().map_err(KeyboardInitError::Controller)?;
+    if !keyboard_port_configuration_is_safe(before) {
+        return Err(KeyboardInitError::Controller(
+            ControllerError::ConfigurationReadbackMismatch,
+        ));
+    }
+
+    controller_command(0xAE).map_err(KeyboardInitError::Controller)?;
+
+    controller_command(0x20).map_err(KeyboardInitError::Controller)?;
+    let after = read_controller_data().map_err(KeyboardInitError::Controller)?;
+    if !keyboard_port_configuration_is_safe(after) {
+        return Err(KeyboardInitError::Controller(
+            ControllerError::ConfigurationReadbackMismatch,
+        ));
+    }
+    Ok(())
+}
+
+/// Wait for the keyboard's Basic Assurance Test result after a reset command.
+/// Bytes other than the BAT success/failure codes are retained as scancodes.
+fn wait_keyboard_bat() -> Result<(), KeyboardInitError> {
+    for _ in 0..IO_POLL_LIMIT {
+        let status: u8;
+        unsafe {
+            asm!("in al, dx", in("dx") STATUS_COMMAND_PORT, out("al") status,
+                options(nomem, nostack, preserves_flags));
+        }
+        match classify_controller_output_status(status) {
+            ControllerOutputStatus::Empty => core::hint::spin_loop(),
+            ControllerOutputStatus::Error { .. } => {
+                discard_output_byte_if_full(status);
+                return Err(KeyboardInitError::Controller(
+                    ControllerError::ControllerReportedError,
+                ));
+            }
+            ControllerOutputStatus::Auxiliary => {
+                let _discarded: u8;
+                unsafe {
+                    asm!("in al, dx", in("dx") DATA_PORT, out("al") _discarded,
+                        options(nomem, nostack, preserves_flags));
+                }
+                return Err(KeyboardInitError::Controller(
+                    ControllerError::UnexpectedAuxiliaryOutput,
+                ));
+            }
+            ControllerOutputStatus::Keyboard => {
+                let response: u8;
+                unsafe {
+                    asm!("in al, dx", in("dx") DATA_PORT, out("al") response,
+                        options(nomem, nostack, preserves_flags));
+                }
+                match classify_keyboard_bat_response(response) {
+                    KeyboardBatResponse::Passed => return Ok(()),
+                    KeyboardBatResponse::Failed(code) => {
+                        return Err(KeyboardInitError::BatFailed(code));
+                    }
+                    KeyboardBatResponse::Other(scancode) => {
+                        if !enqueue_scancode(scancode) {
+                            return Err(KeyboardInitError::ScancodeQueueFull);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Err(KeyboardInitError::BatTimeout)
+}
+
+/// Enable the keyboard port and perform a polled device reset/BAT check.
+///
+/// IRQ1 stays masked throughout. This routine is deliberately separate from
+/// early boot so the caller can invoke it only after IDT, queue and controller
+/// initialization have been validated.
+pub fn initialize_keyboard_device() -> Result<(), KeyboardInitError> {
+    enable_keyboard_port()?;
+    send_keyboard_command_byte(0xFF).map_err(KeyboardInitError::DeviceCommand)?;
+    wait_keyboard_bat()
 }
 
 /// Put the legacy controller into a quiescent, inspectable state.
