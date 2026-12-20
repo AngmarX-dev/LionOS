@@ -196,13 +196,18 @@ fn block_wake_handoff_self_test() -> bool {
 
     let mut scheduler = SCHEDULER.lock();
     let valid = scheduler.current().is_none()
-        && scheduler.state(task_a).is_none()
+        && scheduler.state(task_a) == Some(crate::scheduler::TaskState::Exited)
         && scheduler.state(task_b) == Some(crate::scheduler::TaskState::Exited)
         && scheduler.invariants_hold();
-    if !valid || unsafe { scheduler.reap_exited(task_b) }.is_err() {
+    if !valid
+        || unsafe { scheduler.reap_exited(task_a) }.is_err()
+        || unsafe { scheduler.reap_exited(task_b) }.is_err()
+    {
         return false;
     }
-    scheduler.state(task_b).is_none() && scheduler.invariants_hold()
+    scheduler.state(task_a).is_none()
+        && scheduler.state(task_b).is_none()
+        && scheduler.invariants_hold()
 }
 
 extern "C" fn block_wake_task_a_entry() {
