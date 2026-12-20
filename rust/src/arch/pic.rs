@@ -45,14 +45,15 @@ unsafe fn irq_restore(flags: u32) {
     asm!("push {0:e}", "popfd", in(reg) flags, options(nomem));
 }
 
-/// Remap both 8259 PICs and mask all 16 IRQ lines. Does not leave IRQs enabled.
+/// Remap both 8259 PICs and mask all 16 IRQ lines.
 ///
-/// The complete ICW sequence and mask readback are protected by a local
-/// interrupt save/disable region. This is required when the PIC is reinitialized
-/// after runtime tests, where the caller may have IF=1. The original IF state
-/// is restored only after both controllers are fully configured.
+/// Local maskable interrupts remain disabled on return. Reinitialization can
+/// occur while an IRQ is pending; restoring a previously set IF here could
+/// deliver that IRQ before the caller has completed the surrounding hardware
+/// setup. The caller explicitly enables interrupts after all required devices
+/// and handlers are ready.
 pub unsafe fn init() -> bool {
-    let flags = irq_save_disable();
+    let _previous_flags = irq_save_disable();
 
     crate::serial_write("[TRACE] PIC: begin remap\n");
     outb(MASTER_COMMAND, 0x11);
@@ -89,9 +90,7 @@ pub unsafe fn init() -> bool {
     crate::serial_hex(slave as u32);
     crate::serial_write("\n");
 
-    let configured = master == 0xFF && slave == 0xFF;
-    irq_restore(flags);
-    configured
+    master == 0xFF && slave == 0xFF
 }
 
 /// Calculate a valid pair of PIC masks without performing hardware I/O.
