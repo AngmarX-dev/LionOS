@@ -82,6 +82,21 @@ pub const INTERRUPT_CONTEXT_FRAME_BYTES: usize = 13 * core::mem::size_of::<u32>(
 /// Backward-compatible name for the normalized IRQ frame size.
 pub const INTERRUPT_FRAME_BYTES: usize = INTERRUPT_CONTEXT_FRAME_BYTES;
 
+/// Byte offsets in the normalized ring-0 IRQ frame shared with NASM PUSHAD.
+pub const IRQ_FRAME_EDI_OFFSET: usize = 0;
+pub const IRQ_FRAME_ESI_OFFSET: usize = 4;
+pub const IRQ_FRAME_EBP_OFFSET: usize = 8;
+pub const IRQ_FRAME_SAVED_ESP_OFFSET: usize = 12;
+pub const IRQ_FRAME_EBX_OFFSET: usize = 16;
+pub const IRQ_FRAME_EDX_OFFSET: usize = 20;
+pub const IRQ_FRAME_ECX_OFFSET: usize = 24;
+pub const IRQ_FRAME_EAX_OFFSET: usize = 28;
+pub const IRQ_FRAME_VECTOR_OFFSET: usize = 32;
+pub const IRQ_FRAME_ERROR_CODE_OFFSET: usize = 36;
+pub const IRQ_FRAME_EIP_OFFSET: usize = 40;
+pub const IRQ_FRAME_CS_OFFSET: usize = 44;
+pub const IRQ_FRAME_EFLAGS_OFFSET: usize = 48;
+
 /// Legacy type name retained while IRQ call sites migrate to the explicit
 /// interrupt-context terminology.
 pub type InterruptFrame = InterruptContextFrame;
@@ -91,19 +106,19 @@ pub type InterruptFrame = InterruptContextFrame;
 // before introducing any IRQ-frame save/restore or preemptive context switch.
 const _: [(); INTERRUPT_FRAME_BYTES] = [(); size_of::<InterruptContextFrame>()];
 const _: [(); 4] = [(); core::mem::align_of::<InterruptContextFrame>()];
-const _: [(); 0] = [(); core::mem::offset_of!(InterruptContextFrame, edi)];
-const _: [(); 4] = [(); core::mem::offset_of!(InterruptContextFrame, esi)];
-const _: [(); 8] = [(); core::mem::offset_of!(InterruptContextFrame, ebp)];
-const _: [(); 12] = [(); core::mem::offset_of!(InterruptContextFrame, saved_esp)];
-const _: [(); 16] = [(); core::mem::offset_of!(InterruptContextFrame, ebx)];
-const _: [(); 20] = [(); core::mem::offset_of!(InterruptContextFrame, edx)];
-const _: [(); 24] = [(); core::mem::offset_of!(InterruptContextFrame, ecx)];
-const _: [(); 28] = [(); core::mem::offset_of!(InterruptContextFrame, eax)];
-const _: [(); 32] = [(); core::mem::offset_of!(InterruptContextFrame, vector)];
-const _: [(); 36] = [(); core::mem::offset_of!(InterruptContextFrame, error_code)];
-const _: [(); 40] = [(); core::mem::offset_of!(InterruptContextFrame, eip)];
-const _: [(); 44] = [(); core::mem::offset_of!(InterruptContextFrame, cs)];
-const _: [(); 48] = [(); core::mem::offset_of!(InterruptContextFrame, eflags)];
+const _: [(); IRQ_FRAME_EDI_OFFSET] = [(); core::mem::offset_of!(InterruptContextFrame, edi)];
+const _: [(); IRQ_FRAME_ESI_OFFSET] = [(); core::mem::offset_of!(InterruptContextFrame, esi)];
+const _: [(); IRQ_FRAME_EBP_OFFSET] = [(); core::mem::offset_of!(InterruptContextFrame, ebp)];
+const _: [(); IRQ_FRAME_SAVED_ESP_OFFSET] = [(); core::mem::offset_of!(InterruptContextFrame, saved_esp)];
+const _: [(); IRQ_FRAME_EBX_OFFSET] = [(); core::mem::offset_of!(InterruptContextFrame, ebx)];
+const _: [(); IRQ_FRAME_EDX_OFFSET] = [(); core::mem::offset_of!(InterruptContextFrame, edx)];
+const _: [(); IRQ_FRAME_ECX_OFFSET] = [(); core::mem::offset_of!(InterruptContextFrame, ecx)];
+const _: [(); IRQ_FRAME_EAX_OFFSET] = [(); core::mem::offset_of!(InterruptContextFrame, eax)];
+const _: [(); IRQ_FRAME_VECTOR_OFFSET] = [(); core::mem::offset_of!(InterruptContextFrame, vector)];
+const _: [(); IRQ_FRAME_ERROR_CODE_OFFSET] = [(); core::mem::offset_of!(InterruptContextFrame, error_code)];
+const _: [(); IRQ_FRAME_EIP_OFFSET] = [(); core::mem::offset_of!(InterruptContextFrame, eip)];
+const _: [(); IRQ_FRAME_CS_OFFSET] = [(); core::mem::offset_of!(InterruptContextFrame, cs)];
+const _: [(); IRQ_FRAME_EFLAGS_OFFSET] = [(); core::mem::offset_of!(InterruptContextFrame, eflags)];
 
 impl InterruptContextFrame {
     /// Validate the privilege and flags portion of a ring-0 IRETD image.
