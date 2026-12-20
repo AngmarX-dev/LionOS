@@ -723,6 +723,30 @@ impl Scheduler {
         Some(core::ptr::addr_of_mut!(self.slots[index].context.esp))
     }
 
+    /// Obtain the saved-ESP slot for the context currently executing on the CPU.
+    ///
+    /// This is the handoff counterpart to `current_saved_esp_ptr`: it returns
+    /// the task slot while a task is Running, or the dedicated idle frame while
+    /// the idle context is active. The returned pointer is stable because the
+    /// scheduler is statically owned by its lock; callers must keep the context
+    /// active and must not mutate or reap its owner until the stack switch has
+    /// completed.
+    pub(crate) fn current_execution_saved_esp_ptr(&mut self) -> Option<*mut u32> {
+        if let Some(id) = self.current {
+            let index = self.index_of(id).ok()?;
+            if self.slots[index].state != TaskState::Running {
+                return None;
+            }
+            return Some(core::ptr::addr_of_mut!(self.slots[index].context.esp));
+        }
+
+        if !self.idle_running {
+            return None;
+        }
+        let idle = self.idle_context.as_mut()?;
+        Some(core::ptr::addr_of_mut!(idle.saved_esp))
+    }
+
     pub fn current(&self) -> Option<TaskId> { self.current }
     pub fn state(&self, id: TaskId) -> Option<TaskState> {
         self.index_of(id).ok().map(|index| self.slots[index].state)

@@ -1873,6 +1873,8 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     if idle_dispatch_scheduler.idle_is_running()
         || idle_dispatch_scheduler.commit_idle_dispatch_plan(idle_plan) != Ok(idle_plan.saved_esp())
         || !idle_dispatch_scheduler.idle_is_running()
+        || idle_dispatch_scheduler.current_execution_saved_esp_ptr()
+            .map_or(true, |saved_esp| unsafe { *saved_esp != idle_plan.saved_esp() })
         || !idle_dispatch_scheduler.invariants_hold()
         || idle_dispatch_scheduler.plan_idle_dispatch().is_ok() {
         serial_write("[FAIL] Scheduler idle-dispatch commit or invariants failed\n");
@@ -1896,6 +1898,8 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || idle_dispatch_scheduler.commit_dispatch_plan(wake_plan) != Ok(wake_task)
         || idle_dispatch_scheduler.idle_is_running()
         || idle_dispatch_scheduler.current() != Some(wake_task)
+        || idle_dispatch_scheduler.current_execution_saved_esp_ptr()
+            .map_or(true, |saved_esp| unsafe { *saved_esp != wake_esp })
         || !idle_dispatch_scheduler.invariants_hold() {
         serial_write("[FAIL] Scheduler idle-to-task transition failed\n");
         halt_forever();
