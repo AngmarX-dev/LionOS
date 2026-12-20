@@ -31,7 +31,7 @@ static mut CONTEXT_SWITCH_TEST_RAN: u32 = 0;
 
 // Single-CPU self-test state for saving a live registered idle-context stack.
 static mut IDLE_SWITCH_BOOTSTRAP_ESP: u32 = 0;
-static mut IDLE_SWITCH_TASK_ESP: u32 = 0;
+static mut IDLE_SWITCH_ACTIVE_ESP_SLOT: u32 = 0;
 static mut IDLE_SWITCH_TEST_RAN: u32 = 0;
 static mut IDLE_SWITCH_IF_ENABLED: u32 = 0;
 
@@ -2291,8 +2291,12 @@ extern "C" fn idle_context_handoff_probe() -> ! {
         IDLE_SWITCH_IF_ENABLED =
             (arch::context::capture_eflags() & 0x200 != 0) as u32;
         let task_flags = arch::context::capture_eflags();
+        let saved_esp_slot = IDLE_SWITCH_ACTIVE_ESP_SLOT as *mut u32;
+        if saved_esp_slot.is_null() {
+            halt_forever();
+        }
         arch::context::switch_stack(
-            &mut IDLE_SWITCH_TASK_ESP,
+            &mut *saved_esp_slot,
             IDLE_SWITCH_BOOTSTRAP_ESP,
             task_flags,
         );
@@ -2307,7 +2311,7 @@ extern "C" fn idle_context_handoff_probe() -> ! {
 fn idle_context_handoff_self_test(stack_bottom: u32, stack_limit: u32) -> bool {
     unsafe {
         IDLE_SWITCH_BOOTSTRAP_ESP = 0;
-        IDLE_SWITCH_TASK_ESP = 0;
+        IDLE_SWITCH_ACTIVE_ESP_SLOT = 0;
         IDLE_SWITCH_TEST_RAN = 0;
         IDLE_SWITCH_IF_ENABLED = 0;
     }
@@ -2355,6 +2359,7 @@ fn idle_context_handoff_self_test(stack_bottom: u32, stack_limit: u32) -> bool {
     if unsafe { *saved_esp_ptr } != initial_esp {
         return false;
     }
+    unsafe { IDLE_SWITCH_ACTIVE_ESP_SLOT = saved_esp_ptr as u32; }
 
     let bootstrap_flags = arch::context::capture_eflags();
     unsafe {
@@ -2363,6 +2368,7 @@ fn idle_context_handoff_self_test(stack_bottom: u32, stack_limit: u32) -> bool {
             initial_esp,
             bootstrap_flags,
         );
+        IDLE_SWITCH_ACTIVE_ESP_SLOT = 0;
     }
 
     let live_saved_esp = unsafe { *saved_esp_ptr };
@@ -2370,10 +2376,9 @@ fn idle_context_handoff_self_test(stack_bottom: u32, stack_limit: u32) -> bool {
         Some(context) => context,
         None => return false,
     };
-    let (bootstrap_esp, task_esp, probe_ran, if_enabled) = unsafe {
+    let (bootstrap_esp, probe_ran, if_enabled) = unsafe {
         (
             IDLE_SWITCH_BOOTSTRAP_ESP,
-            IDLE_SWITCH_TASK_ESP,
             IDLE_SWITCH_TEST_RAN,
             IDLE_SWITCH_IF_ENABLED,
         )
@@ -2382,11 +2387,7 @@ fn idle_context_handoff_self_test(stack_bottom: u32, stack_limit: u32) -> bool {
     probe_ran == 1
         && if_enabled == 1
         && bootstrap_esp != 0
-        && task_esp >= stack_bottom
-        && task_esp
-            .checked_add(arch::context::size_of_initial_frame())
-            .map_or(false, |end| end <= stack_limit)
-        && live_saved_esp != initial_esp
+         && live_saved_esp != initial_esp
         && live_saved_esp >= stack_bottom
         && live_saved_esp
             .checked_add(arch::context::size_of_initial_frame())
