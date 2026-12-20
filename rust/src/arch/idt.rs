@@ -68,6 +68,38 @@ impl InterruptFrame {
     }
 }
 
+/// Borrowed view of an IRQ frame after its ring-0 ABI has been validated.
+///
+/// This does not own or move the interrupt stack frame. The borrow is valid
+/// only while the assembly IRQ entry frame remains on the interrupted task's
+/// stack; callers must not retain this view beyond the current dispatch.
+#[derive(Clone, Copy)]
+pub struct KernelIrqFrame<'a> {
+    frame: &'a InterruptFrame,
+    irq: u8,
+}
+
+impl<'a> KernelIrqFrame<'a> {
+    /// Create a validated borrowed view for the expected legacy IRQ line.
+    pub fn validate(frame: &'a InterruptFrame, irq: u8) -> Option<Self> {
+        if frame.is_valid_kernel_irq(irq) {
+            Some(Self { frame, irq })
+        } else {
+            None
+        }
+    }
+
+    /// Legacy PIC IRQ line represented by this frame.
+    pub fn irq(&self) -> u8 {
+        self.irq
+    }
+
+    /// Original normalized CPU/assembly frame, borrowed without taking ownership.
+    pub fn frame(&self) -> &'a InterruptFrame {
+        self.frame
+    }
+}
+
 #[repr(C, packed)]
 struct Idtr { limit: u16, base: u32 }
 
@@ -175,15 +207,18 @@ pub extern "C" fn lionos_irq_handler(frame: *const InterruptFrame) {
         crate::halt_forever();
     }
     let frame = unsafe { &*frame };
-    if !(32..48).contains(&frame.vector) {
-        crate::halt_forever();
-    }
-    let irq = (frame.vector - 32) as u8;
-    if !frame.is_valid_kernel_irq(irq) {
-        crate::serial_write("[IRQ] malformed normalized kernel interrupt frame\n");
-        crate::halt_forever();
-    }
-    match unsafe { super::pic::acknowledge_irq(irq) } {
+    let irq = match frame.vector {
+        32..48 => (frame.vector - 32) as u8,
+        _ => crate::halt_forever(),
+    };
+    let validated = match KernelIrqFrame::validate(frame, irq) {
+        Some(frame) => frame,
+        None => {
+            crate::serial_write("[IRQ] malformed normalized kernel interrupt frame\n");
+            crate::halt_forever();
+        }
+    };
+    match unsafe { super::pic::acknowledge_irq(validated.irq()) } {
         Some(true) => super::pit::handle_irq(irq),
         Some(false) => return,
         None => crate::halt_forever(),

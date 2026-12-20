@@ -1537,17 +1537,25 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     let invalid_irq_error = arch::idt::InterruptFrame { error_code: 1, ..valid_irq_frame };
     let invalid_irq_cs = arch::idt::InterruptFrame { cs: 0x10, ..valid_irq_frame };
     let invalid_irq_flags = arch::idt::InterruptFrame { eflags: 0, ..valid_irq_frame };
+    let irq15_frame = arch::idt::InterruptFrame { vector: 47, ..valid_irq_frame };
     if arch::idt::INTERRUPT_FRAME_BYTES != 52
         || !valid_irq_frame.is_valid_kernel_irq(0)
         || valid_irq_frame.is_valid_kernel_irq(1)
         || invalid_irq_error.is_valid_kernel_irq(0)
         || invalid_irq_cs.is_valid_kernel_irq(0)
         || invalid_irq_flags.is_valid_kernel_irq(0)
+        || arch::idt::KernelIrqFrame::validate(&valid_irq_frame, 0).map(|frame| frame.irq()) != Some(0)
+        || arch::idt::KernelIrqFrame::validate(&valid_irq_frame, 1).is_some()
+        || arch::idt::KernelIrqFrame::validate(&valid_irq_frame, 16).is_some()
+        || arch::idt::KernelIrqFrame::validate(&irq15_frame, 15).map(|frame| frame.irq()) != Some(15)
+        || arch::idt::KernelIrqFrame::validate(&invalid_irq_error, 0).is_some()
+        || arch::idt::KernelIrqFrame::validate(&invalid_irq_cs, 0).is_some()
+        || arch::idt::KernelIrqFrame::validate(&invalid_irq_flags, 0).is_some()
     {
-        serial_write("[FAIL] Normalized IRQ frame ABI validation failed\n");
+        serial_write("[FAIL] Validated borrowed IRQ frame contract failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] Normalized 52-byte IRQ frame layout and ring-0 metadata validation passed\n");
+    serial_write("[ OK ] 52-byte IRQ ABI and validated borrowed frame view reject mismatched or malformed IRQ metadata\n");
 
     // The IRQ-to-scheduler contract is deliberately deferred: requests coalesce,
     // and only an explicit safe-point consumer clears the pending bit.
