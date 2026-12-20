@@ -962,6 +962,42 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] Scheduler task exit returns a validated Ready successor plan\\n");
 
+    // Invalid final ESP must reject task retirement without partially
+    // changing the current task, its saved context, or scheduler invariants.
+    let mut invalid_exit_scheduler = scheduler::Scheduler::new();
+    let invalid_exit_task = match invalid_exit_scheduler.create_task(
+        0x0010_6948, 0x0081_8800, 0x0081_9800,
+    ) {
+        Ok(id) => id,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler invalid-exit task setup failed\\n");
+            halt_forever();
+        }
+    };
+    let invalid_exit_initial_esp = match unsafe {
+        invalid_exit_scheduler.prepare_initial_context(invalid_exit_task)
+    } {
+        Ok(esp) => esp,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler invalid-exit context setup failed\\n");
+            halt_forever();
+        }
+    };
+    if invalid_exit_scheduler.select_next_runnable() != Ok(invalid_exit_task)
+        || invalid_exit_scheduler.exit_current_and_plan_next(0xFFFF_FFF0)
+            != Err(scheduler::SchedulerError::InvalidStack)
+        || invalid_exit_scheduler.current() != Some(invalid_exit_task)
+        || invalid_exit_scheduler.state(invalid_exit_task)
+            != Some(scheduler::TaskState::Running)
+        || invalid_exit_scheduler.context(invalid_exit_task).map(|ctx| ctx.esp)
+            != Some(invalid_exit_initial_esp)
+        || !invalid_exit_scheduler.invariants_hold()
+    {
+        serial_write("[FAIL] Scheduler invalid final ESP mutated task state or context\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler rejects invalid task-exit ESP without mutating state\\n");
+
     // With no other prepared Ready task, task retirement must produce an
     // explicit idle-needed result rather than inventing a runnable successor.
     let mut no_successor_scheduler = scheduler::Scheduler::new();

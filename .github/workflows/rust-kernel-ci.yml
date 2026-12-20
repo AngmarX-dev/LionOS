@@ -108,6 +108,7 @@ jobs:
           grep -F "[ OK ] Scheduler task exit records final ESP and defers stack reuse until reap" build/rust-serial.log
           grep -F "[ OK ] Scheduler task exit returns a validated Ready successor plan" build/rust-serial.log
           grep -F "[ OK ] Scheduler task exit reports no successor without corrupting state" build/rust-serial.log
+          grep -F "[ OK ] Scheduler rejects invalid task-exit ESP without mutating state" build/rust-serial.log
           grep -F "[ OK ] SchedulerLock serializes state and restores local IRQ state" build/rust-serial.log
           grep -F "[ OK ] Scheduler lock handoff releases lock while keeping local IRQs disabled" build/rust-serial.log
           grep -F "[ OK ] Scheduler preserves validated ESP across block/wake and resume" build/rust-serial.log
