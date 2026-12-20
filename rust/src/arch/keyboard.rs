@@ -452,3 +452,74 @@ impl CommandAckTracker {
         }
     }
 }
+
+/// Progress of a multi-byte device command sequence.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CommandSequenceProgress {
+    Accepted { index: u8, next_command: u8 },
+    Complete,
+    Retry { index: u8, command: u8, attempt: u8 },
+    RetryLimitReached { index: u8 },
+    UnexpectedData { index: u8, byte: u8 },
+}
+
+/// Bounded ACK/RESEND state machine for a caller-owned command byte sequence.
+/// It performs no port I/O; the caller sends the current byte, waits with a
+/// bounded timeout, then feeds the response. Each accepted byte gets a fresh
+/// retry budget, and RESEND always refers to the same command byte.
+#[derive(Clone, Copy, Debug)]
+pub struct DeviceCommandSequence<'a> {
+    commands: &'a [u8],
+    index: u8,
+    resend_count: u8,
+    max_resends: u8,
+    complete: bool,
+}
+
+impl<'a> DeviceCommandSequence<'a> {
+    pub const fn new(commands: &'a [u8], max_resends: u8) -> Self {
+        Self { commands, index: 0, resend_count: 0, max_resends, complete: commands.is_empty() }
+    }
+
+    pub const fn current_command(&self) -> Option<u8> {
+        if self.complete { None } else { Some(self.commands[self.index as usize]) }
+    }
+
+    pub const fn current_index(&self) -> u8 { self.index }
+    pub const fn resend_count(&self) -> u8 { self.resend_count }
+    pub const fn is_complete(&self) -> bool { self.complete }
+
+    pub fn observe(&mut self, byte: u8) -> CommandSequenceProgress {
+        if self.complete { return CommandSequenceProgress::Complete; }
+        match classify_device_command_response(byte) {
+            DeviceCommandResponse::Ack => {
+                let accepted_index = self.index;
+                self.index += 1;
+                self.resend_count = 0;
+                if self.index as usize >= self.commands.len() {
+                    self.complete = true;
+                    CommandSequenceProgress::Complete
+                } else {
+                    CommandSequenceProgress::Accepted {
+                        index: accepted_index,
+                        next_command: self.commands[self.index as usize],
+                    }
+                }
+            }
+            DeviceCommandResponse::Resend if self.resend_count < self.max_resends => {
+                self.resend_count += 1;
+                CommandSequenceProgress::Retry {
+                    index: self.index,
+                    command: self.commands[self.index as usize],
+                    attempt: self.resend_count,
+                }
+            }
+            DeviceCommandResponse::Resend => {
+                CommandSequenceProgress::RetryLimitReached { index: self.index }
+            }
+            DeviceCommandResponse::Data(value) => {
+                CommandSequenceProgress::UnexpectedData { index: self.index, byte: value }
+            }
+        }
+    }
+}

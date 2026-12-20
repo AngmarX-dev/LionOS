@@ -396,6 +396,54 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] PS/2 ACK/RESEND classification, bounded retries and data preservation passed\\n");
 
+
+    let mut command_sequence = arch::keyboard::DeviceCommandSequence::new(&[0xF0, 0x02], 2);
+    if command_sequence.current_command() != Some(0xF0)
+        || command_sequence.observe(0xFE) != (arch::keyboard::CommandSequenceProgress::Retry {
+            index: 0, command: 0xF0, attempt: 1
+        })
+        || command_sequence.current_command() != Some(0xF0)
+        || command_sequence.observe(0xFA) != (arch::keyboard::CommandSequenceProgress::Accepted {
+            index: 0, next_command: 0x02
+        })
+        || command_sequence.current_command() != Some(0x02)
+        || command_sequence.resend_count() != 0
+        || command_sequence.observe(0xFA) != arch::keyboard::CommandSequenceProgress::Complete
+        || !command_sequence.is_complete()
+        || command_sequence.current_command().is_some()
+        || command_sequence.observe(0xFA) != arch::keyboard::CommandSequenceProgress::Complete
+    {
+        serial_write("[FAIL] PS/2 multi-byte command sequencing or retry reset failed\\n");
+        halt_forever();
+    }
+    let mut limited_sequence = arch::keyboard::DeviceCommandSequence::new(&[0xF4], 1);
+    if limited_sequence.observe(0xFE) != (arch::keyboard::CommandSequenceProgress::Retry {
+            index: 0, command: 0xF4, attempt: 1
+        })
+        || limited_sequence.observe(0xFE)
+            != arch::keyboard::CommandSequenceProgress::RetryLimitReached { index: 0 }
+        || limited_sequence.current_command() != Some(0xF4)
+    {
+        serial_write("[FAIL] PS/2 command sequence retry limit failed\\n");
+        halt_forever();
+    }
+    let mut unexpected_sequence = arch::keyboard::DeviceCommandSequence::new(&[0xF2], 1);
+    if unexpected_sequence.observe(0xAB)
+            != (arch::keyboard::CommandSequenceProgress::UnexpectedData {
+                index: 0, byte: 0xAB
+            })
+        || unexpected_sequence.current_command() != Some(0xF2)
+    {
+        serial_write("[FAIL] PS/2 command sequence lost unexpected device data\\n");
+        halt_forever();
+    }
+    let empty_sequence = arch::keyboard::DeviceCommandSequence::new(&[], 0);
+    if !empty_sequence.is_complete() || empty_sequence.current_command().is_some() {
+        serial_write("[FAIL] Empty PS/2 command sequence completion failed\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] PS/2 multi-byte command sequencing, per-byte retry bounds and unexpected-data preservation passed\\n");
+
     let mut decoder = arch::keyboard::ScancodeDecoder::new();
     if decoder.modifiers().bits() != 0
         || decoder.feed(0x2A).map(|event| event.modifiers.contains(arch::keyboard::MOD_SHIFT)) != Some(true)
