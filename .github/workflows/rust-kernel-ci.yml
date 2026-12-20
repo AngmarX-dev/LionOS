@@ -97,6 +97,7 @@ jobs:
           grep -F "[ OK ] Scheduler prepared-stack bounds, alignment, overflow and state tests passed" build/rust-serial.log
           grep -F "[ OK ] Architecture initial-frame bounds, alignment and size tests passed" build/rust-serial.log
           grep -F "[ OK ] Architecture initial-stack writer, entry/trampoline and canary tests passed" build/rust-serial.log
+          grep -F "[ OK ] Architecture idle stack builder creates IF-enabled HLT trampoline frame and registers it" build/rust-serial.log
           grep -F "[ OK ] Scheduler architecture-stack preparation integration test passed" build/rust-serial.log
           grep -F "[ OK ] Scheduler runnable selection skips tasks without saved stacks" build/rust-serial.log
           grep -F "[ OK ] Scheduler validates saved ESP bounds before dispatch" build/rust-serial.log

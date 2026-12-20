@@ -619,6 +619,40 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         }
     }
     serial_write("[ OK ] Architecture initial-stack writer, entry/trampoline and canary tests passed\\n");
+    // Build the dedicated idle frame in the same aligned test buffer.
+    // The frame is inspected but never dispatched in this boot self-test.
+    let idle_saved_esp = match unsafe {
+        arch::context::prepare_idle_stack(test_stack_bottom, test_stack_top)
+    } {
+        Ok(address) => address,
+        Err(_) => {
+            serial_write("[FAIL] Architecture idle-stack construction failed\\n");
+            halt_forever();
+        }
+    };
+    let idle_frame = unsafe {
+        (idle_saved_esp as *const arch::context::InitialStackFrame).read()
+    };
+    let mut prepared_idle_scheduler = scheduler::Scheduler::new();
+    if idle_saved_esp != test_stack_top - arch::context::size_of_initial_frame()
+        || idle_frame.edi != 0
+        || idle_frame.esi != 0
+        || idle_frame.ebx != 0
+        || idle_frame.ebp != 0
+        || idle_frame.eflags != 0x202
+        || idle_frame.return_address != arch::context::idle_entry_trampoline()
+        || unsafe {
+            prepared_idle_scheduler.register_idle_context(
+                test_stack_bottom, test_stack_top, idle_saved_esp, idle_frame.eflags,
+            )
+        }.is_err()
+        || prepared_idle_scheduler.idle_context().map(|idle| idle.saved_esp()) != Some(idle_saved_esp)
+        || !prepared_idle_scheduler.invariants_hold()
+    {
+        serial_write("[FAIL] Architecture idle-stack frame or scheduler registration validation failed\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Architecture idle stack builder creates IF-enabled HLT trampoline frame and registers it\\n");
 
     // Exercise the complete Scheduler -> architecture stack-builder path
     // using the dedicated BSS test stack. The task is never dispatched.

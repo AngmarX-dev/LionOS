@@ -98,6 +98,7 @@ pub unsafe fn prepare_initial_stack(
 }
 
 extern "C" {
+    static lionos_idle_entry_trampoline: u8;
     fn lionos_context_switch(
         current_saved_esp: *mut u32,
         next_saved_esp: u32,
@@ -118,6 +119,40 @@ pub fn capture_eflags() -> u32 {
         core::arch::asm!("pushfd", "pop {0:e}", out(reg) flags, options(nomem));
     }
     flags
+}
+
+/// Construct the first-run stack frame for the dedicated idle loop.
+///
+/// The idle loop executes STI followed by HLT, so the restored EFLAGS image
+/// enables maskable interrupts. Its stack is supplied and owned by the caller.
+///
+/// # Safety
+/// The complete interval must be mapped, writable kernel memory exclusively
+/// owned by the idle context. The linked idle trampoline must be executable.
+pub unsafe fn prepare_idle_stack(
+    stack_bottom: u32,
+    stack_top: u32,
+) -> Result<u32, StackError> {
+    let trampoline = core::ptr::addr_of!(lionos_idle_entry_trampoline) as u32;
+    if trampoline == 0 {
+        return Err(StackError::NullTrampoline);
+    }
+    let frame_address = initial_frame_address(stack_bottom, stack_top)?;
+    let frame = InitialStackFrame {
+        edi: 0,
+        esi: 0,
+        ebx: 0,
+        ebp: 0,
+        eflags: 0x202,
+        return_address: trampoline,
+    };
+    (frame_address as *mut InitialStackFrame).write(frame);
+    Ok(frame_address)
+}
+
+/// Address of the assembly idle-loop trampoline.
+pub fn idle_entry_trampoline() -> u32 {
+    core::ptr::addr_of!(lionos_idle_entry_trampoline) as u32
 }
 
 /// Address of the assembly first-run trampoline.

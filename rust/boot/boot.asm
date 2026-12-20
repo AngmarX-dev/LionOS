@@ -97,12 +97,21 @@ lionos_context_switch:
 ; exit/trampoline integration is implemented.
 align 16
 global lionos_task_entry_trampoline
+global lionos_idle_entry_trampoline
 lionos_task_entry_trampoline:
     call ebx
 .task_returned:
     cli
     hlt
     jmp .task_returned
+
+; Dedicated idle context: interrupts remain enabled so HLT wakes on IRQs.
+align 16
+lionos_idle_entry_trampoline:
+    sti
+.idle_halt:
+    hlt
+    jmp .idle_halt
 
 section .note.GNU-stack noalloc noexec nowrite progbits
 
