@@ -99,7 +99,12 @@ pub unsafe fn init() -> bool {
 /// be masked while any slave IRQ remains enabled. Invalid IRQs and attempts
 /// to violate this invariant return None.
 pub const fn mask_transition(master: u8, slave: u8, irq: u8, masked: bool) -> Option<(u8, u8)> {
-    if irq >= 16 { return None; }
+    // Refuse to propagate an already-invalid cascade configuration. Without
+    // this guard, changing an unrelated IRQ could preserve a masked master
+    // cascade while one or more slave IRQs remain unmasked.
+    if irq >= 16 || (master & CASCADE_MASK != 0 && slave != 0xFF) {
+        return None;
+    }
     if irq < 8 {
         if irq == CASCADE_IRQ && masked && slave != 0xFF { return None; }
         let bit = 1u8 << irq;
