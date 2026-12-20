@@ -158,6 +158,12 @@ pub type InterruptFrame = InterruptContextFrame;
 // and the NASM IRQ epilogue. These assertions are the ABI contract used
 // before introducing any IRQ-frame save/restore or preemptive context switch.
 const _: [(); INTERRUPT_FRAME_BYTES] = [(); size_of::<InterruptContextFrame>()];
+// IRQ return frames and cooperative switch frames have different assembly
+// consumers and must never become layout-compatible by accident.
+const _: [(); 1] = [(); (
+    size_of::<InterruptContextFrame>()
+        != size_of::<crate::arch::context::InitialStackFrame>()
+) as usize];
 const _: [(); 4] = [(); core::mem::align_of::<InterruptContextFrame>()];
 const _: [(); IRQ_FRAME_EDI_OFFSET] = [(); core::mem::offset_of!(InterruptContextFrame, edi)];
 const _: [(); IRQ_FRAME_ESI_OFFSET] = [(); core::mem::offset_of!(InterruptContextFrame, esi)];
