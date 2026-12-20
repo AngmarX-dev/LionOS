@@ -2239,6 +2239,47 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] Scheduler rejects stale idle plan when a prepared task becomes runnable before commit\n");
 
+    // Idle plans are scheduler-local capabilities just like task dispatch
+    // plans. Identical idle stack metadata in another instance must not make
+    // a foreign plan valid there.
+    let mut idle_plan_owner = scheduler::Scheduler::new();
+    let mut idle_plan_impostor = scheduler::Scheduler::new();
+    let foreign_idle_bottom = 0x0082_8000;
+    let foreign_idle_top = 0x0082_9000;
+    let foreign_idle_esp = foreign_idle_top - scheduler::INITIAL_CONTEXT_BYTES;
+    if unsafe {
+        idle_plan_owner.register_idle_context(
+            foreign_idle_bottom, foreign_idle_top, foreign_idle_esp, 0x202,
+        )
+    }.is_err()
+        || unsafe {
+            idle_plan_impostor.register_idle_context(
+                foreign_idle_bottom, foreign_idle_top, foreign_idle_esp, 0x202,
+            )
+        }.is_err()
+    {
+        serial_write("[FAIL] Scheduler cross-instance idle-plan fixture setup failed\n");
+        halt_forever();
+    }
+    let foreign_idle_plan = match idle_plan_owner.plan_idle_dispatch() {
+        Ok(plan) => plan,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler cross-instance idle-plan creation failed\n");
+            halt_forever();
+        }
+    };
+    if idle_plan_impostor.commit_idle_dispatch_plan(foreign_idle_plan).is_ok()
+        || idle_plan_impostor.idle_is_running()
+        || idle_plan_owner.commit_idle_dispatch_plan(foreign_idle_plan)
+            != Ok(foreign_idle_esp)
+        || !idle_plan_owner.invariants_hold()
+        || !idle_plan_impostor.invariants_hold()
+    {
+        serial_write("[FAIL] Scheduler accepted an idle dispatch plan from another instance\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler rejects cross-instance idle dispatch plans\n");
+
     // Idle fallback and wakeup are revalidated metadata transitions only.
     let mut idle_dispatch_scheduler = scheduler::Scheduler::new();
     if idle_dispatch_scheduler.current_execution_saved_esp_ptr().is_some() {
