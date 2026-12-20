@@ -15,7 +15,9 @@ mb2_header_end:
 section .bss
 align 16
 stack_bottom:
-    resb 16384
+    ; rust_kernel_main currently runs extensive scheduler metadata self-tests.
+    ; Keep the bootstrap stack large enough for its aggregate compiler frame.
+    resb 65536
 global stack_top
 stack_top:
 
