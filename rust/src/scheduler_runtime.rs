@@ -169,19 +169,36 @@ fn single_task_reschedule_self_test() -> bool {
     };
 
     if !dispatch_task(task, unsafe { &mut BOOTSTRAP_ESP }) {
+        crate::serial_write("[FAIL] Single-task test could not dispatch its only runnable task\\n");
         return false;
     }
     let mut scheduler = SCHEDULER.lock();
-    let valid = unsafe { SINGLE_TASK_PHASE == 1 }
-        && scheduler.current().is_none()
-        && scheduler.state(task) == Some(crate::scheduler::TaskState::Exited)
-        && scheduler.invariants_hold();
-    if !valid || unsafe { scheduler.reap_exited(task) }.is_err() {
+    let phase_ok = unsafe { SINGLE_TASK_PHASE == 1 };
+    let current_ok = scheduler.current().is_none();
+    let exited_ok = scheduler.state(task) == Some(crate::scheduler::TaskState::Exited);
+    let invariants_ok = scheduler.invariants_hold();
+    if !phase_ok || !current_ok || !exited_ok || !invariants_ok {
+        crate::serial_write("[FAIL] Single-task test post-dispatch state: phase/current/exited/invariants = ");
+        crate::serial_write(if phase_ok { "1" } else { "0" });
+        crate::serial_write("/");
+        crate::serial_write(if current_ok { "1" } else { "0" });
+        crate::serial_write("/");
+        crate::serial_write(if exited_ok { "1" } else { "0" });
+        crate::serial_write("/");
+        crate::serial_write(if invariants_ok { "1\\n" } else { "0\\n" });
         return false;
     }
-    scheduler.state(task).is_none()
+    if unsafe { scheduler.reap_exited(task) }.is_err() {
+        crate::serial_write("[FAIL] Single-task test could not reap the exited task\\n");
+        return false;
+    }
+    let cleaned = scheduler.state(task).is_none()
         && scheduler.invariants_hold()
-        && crate::task_stack::in_use_count() == stacks_in_use_before
+        && crate::task_stack::in_use_count() == stacks_in_use_before;
+    if !cleaned {
+        crate::serial_write("[FAIL] Single-task test failed post-reap cleanup invariants\\n");
+    }
+    cleaned
 }
 
 extern "C" fn single_task_reschedule_entry() {
