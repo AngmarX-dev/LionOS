@@ -57,6 +57,13 @@ extern "C" {
 }
 
 /// Install exception and IRQ gates. Other vectors remain fail-closed.
+///
+/// Keep this routine in the kernel-entry frame: current QEMU diagnostics show
+/// the IDTR load and the final instruction in this routine complete, but the
+/// separate function epilogue does not return to its caller in the bootstrap
+/// environment. Inlining removes that extra return boundary while the entry
+/// path is being stabilized.
+#[inline(always)]
 pub unsafe fn init() {
     crate::serial_write("[TRACE] IDT: begin initialization\n");
     let fallback = lionos_fatal_interrupt as *const () as usize as u32;
