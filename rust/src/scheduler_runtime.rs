@@ -261,30 +261,26 @@ pub fn reschedule_if_requested() -> bool {
     }
     let current_saved_esp = match scheduler.current_saved_esp_ptr() {
         Some(pointer) => pointer,
-        None => return false,
+        None => halt_forever(),
     };
     if !scheduler.yield_current() {
-        return false;
+        halt_forever();
     }
     let plan = match scheduler.plan_next_runnable() {
         Ok(plan) => plan,
-        Err(_) => {
-            // The just-yielded task must remain dispatchable; restore its
-            // Running state rather than leaving the runtime without a owner.
-            let _ = scheduler.select_next_runnable();
-            return false;
-        }
+        // The current task was just made Ready and its previously validated
+        // saved frame remains available, so no successor is an invariant fault.
+        Err(_) => halt_forever(),
     };
     let next = plan.task();
+    let next_saved_esp = plan.saved_esp();
     if scheduler.commit_dispatch_plan(plan) != Ok(next) {
-        let _ = scheduler.select_next_runnable();
-        return false;
+        halt_forever();
     }
     if next == current {
         drop(scheduler);
         return false;
     }
-    let next_saved_esp = plan.saved_esp();
     let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
     unsafe { context::switch_stack(&mut *current_saved_esp, next_saved_esp, flags); }
     true
