@@ -259,6 +259,20 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             serial_write("; IRQ1 remains masked\n");
         }
     }
+    // The device is now initialized for polled operation only. Assert
+    // that no PIC path can deliver keyboard IRQs before an IRQ consumer is
+    // deliberately installed in a later kernel stage.
+    if unsafe { arch::pic::is_masked(1) } != Some(true) {
+        let remasked = unsafe { arch::pic::mask_irq(1) }
+            && unsafe { arch::pic::is_masked(1) } == Some(true);
+        if !remasked {
+            serial_write("[FAIL] Unable to keep keyboard IRQ1 masked; halting safely\n");
+            halt_forever();
+        }
+        serial_write("[WARN] Keyboard IRQ1 mask was restored before continuing\n");
+    } else {
+        serial_write("[ OK ] Keyboard IRQ1 mask verified after polled device initialization\n");
+    }
     serial_write("[ OK ] GDT loaded; kernel code/data segments active\n");
     serial_write("[ OK ] 32-bit TSS loaded; ESP0=");
     serial_hex(arch::tss::kernel_stack());
