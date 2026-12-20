@@ -70,6 +70,12 @@ pub struct InterruptContextFrame {
     pub eflags: u32,
 }
 
+/// EFLAGS bits that must not be set when returning to the current ring-0 ABI.
+///
+/// This rejects architecturally reserved bits plus NT (task return) and VM
+/// (virtual-8086 mode), neither of which is supported by this kernel return path.
+pub const EFLAGS_FORBIDDEN_KERNEL_RETURN: u32 = 0xFFC2_C028;
+
 /// Number of bytes in the saved ring-0 interrupt return context.
 pub const INTERRUPT_CONTEXT_FRAME_BYTES: usize = 13 * core::mem::size_of::<u32>();
 
@@ -109,7 +115,7 @@ impl InterruptContextFrame {
         self.cs == 0x08
             && self.eflags & 0x2 != 0
             // Reserved EFLAGS bits must remain clear in a ring-0 return frame.
-            && self.eflags & 0xFFC0_8028 == 0
+            && self.eflags & EFLAGS_FORBIDDEN_KERNEL_RETURN == 0
     }
 
     /// Validate the normalized frame for the expected legacy PIC IRQ line.

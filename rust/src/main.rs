@@ -2120,7 +2120,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     // Exercise every architecturally reserved EFLAGS bit rejected by the IRQ
     // return-frame validator, not just one representative bit.
     let mut all_reserved_eflags_bits_rejected = true;
-    for bit in [3u8, 5, 15, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31] {
+    for bit in [3u8, 5, 14, 15, 17, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31] {
         let malformed = arch::idt::InterruptContextFrame {
             eflags: 0x2 | (1u32 << bit), ..valid_irq_frame
         };
@@ -2155,7 +2155,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] Validated borrowed IRQ frame contract failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] Ring-0 interrupt return-context ABI and borrowed IRQ-frame validation passed\\n");
+    serial_write("[ OK ] Ring-0 interrupt return-context ABI and borrowed IRQ-frame validation passed\n");
 
     // The IRQ-to-scheduler contract is deliberately deferred: requests coalesce,
     // and only an explicit safe-point consumer clears the pending bit.
