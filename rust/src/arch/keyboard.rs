@@ -1042,6 +1042,20 @@ pub fn try_pop_key_event(decoder: &mut ScancodeDecoder) -> Option<KeyEvent> {
     None
 }
 
+/// Pop the next printable US-ASCII character from the shared keyboard queue.
+///
+/// Modifier transitions, releases, extended keys and non-text keys are
+/// consumed without producing a character. The caller must retain one
+/// decoder instance across calls so modifier state remains consistent.
+pub fn try_pop_ascii_character(decoder: &mut ScancodeDecoder) -> Option<u8> {
+    while let Some(event) = try_pop_key_event(decoder) {
+        if let Some(character) = key_event_to_ascii(event) {
+            return Some(character);
+        }
+    }
+    None
+}
+
 /// Combined result of one bounded controller poll and one decoded input event.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct KeyboardInputPoll {

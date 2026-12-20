@@ -746,6 +746,26 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] Keyboard scancode queue drains through persistent decoder into ordered key events\n");
 
+    // Validate the complete scancode -> stateful event -> ASCII consumer path.
+    // Shift transitions and key releases must be consumed without leaking
+    // characters, while decoder modifier state persists between calls.
+    let mut ascii_queue_decoder = arch::keyboard::ScancodeDecoder::new();
+    for byte in [0x2A, 0x1E, 0xAA, 0x1E, 0x9E] {
+        if !arch::keyboard::enqueue_scancode(byte) {
+            serial_write("[FAIL] Keyboard ASCII pipeline test queue unexpectedly full\n");
+            halt_forever();
+        }
+    }
+    if arch::keyboard::try_pop_ascii_character(&mut ascii_queue_decoder) != Some(b'A')
+        || arch::keyboard::try_pop_ascii_character(&mut ascii_queue_decoder) != Some(b'a')
+        || arch::keyboard::try_pop_ascii_character(&mut ascii_queue_decoder).is_some()
+        || arch::keyboard::pending_scancodes() != 0
+    {
+        serial_write("[FAIL] Keyboard scancode-to-ASCII consumer pipeline failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Keyboard queue produces ordered ASCII characters while filtering modifier and release events\n");
+
 
     if arch::pit::divisor_for_hz(100) != Some(11_932)
         || arch::pit::divisor_for_hz(0).is_some()
