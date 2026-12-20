@@ -395,6 +395,26 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] PS/2 Set 1 negotiation stops scanning, selects Set 1 and restarts scanning\\n");
 
+    let mut keyboard_id_parser_valid = true;
+    for prefix in 0u16..=255 {
+        let parsed = arch::keyboard::parse_keyboard_identification(prefix as u8, 0x83);
+        if (prefix == 0xAB) != parsed.is_some() {
+            keyboard_id_parser_valid = false;
+            break;
+        }
+    }
+    if !keyboard_id_parser_valid
+        || arch::keyboard::parse_keyboard_identification(0xAB, 0x83)
+            != Some(arch::keyboard::KeyboardId { code: 0x83 })
+        || arch::keyboard::parse_keyboard_identification(0xAB, 0x41)
+            != Some(arch::keyboard::KeyboardId { code: 0x41 })
+        || arch::keyboard::parse_keyboard_identification(0x1C, 0x83).is_some()
+    {
+        serial_write("[FAIL] PS/2 keyboard identification response parser failed\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] PS/2 keyboard identification prefix and device-code parsing passed\\n");
+
     let mut ack_tracker = arch::keyboard::CommandAckTracker::new(2);
     if arch::keyboard::classify_device_command_response(0xFA)
             != arch::keyboard::DeviceCommandResponse::Ack

@@ -521,11 +521,6 @@ fn wait_keyboard_bat() -> Result<(), KeyboardInitError> {
     Err(KeyboardInitError::BatTimeout)
 }
 
-/// Enable the keyboard port and perform a polled device reset/BAT check.
-///
-/// IRQ1 stays masked throughout. This routine is deliberately separate from
-/// early boot so the caller can invoke it only after IDT, queue and controller
-/// initialization have been validated.
 /// Select the hardware scan-code set consumed by the Set 1 decoder.
 ///
 /// Scanning is stopped before changing the set, and restarted only after both
@@ -540,6 +535,94 @@ pub fn configure_keyboard_set1() -> Result<(), DeviceCommandIoError> {
     Ok(())
 }
 
+/// Two-byte identifier returned by a standard PS/2 keyboard after command F2.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct KeyboardId {
+    pub code: u8,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum KeyboardIdentifyError {
+    Command(DeviceCommandIoError),
+    Controller(ControllerError),
+    ResponseTimeout,
+    InvalidPrefix(u8),
+    RestartCommand(DeviceCommandIoError),
+}
+
+/// Parse the standard two-byte keyboard ID response (AB, device code).
+pub const fn parse_keyboard_identification(prefix: u8, code: u8) -> Option<KeyboardId> {
+    if prefix == 0xAB { Some(KeyboardId { code }) } else { None }
+}
+
+fn read_keyboard_id_byte() -> Result<u8, KeyboardIdentifyError> {
+    for _ in 0..IO_POLL_LIMIT {
+        let status: u8;
+        unsafe {
+            asm!("in al, dx", in("dx") STATUS_COMMAND_PORT, out("al") status,
+                options(nomem, nostack, preserves_flags));
+        }
+        match classify_controller_output_status(status) {
+            ControllerOutputStatus::Empty => core::hint::spin_loop(),
+            ControllerOutputStatus::Error { .. } => {
+                discard_output_byte_if_full(status);
+                return Err(KeyboardIdentifyError::Controller(
+                    ControllerError::ControllerReportedError,
+                ));
+            }
+            ControllerOutputStatus::Auxiliary => {
+                let _discarded: u8;
+                unsafe {
+                    asm!("in al, dx", in("dx") DATA_PORT, out("al") _discarded,
+                        options(nomem, nostack, preserves_flags));
+                }
+                return Err(KeyboardIdentifyError::Controller(
+                    ControllerError::UnexpectedAuxiliaryOutput,
+                ));
+            }
+            ControllerOutputStatus::Keyboard => {
+                let response: u8;
+                unsafe {
+                    asm!("in al, dx", in("dx") DATA_PORT, out("al") response,
+                        options(nomem, nostack, preserves_flags));
+                }
+                return Ok(response);
+            }
+        }
+    }
+    Err(KeyboardIdentifyError::ResponseTimeout)
+}
+
+/// Identify the keyboard while scanning is paused.
+///
+/// The F4 restart is attempted even if the query or response parsing fails.
+/// IRQ1 remains masked; this routine uses bounded polling only.
+pub fn identify_keyboard() -> Result<KeyboardId, KeyboardIdentifyError> {
+    send_keyboard_command_byte(0xF5).map_err(KeyboardIdentifyError::Command)?;
+
+    let identification = (|| {
+        send_keyboard_command_byte(0xF2).map_err(KeyboardIdentifyError::Command)?;
+        let prefix = read_keyboard_id_byte()?;
+        let code = read_keyboard_id_byte()?;
+        parse_keyboard_identification(prefix, code)
+            .ok_or(KeyboardIdentifyError::InvalidPrefix(prefix))
+    })();
+
+    let restart = send_keyboard_command_byte(0xF4);
+    match identification {
+        Err(error) => Err(error),
+        Ok(id) => {
+            restart.map_err(KeyboardIdentifyError::RestartCommand)?;
+            Ok(id)
+        }
+    }
+}
+
+/// Enable the keyboard port, perform a reset/BAT check, then select Set 1.
+///
+/// IRQ1 stays masked throughout. This routine is deliberately separate from
+/// early boot so the caller can invoke it only after IDT, queue and controller
+/// initialization have been validated.
 pub fn initialize_keyboard_device() -> Result<(), KeyboardInitError> {
     enable_keyboard_port()?;
     send_keyboard_command_byte(0xFF).map_err(KeyboardInitError::DeviceCommand)?;
