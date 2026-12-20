@@ -884,7 +884,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] Scheduler final-stack exit or deferred-reap validation failed\\n");
         halt_forever();
     }
-    serial_write("[ OK ] Scheduler task exit validates final ESP, plans successor and defers stack reuse until reap\\n");
+    serial_write("[ OK ] Scheduler task exit records final ESP and defers stack reuse until reap\\n");
     if !fairness_scheduler.exit_current() {
         serial_write("[FAIL] Scheduler round-robin task retirement failed\\n");
         halt_forever();
