@@ -223,6 +223,8 @@ impl Scheduler {
             slot.state != TaskState::Empty
                 && stack_bottom < slot.stack_top
                 && slot.stack_bottom < stack_top
+        }) || self.idle_context.map_or(false, |idle| {
+            stack_bottom < idle.stack_top && idle.stack_bottom < stack_top
         }) {
             return Err(SchedulerError::StackOverlap);
         }
