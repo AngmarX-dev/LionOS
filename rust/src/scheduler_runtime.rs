@@ -1,8 +1,8 @@
 //! Single-CPU runtime validation of the scheduler/architecture handoff.
 //!
 //! This test uses two pool-backed tasks to exercise real round-robin dispatch,
-//! cooperative yield/resume, task retirement, and stack reaping. It does not
-//! enable timer-driven preemption or change the production boot policy.
+//! cooperative yield/resume, explicit task self-exit, and deferred stack reaping.
+//! It does not enable timer-driven preemption or change the production boot policy.
 
 use crate::arch::context;
 use crate::scheduler::SchedulerLock;
@@ -72,17 +72,16 @@ pub fn self_test() -> bool {
         return false;
     }
 
-    // A resumed from its saved assembly context, advanced its phase, and
-    // yielded again. Retire/reap it only after execution is back on bootstrap.
+    // A resumed from its saved assembly context and explicitly exited on
+    // its own stack. Reap only after the switch has returned to bootstrap.
     if unsafe { TASK_A_PHASE != 1 || TASK_B_PHASE != 0 } {
         return false;
     }
     {
         let mut scheduler = SCHEDULER.lock();
-        if scheduler.exit_current_with_stack(unsafe { TASK_A_ESP }) != Ok(task_a) {
-            return false;
-        }
-        if unsafe { scheduler.reap_exited(task_a) }.is_err() {
+        if scheduler.state(task_a) != Some(crate::scheduler::TaskState::Exited)
+            || unsafe { scheduler.reap_exited(task_a) }.is_err()
+        {
             return false;
         }
     }
@@ -95,10 +94,9 @@ pub fn self_test() -> bool {
     }
     {
         let mut scheduler = SCHEDULER.lock();
-        if scheduler.exit_current_with_stack(unsafe { TASK_B_ESP }) != Ok(task_b) {
-            return false;
-        }
-        if unsafe { scheduler.reap_exited(task_b) }.is_err() {
+        if scheduler.state(task_b) != Some(crate::scheduler::TaskState::Exited)
+            || unsafe { scheduler.reap_exited(task_b) }.is_err()
+        {
             return false;
         }
     }
@@ -151,11 +149,25 @@ unsafe fn run_task(saved_esp: &mut u32, phase: &mut u32) -> ! {
         halt_forever();
     }
     *phase = 1;
-    // The bootstrap stack retires this task after the second handoff.
-    if yield_to_bootstrap(saved_esp) {
+    // Explicit exit transfers control to bootstrap, which reaps this stack.
+    if !exit_to_bootstrap(saved_esp) {
         halt_forever();
     }
     halt_forever()
+}
+
+/// Retire the current task, then transfer to the bootstrap/reaper stack.
+///
+/// The task remains allocated while its stack is still active. The bootstrap
+/// caller may release it only after this switch has completed.
+fn exit_to_bootstrap(saved_esp: &mut u32) -> bool {
+    let mut scheduler = SCHEDULER.lock();
+    if scheduler.current().is_none() || !scheduler.exit_current() {
+        return false;
+    }
+    let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
+    unsafe { context::switch_stack(saved_esp, BOOTSTRAP_ESP, flags); }
+    true
 }
 
 fn yield_to_bootstrap(saved_esp: &mut u32) -> bool {

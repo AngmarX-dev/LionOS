@@ -31,12 +31,20 @@ reap from a distinct stack. QEMU validates create/prepare/select/exit/reap and
 confirms the pool returns to zero live allocations. Dispatch remains metadata
 only: the CPU context switch is not yet executed and task-return still halts.
 
-Live switching is deliberately not yet wired into scheduler transitions.
-Next work must implement and validate the atomic architecture handoff using
-the pre-critical-section EFLAGS snapshot, release scheduler locks before
-POPFD can restore interrupt delivery, add a task-return exit path, and connect
-the dedicated idle task before timer-driven preemption. Process lifecycle, ring-3, syscall
-ABI, IPC, pipes, signals, fork/COW, exec and wait follow later.
+The QEMU runtime self-test now exercises actual cooperative i686 stack
+handoffs between two pool-backed tasks. Both tasks yield to the bootstrap
+stack, resume through their saved assembly contexts, explicitly mark
+themselves Exited on their own stacks, and are reaped only after execution has
+returned to the distinct bootstrap stack. The handoff commits a validated
+dispatch plan under SchedulerLock, releases the lock while keeping local
+interrupts disabled, and then performs the assembly switch with the saved
+EFLAGS snapshot. This is a validated cooperative runtime path, not timer
+preemption. The assembly function-return trampoline remains fail-closed, and
+the production boot path does not yet run a task scheduler or switch to the
+registered idle context. Next work must integrate a non-returning task-exit
+trampoline and a controlled idle/task handoff before enabling timer-driven
+preemption. Process lifecycle, ring-3, syscall ABI, IPC, pipes, signals,
+fork/COW, exec and wait follow later.
 
 **Exit criteria:** existing process, COW, IPC, signal and user-mode tests pass
 against the Rust implementation.
