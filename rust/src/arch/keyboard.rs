@@ -118,6 +118,11 @@ pub fn dropped_scancodes() -> u32 {
     DROPPED.load(Ordering::Relaxed)
 }
 
+/// Accept only a ready, non-auxiliary byte with no controller timeout/parity error.
+pub const fn irq_status_accepts_scancode(status: u8) -> bool {
+    matches!(classify_controller_output_status(status), ControllerOutputStatus::Keyboard)
+}
+
 /// Capture one byte from the PS/2 data port when IRQ1 reports output data.
 ///
 /// The controller is not enabled here; callers must initialize it and unmask
@@ -127,14 +132,24 @@ pub fn handle_irq(irq: u8) {
         return;
     }
     let status: u8;
-    let scancode: u8;
     unsafe {
-        asm!("in al, dx", in("dx") 0x64u16, out("al") status,
+        asm!("in al, dx", in("dx") STATUS_COMMAND_PORT, out("al") status,
             options(nomem, nostack, preserves_flags));
-        if status & 0x01 == 0 {
+        if !irq_status_accepts_scancode(status) {
+            // Drain any reported byte even when it is auxiliary or corrupt;
+            // otherwise the controller may keep the output buffer asserted.
+            if status & 0x01 != 0 {
+                let _discarded: u8;
+                asm!("in al, dx", in("dx") DATA_PORT, out("al") _discarded,
+                    options(nomem, nostack, preserves_flags));
+            }
             return;
         }
-        asm!("in al, dx", in("dx") 0x60u16, out("al") scancode,
+    }
+
+    let scancode: u8;
+    unsafe {
+        asm!("in al, dx", in("dx") DATA_PORT, out("al") scancode,
             options(nomem, nostack, preserves_flags));
     }
     let _ = enqueue_scancode(scancode);

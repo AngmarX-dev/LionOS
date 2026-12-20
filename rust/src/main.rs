@@ -414,6 +414,21 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] PS/2 port IRQ isolation or keyboard BAT classification test failed\\n");
         halt_forever();
     }
+    let mut irq_status_filter_valid = true;
+    for raw in 0u16..=255 {
+        let status = raw as u8;
+        let expected_keyboard_byte = status & 0xE1 == 0x01;
+        if arch::keyboard::irq_status_accepts_scancode(status) != expected_keyboard_byte {
+            irq_status_filter_valid = false;
+            break;
+        }
+    }
+    if !irq_status_filter_valid {
+        serial_write("[FAIL] PS/2 IRQ status filter accepted empty, auxiliary, or corrupt data\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] PS/2 IRQ status filter rejects empty, auxiliary, timeout and parity-error bytes\\n");
+
     serial_write("[ OK ] PS/2 keyboard port safety and reset BAT response classification passed\\n");
 
     if arch::keyboard::KEYBOARD_SET1_INITIALIZATION_SEQUENCE != [0xF5, 0xF0, 0x01, 0xF4] {
