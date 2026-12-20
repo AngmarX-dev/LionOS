@@ -1176,7 +1176,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || scheduler.state(task_a).is_some()
         || scheduler.context(task_a).is_some()
         || scheduler.wake(task_a)
-        || scheduler.set_initial_stack(task_a, 0x0020_5000 - scheduler::INITIAL_CONTEXT_BYTES).is_ok()
+        || schedulerunsafe { .set_initial_stack(task_a, 0x0020_5000 - scheduler::INITIAL_CONTEXT_BYTES) }.is_ok()
         || scheduler.state(replacement_task) != Some(scheduler::TaskState::Ready)
         || scheduler.context(replacement_task).map(|context| context.eflags) != Some(0x2)
     {
@@ -1192,23 +1192,23 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     // six-word frame. These addresses are metadata-only in this test: no
     // stack memory is dereferenced or switched to.
     let prepared_esp = 0x0020_5000 - arch::context::size_of_initial_frame();
-    if scheduler.set_initial_stack(replacement_task, prepared_esp).is_err()
+    if schedulerunsafe { .set_initial_stack(replacement_task, prepared_esp) }.is_err()
         || scheduler.context(replacement_task).map(|context| context.esp) != Some(prepared_esp)
     {
         serial_write("[FAIL] Scheduler rejected a valid prepared initial stack\n");
         halt_forever();
     }
-    if scheduler.set_initial_stack(replacement_task, 0x0020_4000 - 4).is_ok()
-        || scheduler.set_initial_stack(replacement_task, 0x0020_5000 - 16).is_ok()
-        || scheduler.set_initial_stack(replacement_task, prepared_esp + 1).is_ok()
-        || scheduler.set_initial_stack(replacement_task, 0xFFFF_FFF0).is_ok()
+    if schedulerunsafe { .set_initial_stack(replacement_task, 0x0020_4000 - 4) }.is_ok()
+        || schedulerunsafe { .set_initial_stack(replacement_task, 0x0020_5000 - 16) }.is_ok()
+        || schedulerunsafe { .set_initial_stack(replacement_task, prepared_esp + 1) }.is_ok()
+        || schedulerunsafe { .set_initial_stack(replacement_task, 0xFFFF_FFF0) }.is_ok()
         || scheduler.context(replacement_task).map(|context| context.esp) != Some(prepared_esp)
     {
         serial_write("[FAIL] Scheduler accepted an invalid initial stack pointer\n");
         halt_forever();
     }
     if scheduler.select_next() != Ok(replacement_task)
-        || scheduler.set_initial_stack(replacement_task, prepared_esp).is_ok()
+        || schedulerunsafe { .set_initial_stack(replacement_task, prepared_esp) }.is_ok()
         || !scheduler.exit_current()
     {
         serial_write("[FAIL] Scheduler allowed initial-stack mutation outside Ready state\n");
@@ -1640,8 +1640,8 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     };
     let fairness_esp_a = 0x0080_0100;
     let fairness_esp_b = 0x0080_2100;
-    if fairness_scheduler.set_initial_stack(fairness_task_a, fairness_esp_a).is_err()
-        || fairness_scheduler.set_initial_stack(fairness_task_b, fairness_esp_b).is_err()
+    if fairness_schedulerunsafe { .set_initial_stack(fairness_task_a, fairness_esp_a) }.is_err()
+        || fairness_schedulerunsafe { .set_initial_stack(fairness_task_b, fairness_esp_b) }.is_err()
         || fairness_scheduler.select_next_runnable() != Ok(fairness_task_a)
         || fairness_scheduler.yield_current_with_stack(fairness_esp_a + 4)
             != Ok(fairness_task_a)
@@ -1735,8 +1735,8 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     let matching_ids = owner_task == impostor_task;
     let matching_esp = 0x0081_7000 - scheduler::INITIAL_CONTEXT_BYTES;
     if !matching_ids
-        || plan_owner.set_initial_stack(owner_task, matching_esp).is_err()
-        || plan_impostor.set_initial_stack(impostor_task, matching_esp).is_err()
+        || plan_ownerunsafe { .set_initial_stack(owner_task, matching_esp) }.is_err()
+        || plan_impostorunsafe { .set_initial_stack(impostor_task, matching_esp) }.is_err()
     {
         serial_write("[FAIL] Scheduler cross-instance plan fixture setup failed\n");
         halt_forever();
@@ -1825,9 +1825,9 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             halt_forever();
         }
     };
-    if irq_frame_scheduler.set_initial_stack(
+    if irq_frame_schedulerunsafe { .set_initial_stack(
         irq_frame_task, irq_test_top - scheduler::INITIAL_CONTEXT_BYTES,
-    ).is_err() || irq_frame_scheduler.select_next_runnable() != Ok(irq_frame_task) {
+    ) }.is_err() || irq_frame_scheduler.select_next_runnable() != Ok(irq_frame_task) {
         serial_write("[FAIL] Scheduler owned IRQ-frame task dispatch failed\n");
         halt_forever();
     }
@@ -1994,9 +1994,9 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         Ok(id) => id,
         Err(_) => { serial_write("[FAIL] Scheduler stale-order second task setup failed\n"); halt_forever(); }
     };
-    if stale_order_scheduler.set_initial_stack(
+    if stale_order_schedulerunsafe { .set_initial_stack(
         later_task, 0x0082_B000 - scheduler::INITIAL_CONTEXT_BYTES,
-    ).is_err() {
+    ) }.is_err() {
         serial_write("[FAIL] Scheduler stale-order initial candidate setup failed\n");
         halt_forever();
     }
@@ -2004,9 +2004,9 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         Ok(plan) if plan.task() == later_task => plan,
         _ => { serial_write("[FAIL] Scheduler stale-order planning selected wrong task\n"); halt_forever(); }
     };
-    if stale_order_scheduler.set_initial_stack(
+    if stale_order_schedulerunsafe { .set_initial_stack(
         earlier_task, 0x0082_9000 - scheduler::INITIAL_CONTEXT_BYTES,
-    ).is_err()
+    ) }.is_err()
         || stale_order_scheduler.commit_dispatch_plan(stale_order_plan).is_ok()
         || stale_order_scheduler.current().is_some()
         || stale_order_scheduler.state(earlier_task) != Some(scheduler::TaskState::Ready)
@@ -2026,9 +2026,9 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         Ok(id) => id,
         Err(_) => { serial_write("[FAIL] Scheduler stale-ESP task setup failed\n"); halt_forever(); }
     };
-    if stale_esp_scheduler.set_initial_stack(
+    if stale_esp_schedulerunsafe { .set_initial_stack(
         stale_esp_task, 0x0082_D000 - scheduler::INITIAL_CONTEXT_BYTES,
-    ).is_err() {
+    ) }.is_err() {
         serial_write("[FAIL] Scheduler stale-ESP initial frame setup failed\n");
         halt_forever();
     }
@@ -2036,9 +2036,9 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         Ok(plan) => plan,
         Err(_) => { serial_write("[FAIL] Scheduler stale-ESP planning failed\n"); halt_forever(); }
     };
-    if stale_esp_scheduler.set_initial_stack(
+    if stale_esp_schedulerunsafe { .set_initial_stack(
         stale_esp_task, 0x0082_D000 - scheduler::INITIAL_CONTEXT_BYTES - 4,
-    ).is_err()
+    ) }.is_err()
         || stale_esp_scheduler.commit_dispatch_plan(stale_esp_plan).is_ok()
         || stale_esp_scheduler.current().is_some()
         || stale_esp_scheduler.state(stale_esp_task) != Some(scheduler::TaskState::Ready)
