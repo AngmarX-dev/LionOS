@@ -330,6 +330,91 @@ fn write_controller_data(value: u8) -> Result<(), ControllerError> {
     Ok(())
 }
 
+/// Failure while exchanging one command byte with the keyboard device.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DeviceCommandIoError {
+    Controller(ControllerError),
+    ResponseTimeout,
+    RetryLimitReached,
+    ScancodeQueueFull,
+}
+
+const DEVICE_COMMAND_MAX_RESENDS: u8 = 3;
+
+/// Send one keyboard-device command byte and wait for its ACK.
+///
+/// The keyboard interface must already be enabled, while IRQ1 remains masked.
+/// This routine owns polling of the controller output buffer for the duration
+/// of the exchange. Non-protocol keyboard bytes are preserved in the scancode
+/// queue instead of being mistaken for command responses. Auxiliary-port
+/// bytes are consumed and reported because this stage has no mouse queue yet.
+pub fn send_keyboard_command_byte(command: u8) -> Result<(), DeviceCommandIoError> {
+    let mut ack = CommandAckTracker::new(DEVICE_COMMAND_MAX_RESENDS);
+
+    loop {
+        write_controller_data(command).map_err(DeviceCommandIoError::Controller)?;
+        let mut retry_command = false;
+
+        for _ in 0..IO_POLL_LIMIT {
+            let status: u8;
+            unsafe {
+                asm!("in al, dx", in("dx") STATUS_COMMAND_PORT, out("al") status,
+                    options(nomem, nostack, preserves_flags));
+            }
+
+            match classify_controller_output_status(status) {
+                ControllerOutputStatus::Empty => {
+                    core::hint::spin_loop();
+                }
+                ControllerOutputStatus::Error { .. } => {
+                    discard_output_byte_if_full(status);
+                    return Err(DeviceCommandIoError::Controller(
+                        ControllerError::ControllerReportedError,
+                    ));
+                }
+                ControllerOutputStatus::Auxiliary => {
+                    let _discarded: u8;
+                    unsafe {
+                        asm!("in al, dx", in("dx") DATA_PORT, out("al") _discarded,
+                            options(nomem, nostack, preserves_flags));
+                    }
+                    return Err(DeviceCommandIoError::Controller(
+                        ControllerError::UnexpectedAuxiliaryOutput,
+                    ));
+                }
+                ControllerOutputStatus::Keyboard => {
+                    let response: u8;
+                    unsafe {
+                        asm!("in al, dx", in("dx") DATA_PORT, out("al") response,
+                            options(nomem, nostack, preserves_flags));
+                    }
+
+                    match ack.observe(response) {
+                        AckProgress::Acknowledged => return Ok(()),
+                        AckProgress::Retry => {
+                            retry_command = true;
+                            break;
+                        }
+                        AckProgress::RetryLimitReached => {
+                            return Err(DeviceCommandIoError::RetryLimitReached);
+                        }
+                        AckProgress::UnexpectedData(scancode) => {
+                            if !enqueue_scancode(scancode) {
+                                return Err(DeviceCommandIoError::ScancodeQueueFull);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if retry_command {
+            continue;
+        }
+        return Err(DeviceCommandIoError::ResponseTimeout);
+    }
+}
+
 /// Put the legacy controller into a quiescent, inspectable state.
 ///
 /// Both ports are disabled before pending output is drained. The controller
