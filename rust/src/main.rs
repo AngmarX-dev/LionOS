@@ -1686,12 +1686,29 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     virtual_8086_frame.eflags |= 1 << 17;
     let mut wrong_code_selector_frame = *valid_owned_irq_frame;
     wrong_code_selector_frame.cs = 0x1B;
+    let mut wrong_vector_frame = *valid_owned_irq_frame;
+    wrong_vector_frame.vector = 33;
+    let mut nonzero_error_frame = *valid_owned_irq_frame;
+    nonzero_error_frame.error_code = 1;
+    let mut forbidden_eflags_accepted = false;
+    for bit in 0..32 {
+        let flag = 1u32 << bit;
+        if arch::idt::EFLAGS_FORBIDDEN_KERNEL_RETURN & flag != 0 {
+            let mut invalid_flags_frame = *valid_owned_irq_frame;
+            invalid_flags_frame.eflags |= flag;
+            forbidden_eflags_accepted |= invalid_flags_frame.is_valid_kernel_irq(0);
+        }
+    }
     if !valid_owned_irq_frame.is_valid_kernel_irq(0)
-        || missing_reserved_eflags_bit.is_valid_kernel_return()
-        || nonzero_iopl_frame.is_valid_kernel_return()
-        || nested_task_frame.is_valid_kernel_return()
-        || virtual_8086_frame.is_valid_kernel_return()
-        || wrong_code_selector_frame.is_valid_kernel_return()
+        || missing_reserved_eflags_bit.is_valid_kernel_irq(0)
+        || nonzero_iopl_frame.is_valid_kernel_irq(0)
+        || nested_task_frame.is_valid_kernel_irq(0)
+        || virtual_8086_frame.is_valid_kernel_irq(0)
+        || wrong_code_selector_frame.is_valid_kernel_irq(0)
+        || wrong_vector_frame.is_valid_kernel_irq(0)
+        || nonzero_error_frame.is_valid_kernel_irq(0)
+        || arch::idt::KernelIrqFrame::validate(valid_owned_irq_frame, 16).is_some()
+        || forbidden_eflags_accepted
         || irq_frame_scheduler.current_task_irq_frame(valid_owned_irq_frame, 0)
             .map(|validated| validated.irq()) != Some(0)
         || irq_frame_scheduler.current_task_irq_frame(valid_owned_irq_frame, 1).is_some()
