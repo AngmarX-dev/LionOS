@@ -735,6 +735,22 @@ impl Scheduler {
         start >= slot.stack_bottom && end <= slot.stack_top
     }
 
+    /// Check whether a complete normalized IRQ frame belongs to the current task.
+    ///
+    /// The frame address is checked against trusted task-stack metadata using
+    /// the architecture-defined 52-byte IRQ ABI. This proves containment and
+    /// alignment only; it does not dereference the frame or validate its
+    /// contents. Idle context is deliberately excluded.
+    pub fn current_task_owns_interrupt_frame(&self, frame_address: u32) -> bool {
+        let Some(id) = self.current else { return false; };
+        let Ok(index) = self.index_of(id) else { return false; };
+        let slot = &self.slots[index];
+        slot.state == TaskState::Running
+            && crate::arch::idt::interrupt_frame_address_is_within_stack(
+                frame_address, slot.stack_bottom, slot.stack_top,
+            )
+    }
+
     /// Obtain the stable saved-ESP slot for the currently Running task.
     ///
     /// The returned raw pointer remains valid only while this task slot is
