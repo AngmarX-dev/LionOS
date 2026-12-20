@@ -93,14 +93,14 @@ impl<T: ?Sized> IrqSpinLock<T> {
         while self.held.compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() {
             while self.held.load(Ordering::Relaxed) { spin_loop(); }
         }
-        IrqSpinLockGuard { lock: self, interrupt_flags }
+        IrqSpinLockGuard { lock: self, interrupt_flags, released: false }
     }
 
     /// Try to acquire the lock; restore the caller's interrupt state on failure.
     pub fn try_lock(&self) -> Option<IrqSpinLockGuard<'_, T>> {
         let interrupt_flags = unsafe { irq_save_disable() };
         match self.held.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed) {
-            Ok(_) => Some(IrqSpinLockGuard { lock: self, interrupt_flags }),
+            Ok(_) => Some(IrqSpinLockGuard { lock: self, interrupt_flags, released: false }),
             Err(_) => {
                 unsafe { irq_restore(interrupt_flags); }
                 None
@@ -128,6 +128,28 @@ unsafe fn irq_restore(flags: u32) {
 pub struct IrqSpinLockGuard<'a, T: ?Sized> {
     lock: &'a IrqSpinLock<T>,
     interrupt_flags: u32,
+    released: bool,
+}
+
+impl<T: ?Sized> IrqSpinLockGuard<'_, T> {
+    /// Release the lock without restoring local interrupts.
+    ///
+    /// Returns the EFLAGS snapshot captured when the guard acquired the lock.
+    /// This supports a scheduler handoff where shared state must be released
+    /// before switching stacks, while local IRQs stay disabled until the
+    /// destination context restores its own EFLAGS.
+    ///
+    /// # Safety
+    /// The caller must keep interrupts disabled until a controlled context
+    /// transition or explicitly restore the returned flags. Returning to
+    /// ordinary execution with interrupts unexpectedly disabled can stall
+    /// the kernel; restoring flags before a protected handoff can reintroduce
+    /// a scheduler race.
+    pub unsafe fn unlock_keep_irqs_disabled(mut self) -> u32 {
+        self.lock.held.store(false, Ordering::Release);
+        self.released = true;
+        self.interrupt_flags
+    }
 }
 
 impl<T: ?Sized> Deref for IrqSpinLockGuard<'_, T> {
@@ -147,8 +169,11 @@ impl<T: ?Sized> DerefMut for IrqSpinLockGuard<'_, T> {
 
 impl<T: ?Sized> Drop for IrqSpinLockGuard<'_, T> {
     fn drop(&mut self) {
-        // Publish the protected data before restoring local interrupt delivery.
-        self.lock.held.store(false, Ordering::Release);
-        unsafe { irq_restore(self.interrupt_flags); }
+        if !self.released {
+            // Publish the protected data before restoring local interrupt delivery.
+            self.lock.held.store(false, Ordering::Release);
+            unsafe { irq_restore(self.interrupt_flags); }
+            self.released = true;
+        }
     }
 }

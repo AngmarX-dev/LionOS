@@ -839,6 +839,31 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] SchedulerLock serializes state and restores local IRQ state\\n");
 
+    // Keep local IRQs disabled across the scheduler lock-to-stack handoff.
+    let handoff_flags_before = arch::context::capture_eflags();
+    let handoff_guard = SCHEDULER_LOCK_TEST.lock();
+    let handoff_saved_flags = unsafe {
+        handoff_guard.unlock_keep_irqs_disabled()
+    };
+    let handoff_flags_during = arch::context::capture_eflags();
+    if SCHEDULER_LOCK_TEST.is_locked()
+        || handoff_flags_during & (1 << 9) != 0
+        || (handoff_saved_flags & (1 << 9)) != (handoff_flags_before & (1 << 9))
+    {
+        serial_write("[FAIL] Scheduler lock handoff did not preserve disabled IRQ state\\n");
+        halt_forever();
+    }
+    unsafe {
+        asm!("push {0:e}", "popfd", in(reg) handoff_saved_flags, options(nomem));
+    }
+    if (arch::context::capture_eflags() & (1 << 9))
+        != (handoff_flags_before & (1 << 9))
+    {
+        serial_write("[FAIL] Scheduler lock handoff EFLAGS restoration failed\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler lock handoff releases lock while keeping local IRQs disabled\\n");
+
     // Blocking must preserve the saved stack while removing the task from
     // runnable selection. Waking it makes the same context dispatchable again.
     let mut block_scheduler = scheduler::Scheduler::new();
