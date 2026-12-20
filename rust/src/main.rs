@@ -12,6 +12,7 @@ mod sync;
 mod scheduler;
 mod memops;
 mod task_stack;
+mod scheduler_runtime;
 
 const MULTIBOOT2_BOOT_MAGIC: u32 = 0x36D7_6289;
 const SERIAL_COM1: u16 = 0x3F8;
@@ -799,6 +800,12 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         }
     }
     serial_write("[ OK ] i686 assembly context switch entered a first-run task and returned to the bootstrap stack\n");
+
+    if !scheduler_runtime::self_test() {
+        serial_write("[FAIL] Scheduler runtime dispatch/yield/exit/reap integration test failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler runtime dispatched a pool-backed task, resumed it after yield, and safely reaped it\\n");
 
     // Dispatch selection must never choose a Ready task whose saved ESP is
     // still zero. Keep an unprepared task ahead of the prepared task and
