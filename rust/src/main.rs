@@ -1261,7 +1261,13 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             }
         };
         let frame = (saved_esp as *const arch::context::InitialStackFrame).read();
+        // POPAD-equivalent cooperative restore consumes the complete
+        // 24-byte image before entering the trampoline. The resulting ESP
+        // must be the 16-byte-aligned stack top before the trampoline CALL.
         if saved_esp != test_stack_top - arch::context::size_of_initial_frame()
+            || saved_esp & 0xF != 8
+            || saved_esp.checked_add(arch::context::size_of_initial_frame())
+                .map_or(true, |call_esp| call_esp != test_stack_top || call_esp & 0xF != 0)
             || frame.edi != 0
             || frame.esi != 0
             || frame.ebx != 0x0010_4000
@@ -1291,6 +1297,9 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     };
     let mut prepared_idle_scheduler = scheduler::Scheduler::new();
     if idle_saved_esp != test_stack_top - arch::context::size_of_initial_frame()
+        || idle_saved_esp & 0xF != 8
+        || idle_saved_esp.checked_add(arch::context::size_of_initial_frame())
+            .map_or(true, |call_esp| call_esp != test_stack_top || call_esp & 0xF != 0)
         || idle_frame.edi != 0
         || idle_frame.esi != 0
         || idle_frame.ebx != 0
@@ -1339,6 +1348,9 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || integrated_context.map(|context| context.esp) != Some(integrated_esp)
         || integrated_context.map(|context| context.eip) != Some(0x0010_6000)
         || integrated_esp != test_stack_top - arch::context::size_of_initial_frame()
+        || integrated_esp & 0xF != 8
+        || integrated_esp.checked_add(arch::context::size_of_initial_frame())
+            .map_or(true, |call_esp| call_esp != test_stack_top || call_esp & 0xF != 0)
         || integrated_frame.ebx != 0x0010_6000
         || integrated_frame.return_address != arch::context::task_entry_trampoline()
         || integrated_frame.edi != 0
