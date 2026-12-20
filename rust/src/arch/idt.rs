@@ -39,6 +39,15 @@ impl IdtEntry {
     }
 }
 
+// The IDT is consumed directly by the processor: each gate must remain the
+// architectural 8-byte descriptor with the documented field offsets.
+const _: [(); 8] = [(); size_of::<IdtEntry>()];
+const _: [(); 0] = [(); core::mem::offset_of!(IdtEntry, offset_low)];
+const _: [(); 2] = [(); core::mem::offset_of!(IdtEntry, selector)];
+const _: [(); 4] = [(); core::mem::offset_of!(IdtEntry, zero)];
+const _: [(); 5] = [(); core::mem::offset_of!(IdtEntry, attributes)];
+const _: [(); 6] = [(); core::mem::offset_of!(IdtEntry, offset_high)];
+
 /// Saved 32-bit ring-0 interrupt context produced by the NASM IRQ stubs.
 ///
 /// The IRQ common path executes PUSHAD, then the CPU frame follows the
@@ -254,6 +263,12 @@ impl<'a> KernelIrqFrame<'a> {
 
 #[repr(C, packed)]
 struct Idtr { limit: u16, base: u32 }
+
+// LIDT reads a six-byte pseudo-descriptor: a 16-bit limit followed by a
+// 32-bit linear base. Keep this packed ABI explicit at compile time.
+const _: [(); 6] = [(); size_of::<Idtr>()];
+const _: [(); 0] = [(); core::mem::offset_of!(Idtr, limit)];
+const _: [(); 2] = [(); core::mem::offset_of!(Idtr, base)];
 
 extern "C" {
     fn lionos_load_idt(pointer: *const Idtr);
