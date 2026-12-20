@@ -232,6 +232,19 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             serial_write("[ OK ] PS/2 controller responded; both ports disabled; config=");
             serial_hex(info.configuration as u32);
             serial_write("; IRQ1 remains masked\n");
+
+            // Exercise complete polled keyboard bring-up after controller and
+            // interrupt-table preparation. IRQ1 remains masked throughout.
+            match arch::keyboard::initialize_keyboard_device() {
+                Ok(identifier) => {
+                    serial_write("[ OK ] PS/2 keyboard reset, BAT, identification and Set 1 negotiation passed; ID=");
+                    serial_hex(identifier.code as u32);
+                    serial_write("; IRQ1 remains masked\n");
+                }
+                Err(_) => {
+                    serial_write("[WARN] PS/2 keyboard device initialization failed; IRQ1 remains masked\n");
+                }
+            }
         }
         Err(error) => {
             serial_write("[WARN] PS/2 controller unavailable or not ready: ");
