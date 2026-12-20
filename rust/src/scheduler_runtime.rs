@@ -21,6 +21,7 @@ static mut BLOCK_WAKE_TASK_A_ID: Option<crate::scheduler::TaskId> = None;
 static mut BLOCK_WAKE_TASK_B_ID: Option<crate::scheduler::TaskId> = None;
 static mut BLOCK_WAKE_TASK_A_PHASE: u32 = 0;
 static mut BLOCK_WAKE_TASK_B_PHASE: u32 = 0;
+static mut SINGLE_TASK_PHASE: u32 = 0;
 
 
 #[repr(align(16))]
@@ -128,10 +129,67 @@ pub fn self_test() -> bool {
         && crate::task_stack::in_use_count() == stacks_in_use_before;
     drop(scheduler);
 
-    tasks_reaped && idle_to_task_handoff_self_test() && block_wake_handoff_self_test()
+    tasks_reaped
+        && single_task_reschedule_self_test()
+        && idle_to_task_handoff_self_test()
+        && block_wake_handoff_self_test()
 }
 
 
+
+/// Verify a pending reschedule is consumed without switching when the
+/// current task is the only runnable task.
+fn single_task_reschedule_self_test() -> bool {
+    unsafe {
+        BOOTSTRAP_ESP = 0;
+        SINGLE_TASK_PHASE = 0;
+    }
+    let stacks_in_use_before = crate::task_stack::in_use_count();
+    let task = {
+        let mut scheduler = SCHEDULER.lock();
+        match unsafe {
+            scheduler.create_task_with_pool_stack(single_task_reschedule_entry as usize as u32)
+        } {
+            Ok(id) => id,
+            Err(_) => return false,
+        }
+    };
+
+    if !dispatch_task(task, unsafe { &mut BOOTSTRAP_ESP }) {
+        return false;
+    }
+    let mut scheduler = SCHEDULER.lock();
+    let valid = unsafe { SINGLE_TASK_PHASE == 1 }
+        && scheduler.current().is_none()
+        && scheduler.state(task) == Some(crate::scheduler::TaskState::Exited)
+        && scheduler.invariants_hold();
+    if !valid || unsafe { scheduler.reap_exited(task) }.is_err() {
+        return false;
+    }
+    scheduler.state(task).is_none()
+        && scheduler.invariants_hold()
+        && crate::task_stack::in_use_count() == stacks_in_use_before
+}
+
+extern "C" fn single_task_reschedule_entry() {
+    if crate::scheduler::reschedule_pending() {
+        halt_forever();
+    }
+    crate::scheduler::request_reschedule();
+    if reschedule_if_requested() || crate::scheduler::reschedule_pending() {
+        halt_forever();
+    }
+    let scheduler = SCHEDULER.lock();
+    let current = scheduler.current();
+    if current.is_none()
+        || scheduler.state(current.unwrap()) != Some(crate::scheduler::TaskState::Running)
+        || !scheduler.invariants_hold()
+    {
+        halt_forever();
+    }
+    drop(scheduler);
+    unsafe { SINGLE_TASK_PHASE = 1; }
+}
 
 /// Exercise a real Blocked -> Ready wakeup and deferred task-to-task handoff.
 ///
