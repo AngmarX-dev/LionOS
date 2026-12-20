@@ -226,6 +226,23 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] Early architecture initialization failed\n");
         halt_forever();
     }
+    // Probe and quiesce the legacy PS/2 controller while IRQ1 remains masked.
+    match arch::keyboard::prepare_controller() {
+        Ok(info) => {
+            serial_write("[ OK ] PS/2 controller responded; both ports disabled; config=");
+            serial_hex(info.configuration as u32);
+            serial_write("; IRQ1 remains masked\n");
+        }
+        Err(error) => {
+            serial_write("[WARN] PS/2 controller unavailable or not ready: ");
+            serial_write(match error {
+                arch::keyboard::ControllerError::InputBufferTimeout => "input buffer timeout",
+                arch::keyboard::ControllerError::OutputBufferTimeout => "output buffer timeout",
+                arch::keyboard::ControllerError::ControllerReportedError => "controller status error",
+            });
+            serial_write("; IRQ1 remains masked\n");
+        }
+    }
     serial_write("[ OK ] GDT loaded; kernel code/data segments active\n");
     serial_write("[ OK ] 32-bit TSS loaded; ESP0=");
     serial_hex(arch::tss::kernel_stack());

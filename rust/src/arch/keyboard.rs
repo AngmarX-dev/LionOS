@@ -141,6 +141,108 @@ pub fn handle_irq(irq: u8) {
 }
 
 
+
+// --- PS/2 controller preparation -------------------------------------------
+
+const DATA_PORT: u16 = 0x60;
+const STATUS_COMMAND_PORT: u16 = 0x64;
+const IO_POLL_LIMIT: u32 = 100_000;
+const OUTPUT_DRAIN_LIMIT: u8 = 32;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ControllerError {
+    InputBufferTimeout,
+    OutputBufferTimeout,
+    ControllerReportedError,
+}
+
+/// Minimal controller information gathered while both ports remain disabled.
+/// This probe deliberately does not enable device IRQs or keyboard scanning.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ControllerInfo {
+    pub configuration: u8,
+}
+
+#[inline]
+fn wait_input_empty() -> bool {
+    for _ in 0..IO_POLL_LIMIT {
+        let status: u8;
+        unsafe {
+            asm!("in al, dx", in("dx") STATUS_COMMAND_PORT, out("al") status,
+                options(nomem, nostack, preserves_flags));
+        }
+        if status & 0x02 == 0 { return true; }
+        core::hint::spin_loop();
+    }
+    false
+}
+
+#[inline]
+fn wait_output_full() -> Result<u8, ControllerError> {
+    for _ in 0..IO_POLL_LIMIT {
+        let status: u8;
+        unsafe {
+            asm!("in al, dx", in("dx") STATUS_COMMAND_PORT, out("al") status,
+                options(nomem, nostack, preserves_flags));
+        }
+        if status & 0xC0 != 0 { return Err(ControllerError::ControllerReportedError); }
+        if status & 0x01 != 0 { return Ok(status); }
+        core::hint::spin_loop();
+    }
+    Err(ControllerError::OutputBufferTimeout)
+}
+
+#[inline]
+fn controller_command(command: u8) -> Result<(), ControllerError> {
+    if !wait_input_empty() { return Err(ControllerError::InputBufferTimeout); }
+    unsafe {
+        asm!("out dx, al", in("dx") STATUS_COMMAND_PORT, in("al") command,
+            options(nomem, nostack, preserves_flags));
+    }
+    Ok(())
+}
+
+#[inline]
+fn read_controller_data() -> Result<u8, ControllerError> {
+    let _status = wait_output_full()?;
+    let value: u8;
+    unsafe {
+        asm!("in al, dx", in("dx") DATA_PORT, out("al") value,
+            options(nomem, nostack, preserves_flags));
+    }
+    Ok(value)
+}
+
+/// Put the legacy controller into a quiescent, inspectable state.
+///
+/// Both ports are disabled before pending output is drained. The controller
+/// configuration byte is read for diagnostics, but not rewritten here: IRQ1
+/// stays masked and keyboard scanning stays untouched until a later stage
+/// explicitly validates device presence and command/response handling.
+pub fn prepare_controller() -> Result<ControllerInfo, ControllerError> {
+    controller_command(0xAD)?;
+    controller_command(0xA7)?;
+
+    for _ in 0..OUTPUT_DRAIN_LIMIT {
+        let status: u8;
+        unsafe {
+            asm!("in al, dx", in("dx") STATUS_COMMAND_PORT, out("al") status,
+                options(nomem, nostack, preserves_flags));
+        }
+        if status & 0xC0 != 0 { return Err(ControllerError::ControllerReportedError); }
+        if status & 0x01 == 0 { break; }
+        let _discarded: u8;
+        unsafe {
+            asm!("in al, dx", in("dx") DATA_PORT, out("al") _discarded,
+                options(nomem, nostack, preserves_flags));
+        }
+    }
+
+    controller_command(0x20)?;
+    let configuration = read_controller_data()?;
+    Ok(ControllerInfo { configuration })
+}
+
 // --- Set 1 scancode decoding ------------------------------------------------
 
 pub const MOD_SHIFT: u8 = 1 << 0;
