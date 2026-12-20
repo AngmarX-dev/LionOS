@@ -18,6 +18,14 @@ blocked before that point. Reaper tests now reject both Ready and currently Runn
 
 The scheduler's TaskContext documentation now distinguishes its logical metadata from the actual assembly-owned stack-frame layout. Both exception and IRQ assembly entry paths now execute CLD before calling Rust, so an interrupted context with DF=1 cannot violate the compiler's direction-flag ABI assumptions; IRET/IRETD restores the interrupted EFLAGS on return.
 
+A fixed-capacity kernel-owned task stack pool is now available for the
+next scheduler integration step. It provides sixteen zeroed, 4 KiB,
+16-byte-aligned stacks, rejects exhaustion, and uses generation-checked
+handles. Releasing a stack is unsafe and is permitted only after the scheduler
+has reaped the exited task from a different stack. QEMU validates bounds,
+non-overlap, capacity exhaustion, reuse and stale-handle rejection. The pool
+is not yet wired into task creation or dispatch.
+
 Live switching is deliberately not yet wired into scheduler transitions.
 Next work must add scheduler-owned stack lifetime, an atomic switch protocol
 that uses the pre-critical-section EFLAGS snapshot and releases scheduler locks

@@ -1,0 +1,117 @@
+//! Fixed-capacity, kernel-owned stacks for future scheduler task creation.
+//!
+//! Allocation is bounded and does not depend on the physical-frame allocator.
+//! A released slot receives a new generation so stale handles cannot free a
+//! later task's stack.
+
+use crate::sync::IrqSpinLock;
+
+pub const STACK_SIZE: usize = 4096;
+pub const STACK_CAPACITY: usize = 16;
+
+#[derive(Clone, Copy)]
+#[repr(align(16))]
+struct StackStorage([u8; STACK_SIZE]);
+
+#[derive(Clone, Copy)]
+struct Slot {
+    in_use: bool,
+    generation: u64,
+}
+
+impl Slot {
+    const EMPTY: Self = Self { in_use: false, generation: 0 };
+}
+
+/// Opaque identity for one allocation from the task stack pool.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct StackHandle {
+    index: u8,
+    generation: u64,
+}
+
+/// Address range returned to the scheduler when a task stack is allocated.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct StackBounds {
+    pub bottom: u32,
+    pub top: u32,
+    pub handle: StackHandle,
+}
+
+pub struct StackPool {
+    storage: [StackStorage; STACK_CAPACITY],
+    slots: [Slot; STACK_CAPACITY],
+    next_generation: u64,
+}
+
+impl StackPool {
+    pub const fn new() -> Self {
+        Self {
+            storage: [StackStorage([0; STACK_SIZE]); STACK_CAPACITY],
+            slots: [Slot::EMPTY; STACK_CAPACITY],
+            next_generation: 1,
+        }
+    }
+
+    /// Allocate and zero one dedicated kernel stack.
+    pub fn allocate(&mut self) -> Option<StackBounds> {
+        let index = self.slots.iter().position(|slot| !slot.in_use)?;
+        let generation = self.next_generation;
+        self.next_generation = generation.checked_add(1)?;
+        let storage = &mut self.storage[index].0;
+        let bottom = storage.as_mut_ptr() as usize;
+        let top = bottom.checked_add(STACK_SIZE)?;
+        if bottom == 0 || top > u32::MAX as usize
+            || bottom & 0xF != 0 || top & 0xF != 0 {
+            return None;
+        }
+        // Never expose stale data from a previous task using this slot.
+        unsafe { core::ptr::write_bytes(storage.as_mut_ptr(), 0, STACK_SIZE); }
+        self.slots[index] = Slot { in_use: true, generation };
+        Some(StackBounds {
+            bottom: bottom as u32,
+            top: top as u32,
+            handle: StackHandle { index: index as u8, generation },
+        })
+    }
+
+    /// Release a stack only after its task has been reaped from the scheduler.
+    ///
+    /// # Safety
+    /// The caller must prove that the stack was never attached to a task, or that
+    /// its Exited task was successfully reaped after a context switch to a
+    /// different stack. In either case, no CPU, interrupt frame, saved
+    /// context, or other reference may still use the stack.
+    pub unsafe fn release_reaped(&mut self, handle: StackHandle) -> bool {
+        let index = handle.index as usize;
+        if index >= STACK_CAPACITY {
+            return false;
+        }
+        let slot = &mut self.slots[index];
+        if !slot.in_use || slot.generation != handle.generation {
+            return false;
+        }
+        slot.in_use = false;
+        true
+    }
+
+    pub fn in_use_count(&self) -> usize {
+        self.slots.iter().filter(|slot| slot.in_use).count()
+    }
+}
+
+static TASK_STACK_POOL: IrqSpinLock<StackPool> = IrqSpinLock::new(StackPool::new());
+
+/// Allocate a zeroed, 16-byte-aligned 4 KiB kernel task stack.
+pub fn allocate_task_stack() -> Option<StackBounds> {
+    TASK_STACK_POOL.lock().allocate()
+}
+
+/// Release a stack after its scheduler task has been safely reaped.
+///
+/// # Safety
+/// The caller must satisfy the full safety contract of
+/// `StackPool::release_reaped`.
+pub unsafe fn release_reaped_task_stack(handle: StackHandle) -> bool {
+    TASK_STACK_POOL.lock().release_reaped(handle)
+}
