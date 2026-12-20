@@ -24,6 +24,9 @@ struct ContextTestStack([u32; 256]);
 // This stack is never scheduled or used for a real context switch.
 static mut CONTEXT_TEST_STACK: ContextTestStack = ContextTestStack([0xA5A5_A5A5; 256]);
 
+// Isolated caller-owned storage for scheduler reclamation self-tests.
+static mut SCHEDULER_EXTERNAL_TEST_STACK: ContextTestStack = ContextTestStack([0x5A5A_5A5A; 256]);
+
 // Single-CPU boot self-test state for validating the assembly context switch.
 static mut CONTEXT_SWITCH_BOOTSTRAP_ESP: u32 = 0;
 static mut CONTEXT_SWITCH_TASK_ESP: u32 = 0;
@@ -1298,7 +1301,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     // Taking the raw address of mutable static storage is unsafe even when
     // using addr_of_mut!, so keep both address expressions in one unsafe block.
     let (test_stack_bottom, test_stack_words) = unsafe {
-        let words = core::ptr::addr_of_mut!(CONTEXT_TEST_STACK.0) as *mut u32;
+        let words = core::ptr::addr_of_mut!(SCHEDULER_EXTERNAL_TEST_STACK.0) as *mut u32;
         (words as u32, words)
     };
     let test_stack_top = test_stack_bottom + core::mem::size_of::<[u32; 256]>() as u32;
