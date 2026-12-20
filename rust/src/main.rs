@@ -487,7 +487,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] Scheduler exited-stack ownership/reaping test failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] Scheduler defers exited-task stack reuse until explicit reap\n");
+    serial_write("[ OK ] Scheduler reaper rejects live tasks and permits reuse only after exit\n");
 
     // Fill every scheduler slot, verify deterministic capacity failure, then
     // retire one task and prove its slot can be reused without reviving its ID.
