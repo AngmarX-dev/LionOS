@@ -742,12 +742,13 @@ impl Scheduler {
     /// alignment only; it does not dereference the frame or validate its
     /// contents. Idle context is deliberately excluded.
     pub fn current_task_owns_interrupt_frame(&self, frame_address: u32) -> bool {
-        let Some(id) = self.current else { return false; };
-        let Ok(index) = self.index_of(id) else { return false; };
-        let slot = &self.slots[index];
-        slot.state == TaskState::Running
-            && crate::arch::idt::interrupt_frame_address_is_within_stack(
-                frame_address, slot.stack_bottom, slot.stack_top,
+        // Keep the architecture-specific alignment and frame size here, but
+        // route ownership through the same checked range primitive used by
+        // other stack borrows. This avoids maintaining two bounds algorithms.
+        frame_address & 0x3 == 0
+            && self.current_task_owns_stack_range(
+                frame_address,
+                crate::arch::idt::INTERRUPT_CONTEXT_FRAME_BYTES as u32,
             )
     }
 
