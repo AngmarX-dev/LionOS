@@ -851,6 +851,13 @@ impl Scheduler {
                 continue;
             }
 
+            // Every allocated slot must carry a live, previously-issued
+            // generation. This prevents stale TaskIds from becoming valid
+            // again if slot metadata is accidentally corrupted or reused.
+            if slot.generation == 0 || slot.generation >= self.next_generation {
+                return false;
+            }
+
             if slot.stack_bottom >= slot.stack_top
                 || (slot.stack_bottom | slot.stack_top) & 0xF != 0
                 || slot.stack_top - slot.stack_bottom < 256
@@ -885,8 +892,9 @@ impl Scheduler {
                 if other.state == TaskState::Empty {
                     continue;
                 }
-                if slot.stack_bottom < other.stack_top
-                    && other.stack_bottom < slot.stack_top
+                if slot.generation == other.generation
+                    || (slot.stack_bottom < other.stack_top
+                        && other.stack_bottom < slot.stack_top)
                 {
                     return false;
                 }
