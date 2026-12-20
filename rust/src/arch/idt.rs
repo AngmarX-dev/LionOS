@@ -3,6 +3,22 @@ use core::arch::asm;
 use core::mem::size_of;
 use core::sync::atomic::{AtomicU32, Ordering};
 
+/// Architectural IDT geometry for the 32-bit protected-mode kernel.
+const IDT_ENTRY_COUNT: usize = 256;
+const IDT_TABLE_BYTES: usize = IDT_ENTRY_COUNT * size_of::<IdtEntry>();
+const IDT_LIMIT: u16 = (IDT_TABLE_BYTES - 1) as u16;
+const EXCEPTION_VECTOR_COUNT: usize = 32;
+const LEGACY_PIC_IRQ_COUNT: usize = 16;
+const LEGACY_PIC_VECTOR_BASE: u32 = 32;
+
+// Compile-time checks tie the IDTR limit to the exact table extent and ensure
+// all exception and remapped PIC vectors fit in the installed IDT.
+const _: [(); 256] = [(); IDT_ENTRY_COUNT];
+const _: [(); 2048] = [(); IDT_TABLE_BYTES];
+const _: [(); 2047] = [(); IDT_LIMIT as usize];
+const _: [(); 1] = [(); (EXCEPTION_VECTOR_COUNT <= IDT_ENTRY_COUNT) as usize];
+const _: [(); 1] = [(); (LEGACY_PIC_VECTOR_BASE as usize + LEGACY_PIC_IRQ_COUNT <= IDT_ENTRY_COUNT) as usize];
+
 static LEGACY_IRQ_COUNTS: [AtomicU32; 16] = [
     AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0),
     AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0),
@@ -18,8 +34,8 @@ pub fn legacy_irq_count(irq: u8) -> Option<u32> {
 
 /// Translate a remapped legacy PIC vector into its IRQ line.
 const fn legacy_irq_from_vector(vector: u32) -> Option<u8> {
-    if vector >= 32 && vector < 48 {
-        Some((vector - 32) as u8)
+    if vector >= LEGACY_PIC_VECTOR_BASE && vector < LEGACY_PIC_VECTOR_BASE + LEGACY_PIC_IRQ_COUNT as u32 {
+        Some((vector - LEGACY_PIC_VECTOR_BASE) as u8)
     } else {
         None
     }
@@ -302,11 +318,11 @@ extern "C" {
     fn lionos_load_idt(pointer: *const Idtr);
 }
 
-static mut IDT: [IdtEntry; 256] = [IdtEntry::EMPTY; 256];
+static mut IDT: [IdtEntry; IDT_ENTRY_COUNT] = [IdtEntry::EMPTY; IDT_ENTRY_COUNT];
 extern "C" {
     fn lionos_fatal_interrupt() -> !;
-    static lionos_exception_stub_table: [u32; 32];
-    static lionos_irq_stub_table: [u32; 16];
+    static lionos_exception_stub_table: [u32; EXCEPTION_VECTOR_COUNT];
+    static lionos_irq_stub_table: [u32; LEGACY_PIC_IRQ_COUNT];
 }
 
 /// Install exception and IRQ gates. Other vectors remain fail-closed.
@@ -321,12 +337,12 @@ pub unsafe fn init() {
     crate::serial_write("[TRACE] IDT: begin initialization\n");
     let fallback = lionos_fatal_interrupt as *const () as usize as u32;
     let fallback_gate = IdtEntry::interrupt_gate(fallback);
-    for index in 0..256 {
+    for index in 0..IDT_ENTRY_COUNT {
         core::ptr::write_volatile(core::ptr::addr_of_mut!(IDT).cast::<IdtEntry>().add(index), fallback_gate);
     }
     crate::serial_write("[TRACE] IDT: fallback gates installed\n");
 
-    for vector in 0..32 {
+    for vector in 0..EXCEPTION_VECTOR_COUNT {
         let handler = core::ptr::read_volatile(
             core::ptr::addr_of!(lionos_exception_stub_table).cast::<u32>().add(vector)
         );
@@ -336,20 +352,20 @@ pub unsafe fn init() {
 
     crate::serial_write("[TRACE] IDT: exception gates installed\n");
 
-    for irq in 0..16 {
+    for irq in 0..LEGACY_PIC_IRQ_COUNT {
         let handler = core::ptr::read_volatile(
             core::ptr::addr_of!(lionos_irq_stub_table).cast::<u32>().add(irq)
         );
         let gate = IdtEntry::interrupt_gate(handler);
         core::ptr::write_volatile(
-            core::ptr::addr_of_mut!(IDT).cast::<IdtEntry>().add(32 + irq),
+            core::ptr::addr_of_mut!(IDT).cast::<IdtEntry>().add(LEGACY_PIC_VECTOR_BASE as usize + irq),
             gate,
         );
     }
 
     crate::serial_write("[TRACE] IDT: IRQ gates installed\n");
     let pointer = Idtr {
-        limit: (size_of::<[IdtEntry; 256]>() - 1) as u16,
+        limit: IDT_LIMIT,
         base: core::ptr::addr_of!(IDT) as u32,
     };
     crate::serial_write("[TRACE] IDT: loading IDTR through assembly ABI\n");
