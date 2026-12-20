@@ -4,9 +4,13 @@
 use core::arch::asm;
 use core::ffi::{c_int, c_void};
 
+/// C ABI memcpy symbol used by LLVM in the freestanding kernel.
 #[no_mangle]
-pub unsafe extern "C" fn memcpy(dest: *mut u8, src: *const u8, len: usize) -> *mut u8 {
-    let result = dest;
+pub unsafe extern "C" fn memcpy(
+    dest: *mut c_void,
+    src: *const c_void,
+    len: usize,
+) -> *mut c_void {
     if len != 0 {
         asm!(
             "push esi",
@@ -20,12 +24,12 @@ pub unsafe extern "C" fn memcpy(dest: *mut u8, src: *const u8, len: usize) -> *m
             "pop ecx",
             "pop edi",
             "pop esi",
-            src = in(reg) src,
-            dest = in(reg) dest,
+            src = in(reg) src as usize,
+            dest = in(reg) dest as usize,
             len = in(reg) len,
         );
     }
-    result
+    dest
 }
 
 /// C ABI memset required by LLVM for optimized zero-initialization operations.
