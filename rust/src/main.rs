@@ -585,6 +585,40 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] Scheduler architecture-stack preparation integration test passed\\n");
 
+    // Dispatch selection must never choose a Ready task whose saved ESP is
+    // still zero. Keep an unprepared task ahead of the prepared task and
+    // verify the architecture-aware selector skips it.
+    let mut dispatch_scheduler = scheduler::Scheduler::new();
+    let unprepared_task = match dispatch_scheduler.create_task(
+        0x0010_6100, test_stack_bottom, test_stack_top,
+    ) {
+        Ok(id) => id,
+        Err(_) => {
+            serial_write("[FAIL] Runnable-selection unprepared task setup failed\\n");
+            halt_forever();
+        }
+    };
+    let prepared_task = match dispatch_scheduler.create_task(
+        0x0010_6200, test_stack_bottom, test_stack_top,
+    ) {
+        Ok(id) => id,
+        Err(_) => {
+            serial_write("[FAIL] Runnable-selection prepared task setup failed\\n");
+            halt_forever();
+        }
+    };
+    if unsafe { dispatch_scheduler.prepare_initial_context(prepared_task) }.is_err()
+        || dispatch_scheduler.select_next_runnable() != Ok(prepared_task)
+        || dispatch_scheduler.state(unprepared_task) != Some(scheduler::TaskState::Ready)
+        || dispatch_scheduler.state(prepared_task) != Some(scheduler::TaskState::Running)
+        || !dispatch_scheduler.exit_current()
+        || dispatch_scheduler.select_next_runnable().is_ok()
+    {
+        serial_write("[FAIL] Scheduler selected an unprepared task for dispatch\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler runnable selection skips tasks without saved stacks\\n");
+
     if !arch::context::abi_is_linked() {
         serial_write("[FAIL] i686 context-switch assembly ABI symbol is missing\n");
         halt_forever();

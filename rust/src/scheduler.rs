@@ -198,6 +198,30 @@ impl Scheduler {
         Ok(index)
     }
 
+    /// Select the next Ready task that has a validated initial/saved stack.
+    ///
+    /// Unlike `select_next`, this is the dispatch-safe selection path for
+    /// architecture context switching. Tasks registered without a prepared
+    /// stack remain Ready and are skipped until their context is initialized.
+    pub fn select_next_runnable(&mut self) -> Result<TaskId, SchedulerError> {
+        if self.current.is_some() {
+            return Err(SchedulerError::CurrentTaskActive);
+        }
+        for offset in 0..MAX_TASKS {
+            let index = (self.cursor + offset) % MAX_TASKS;
+            let slot = &self.slots[index];
+            if slot.state == TaskState::Ready && slot.context.esp != 0 {
+                let generation = slot.generation;
+                self.slots[index].state = TaskState::Running;
+                let id = TaskId { slot: index as u8, generation };
+                self.current = Some(id);
+                self.cursor = (index + 1) % MAX_TASKS;
+                return Ok(id);
+            }
+        }
+        Err(SchedulerError::InvalidTransition)
+    }
+
     pub fn select_next(&mut self) -> Result<TaskId, SchedulerError> {
         if self.current.is_some() {
             return Err(SchedulerError::CurrentTaskActive);
