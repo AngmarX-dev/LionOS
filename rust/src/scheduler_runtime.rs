@@ -16,6 +16,13 @@ static mut TASK_A_PHASE: u32 = 0;
 static mut TASK_B_PHASE: u32 = 0;
 static mut IDLE_RUNTIME_TASK_ESP: u32 = 0;
 static mut IDLE_RUNTIME_TASK_PHASE: u32 = 0;
+static mut BLOCK_WAKE_BOOTSTRAP_ESP: u32 = 0;
+static mut BLOCK_WAKE_TASK_A_ESP: u32 = 0;
+static mut BLOCK_WAKE_TASK_A_ID: Option<crate::scheduler::TaskId> = None;
+static mut BLOCK_WAKE_TASK_B_ID: Option<crate::scheduler::TaskId> = None;
+static mut BLOCK_WAKE_TASK_A_PHASE: u32 = 0;
+static mut BLOCK_WAKE_TASK_B_PHASE: u32 = 0;
+
 
 #[repr(align(16))]
 struct RuntimeIdleStack([u32; 256]);
@@ -122,9 +129,123 @@ pub fn self_test() -> bool {
         && crate::task_stack::in_use_count() == stacks_in_use_before;
     drop(scheduler);
 
-    tasks_reaped && idle_to_task_handoff_self_test()
+    tasks_reaped && idle_to_task_handoff_self_test() && block_wake_handoff_self_test()
 }
 
+
+
+/// Exercise a real Blocked -> Ready wakeup and deferred task-to-task handoff.
+///
+/// Task A blocks and transfers its live stack to task B. B wakes A, attaches
+/// A's saved stack pointer, and requests rescheduling. The safe point switches
+/// back to A; both tasks then return through the normal exit trampoline so
+/// their stacks are reaped only after execution has left them.
+fn block_wake_handoff_self_test() -> bool {
+    unsafe {
+        BLOCK_WAKE_BOOTSTRAP_ESP = 0;
+        BLOCK_WAKE_TASK_A_ESP = 0;
+        BLOCK_WAKE_TASK_A_ID = None;
+        BLOCK_WAKE_TASK_B_ID = None;
+        BLOCK_WAKE_TASK_A_PHASE = 0;
+        BLOCK_WAKE_TASK_B_PHASE = 0;
+    }
+
+    let mut scheduler = SCHEDULER.lock();
+    let task_a = match unsafe {
+        scheduler.create_task_with_pool_stack(block_wake_task_a_entry as usize as u32)
+    } {
+        Ok(id) => id,
+        Err(_) => return false,
+    };
+    let task_b = match unsafe {
+        scheduler.create_task_with_pool_stack(block_wake_task_b_entry as usize as u32)
+    } {
+        Ok(id) if id != task_a => id,
+        _ => return false,
+    };
+    unsafe {
+        BLOCK_WAKE_TASK_A_ID = Some(task_a);
+        BLOCK_WAKE_TASK_B_ID = Some(task_b);
+    }
+    drop(scheduler);
+
+    if !dispatch_task(task_a, unsafe { &mut BLOCK_WAKE_BOOTSTRAP_ESP }) {
+        return false;
+    }
+
+    if unsafe { BLOCK_WAKE_TASK_A_PHASE != 1 || BLOCK_WAKE_TASK_B_PHASE != 0 } {
+        return false;
+    }
+    {
+        let scheduler = SCHEDULER.lock();
+        if scheduler.current().is_some()
+            || scheduler.state(task_a) != Some(crate::scheduler::TaskState::Exited)
+            || scheduler.state(task_b) != Some(crate::scheduler::TaskState::Ready)
+            || !scheduler.invariants_hold()
+        {
+            return false;
+        }
+    }
+
+    if !dispatch_task(task_b, unsafe { &mut BLOCK_WAKE_BOOTSTRAP_ESP }) {
+        return false;
+    }
+    if unsafe { BLOCK_WAKE_TASK_A_PHASE != 1 || BLOCK_WAKE_TASK_B_PHASE != 1 } {
+        return false;
+    }
+
+    let mut scheduler = SCHEDULER.lock();
+    let valid = scheduler.current().is_none()
+        && scheduler.state(task_a).is_none()
+        && scheduler.state(task_b) == Some(crate::scheduler::TaskState::Exited)
+        && scheduler.invariants_hold();
+    if !valid || unsafe { scheduler.reap_exited(task_b) }.is_err() {
+        return false;
+    }
+    scheduler.state(task_b).is_none() && scheduler.invariants_hold()
+}
+
+extern "C" fn block_wake_task_a_entry() {
+    let task_b = match unsafe { BLOCK_WAKE_TASK_B_ID } {
+        Some(id) => id,
+        None => halt_forever(),
+    };
+    {
+        let mut scheduler = SCHEDULER.lock();
+        if scheduler.current().is_none() || !scheduler.block_current() {
+            halt_forever();
+        }
+    }
+
+    // The task is Blocked, so its live ESP is saved to dedicated test storage.
+    // B later attaches this pointer only after waking A to Ready.
+    if !dispatch_task(task_b, unsafe { &mut BLOCK_WAKE_TASK_A_ESP }) {
+        halt_forever();
+    }
+    unsafe { BLOCK_WAKE_TASK_A_PHASE = 1; }
+}
+
+extern "C" fn block_wake_task_b_entry() {
+    let task_a = match unsafe { BLOCK_WAKE_TASK_A_ID } {
+        Some(id) => id,
+        None => halt_forever(),
+    };
+    {
+        let mut scheduler = SCHEDULER.lock();
+        let saved_esp = unsafe { BLOCK_WAKE_TASK_A_ESP };
+        if saved_esp == 0
+            || !scheduler.wake(task_a)
+            || scheduler.set_initial_stack(task_a, saved_esp).is_err()
+        {
+            halt_forever();
+        }
+    }
+
+    if !reschedule_if_requested() {
+        halt_forever();
+    }
+    unsafe { BLOCK_WAKE_TASK_B_PHASE = 1; }
+}
 
 /// Exercise the real idle-stack-to-task handoff and subsequent task resume.
 fn idle_to_task_handoff_self_test() -> bool {
