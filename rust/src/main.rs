@@ -1582,6 +1582,34 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] Scheduler dispatch plan is non-mutating, validated and single-use\n");
 
+    // An IRQ frame may only be borrowed after proving its complete byte range
+    // remains inside the interrupted task's owned kernel stack. These checks
+    // validate ownership only; the IRQ epilogue still returns on the same stack.
+    let (dispatch_stack_bottom, dispatch_stack_top) = match dispatch_scheduler.stack_bounds(dispatch_task) {
+        Some(bounds) => bounds,
+        None => {
+            serial_write("[FAIL] Scheduler current-task stack bounds disappeared\n");
+            halt_forever();
+        }
+    };
+    let irq_frame_bytes = arch::idt::INTERRUPT_CONTEXT_FRAME_BYTES as u32;
+    if !dispatch_scheduler.current_task_owns_stack_range(dispatch_stack_bottom, irq_frame_bytes)
+        || !dispatch_scheduler.current_task_owns_stack_range(
+            dispatch_stack_top - irq_frame_bytes, irq_frame_bytes,
+        )
+        || dispatch_scheduler.current_task_owns_stack_range(dispatch_stack_bottom - 1, 1)
+        || dispatch_scheduler.current_task_owns_stack_range(dispatch_stack_top - 4, 8)
+        || dispatch_scheduler.current_task_owns_stack_range(u32::MAX - 7, 16)
+        || dispatch_scheduler.current_task_owns_stack_range(dispatch_stack_bottom, 0)
+        || !dispatch_scheduler.invariants_hold()
+        || !dispatch_scheduler.exit_current()
+        || dispatch_scheduler.current_task_owns_stack_range(dispatch_stack_bottom, 1)
+    {
+        serial_write("[FAIL] Scheduler current-task stack-range ownership validation failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler validates complete IRQ-frame ranges against current task stack ownership\n");
+
     // If an earlier round-robin slot becomes prepared after planning, the
     // old proposal must not bypass it. These synthetic frames are metadata
     // only: no stack memory is read or written by this test.
