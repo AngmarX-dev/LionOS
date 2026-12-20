@@ -769,7 +769,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     // Polling is unavailable until reset, identification and Set 1 setup all
     // complete. Exercise both readiness states without making boot depend on
     // a physically present PS/2 keyboard.
-    if !arch::keyboard::poll_result_allows_queue_consumption(
+    if arch::keyboard::poll_result_allows_queue_consumption(
         arch::keyboard::KeyboardPollResult::NotInitialized,
     ) || arch::keyboard::poll_result_allows_queue_consumption(
         arch::keyboard::KeyboardPollResult::IrqNotMasked,
