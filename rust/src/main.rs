@@ -161,7 +161,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         let allocation = match task_stack::allocate_task_stack() {
             Some(value) => value,
             None => {
-                serial_write("[FAIL] Kernel task stack pool allocation failed\\n");
+                serial_write("[FAIL] Kernel task stack pool allocation failed\n");
                 halt_forever();
             }
         };
@@ -173,35 +173,35 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                 allocation.bottom < prior.top && prior.bottom < allocation.top
             })
         {
-            serial_write("[FAIL] Kernel task stack pool bounds or uniqueness failed\\n");
+            serial_write("[FAIL] Kernel task stack pool bounds or uniqueness failed\n");
             halt_forever();
         }
         stack_allocations[index] = Some(allocation);
     }
     if task_stack::allocate_task_stack().is_some() {
-        serial_write("[FAIL] Kernel task stack pool exceeded fixed capacity\\n");
+        serial_write("[FAIL] Kernel task stack pool exceeded fixed capacity\n");
         halt_forever();
     }
     for allocation in stack_allocations.iter().flatten() {
         if !unsafe { task_stack::release_reaped_task_stack(allocation.handle) } {
-            serial_write("[FAIL] Kernel task stack pool release failed\\n");
+            serial_write("[FAIL] Kernel task stack pool release failed\n");
             halt_forever();
         }
     }
     let reused_stack = match task_stack::allocate_task_stack() {
         Some(value) => value,
         None => {
-            serial_write("[FAIL] Kernel task stack pool did not reuse a released slot\\n");
+            serial_write("[FAIL] Kernel task stack pool did not reuse a released slot\n");
             halt_forever();
         }
     };
     if unsafe { task_stack::release_reaped_task_stack(stack_allocations[0].unwrap().handle) }
         || !unsafe { task_stack::release_reaped_task_stack(reused_stack.handle) }
     {
-        serial_write("[FAIL] Kernel task stack pool accepted a stale handle\\n");
+        serial_write("[FAIL] Kernel task stack pool accepted a stale handle\n");
         halt_forever();
     }
-    serial_write("[ OK ] Fixed-capacity kernel task stack pool alignment, bounds, exhaustion, reuse and stale-handle checks passed\\n");
+    serial_write("[ OK ] Fixed-capacity kernel task stack pool alignment, bounds, exhaustion, reuse and stale-handle checks passed\n");
 
     let stack = core::ptr::addr_of!(stack_top) as u32;
     // Keep early descriptor-table bring-up in the kernel entry function.

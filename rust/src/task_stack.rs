@@ -107,7 +107,7 @@ pub fn allocate_task_stack() -> Option<StackBounds> {
     TASK_STACK_POOL.lock().allocate()
 }
 
-/// Release a stack after its scheduler task has been safely reaped.
+/// Release a stack after its ownership has safely ended.
 ///
 /// # Safety
 /// The caller must satisfy the full safety contract of
