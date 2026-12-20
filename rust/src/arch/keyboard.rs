@@ -456,11 +456,11 @@ impl CommandAckTracker {
 /// Progress of a multi-byte device command sequence.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CommandSequenceProgress {
-    Accepted { index: u8, next_command: u8 },
+    Accepted { index: usize, next_command: u8 },
     Complete,
-    Retry { index: u8, command: u8, attempt: u8 },
-    RetryLimitReached { index: u8 },
-    UnexpectedData { index: u8, byte: u8 },
+    Retry { index: usize, command: u8, attempt: u8 },
+    RetryLimitReached { index: usize },
+    UnexpectedData { index: usize, byte: u8 },
 }
 
 /// Bounded ACK/RESEND state machine for a caller-owned command byte sequence.
@@ -470,7 +470,7 @@ pub enum CommandSequenceProgress {
 #[derive(Clone, Copy, Debug)]
 pub struct DeviceCommandSequence<'a> {
     commands: &'a [u8],
-    index: u8,
+    index: usize,
     resend_count: u8,
     max_resends: u8,
     complete: bool,
@@ -482,10 +482,10 @@ impl<'a> DeviceCommandSequence<'a> {
     }
 
     pub const fn current_command(&self) -> Option<u8> {
-        if self.complete { None } else { Some(self.commands[self.index as usize]) }
+        if self.complete { None } else { Some(self.commands[self.index]) }
     }
 
-    pub const fn current_index(&self) -> u8 { self.index }
+    pub const fn current_index(&self) -> usize { self.index }
     pub const fn resend_count(&self) -> u8 { self.resend_count }
     pub const fn is_complete(&self) -> bool { self.complete }
 
@@ -496,13 +496,13 @@ impl<'a> DeviceCommandSequence<'a> {
                 let accepted_index = self.index;
                 self.index += 1;
                 self.resend_count = 0;
-                if self.index as usize >= self.commands.len() {
+                if self.index >= self.commands.len() {
                     self.complete = true;
                     CommandSequenceProgress::Complete
                 } else {
                     CommandSequenceProgress::Accepted {
                         index: accepted_index,
-                        next_command: self.commands[self.index as usize],
+                        next_command: self.commands[self.index],
                     }
                 }
             }
