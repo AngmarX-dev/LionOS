@@ -421,10 +421,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || arch::keyboard::recover_keyboard_after_pause_failure(
             pause_failure,
             Err(arch::keyboard::DeviceCommandIoError::RetryLimitReached),
-        ) != arch::keyboard::KeyboardIdentifyError::PauseAndRestartFailed {
+        ) != (arch::keyboard::KeyboardIdentifyError::PauseAndRestartFailed {
             pause: pause_failure,
             restart: arch::keyboard::DeviceCommandIoError::RetryLimitReached,
-        }
+        })
     {
         serial_write("[FAIL] PS/2 identification pause-recovery error preservation failed\\n");
         halt_forever();
