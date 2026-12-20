@@ -351,7 +351,14 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] Scheduler task validation/state initialization failed\n");
         halt_forever();
     }
-    if scheduler.select_next() != Ok(task_a)
+    if scheduler.select_next().is_ok()
+        || scheduler.current().is_some()
+        || scheduler.state(task_a) != Some(scheduler::TaskState::Ready)
+    {
+        serial_write("[FAIL] Safe scheduler selector accepted an unprepared task\n");
+        halt_forever();
+    }
+    if unsafe { scheduler.select_next_unchecked() } != Ok(task_a)
         || scheduler.current() != Some(task_a)
         || scheduler.state(task_a) != Some(scheduler::TaskState::Running)
         || scheduler.select_next().is_ok()
@@ -361,10 +368,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     if !scheduler.yield_current()
         || scheduler.current().is_some()
-        || scheduler.select_next() != Ok(task_b)
+        || unsafe { scheduler.select_next_unchecked() } != Ok(task_b)
         || !scheduler.block_current()
         || scheduler.state(task_b) != Some(scheduler::TaskState::Blocked)
-        || scheduler.select_next() != Ok(task_a)
+        || unsafe { scheduler.select_next_unchecked() } != Ok(task_a)
     {
         serial_write("[FAIL] Scheduler round-robin/block transition failed\n");
         halt_forever();
@@ -372,7 +379,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     if !scheduler.exit_current()
         || scheduler.state(task_a) != Some(scheduler::TaskState::Exited)
         || !scheduler.wake(task_b)
-        || scheduler.select_next() != Ok(task_b)
+        || unsafe { scheduler.select_next_unchecked() } != Ok(task_b)
         || !scheduler.exit_current()
         || scheduler.select_next().is_ok()
     {
@@ -460,7 +467,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             halt_forever();
         }
     };
-    if stack_ownership_scheduler.select_next() != Ok(stack_owner)
+    if unsafe { stack_ownership_scheduler.select_next_unchecked() } != Ok(stack_owner)
         || !stack_ownership_scheduler.exit_current()
         || stack_ownership_scheduler.create_task(
             0x0010_5400, 0x0060_0000, 0x0060_1000,
@@ -502,7 +509,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     if capacity_scheduler.create_task(0x0012_0000, 0x0050_0000, 0x0050_0800)
         != Err(scheduler::SchedulerError::CapacityExhausted)
-        || capacity_scheduler.select_next() != Ok(first_capacity_task)
+        || unsafe { capacity_scheduler.select_next_unchecked() } != Ok(first_capacity_task)
         || !capacity_scheduler.exit_current()
         || capacity_scheduler.create_task(0x0012_0800, 0x0050_1000, 0x0050_1800)
             != Err(scheduler::SchedulerError::CapacityExhausted)

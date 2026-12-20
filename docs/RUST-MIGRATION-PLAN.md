@@ -8,7 +8,7 @@ kernel as a behavioral reference. Changes on
 
 **Current status:** the allocation-free scheduler supports task lifecycle,
 round-robin selection, capacity exhaustion, slot reuse and generation-checked
-IDs. The i686 context-switch primitive and five-word first-run frame are
+IDs. The i686 context-switch primitive and six-word first-run frame are
 defined. The scheduler now has a checked attachment point for a prepared
 saved-ESP: it rejects non-Ready tasks, unaligned pointers, overflow and frames
 that extend outside the registered stack. It does not dereference stack memory.

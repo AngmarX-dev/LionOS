@@ -37,7 +37,7 @@ pub enum StackError {
     TooSmall,
 }
 
-/// Calculate the saved ESP for a five-word initial context frame.
+/// Calculate the saved ESP for a six-word initial context frame.
 ///
 /// The stack top must be 16-byte aligned, and the complete frame must fit
 /// inside the caller-owned stack interval.

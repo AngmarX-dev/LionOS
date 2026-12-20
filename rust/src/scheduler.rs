@@ -292,7 +292,24 @@ impl Scheduler {
         Err(SchedulerError::InvalidTransition)
     }
 
+    /// Select only a Ready task with a complete, in-bounds saved context.
+    ///
+    /// This is the safe selector for any future architecture dispatch path.
     pub fn select_next(&mut self) -> Result<TaskId, SchedulerError> {
+        self.select_next_runnable()
+    }
+
+    /// Select a Ready task without validating its saved stack frame.
+    ///
+    /// This exists only for metadata-only lifecycle tests and must never be
+    /// used before a CPU context switch. Production dispatch must use
+    /// select_next / select_next_runnable.
+    ///
+    /// # Safety
+    /// The caller must guarantee that the selected task will not be entered
+    /// or resumed on the CPU unless its saved context has been independently
+    /// prepared and validated.
+    pub unsafe fn select_next_unchecked(&mut self) -> Result<TaskId, SchedulerError> {
         if self.current.is_some() {
             return Err(SchedulerError::CurrentTaskActive);
         }
