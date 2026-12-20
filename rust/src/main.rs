@@ -2581,8 +2581,8 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     // checked for an unintended scheduler notification as well as a wake.
     let _ = scheduler::take_reschedule_request();
     let stale_wake_result = stale_wake_scheduler.wake(stale_wake_id);
-    if replacement_wake_id.slot != stale_wake_id.slot
-        || replacement_wake_id.generation == stale_wake_id.generation
+    if !replacement_wake_id.shares_slot_with(stale_wake_id)
+        || replacement_wake_id == stale_wake_id
         || stale_wake_result
         || scheduler::reschedule_pending()
         || stale_wake_scheduler.state(replacement_wake_id) != Some(scheduler::TaskState::Ready)
