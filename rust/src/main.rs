@@ -638,19 +638,19 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || arch::context::initial_frame_address(frame_bottom, frame_bottom + 16)
             != Err(arch::context::StackError::TooSmall)
     {
-        serial_write("[FAIL] Architecture initial-frame address validation failed\\n");
+        serial_write("[FAIL] Architecture initial-frame address validation failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] Architecture initial-frame bounds, alignment and size tests passed\\n");
+    serial_write("[ OK ] Architecture initial-frame bounds, alignment and size tests passed\n");
 
     // EFLAGS bit 1 is architecturally fixed; IF must still be clear during
     // early boot. The helper is observational and does not alter it.
     let captured_eflags = arch::context::capture_eflags();
     if captured_eflags & 0x2 == 0 || captured_eflags & (1 << 9) != 0 {
-        serial_write("[FAIL] Context-switch EFLAGS snapshot self-test failed\\n");
+        serial_write("[FAIL] Context-switch EFLAGS snapshot self-test failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] Context-switch EFLAGS snapshot preserves the current IF state\\n");
+    serial_write("[ OK ] Context-switch EFLAGS snapshot preserves the current IF state\n");
 
     // Validate the actual memory image written for a first-run task. The
     // storage is a dedicated aligned BSS buffer and is never switched onto.
@@ -672,7 +672,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             ) != Err(arch::context::StackError::NullTrampoline)
             || test_stack_words.read() != 0xA5A5_A5A5
         {
-            serial_write("[FAIL] Architecture initial-stack rejection/canary test failed\\n");
+            serial_write("[FAIL] Architecture initial-stack rejection/canary test failed\n");
             halt_forever();
         }
         let saved_esp = match arch::context::prepare_initial_stack(
@@ -680,7 +680,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         ) {
             Ok(address) => address,
             Err(_) => {
-                serial_write("[FAIL] Architecture initial-stack construction failed\\n");
+                serial_write("[FAIL] Architecture initial-stack construction failed\n");
                 halt_forever();
             }
         };
@@ -694,11 +694,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             || frame.return_address != 0x0010_5000
             || test_stack_words.read() != 0xA5A5_A5A5
         {
-            serial_write("[FAIL] Architecture initial-stack frame contents/canary test failed\\n");
+            serial_write("[FAIL] Architecture initial-stack frame contents/canary test failed\n");
             halt_forever();
         }
     }
-    serial_write("[ OK ] Architecture initial-stack writer, entry/trampoline and canary tests passed\\n");
+    serial_write("[ OK ] Architecture initial-stack writer, entry/trampoline and canary tests passed\n");
     // Build the dedicated idle frame in the same aligned test buffer.
     // The frame is inspected but never dispatched in this boot self-test.
     let idle_saved_esp = match unsafe {
@@ -706,7 +706,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     } {
         Ok(address) => address,
         Err(_) => {
-            serial_write("[FAIL] Architecture idle-stack construction failed\\n");
+            serial_write("[FAIL] Architecture idle-stack construction failed\n");
             halt_forever();
         }
     };
@@ -729,10 +729,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || prepared_idle_scheduler.idle_context().map(|idle| idle.saved_esp()) != Some(idle_saved_esp)
         || !prepared_idle_scheduler.invariants_hold()
     {
-        serial_write("[FAIL] Architecture idle-stack frame or scheduler registration validation failed\\n");
+        serial_write("[FAIL] Architecture idle-stack frame or scheduler registration validation failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] Architecture idle stack builder creates IF-enabled HLT trampoline frame and registers it\\n");
+    serial_write("[ OK ] Architecture idle stack builder creates IF-enabled HLT trampoline frame and registers it\n");
 
     // Exercise the complete Scheduler -> architecture stack-builder path
     // using the dedicated BSS test stack. The task is never dispatched.
@@ -742,7 +742,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     ) {
         Ok(id) => id,
         Err(_) => {
-            serial_write("[FAIL] Scheduler/architecture integration task setup failed\\n");
+            serial_write("[FAIL] Scheduler/architecture integration task setup failed\n");
             halt_forever();
         }
     };
@@ -751,7 +751,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     } {
         Ok(saved_esp) => saved_esp,
         Err(_) => {
-            serial_write("[FAIL] Scheduler could not prepare architecture initial context\\n");
+            serial_write("[FAIL] Scheduler could not prepare architecture initial context\n");
             halt_forever();
         }
     };
@@ -770,10 +770,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || integrated_frame.ebp != 0
         || integrated_frame.eflags != 0x2
     {
-        serial_write("[FAIL] Scheduler/architecture initial-context integration validation failed\\n");
+        serial_write("[FAIL] Scheduler/architecture initial-context integration validation failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] Scheduler architecture-stack preparation integration test passed\\n");
+    serial_write("[ OK ] Scheduler architecture-stack preparation integration test passed\n");
 
     // Execute one real assembly stack handoff and return to the bootstrap
     // stack. This validates the i686 save/restore ABI without enabling the
@@ -830,7 +830,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     ) {
         Ok(id) => id,
         Err(_) => {
-            serial_write("[FAIL] Runnable-selection unprepared task setup failed\\n");
+            serial_write("[FAIL] Runnable-selection unprepared task setup failed\n");
             halt_forever();
         }
     };
@@ -839,7 +839,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     ) {
         Ok(id) => id,
         Err(_) => {
-            serial_write("[FAIL] Runnable-selection prepared task setup failed\\n");
+            serial_write("[FAIL] Runnable-selection prepared task setup failed\n");
             halt_forever();
         }
     };
@@ -852,7 +852,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || !dispatch_scheduler.exit_current()
         || dispatch_scheduler.select_next_runnable().is_ok()
     {
-        serial_write("[FAIL] Scheduler selected an unprepared task for dispatch\\n");
+        serial_write("[FAIL] Scheduler selected an unprepared task for dispatch\n");
         halt_forever();
     }
     serial_write("[ OK ] Scheduler runnable selection skips tasks without saved stacks\n");
@@ -899,7 +899,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] Scheduler saved-stack yield/resume validation failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] Scheduler preserves validated ESP across cooperative yield and resume\\n");
+    serial_write("[ OK ] Scheduler preserves validated ESP across cooperative yield and resume\n");
 
     // Verify round-robin fairness across multiple prepared tasks. The stack
     // addresses are metadata-only test ranges: no memory is dereferenced and
@@ -910,7 +910,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     ) {
         Ok(id) => id,
         Err(_) => {
-            serial_write("[FAIL] Round-robin task A setup failed\\n");
+            serial_write("[FAIL] Round-robin task A setup failed\n");
             halt_forever();
         }
     };
@@ -919,7 +919,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     ) {
         Ok(id) => id,
         Err(_) => {
-            serial_write("[FAIL] Round-robin task B setup failed\\n");
+            serial_write("[FAIL] Round-robin task B setup failed\n");
             halt_forever();
         }
     };
@@ -939,22 +939,22 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || fairness_scheduler.context(fairness_task_b).map(|context| context.esp)
             != Some(fairness_esp_b + 4)
     {
-        serial_write("[FAIL] Scheduler round-robin fairness or saved-context test failed\\n");
+        serial_write("[FAIL] Scheduler round-robin fairness or saved-context test failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] Scheduler round-robin fairness and per-task ESP preservation validated\\n");
+    serial_write("[ OK ] Scheduler round-robin fairness and per-task ESP preservation validated\n");
     if !fairness_scheduler.exit_current()
         || fairness_scheduler.select_next_runnable() != Ok(fairness_task_b)
     {
-        serial_write("[FAIL] Scheduler did not skip exited task during round-robin selection\\n");
+        serial_write("[FAIL] Scheduler did not skip exited task during round-robin selection\n");
         halt_forever();
     }
-    serial_write("[ OK ] Scheduler round-robin selection skips exited tasks\\n");
+    serial_write("[ OK ] Scheduler round-robin selection skips exited tasks\n");
     if !fairness_scheduler.invariants_hold() {
-        serial_write("[FAIL] Scheduler invariants failed after task retirement\\n");
+        serial_write("[FAIL] Scheduler invariants failed after task retirement\n");
         halt_forever();
     }
-    serial_write("[ OK ] Scheduler lifecycle, current-task and stack-ownership invariants hold\\n");
+    serial_write("[ OK ] Scheduler lifecycle, current-task and stack-ownership invariants hold\n");
 
     // Dispatch planning is read-only; commit revalidates the plan before
     // changing Ready/Running state and returns the exact context to dispatch.
@@ -964,7 +964,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     ) {
         Ok(id) => id,
         Err(_) => {
-            serial_write("[FAIL] Scheduler dispatch-plan task setup failed\\n");
+            serial_write("[FAIL] Scheduler dispatch-plan task setup failed\n");
             halt_forever();
         }
     };
@@ -973,14 +973,14 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     } {
         Ok(esp) => esp,
         Err(_) => {
-            serial_write("[FAIL] Scheduler dispatch-plan stack preparation failed\\n");
+            serial_write("[FAIL] Scheduler dispatch-plan stack preparation failed\n");
             halt_forever();
         }
     };
     let dispatch_plan = match dispatch_scheduler.plan_next_runnable() {
         Ok(plan) => plan,
         Err(_) => {
-            serial_write("[FAIL] Scheduler dispatch planning failed\\n");
+            serial_write("[FAIL] Scheduler dispatch planning failed\n");
             halt_forever();
         }
     };
@@ -995,10 +995,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || !dispatch_scheduler.invariants_hold()
         || dispatch_scheduler.commit_dispatch_plan(dispatch_plan).is_ok()
     {
-        serial_write("[FAIL] Scheduler dispatch-plan validation or commit failed\\n");
+        serial_write("[FAIL] Scheduler dispatch-plan validation or commit failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] Scheduler dispatch plan is non-mutating, validated and single-use\\n");
+    serial_write("[ OK ] Scheduler dispatch plan is non-mutating, validated and single-use\n");
 
     // If an earlier round-robin slot becomes prepared after planning, the
     // old proposal must not bypass it. These synthetic frames are metadata
@@ -1008,23 +1008,23 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         0x0010_6800, 0x0082_8000, 0x0082_9000,
     ) {
         Ok(id) => id,
-        Err(_) => { serial_write("[FAIL] Scheduler stale-order first task setup failed\\n"); halt_forever(); }
+        Err(_) => { serial_write("[FAIL] Scheduler stale-order first task setup failed\n"); halt_forever(); }
     };
     let later_task = match stale_order_scheduler.create_task(
         0x0010_6810, 0x0082_A000, 0x0082_B000,
     ) {
         Ok(id) => id,
-        Err(_) => { serial_write("[FAIL] Scheduler stale-order second task setup failed\\n"); halt_forever(); }
+        Err(_) => { serial_write("[FAIL] Scheduler stale-order second task setup failed\n"); halt_forever(); }
     };
     if stale_order_scheduler.set_initial_stack(
         later_task, 0x0082_B000 - scheduler::INITIAL_CONTEXT_BYTES,
     ).is_err() {
-        serial_write("[FAIL] Scheduler stale-order initial candidate setup failed\\n");
+        serial_write("[FAIL] Scheduler stale-order initial candidate setup failed\n");
         halt_forever();
     }
     let stale_order_plan = match stale_order_scheduler.plan_next_runnable() {
         Ok(plan) if plan.task() == later_task => plan,
-        _ => { serial_write("[FAIL] Scheduler stale-order planning selected wrong task\\n"); halt_forever(); }
+        _ => { serial_write("[FAIL] Scheduler stale-order planning selected wrong task\n"); halt_forever(); }
     };
     if stale_order_scheduler.set_initial_stack(
         earlier_task, 0x0082_9000 - scheduler::INITIAL_CONTEXT_BYTES,
@@ -1034,10 +1034,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || stale_order_scheduler.state(earlier_task) != Some(scheduler::TaskState::Ready)
         || stale_order_scheduler.state(later_task) != Some(scheduler::TaskState::Ready)
         || !stale_order_scheduler.invariants_hold() {
-        serial_write("[FAIL] Scheduler committed a stale round-robin candidate\\n");
+        serial_write("[FAIL] Scheduler committed a stale round-robin candidate\n");
         halt_forever();
     }
-    serial_write("[ OK ] Scheduler rejects stale dispatch plan when an earlier round-robin task becomes runnable\\n");
+    serial_write("[ OK ] Scheduler rejects stale dispatch plan when an earlier round-robin task becomes runnable\n");
 
     // A changed saved ESP invalidates a previously planned context even when
     // the task remains the first eligible candidate.
@@ -1046,17 +1046,17 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         0x0010_6820, 0x0082_C000, 0x0082_D000,
     ) {
         Ok(id) => id,
-        Err(_) => { serial_write("[FAIL] Scheduler stale-ESP task setup failed\\n"); halt_forever(); }
+        Err(_) => { serial_write("[FAIL] Scheduler stale-ESP task setup failed\n"); halt_forever(); }
     };
     if stale_esp_scheduler.set_initial_stack(
         stale_esp_task, 0x0082_D000 - scheduler::INITIAL_CONTEXT_BYTES,
     ).is_err() {
-        serial_write("[FAIL] Scheduler stale-ESP initial frame setup failed\\n");
+        serial_write("[FAIL] Scheduler stale-ESP initial frame setup failed\n");
         halt_forever();
     }
     let stale_esp_plan = match stale_esp_scheduler.plan_next_runnable() {
         Ok(plan) => plan,
-        Err(_) => { serial_write("[FAIL] Scheduler stale-ESP planning failed\\n"); halt_forever(); }
+        Err(_) => { serial_write("[FAIL] Scheduler stale-ESP planning failed\n"); halt_forever(); }
     };
     if stale_esp_scheduler.set_initial_stack(
         stale_esp_task, 0x0082_D000 - scheduler::INITIAL_CONTEXT_BYTES - 4,
@@ -1065,10 +1065,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || stale_esp_scheduler.current().is_some()
         || stale_esp_scheduler.state(stale_esp_task) != Some(scheduler::TaskState::Ready)
         || !stale_esp_scheduler.invariants_hold() {
-        serial_write("[FAIL] Scheduler accepted stale saved-ESP dispatch plan\\n");
+        serial_write("[FAIL] Scheduler accepted stale saved-ESP dispatch plan\n");
         halt_forever();
     }
-    serial_write("[ OK ] Scheduler rejects stale dispatch plan after saved ESP changes\\n");
+    serial_write("[ OK ] Scheduler rejects stale dispatch plan after saved ESP changes\n");
 
 
     // A task exit records the final stack frame before changing lifecycle
@@ -1079,7 +1079,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     ) {
         Ok(id) => id,
         Err(_) => {
-            serial_write("[FAIL] Scheduler exit-stack task setup failed\\n");
+            serial_write("[FAIL] Scheduler exit-stack task setup failed\n");
             halt_forever();
         }
     };
@@ -1088,7 +1088,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     } {
         Ok(esp) => esp,
         Err(_) => {
-            serial_write("[FAIL] Scheduler exit-stack preparation failed\\n");
+            serial_write("[FAIL] Scheduler exit-stack preparation failed\n");
             halt_forever();
         }
     };
@@ -1110,10 +1110,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             0x0010_6920, 0x0081_4000, 0x0081_5000,
         ).is_err()
     {
-        serial_write("[FAIL] Scheduler final-stack exit or deferred-reap validation failed\\n");
+        serial_write("[FAIL] Scheduler final-stack exit or deferred-reap validation failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] Scheduler task exit records final ESP and defers stack reuse until reap\\n");
+    serial_write("[ OK ] Scheduler task exit records final ESP and defers stack reuse until reap\n");
 
     // Retiring a task returns a validated successor proposal without marking
     // that successor Running; the caller commits only at the handoff boundary.
@@ -1123,7 +1123,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     ) {
         Ok(id) => id,
         Err(_) => {
-            serial_write("[FAIL] Scheduler successor-exit task setup failed\\n");
+            serial_write("[FAIL] Scheduler successor-exit task setup failed\n");
             halt_forever();
         }
     };
@@ -1132,7 +1132,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     ) {
         Ok(id) => id,
         Err(_) => {
-            serial_write("[FAIL] Scheduler successor task setup failed\\n");
+            serial_write("[FAIL] Scheduler successor task setup failed\n");
             halt_forever();
         }
     };
@@ -1141,7 +1141,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     } {
         Ok(esp) => esp,
         Err(_) => {
-            serial_write("[FAIL] Scheduler exiting-task context setup failed\\n");
+            serial_write("[FAIL] Scheduler exiting-task context setup failed\n");
             halt_forever();
         }
     };
@@ -1150,7 +1150,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     } {
         Ok(esp) => esp,
         Err(_) => {
-            serial_write("[FAIL] Scheduler successor context setup failed\\n");
+            serial_write("[FAIL] Scheduler successor context setup failed\n");
             halt_forever();
         }
     };
@@ -1165,14 +1165,14 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         }) {
         Ok(result) => result,
         Err(_) => {
-            serial_write("[FAIL] Scheduler exit-and-plan operation failed\\n");
+            serial_write("[FAIL] Scheduler exit-and-plan operation failed\n");
             halt_forever();
         }
     };
     let successor_plan = match successor_plan {
         Some(plan) => plan,
         None => {
-            serial_write("[FAIL] Scheduler exit did not find prepared successor\\n");
+            serial_write("[FAIL] Scheduler exit did not find prepared successor\n");
             halt_forever();
         }
     };
@@ -1186,10 +1186,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || successor_scheduler.current() != Some(successor_task)
         || !successor_scheduler.invariants_hold()
     {
-        serial_write("[FAIL] Scheduler exit successor plan or commit validation failed\\n");
+        serial_write("[FAIL] Scheduler exit successor plan or commit validation failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] Scheduler task exit returns a validated Ready successor plan\\n");
+    serial_write("[ OK ] Scheduler task exit returns a validated Ready successor plan\n");
 
     // Invalid final ESP must reject task retirement without partially
     // changing the current task, its saved context, or scheduler invariants.
@@ -1199,7 +1199,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     ) {
         Ok(id) => id,
         Err(_) => {
-            serial_write("[FAIL] Scheduler invalid-exit task setup failed\\n");
+            serial_write("[FAIL] Scheduler invalid-exit task setup failed\n");
             halt_forever();
         }
     };
@@ -1208,7 +1208,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     } {
         Ok(esp) => esp,
         Err(_) => {
-            serial_write("[FAIL] Scheduler invalid-exit context setup failed\\n");
+            serial_write("[FAIL] Scheduler invalid-exit context setup failed\n");
             halt_forever();
         }
     };
@@ -1222,10 +1222,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             != Some(invalid_exit_initial_esp)
         || !invalid_exit_scheduler.invariants_hold()
     {
-        serial_write("[FAIL] Scheduler invalid final ESP mutated task state or context\\n");
+        serial_write("[FAIL] Scheduler invalid final ESP mutated task state or context\n");
         halt_forever();
     }
-    serial_write("[ OK ] Scheduler rejects invalid task-exit ESP without mutating state\\n");
+    serial_write("[ OK ] Scheduler rejects invalid task-exit ESP without mutating state\n");
 
     // The idle context owns a separate stack and must resume with IF set
     // so its halt loop can be awakened by interrupts.
@@ -1251,7 +1251,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         ).is_err()
         || !idle_context_scheduler.invariants_hold()
     {
-        serial_write("[FAIL] Scheduler idle-context registration or stack ownership failed\\n");
+        serial_write("[FAIL] Scheduler idle-context registration or stack ownership failed\n");
         halt_forever();
     }
     let mut task_first_idle_scheduler = scheduler::Scheduler::new();
@@ -1260,7 +1260,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     ) {
         Ok(id) => id,
         Err(_) => {
-            serial_write("[FAIL] Scheduler task-first idle overlap setup failed\\n");
+            serial_write("[FAIL] Scheduler task-first idle overlap setup failed\n");
             halt_forever();
         }
     };
@@ -1278,10 +1278,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         } != Err(scheduler::SchedulerError::InvalidStack)
         || !task_first_idle_scheduler.invariants_hold()
     {
-        serial_write("[FAIL] Scheduler task/idle stack collision or EFLAGS validation failed\\n");
+        serial_write("[FAIL] Scheduler task/idle stack collision or EFLAGS validation failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] Scheduler idle context validates dedicated stack ownership and interrupt-enabled EFLAGS\\n");
+    serial_write("[ OK ] Scheduler idle context validates dedicated stack ownership and interrupt-enabled EFLAGS\n");
 
     // A plan made while idle is needed must be rejected if a task becomes
     // runnable before commit. This closes the stale-plan window between the
@@ -1319,44 +1319,44 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     if unsafe { idle_dispatch_scheduler.register_idle_context(
         0x0082_0000, 0x0082_1000, 0x0082_1000 - scheduler::INITIAL_CONTEXT_BYTES, 0x202,
     ) }.is_err() {
-        serial_write("[FAIL] Scheduler idle-dispatch registration failed\\n");
+        serial_write("[FAIL] Scheduler idle-dispatch registration failed\n");
         halt_forever();
     }
     let idle_plan = match idle_dispatch_scheduler.plan_idle_dispatch() {
         Ok(plan) => plan,
-        Err(_) => { serial_write("[FAIL] Scheduler idle-dispatch planning failed\\n"); halt_forever(); }
+        Err(_) => { serial_write("[FAIL] Scheduler idle-dispatch planning failed\n"); halt_forever(); }
     };
     if idle_dispatch_scheduler.idle_is_running()
         || idle_dispatch_scheduler.commit_idle_dispatch_plan(idle_plan) != Ok(idle_plan.saved_esp())
         || !idle_dispatch_scheduler.idle_is_running()
         || !idle_dispatch_scheduler.invariants_hold()
         || idle_dispatch_scheduler.plan_idle_dispatch().is_ok() {
-        serial_write("[FAIL] Scheduler idle-dispatch commit or invariants failed\\n");
+        serial_write("[FAIL] Scheduler idle-dispatch commit or invariants failed\n");
         halt_forever();
     }
     let wake_task = match idle_dispatch_scheduler.create_task(
         0x0010_6970, 0x0082_2000, 0x0082_3000,
     ) {
         Ok(id) => id,
-        Err(_) => { serial_write("[FAIL] Scheduler idle wake task setup failed\\n"); halt_forever(); }
+        Err(_) => { serial_write("[FAIL] Scheduler idle wake task setup failed\n"); halt_forever(); }
     };
     let wake_esp = match unsafe { idle_dispatch_scheduler.prepare_initial_context(wake_task) } {
         Ok(esp) => esp,
-        Err(_) => { serial_write("[FAIL] Scheduler idle wake task preparation failed\\n"); halt_forever(); }
+        Err(_) => { serial_write("[FAIL] Scheduler idle wake task preparation failed\n"); halt_forever(); }
     };
     let wake_plan = match idle_dispatch_scheduler.plan_next_runnable() {
         Ok(plan) => plan,
-        Err(_) => { serial_write("[FAIL] Scheduler idle wake planning failed\\n"); halt_forever(); }
+        Err(_) => { serial_write("[FAIL] Scheduler idle wake planning failed\n"); halt_forever(); }
     };
     if wake_plan.saved_esp() != wake_esp
         || idle_dispatch_scheduler.commit_dispatch_plan(wake_plan) != Ok(wake_task)
         || idle_dispatch_scheduler.idle_is_running()
         || idle_dispatch_scheduler.current() != Some(wake_task)
         || !idle_dispatch_scheduler.invariants_hold() {
-        serial_write("[FAIL] Scheduler idle-to-task transition failed\\n");
+        serial_write("[FAIL] Scheduler idle-to-task transition failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] Scheduler plans and commits idle fallback, then transitions to a newly runnable task\\n");
+    serial_write("[ OK ] Scheduler plans and commits idle fallback, then transitions to a newly runnable task\n");
 
 
     // With no other prepared Ready task, task retirement must produce an
@@ -1367,7 +1367,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     ) {
         Ok(id) => id,
         Err(_) => {
-            serial_write("[FAIL] Scheduler no-successor task setup failed\\n");
+            serial_write("[FAIL] Scheduler no-successor task setup failed\n");
             halt_forever();
         }
     };
@@ -1376,12 +1376,12 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     } {
         Ok(esp) => esp,
         Err(_) => {
-            serial_write("[FAIL] Scheduler no-successor context setup failed\\n");
+            serial_write("[FAIL] Scheduler no-successor context setup failed\n");
             halt_forever();
         }
     };
     if no_successor_scheduler.select_next_runnable() != Ok(final_task) {
-        serial_write("[FAIL] Scheduler no-successor task selection failed\\n");
+        serial_write("[FAIL] Scheduler no-successor task selection failed\n");
         halt_forever();
     }
     let no_successor_result = no_successor_scheduler
@@ -1394,17 +1394,17 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                     == Some(scheduler::TaskState::Exited)
                 && no_successor_scheduler.invariants_hold() => {}
         _ => {
-            serial_write("[FAIL] Scheduler empty-successor result or invariants failed\\n");
+            serial_write("[FAIL] Scheduler empty-successor result or invariants failed\n");
             halt_forever();
         }
     }
-    serial_write("[ OK ] Scheduler task exit reports no successor without corrupting state\\n");
+    serial_write("[ OK ] Scheduler task exit reports no successor without corrupting state\n");
     if !successor_scheduler.exit_current() {
-        serial_write("[FAIL] Scheduler successor cleanup failed\\n");
+        serial_write("[FAIL] Scheduler successor cleanup failed\n");
         halt_forever();
     }
     if !fairness_scheduler.exit_current() {
-        serial_write("[FAIL] Scheduler round-robin task retirement failed\\n");
+        serial_write("[FAIL] Scheduler round-robin task retirement failed\n");
         halt_forever();
     }
 
@@ -1421,7 +1421,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         ) {
             Ok(id) => id,
             Err(_) => {
-                serial_write("[FAIL] SchedulerLock task setup failed\\n");
+                serial_write("[FAIL] SchedulerLock task setup failed\n");
                 halt_forever();
             }
         };
@@ -1430,7 +1430,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             || arch::context::capture_eflags() & (1 << 9) != 0
             || guard.state(locked_task) != Some(scheduler::TaskState::Ready)
         {
-            serial_write("[FAIL] SchedulerLock IRQ masking or exclusion test failed\\n");
+            serial_write("[FAIL] SchedulerLock IRQ masking or exclusion test failed\n");
             halt_forever();
         }
     }
@@ -1440,10 +1440,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || SCHEDULER_LOCK_TEST.lock().state(locked_task)
             != Some(scheduler::TaskState::Ready)
     {
-        serial_write("[FAIL] SchedulerLock release or IF restoration test failed\\n");
+        serial_write("[FAIL] SchedulerLock release or IF restoration test failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] SchedulerLock serializes state and restores local IRQ state\\n");
+    serial_write("[ OK ] SchedulerLock serializes state and restores local IRQ state\n");
 
     // Keep local IRQs disabled across the scheduler lock-to-stack handoff.
     let handoff_flags_before = arch::context::capture_eflags();
@@ -1456,7 +1456,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || handoff_flags_during & (1 << 9) != 0
         || (handoff_saved_flags & (1 << 9)) != (handoff_flags_before & (1 << 9))
     {
-        serial_write("[FAIL] Scheduler lock handoff did not preserve disabled IRQ state\\n");
+        serial_write("[FAIL] Scheduler lock handoff did not preserve disabled IRQ state\n");
         halt_forever();
     }
     unsafe {
@@ -1465,10 +1465,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     if (arch::context::capture_eflags() & (1 << 9))
         != (handoff_flags_before & (1 << 9))
     {
-        serial_write("[FAIL] Scheduler lock handoff EFLAGS restoration failed\\n");
+        serial_write("[FAIL] Scheduler lock handoff EFLAGS restoration failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] Scheduler lock handoff releases lock while keeping local IRQs disabled\\n");
+    serial_write("[ OK ] Scheduler lock handoff releases lock while keeping local IRQs disabled\n");
 
     // Blocking must preserve the saved stack while removing the task from
     // runnable selection. Waking it makes the same context dispatchable again.
@@ -1544,7 +1544,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || invalid_irq_cs.is_valid_kernel_irq(0)
         || invalid_irq_flags.is_valid_kernel_irq(0)
     {
-        serial_write("[FAIL] Normalized IRQ frame ABI validation failed\\n");
+        serial_write("[FAIL] Normalized IRQ frame ABI validation failed\n");
         halt_forever();
     }
     serial_write("[ OK ] Normalized 52-byte IRQ frame layout and ring-0 metadata validation passed\n");
@@ -1572,9 +1572,9 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     // Refresh all IDT gates immediately before the first live hardware IRQ.
     // The timer test previously faulted with #GP error 0x102 (IDT vector 32).
-    serial_write("[TRACE] IDT: refreshing gates before timer IRQ test\\n");
+    serial_write("[TRACE] IDT: refreshing gates before timer IRQ test\n");
     unsafe { arch::idt::init(); }
-    serial_write("[TRACE] IDT: refreshed before timer IRQ test\\n");
+    serial_write("[TRACE] IDT: refreshed before timer IRQ test\n");
 
     if unsafe { arch::pit::init(100) } != Some(11_932) {
         serial_write("[FAIL] PIT reprogramming before timer IRQ test failed\n");
