@@ -75,7 +75,7 @@ impl StackPool {
         })
     }
 
-    /// Release a stack only after its task has been reaped from the scheduler.
+    /// Release a stack after its ownership has safely ended.
     ///
     /// # Safety
     /// The caller must prove that the stack was never attached to a task, or that

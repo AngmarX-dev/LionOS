@@ -21,8 +21,8 @@ The scheduler's TaskContext documentation now distinguishes its logical metadata
 A fixed-capacity kernel-owned task stack pool is now available for the
 next scheduler integration step. It provides sixteen zeroed, 4 KiB,
 16-byte-aligned stacks, rejects exhaustion, and uses generation-checked
-handles. Releasing a stack is unsafe and is permitted only after the scheduler
-has reaped the exited task from a different stack. QEMU validates bounds,
+handles. Releasing a stack is unsafe and requires proof that it was never attached to a task,
+or that its exited task was reaped after switching to a different stack. QEMU validates bounds,
 non-overlap, capacity exhaustion, reuse and stale-handle rejection. The pool
 is not yet wired into task creation or dispatch.
 
