@@ -1459,32 +1459,8 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] i686 context-switch ABI symbol and 24-byte EFLAGS-preserving initial stack frame validated\n");
 
-    // Exercise pool-owned stack lifetime through scheduler task reaping.
-    let mut pool_owned_scheduler = scheduler::Scheduler::new();
-    if task_stack::in_use_count() != 0 {
-        serial_write("[FAIL] Task stack pool was not empty before scheduler ownership test\n");
-        halt_forever();
-    }
-    let pool_owned_task = match unsafe {
-        pool_owned_scheduler.create_task_with_pool_stack(scheduler_pool_test_entry as usize as u32)
-    } {
-        Ok(id) => id,
-        Err(_) => { serial_write("[FAIL] Scheduler could not create a pool-owned task\n"); halt_forever(); }
-    };
-    if task_stack::in_use_count() != 1
-        || !pool_owned_scheduler.saved_stack_is_valid(pool_owned_task)
-        || !pool_owned_scheduler.invariants_hold()
-        || pool_owned_scheduler.select_next_runnable() != Ok(pool_owned_task) {
-        serial_write("[FAIL] Pool-owned task stack preparation or selection failed\n");
-        halt_forever();
-    }
-    let pool_owned_saved_esp = pool_owned_scheduler.context(pool_owned_task).unwrap().esp;
-    if pool_owned_scheduler.exit_current_with_stack(pool_owned_saved_esp).is_err()
-        || unsafe { pool_owned_scheduler.reap_exited(pool_owned_task) }.is_err()
-        || pool_owned_scheduler.state(pool_owned_task).is_some()
-        || task_stack::in_use_count() != 0
-        || !pool_owned_scheduler.invariants_hold() {
-        serial_write("[FAIL] Scheduler did not release its stack after safe reap\n");
+    if !scheduler_pool_ownership_self_test() {
+        serial_write("[FAIL] Scheduler pool-owned stack lifecycle self-test failed\n");
         halt_forever();
     }
     serial_write("[ OK ] Scheduler task creation owns a prepared pool stack and releases it only after reap\n");
@@ -1541,6 +1517,41 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[FAIL] Unmapped-page access unexpectedly succeeded\n");
     halt_forever()
+}
+
+/// Keep scheduler lifecycle test storage off the large kernel-entry stack frame.
+#[inline(never)]
+fn scheduler_pool_ownership_self_test() -> bool {
+    let mut scheduler = scheduler::Scheduler::new();
+    if task_stack::in_use_count() != 0 {
+        return false;
+    }
+    let task = match unsafe {
+        scheduler.create_task_with_pool_stack(scheduler_pool_test_entry as usize as u32)
+    } {
+        Ok(id) => id,
+        Err(_) => return false,
+    };
+    if task_stack::in_use_count() != 1
+        || !scheduler.saved_stack_is_valid(task)
+        || !scheduler.invariants_hold()
+        || scheduler.select_next_runnable() != Ok(task)
+    {
+        return false;
+    }
+    let saved_esp = match scheduler.context(task) {
+        Some(context) if context.esp != 0 => context.esp,
+        _ => return false,
+    };
+    if scheduler.exit_current_with_stack(saved_esp).is_err() {
+        return false;
+    }
+    if unsafe { scheduler.reap_exited(task) }.is_err() {
+        return false;
+    }
+    scheduler.state(task).is_none()
+        && task_stack::in_use_count() == 0
+        && scheduler.invariants_hold()
 }
 
 extern "C" fn scheduler_pool_test_entry() -> ! {
