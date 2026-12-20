@@ -2549,6 +2549,45 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] Scheduler preserves validated ESP across block/wake and resume\n");
 
+    // A TaskId from a reaped generation must never wake a later task that
+    // reuses the same slot. This guards the wake path against stale handles.
+    let mut stale_wake_scheduler = scheduler::Scheduler::new();
+    let stale_wake_id = match stale_wake_scheduler.create_task(
+        0x0010_6500, test_stack_bottom, test_stack_top,
+    ) {
+        Ok(id) => id,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler stale-wake task setup failed\n");
+            halt_forever();
+        }
+    };
+    if unsafe { stale_wake_scheduler.select_next_unchecked() } != Ok(stale_wake_id)
+        || !stale_wake_scheduler.exit_current()
+        || unsafe { stale_wake_scheduler.reap_exited(stale_wake_id) }.is_err()
+    {
+        serial_write("[FAIL] Scheduler stale-wake task retirement failed\n");
+        halt_forever();
+    }
+    let replacement_wake_id = match stale_wake_scheduler.create_task(
+        0x0010_6600, test_stack_bottom, test_stack_top,
+    ) {
+        Ok(id) => id,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler replacement wake task setup failed\n");
+            halt_forever();
+        }
+    };
+    if replacement_wake_id.slot != stale_wake_id.slot
+        || replacement_wake_id.generation == stale_wake_id.generation
+        || stale_wake_scheduler.wake(stale_wake_id)
+        || stale_wake_scheduler.state(replacement_wake_id) != Some(scheduler::TaskState::Ready)
+        || !stale_wake_scheduler.invariants_hold()
+    {
+        serial_write("[FAIL] Scheduler stale TaskId woke a reused task slot\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler wake rejects stale task generations after slot reuse\n");
+
 
     if !arch::context::abi_is_linked() {
         serial_write("[FAIL] i686 context-switch assembly ABI symbol is missing\n");
