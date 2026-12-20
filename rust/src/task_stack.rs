@@ -57,7 +57,7 @@ impl StackPool {
     pub fn allocate(&mut self) -> Option<StackBounds> {
         let index = self.slots.iter().position(|slot| !slot.in_use)?;
         let generation = self.next_generation;
-        self.next_generation = generation.checked_add(1)?;
+        let next_generation = generation.checked_add(1)?;
         let storage = &mut self.storage[index].0;
         let bottom = storage.as_mut_ptr() as usize;
         let top = bottom.checked_add(STACK_SIZE)?;
@@ -65,9 +65,11 @@ impl StackPool {
             || bottom & 0xF != 0 || top & 0xF != 0 {
             return None;
         }
+        // Do not consume a generation until all fallible validation succeeds.
         // Never expose stale data from a previous task using this slot.
         unsafe { core::ptr::write_bytes(storage.as_mut_ptr(), 0, STACK_SIZE); }
         self.slots[index] = Slot { in_use: true, generation };
+        self.next_generation = next_generation;
         Some(StackBounds {
             bottom: bottom as u32,
             top: top as u32,
@@ -95,6 +97,29 @@ impl StackPool {
         true
     }
 
+    /// Check allocation metadata without inspecting stack contents.
+    ///
+    /// Active slots must carry unique, previously issued generations. Empty
+    /// slots may retain their last generation so stale handles stay invalid.
+    pub fn invariants_hold(&self) -> bool {
+        if self.next_generation == 0 {
+            return false;
+        }
+        for (index, slot) in self.slots.iter().enumerate() {
+            if slot.in_use
+                && (slot.generation == 0 || slot.generation >= self.next_generation)
+            {
+                return false;
+            }
+            if slot.in_use && self.slots[..index].iter().any(|other| {
+                other.in_use && other.generation == slot.generation
+            }) {
+                return false;
+            }
+        }
+        true
+    }
+
     pub fn in_use_count(&self) -> usize {
         self.slots.iter().filter(|slot| slot.in_use).count()
     }
@@ -119,5 +144,10 @@ pub unsafe fn release_reaped_task_stack(handle: StackHandle) -> bool {
 /// Number of currently allocated kernel task stacks (diagnostics only).
 pub fn in_use_count() -> usize {
     TASK_STACK_POOL.lock().in_use_count()
+}
+
+/// Check task stack allocation metadata under the pool lock.
+pub fn invariants_hold() -> bool {
+    TASK_STACK_POOL.lock().invariants_hold()
 }
 
