@@ -123,6 +123,29 @@ impl StackPool {
     pub fn in_use_count(&self) -> usize {
         self.slots.iter().filter(|slot| slot.in_use).count()
     }
+
+    /// Verify that a handle is live and owns exactly the supplied stack range.
+    ///
+    /// This cross-checks scheduler metadata against the pool's authoritative
+    /// slot generation and backing-storage address range.
+    pub fn owns(&self, handle: StackHandle, bottom: u32, top: u32) -> bool {
+        let index = handle.index as usize;
+        if index >= STACK_CAPACITY {
+            return false;
+        }
+        let slot = &self.slots[index];
+        if !slot.in_use || slot.generation != handle.generation {
+            return false;
+        }
+        let storage_bottom = self.storage[index].0.as_ptr() as usize;
+        let Some(storage_top) = storage_bottom.checked_add(STACK_SIZE) else {
+            return false;
+        };
+        storage_bottom <= u32::MAX as usize
+            && storage_top <= u32::MAX as usize
+            && bottom as usize == storage_bottom
+            && top as usize == storage_top
+    }
 }
 
 static TASK_STACK_POOL: IrqSpinLock<StackPool> = IrqSpinLock::new(StackPool::new());
@@ -144,6 +167,11 @@ pub unsafe fn release_reaped_task_stack(handle: StackHandle) -> bool {
 /// Number of currently allocated kernel task stacks (diagnostics only).
 pub fn in_use_count() -> usize {
     TASK_STACK_POOL.lock().in_use_count()
+}
+
+/// Verify that a scheduler-owned handle still maps to its exact live stack.
+pub fn owns_task_stack(handle: StackHandle, bottom: u32, top: u32) -> bool {
+    TASK_STACK_POOL.lock().owns(handle, bottom, top)
 }
 
 /// Check task stack allocation metadata under the pool lock.
