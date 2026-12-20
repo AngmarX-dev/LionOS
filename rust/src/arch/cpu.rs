@@ -96,7 +96,10 @@ pub const fn apply_topology_level(
     logical_count: u16,
     x2apic_id: u32,
 ) -> CpuFeatures {
-    if level_type != 0 && logical_count != 0 {
+    // CPUID leaf 0xB defines level type 1 as SMT and 2 as core.
+    // Ignore reserved level types and empty levels rather than allowing
+    // malformed/reserved entries to overwrite a previously valid level.
+    if (level_type == 1 || level_type == 2) && logical_count != 0 {
         features.topology_leaf_supported = true;
         features.logical_processors_per_package = logical_count;
         features.initial_apic_id = x2apic_id;
@@ -123,7 +126,8 @@ pub fn features() -> CpuFeatures {
                 let topology = core::arch::x86::__cpuid_count(0xB, subleaf);
                 let level_type = ((topology.ecx >> 8) & 0xFF) as u8;
                 let logical_count = (topology.ebx & 0xFFFF) as u16;
-                if level_type == 0 {
+                // Either field marks the end of the architectural level list.
+                if level_type == 0 || logical_count == 0 {
                     break;
                 }
                 result = apply_topology_level(
@@ -156,6 +160,8 @@ pub fn self_test() -> bool {
     let smt = apply_topology_level(all, 1, 2, 0x1234);
     let package = apply_topology_level(smt, 2, 12, 0x1234);
     let invalid_level = apply_topology_level(all, 0, 64, 0xFFFF);
+    let reserved_level = apply_topology_level(all, 3, 64, 0xFFFF);
+    let empty_level = apply_topology_level(all, 2, 0, 0xFFFF);
 
     all.cpuid
         && all.max_basic_leaf == 1
@@ -178,4 +184,8 @@ pub fn self_test() -> bool {
         && package.initial_apic_id == 0x1234
         && invalid_level.logical_processors_per_package == 12
         && invalid_level.initial_apic_id == 0x2A
+        && reserved_level.logical_processors_per_package == 12
+        && reserved_level.initial_apic_id == 0x2A
+        && empty_level.logical_processors_per_package == 12
+        && empty_level.initial_apic_id == 0x2A
 }
