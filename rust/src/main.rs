@@ -622,21 +622,43 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     serial_write("[ OK ] Scheduler runnable selection skips tasks without saved stacks\n");
     serial_write("[ OK ] Scheduler validates saved ESP bounds before dispatch\n");
 
-    // Model the scheduler half of a cooperative yield: preserve a changed
-    // live ESP, reject a corrupt pointer without changing Running state, and
-    // prove the task can be selected again with the saved context intact.
-    let resumed_esp = prepared_esp - 4;
-    if dispatch_scheduler.save_current_stack(0xFFFF_FFF0).is_ok()
-        || dispatch_scheduler.current() != Some(prepared_task)
-        || dispatch_scheduler.state(prepared_task) != Some(scheduler::TaskState::Running)
-        || dispatch_scheduler.yield_current_with_stack(resumed_esp) != Ok(prepared_task)
-        || dispatch_scheduler.current().is_some()
-        || dispatch_scheduler.state(prepared_task) != Some(scheduler::TaskState::Ready)
-        || dispatch_scheduler.context(prepared_task).map(|context| context.esp) != Some(resumed_esp)
-        || !dispatch_scheduler.saved_stack_is_valid(prepared_task)
-        || dispatch_scheduler.select_next_runnable() != Ok(prepared_task)
-        || dispatch_scheduler.context(prepared_task).map(|context| context.esp) != Some(resumed_esp)
-        || !dispatch_scheduler.exit_current()
+    // The dispatch-selection test above intentionally exits its selected
+    // task. Use a fresh scheduler for yield/resume so this test starts with a
+    // genuinely Running task and a prepared, writable stack frame.
+    let mut yield_scheduler = scheduler::Scheduler::new();
+    let yield_task = match yield_scheduler.create_task(
+        0x0010_6300, test_stack_bottom, test_stack_top,
+    ) {
+        Ok(id) => id,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler yield/resume task setup failed\n");
+            halt_forever();
+        }
+    };
+    let yield_initial_esp = match unsafe {
+        yield_scheduler.prepare_initial_context(yield_task)
+    } {
+        Ok(saved_esp) => saved_esp,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler yield/resume initial context preparation failed\n");
+            halt_forever();
+        }
+    };
+    // Preserve a changed live ESP, reject a corrupt pointer without changing
+    // Running state, and select the task again with the saved context intact.
+    let resumed_esp = yield_initial_esp - 4;
+    if yield_scheduler.select_next_runnable() != Ok(yield_task)
+        || yield_scheduler.save_current_stack(0xFFFF_FFF0).is_ok()
+        || yield_scheduler.current() != Some(yield_task)
+        || yield_scheduler.state(yield_task) != Some(scheduler::TaskState::Running)
+        || yield_scheduler.yield_current_with_stack(resumed_esp) != Ok(yield_task)
+        || yield_scheduler.current().is_some()
+        || yield_scheduler.state(yield_task) != Some(scheduler::TaskState::Ready)
+        || yield_scheduler.context(yield_task).map(|context| context.esp) != Some(resumed_esp)
+        || !yield_scheduler.saved_stack_is_valid(yield_task)
+        || yield_scheduler.select_next_runnable() != Ok(yield_task)
+        || yield_scheduler.context(yield_task).map(|context| context.esp) != Some(resumed_esp)
+        || !yield_scheduler.exit_current()
     {
         serial_write("[FAIL] Scheduler saved-stack yield/resume validation failed\n");
         halt_forever();
