@@ -1056,10 +1056,13 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     };
     if replacement_task == task_a
         || scheduler.state(task_a).is_some()
+        || scheduler.context(task_a).is_some()
+        || scheduler.wake(task_a)
+        || scheduler.set_initial_stack(task_a, 0x0020_5000 - scheduler::INITIAL_CONTEXT_BYTES).is_ok()
         || scheduler.state(replacement_task) != Some(scheduler::TaskState::Ready)
         || scheduler.context(replacement_task).map(|context| context.eflags) != Some(0x2)
     {
-        serial_write("[FAIL] Scheduler task generation/context initialization failed\n");
+        serial_write("[FAIL] Scheduler stale task ID affected a reused slot\n");
         halt_forever();
     }
     if scheduler.stack_bounds(replacement_task) != Some((0x0020_4000, 0x0020_5000)) {
