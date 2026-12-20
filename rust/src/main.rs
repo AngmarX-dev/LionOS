@@ -1641,6 +1641,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     let timer_reschedule_requested = scheduler::take_reschedule_request();
     if delivered_ticks == 0
         || delivered_irq0_count != delivered_ticks
+        || (1..16u8).any(|irq| arch::idt::legacy_irq_count(irq) != Some(0))
         || !timer_reschedule_requested
         || scheduler::reschedule_pending()
         || !irq0_remasked
@@ -1655,6 +1656,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     serial_write("; IRQ0 remasked with CPU interrupts disabled; per-line IRQ count=");
     serial_hex(delivered_irq0_count);
     serial_write("\n");
+    serial_write("[ OK ] Non-IRQ0 legacy IRQ counters remained unchanged during PIT delivery\n");
 
     // Validate the IRQ stub's direction-flag contract end to end. The stub
     // must clear DF before entering Rust, while IRETD must restore the
