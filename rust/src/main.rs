@@ -1537,6 +1537,9 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     let invalid_irq_error = arch::idt::InterruptFrame { error_code: 1, ..valid_irq_frame };
     let invalid_irq_cs = arch::idt::InterruptFrame { cs: 0x10, ..valid_irq_frame };
     let invalid_irq_flags = arch::idt::InterruptFrame { eflags: 0, ..valid_irq_frame };
+    let invalid_irq_reserved_flags = arch::idt::InterruptFrame {
+        eflags: 0x2 | (1 << 5), ..valid_irq_frame
+    };
     let irq15_frame = arch::idt::InterruptFrame { vector: 47, ..valid_irq_frame };
     if arch::idt::INTERRUPT_FRAME_BYTES != 52
         || !valid_irq_frame.is_valid_kernel_irq(0)
@@ -1544,6 +1547,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || invalid_irq_error.is_valid_kernel_irq(0)
         || invalid_irq_cs.is_valid_kernel_irq(0)
         || invalid_irq_flags.is_valid_kernel_irq(0)
+        || invalid_irq_reserved_flags.is_valid_kernel_irq(0)
         || arch::idt::KernelIrqFrame::validate(&valid_irq_frame, 0).map(|frame| frame.irq()) != Some(0)
         || arch::idt::KernelIrqFrame::validate(&valid_irq_frame, 1).is_some()
         || arch::idt::KernelIrqFrame::validate(&valid_irq_frame, 16).is_some()
