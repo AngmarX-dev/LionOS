@@ -353,21 +353,58 @@ impl Scheduler {
     pub unsafe fn create_task_with_pool_stack(&mut self, entry: u32)
         -> Result<TaskId, SchedulerError>
     {
+        // Reject failures that can be detected without acquiring a pool stack.
+        // This keeps rollback from needing to retain an allocation for routine
+        // invalid-entry, full-table, or exhausted-generation errors.
+        if entry == 0 {
+            return Err(SchedulerError::InvalidEntry);
+        }
+        if !self.slots.iter().any(|slot| slot.state == TaskState::Empty) {
+            return Err(SchedulerError::CapacityExhausted);
+        }
+        if self.next_generation.checked_add(1).is_none() {
+            return Err(SchedulerError::GenerationExhausted);
+        }
+
         let allocation = crate::task_stack::allocate_task_stack()
             .ok_or(SchedulerError::CapacityExhausted)?;
         let id = match self.create_task(entry, allocation.bottom, allocation.top) {
             Ok(id) => id,
             Err(error) => {
-                let _ = crate::task_stack::release_reaped_task_stack(allocation.handle);
+                if !crate::task_stack::release_reaped_task_stack(allocation.handle) {
+                    // Preserve the only remaining reference to a stack whose
+                    // rollback failed. A later reap_all_exited() can retry.
+                    let index = self.slots.iter().position(|slot| {
+                        slot.state == TaskState::Empty
+                    }).ok_or(SchedulerError::StackReleaseFailed)?;
+                    let generation = self.next_generation;
+                    self.next_generation = generation + 1;
+                    self.slots[index] = TaskSlot {
+                        generation,
+                        state: TaskState::Exited,
+                        context: TaskContext::EMPTY,
+                        stack_bottom: allocation.bottom,
+                        stack_top: allocation.top,
+                        stack_handle: Some(allocation.handle),
+                    };
+                    return Err(SchedulerError::StackReleaseFailed);
+                }
                 return Err(error);
             }
         };
+
         let index = id.slot as usize;
         self.slots[index].stack_handle = Some(allocation.handle);
-        if self.prepare_initial_context(id).is_err() {
-            self.slots[index] = TaskSlot::EMPTY;
-            let _ = crate::task_stack::release_reaped_task_stack(allocation.handle);
-            return Err(SchedulerError::InvalidStack);
+        if let Err(error) = self.prepare_initial_context(id) {
+            if crate::task_stack::release_reaped_task_stack(allocation.handle) {
+                self.slots[index] = TaskSlot::EMPTY;
+                return Err(error);
+            }
+
+            // Do not discard the handle when rollback fails. The task has
+            // never run, so Exited is safe and allows an explicit reap retry.
+            self.slots[index].state = TaskState::Exited;
+            return Err(SchedulerError::StackReleaseFailed);
         }
         Ok(id)
     }
@@ -700,6 +737,34 @@ impl Scheduler {
         }
         self.slots[index] = TaskSlot::EMPTY;
         Ok(())
+    }
+
+    /// Retry reclamation for every Exited task, including rollback records
+    /// retained after a failed pool-stack release.
+    ///
+    /// Successfully reaped slots are cleared immediately. If a release fails,
+    /// that slot keeps its handle and remains Exited for a later retry.
+    pub unsafe fn reap_all_exited(&mut self) -> Result<usize, SchedulerError> {
+        let mut reaped = 0usize;
+        for index in 0..MAX_TASKS {
+            let slot = self.slots[index];
+            if slot.state != TaskState::Exited {
+                continue;
+            }
+            if self.current.map_or(false, |id| {
+                id.slot as usize == index && id.generation == slot.generation
+            }) {
+                return Err(SchedulerError::CurrentTaskActive);
+            }
+            if let Some(handle) = slot.stack_handle {
+                if !crate::task_stack::release_reaped_task_stack(handle) {
+                    return Err(SchedulerError::StackReleaseFailed);
+                }
+            }
+            self.slots[index] = TaskSlot::EMPTY;
+            reaped += 1;
+        }
+        Ok(reaped)
     }
 
     /// Make a blocked task runnable and notify the scheduler safe point.
