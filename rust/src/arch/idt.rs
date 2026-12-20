@@ -28,7 +28,7 @@ struct IdtEntry {
 
 impl IdtEntry {
     const EMPTY: Self = Self { offset_low:0, selector:0, zero:0, attributes:0, offset_high:0 };
-    fn interrupt_gate(handler: u32) -> Self {
+    const fn interrupt_gate(handler: u32) -> Self {
         Self {
             offset_low: handler as u16,
             selector: 0x08,
@@ -38,6 +38,16 @@ impl IdtEntry {
         }
     }
 }
+
+// Exercise the actual descriptor constructor at compile time. This catches
+// regressions in selector, present/type attributes, reserved byte, and the
+// split 32-bit handler address without requiring a boot-time IDT inspection.
+const IDT_GATE_LAYOUT_TEST: IdtEntry = IdtEntry::interrupt_gate(0x1234_5678);
+const _: [(); 0x5678] = [(); IDT_GATE_LAYOUT_TEST.offset_low as usize];
+const _: [(); 0x0008] = [(); IDT_GATE_LAYOUT_TEST.selector as usize];
+const _: [(); 0x00] = [(); IDT_GATE_LAYOUT_TEST.zero as usize];
+const _: [(); 0x8E] = [(); IDT_GATE_LAYOUT_TEST.attributes as usize];
+const _: [(); 0x1234] = [(); IDT_GATE_LAYOUT_TEST.offset_high as usize];
 
 // The IDT is consumed directly by the processor: each gate must remain the
 // architectural 8-byte descriptor with the documented field offsets.
