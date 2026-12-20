@@ -1597,6 +1597,15 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || !dispatch_scheduler.current_task_owns_stack_range(
             dispatch_stack_top - irq_frame_bytes, irq_frame_bytes,
         )
+        || !dispatch_scheduler.current_task_owns_interrupt_frame(dispatch_stack_bottom)
+        || !dispatch_scheduler.current_task_owns_interrupt_frame(
+            dispatch_stack_top - irq_frame_bytes,
+        )
+        || dispatch_scheduler.current_task_owns_interrupt_frame(dispatch_stack_bottom - 4)
+        || dispatch_scheduler.current_task_owns_interrupt_frame(
+            dispatch_stack_top - irq_frame_bytes + 4,
+        )
+        || dispatch_scheduler.current_task_owns_interrupt_frame(dispatch_stack_bottom + 1)
         || dispatch_scheduler.current_task_owns_stack_range(dispatch_stack_bottom - 1, 1)
         || dispatch_scheduler.current_task_owns_stack_range(dispatch_stack_top - 4, 8)
         || dispatch_scheduler.current_task_owns_stack_range(u32::MAX - 7, 16)
@@ -1604,11 +1613,12 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || !dispatch_scheduler.invariants_hold()
         || !dispatch_scheduler.exit_current()
         || dispatch_scheduler.current_task_owns_stack_range(dispatch_stack_bottom, 1)
+        || dispatch_scheduler.current_task_owns_interrupt_frame(dispatch_stack_bottom)
     {
         serial_write("[FAIL] Scheduler current-task stack-range ownership validation failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] Scheduler validates complete IRQ-frame ranges against current task stack ownership\n");
+    serial_write("[ OK ] Scheduler validates complete aligned IRQ frames against current task stack ownership\n");
 
     // If an earlier round-robin slot becomes prepared after planning, the
     // old proposal must not bypass it. These synthetic frames are metadata
