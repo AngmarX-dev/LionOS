@@ -467,7 +467,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             halt_forever();
         }
     };
-    if unsafe { stack_ownership_scheduler.select_next_unchecked() } != Ok(stack_owner)
+    if unsafe { stack_ownership_scheduler.reap_exited(stack_owner) }
+            != Err(scheduler::SchedulerError::InvalidTransition)
+        || unsafe { stack_ownership_scheduler.select_next_unchecked() } != Ok(stack_owner)
+        || unsafe { stack_ownership_scheduler.reap_exited(stack_owner) }
+            != Err(scheduler::SchedulerError::CurrentTaskActive)
         || !stack_ownership_scheduler.exit_current()
         || stack_ownership_scheduler.create_task(
             0x0010_5400, 0x0060_0000, 0x0060_1000,
@@ -475,6 +479,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || stack_ownership_scheduler.state(adjacent_stack_owner)
             != Some(scheduler::TaskState::Ready)
         || unsafe { stack_ownership_scheduler.reap_exited(stack_owner) }.is_err()
+        || stack_ownership_scheduler.state(stack_owner).is_some()
         || stack_ownership_scheduler.create_task(
             0x0010_5500, 0x0060_0000, 0x0060_1000,
         ).is_err()

@@ -20,11 +20,15 @@ pub enum TaskState {
     Exited = 4,
 }
 
-/// Scheduler metadata for a task; `esp` points to the architecture-owned saved frame.
+/// Scheduler metadata for a task.
+///
+/// `esp` points to the architecture-owned saved frame in the task's stack.
+/// The remaining fields are logical/debug metadata; they are not a packed
+/// mirror of the memory layout consumed by the assembly context-switch ABI.
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct TaskContext {
-    /// Saved ESP points to EDI, ESI, EBX, EBP, EFLAGS, return EIP.
+    /// Saved stack pointer; points to the six-word i686 switch frame.
     pub esp: u32,
     pub eip: u32,
     pub ebx: u32,
