@@ -41,81 +41,66 @@ pub fn self_test() -> bool {
 
     // The first dispatch must select A; its first yield makes it Ready,
     // allowing the round-robin cursor to select B on the next dispatch.
-    let plan_a = match scheduler.plan_next_runnable() {
-        Ok(plan) if plan.task() == task_a => plan,
-        _ => return false,
-    };
-    if scheduler.commit_dispatch_plan(plan_a) != Ok(task_a) {
+    drop(scheduler);
+    if !unsafe { dispatch_task(task_a, &mut BOOTSTRAP_ESP) } {
         return false;
     }
-    let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
-    unsafe { context::switch_stack(&mut BOOTSTRAP_ESP, plan_a.saved_esp(), flags); }
 
     if unsafe { TASK_A_PHASE != 0 || TASK_B_PHASE != 0 } {
         return false;
     }
-    let mut scheduler = SCHEDULER.lock();
-    if scheduler.yield_current_with_stack(unsafe { TASK_A_ESP }) != Ok(task_a) {
+    {
+        let mut scheduler = SCHEDULER.lock();
+        if scheduler.yield_current_with_stack(unsafe { TASK_A_ESP }) != Ok(task_a) {
+            return false;
+        }
+    }
+    if !unsafe { dispatch_task(task_b, &mut BOOTSTRAP_ESP) } {
         return false;
     }
-    let plan_b = match scheduler.plan_next_runnable() {
-        Ok(plan) if plan.task() == task_b => plan,
-        _ => return false,
-    };
-    if scheduler.commit_dispatch_plan(plan_b) != Ok(task_b) {
-        return false;
-    }
-    let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
-    unsafe { context::switch_stack(&mut BOOTSTRAP_ESP, plan_b.saved_esp(), flags); }
 
     if unsafe { TASK_A_PHASE != 0 || TASK_B_PHASE != 0 } {
         return false;
     }
-    let mut scheduler = SCHEDULER.lock();
-    if scheduler.yield_current_with_stack(unsafe { TASK_B_ESP }) != Ok(task_b) {
+    {
+        let mut scheduler = SCHEDULER.lock();
+        if scheduler.yield_current_with_stack(unsafe { TASK_B_ESP }) != Ok(task_b) {
+            return false;
+        }
+    }
+    if !unsafe { dispatch_task(task_a, &mut BOOTSTRAP_ESP) } {
         return false;
     }
-    let resume_a = match scheduler.plan_next_runnable() {
-        Ok(plan) if plan.task() == task_a => plan,
-        _ => return false,
-    };
-    if scheduler.commit_dispatch_plan(resume_a) != Ok(task_a) {
-        return false;
-    }
-    let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
-    unsafe { context::switch_stack(&mut BOOTSTRAP_ESP, resume_a.saved_esp(), flags); }
 
     // A resumed from its saved assembly context, advanced its phase, and
     // yielded again. Retire/reap it only after execution is back on bootstrap.
     if unsafe { TASK_A_PHASE != 1 || TASK_B_PHASE != 0 } {
         return false;
     }
-    let mut scheduler = SCHEDULER.lock();
-    if scheduler.exit_current_with_stack(unsafe { TASK_A_ESP }) != Ok(task_a) {
+    {
+        let mut scheduler = SCHEDULER.lock();
+        if scheduler.exit_current_with_stack(unsafe { TASK_A_ESP }) != Ok(task_a) {
+            return false;
+        }
+        if unsafe { scheduler.reap_exited(task_a) }.is_err() {
+            return false;
+        }
+    }
+    if !unsafe { dispatch_task(task_b, &mut BOOTSTRAP_ESP) } {
         return false;
     }
-    if unsafe { scheduler.reap_exited(task_a) }.is_err() {
-        return false;
-    }
-    let resume_b = match scheduler.plan_next_runnable() {
-        Ok(plan) if plan.task() == task_b => plan,
-        _ => return false,
-    };
-    if scheduler.commit_dispatch_plan(resume_b) != Ok(task_b) {
-        return false;
-    }
-    let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
-    unsafe { context::switch_stack(&mut BOOTSTRAP_ESP, resume_b.saved_esp(), flags); }
 
     if unsafe { TASK_A_PHASE != 1 || TASK_B_PHASE != 1 } {
         return false;
     }
-    let mut scheduler = SCHEDULER.lock();
-    if scheduler.exit_current_with_stack(unsafe { TASK_B_ESP }) != Ok(task_b) {
-        return false;
-    }
-    if unsafe { scheduler.reap_exited(task_b) }.is_err() {
-        return false;
+    {
+        let mut scheduler = SCHEDULER.lock();
+        if scheduler.exit_current_with_stack(unsafe { TASK_B_ESP }) != Ok(task_b) {
+            return false;
+        }
+        if unsafe { scheduler.reap_exited(task_b) }.is_err() {
+            return false;
+        }
     }
 
     scheduler.current().is_none()
@@ -123,6 +108,33 @@ pub fn self_test() -> bool {
         && scheduler.state(task_b).is_none()
         && scheduler.invariants_hold()
         && crate::task_stack::in_use_count() == stacks_in_use_before
+}
+
+
+/// Commit and perform one checked scheduler-to-architecture handoff.
+///
+/// Planning and commit happen under the same IRQ-safe lock. The lock is
+/// released without restoring IF, so no local IRQ can run between the
+/// scheduler state transition and the assembly stack switch.
+fn dispatch_task(
+    expected: crate::scheduler::TaskId,
+    current_saved_esp: &mut u32,
+) -> bool {
+    let mut scheduler = SCHEDULER.lock();
+    if !scheduler.invariants_hold() {
+        return false;
+    }
+    let plan = match scheduler.plan_next_runnable() {
+        Ok(plan) if plan.task() == expected => plan,
+        _ => return false,
+    };
+    let next_saved_esp = plan.saved_esp();
+    if scheduler.commit_dispatch_plan(plan) != Ok(expected) {
+        return false;
+    }
+    let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
+    unsafe { context::switch_stack(current_saved_esp, next_saved_esp, flags); }
+    true
 }
 
 extern "C" fn task_a_entry() -> ! {
