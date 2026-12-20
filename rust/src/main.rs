@@ -1373,7 +1373,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] Scheduler runtime dispatch/yield/exit/reap integration test failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] Scheduler runtime round-robin dispatched two pool-backed tasks, resumed both, and safely reaped both stacks\n");
+    serial_write("[ OK ] Scheduler runtime exercised idle-to-task handoff, round-robin dispatch/yield/resume, and safe task-stack reaping\n");
 
     // Dispatch selection must never choose a Ready task whose saved ESP is
     // still zero. Keep an unprepared task ahead of the prepared task and
