@@ -161,7 +161,63 @@ pub enum ControllerError {
     InputBufferTimeout,
     OutputBufferTimeout,
     ControllerReportedError,
+    UnexpectedAuxiliaryOutput,
+    StatusClassificationInvariantFailed,
     ConfigurationReadbackMismatch,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ControllerOutputStatus {
+    Empty,
+    Keyboard,
+    Auxiliary,
+    Error { timeout: bool, parity: bool },
+}
+
+/// Decode the 8042 status register without consuming the output byte.
+/// Bit 0 is OBF, bit 5 identifies the auxiliary port, bit 6 is timeout,
+/// and bit 7 is parity error.
+pub const fn classify_controller_output_status(status: u8) -> ControllerOutputStatus {
+    let timeout = status & 0x40 != 0;
+    let parity = status & 0x80 != 0;
+    if timeout || parity {
+        return ControllerOutputStatus::Error { timeout, parity };
+    }
+    if status & 0x01 == 0 {
+        ControllerOutputStatus::Empty
+    } else if status & 0x20 != 0 {
+        ControllerOutputStatus::Auxiliary
+    } else {
+        ControllerOutputStatus::Keyboard
+    }
+}
+
+/// Exhaustively verify that every status byte is classified consistently.
+fn controller_status_classification_is_valid() -> bool {
+    for raw in 0u16..=255 {
+        let status = raw as u8;
+        let classified = classify_controller_output_status(status);
+        let has_error = status & 0xC0 != 0;
+        if has_error {
+            if classified != (ControllerOutputStatus::Error {
+                timeout: status & 0x40 != 0,
+                parity: status & 0x80 != 0,
+            }) {
+                return false;
+            }
+        } else if status & 0x01 == 0 {
+            if classified != ControllerOutputStatus::Empty {
+                return false;
+            }
+        } else if status & 0x20 != 0 {
+            if classified != ControllerOutputStatus::Auxiliary {
+                return false;
+            }
+        } else if classified != ControllerOutputStatus::Keyboard {
+            return false;
+        }
+    }
+    true
 }
 
 /// Minimal controller information gathered while both ports remain disabled.
@@ -193,8 +249,16 @@ fn wait_output_full() -> Result<u8, ControllerError> {
             asm!("in al, dx", in("dx") STATUS_COMMAND_PORT, out("al") status,
                 options(nomem, nostack, preserves_flags));
         }
-        if status & 0xC0 != 0 { return Err(ControllerError::ControllerReportedError); }
-        if status & 0x01 != 0 { return Ok(status); }
+        match classify_controller_output_status(status) {
+            ControllerOutputStatus::Keyboard => return Ok(status),
+            ControllerOutputStatus::Auxiliary => {
+                return Err(ControllerError::UnexpectedAuxiliaryOutput);
+            }
+            ControllerOutputStatus::Error { .. } => {
+                return Err(ControllerError::ControllerReportedError);
+            }
+            ControllerOutputStatus::Empty => {}
+        }
         core::hint::spin_loop();
     }
     Err(ControllerError::OutputBufferTimeout)
@@ -212,7 +276,10 @@ fn controller_command(command: u8) -> Result<(), ControllerError> {
 
 #[inline]
 fn read_controller_data() -> Result<u8, ControllerError> {
-    let _status = wait_output_full()?;
+    let status = wait_output_full()?;
+    if classify_controller_output_status(status) != ControllerOutputStatus::Keyboard {
+        return Err(ControllerError::UnexpectedAuxiliaryOutput);
+    }
     let value: u8;
     unsafe {
         asm!("in al, dx", in("dx") DATA_PORT, out("al") value,
@@ -238,6 +305,9 @@ fn write_controller_data(value: u8) -> Result<(), ControllerError> {
 /// stays masked and keyboard scanning stays untouched until a later stage
 /// explicitly validates device presence and command/response handling.
 pub fn prepare_controller() -> Result<ControllerInfo, ControllerError> {
+    if !controller_status_classification_is_valid() {
+        return Err(ControllerError::StatusClassificationInvariantFailed);
+    }
     controller_command(0xAD)?;
     controller_command(0xA7)?;
 
@@ -248,8 +318,16 @@ pub fn prepare_controller() -> Result<ControllerInfo, ControllerError> {
             asm!("in al, dx", in("dx") STATUS_COMMAND_PORT, out("al") status,
                 options(nomem, nostack, preserves_flags));
         }
-        if status & 0xC0 != 0 { return Err(ControllerError::ControllerReportedError); }
-        if status & 0x01 == 0 { drained = true; break; }
+        match classify_controller_output_status(status) {
+            ControllerOutputStatus::Error { .. } => {
+                return Err(ControllerError::ControllerReportedError);
+            }
+            ControllerOutputStatus::Empty => {
+                drained = true;
+                break;
+            }
+            ControllerOutputStatus::Keyboard | ControllerOutputStatus::Auxiliary => {}
+        }
         let _discarded: u8;
         unsafe {
             asm!("in al, dx", in("dx") DATA_PORT, out("al") _discarded,
