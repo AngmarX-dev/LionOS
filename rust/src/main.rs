@@ -664,6 +664,50 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[ OK ] Scheduler preserves validated ESP across cooperative yield and resume\n");
+    // Blocking must preserve the saved stack while removing the task from
+    // runnable selection. Waking it makes the same context dispatchable again.
+    let mut block_scheduler = scheduler::Scheduler::new();
+    let block_task = match block_scheduler.create_task(
+        0x0010_6400, test_stack_bottom, test_stack_top,
+    ) {
+        Ok(id) => id,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler block/wake task setup failed\n");
+            halt_forever();
+        }
+    };
+    let block_initial_esp = match unsafe {
+        block_scheduler.prepare_initial_context(block_task)
+    } {
+        Ok(saved_esp) => saved_esp,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler block/wake initial context preparation failed\n");
+            halt_forever();
+        }
+    };
+    let blocked_esp = block_initial_esp - 4;
+    if block_scheduler.select_next_runnable() != Ok(block_task)
+        || block_scheduler.block_current_with_stack(0xFFFF_FFF0).is_ok()
+        || block_scheduler.current() != Some(block_task)
+        || block_scheduler.state(block_task) != Some(scheduler::TaskState::Running)
+        || block_scheduler.block_current_with_stack(blocked_esp) != Ok(block_task)
+        || block_scheduler.current().is_some()
+        || block_scheduler.state(block_task) != Some(scheduler::TaskState::Blocked)
+        || block_scheduler.context(block_task).map(|context| context.esp) != Some(blocked_esp)
+        || !block_scheduler.saved_stack_is_valid(block_task)
+        || block_scheduler.select_next_runnable().is_ok()
+        || !block_scheduler.wake(block_task)
+        || block_scheduler.wake(block_task)
+        || block_scheduler.state(block_task) != Some(scheduler::TaskState::Ready)
+        || block_scheduler.select_next_runnable() != Ok(block_task)
+        || block_scheduler.context(block_task).map(|context| context.esp) != Some(blocked_esp)
+        || !block_scheduler.exit_current()
+    {
+        serial_write("[FAIL] Scheduler saved-stack block/wake validation failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler preserves validated ESP across block/wake and resume\n");
+
 
     if !arch::context::abi_is_linked() {
         serial_write("[FAIL] i686 context-switch assembly ABI symbol is missing\n");
