@@ -441,6 +441,7 @@ pub fn send_keyboard_command_byte(command: u8) -> Result<(), DeviceCommandIoErro
 pub enum KeyboardInitError {
     Controller(ControllerError),
     DeviceCommand(DeviceCommandIoError),
+    Identification(KeyboardIdentifyError),
     Set1Configuration(KeyboardSet1ConfigureError),
     BatTimeout,
     BatFailed(u8),
@@ -697,16 +698,22 @@ pub fn identify_keyboard() -> Result<KeyboardId, KeyboardIdentifyError> {
     finish_keyboard_identification(identification, restart)
 }
 
-/// Enable the keyboard port, perform a reset/BAT check, then select Set 1.
+/// Enable the keyboard port, reset it, validate BAT and identify the device,
+/// then select the Set 1 scan-code set.
 ///
-/// IRQ1 stays masked throughout. This routine is deliberately separate from
-/// early boot so the caller can invoke it only after IDT, queue and controller
-/// initialization have been validated.
-pub fn initialize_keyboard_device() -> Result<(), KeyboardInitError> {
+/// The controller must have passed `prepare_controller` first. IRQ1 remains
+/// masked throughout; this routine performs bounded polling only. The
+/// returned identifier lets callers distinguish supported keyboard classes
+/// before a later, separately controlled IRQ activation stage.
+pub fn initialize_keyboard_device() -> Result<KeyboardId, KeyboardInitError> {
     enable_keyboard_port()?;
     send_keyboard_command_byte(0xFF).map_err(KeyboardInitError::DeviceCommand)?;
     wait_keyboard_bat()?;
-    configure_keyboard_set1().map_err(KeyboardInitError::Set1Configuration)
+
+    let identification =
+        identify_keyboard().map_err(KeyboardInitError::Identification)?;
+    configure_keyboard_set1().map_err(KeyboardInitError::Set1Configuration)?;
+    Ok(identification)
 }
 
 /// Put the legacy controller into a quiescent, inspectable state.
