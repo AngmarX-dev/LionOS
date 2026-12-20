@@ -275,6 +275,14 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] PIC IRQ mask API preserves flags and slave cascade invariants\n");
 
+    if arch::idt::legacy_irq_count(16).is_some()
+        || (0..16u8).any(|irq| arch::idt::legacy_irq_count(irq) != Some(0))
+    {
+        serial_write("[FAIL] Legacy IRQ counter initialization/bounds self-test failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Per-line legacy IRQ counters start at zero and reject out-of-range indices\n");
+
     if arch::pit::divisor_for_hz(100) != Some(11_932)
         || arch::pit::divisor_for_hz(0).is_some()
         || arch::pit::divisor_for_hz(1_193_183).is_some()
@@ -1609,6 +1617,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     let initial_ticks = arch::pit::ticks();
+    let initial_irq0_count = arch::idt::legacy_irq_count(0).unwrap_or(u32::MAX);
     if !unsafe { arch::pic::unmask_irq(0) }
         || unsafe { arch::pic::is_masked(0) } != Some(false)
     {
@@ -1626,9 +1635,12 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     unsafe { asm!("cli", options(nomem, nostack)); }
 
     let delivered_ticks = arch::pit::ticks().wrapping_sub(initial_ticks);
+    let delivered_irq0_count = arch::idt::legacy_irq_count(0)
+        .unwrap_or(initial_irq0_count).wrapping_sub(initial_irq0_count);
     let irq0_remasked = unsafe { arch::pic::mask_irq(0) };
     let timer_reschedule_requested = scheduler::take_reschedule_request();
     if delivered_ticks == 0
+        || delivered_irq0_count != delivered_ticks
         || !timer_reschedule_requested
         || scheduler::reschedule_pending()
         || !irq0_remasked
@@ -1640,7 +1652,9 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     serial_write("[ OK ] PIT IRQ0 deferred a scheduler reschedule request without switching stacks in IRQ context\n");
     serial_write("[ OK ] PIT IRQ0 delivered; ticks observed=");
     serial_hex(delivered_ticks);
-    serial_write("; IRQ0 remasked with CPU interrupts disabled\n");
+    serial_write("; IRQ0 remasked with CPU interrupts disabled; per-line IRQ count=");
+    serial_hex(delivered_irq0_count);
+    serial_write("\n");
 
     // Validate the IRQ stub's direction-flag contract end to end. The stub
     // must clear DF before entering Rust, while IRETD must restore the
@@ -1651,6 +1665,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     let before_df_test_ticks = arch::pit::ticks();
+    let before_df_irq0_count = arch::idt::legacy_irq_count(0).unwrap_or(u32::MAX);
     let irq_return_flags: u32;
     unsafe {
         asm!(
@@ -1665,10 +1680,13 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         );
     }
     let df_test_ticks = arch::pit::ticks().wrapping_sub(before_df_test_ticks);
+    let df_irq0_count = arch::idt::legacy_irq_count(0)
+        .unwrap_or(before_df_irq0_count).wrapping_sub(before_df_irq0_count);
     let df_test_remasked = unsafe { arch::pic::mask_irq(0) };
     let df_test_reschedule = scheduler::take_reschedule_request();
     if irq_return_flags & (1 << 10) == 0
         || df_test_ticks == 0
+        || df_irq0_count != df_test_ticks
         || !df_test_reschedule
         || scheduler::reschedule_pending()
         || !df_test_remasked

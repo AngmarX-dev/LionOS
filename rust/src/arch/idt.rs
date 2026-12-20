@@ -1,6 +1,20 @@
 //! 256-entry IDT with normalized exception and hardware-IRQ frames.
 use core::arch::asm;
 use core::mem::size_of;
+use core::sync::atomic::{AtomicU32, Ordering};
+
+static LEGACY_IRQ_COUNTS: [AtomicU32; 16] = [
+    AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0),
+    AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0),
+    AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0),
+    AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0),
+];
+
+/// Number of acknowledged, non-spurious legacy PIC interrupts for an IRQ line.
+/// Counts wrap at u32::MAX; invalid IRQ numbers return None.
+pub fn legacy_irq_count(irq: u8) -> Option<u32> {
+    LEGACY_IRQ_COUNTS.get(irq as usize).map(|count| count.load(Ordering::Relaxed))
+}
 
 #[repr(C, packed)]
 #[derive(Clone, Copy)]
@@ -221,7 +235,10 @@ pub extern "C" fn lionos_irq_handler(frame: *const InterruptFrame) {
         }
     };
     match unsafe { super::pic::acknowledge_irq(validated.irq()) } {
-        Some(true) => super::pit::handle_irq(irq),
+        Some(true) => {
+            LEGACY_IRQ_COUNTS[irq as usize].fetch_add(1, Ordering::Relaxed);
+            super::pit::handle_irq(irq);
+        }
         Some(false) => return,
         None => crate::halt_forever(),
     }
