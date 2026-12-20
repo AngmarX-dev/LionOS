@@ -1614,6 +1614,43 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     serial_hex(delivered_ticks);
     serial_write("; IRQ0 remasked with CPU interrupts disabled\n");
 
+    // Validate the IRQ stub's direction-flag contract end to end. The stub
+    // must clear DF before entering Rust, while IRETD must restore the
+    // interrupted DF bit. Capture EFLAGS immediately after HLT resumes and
+    // clear DF inside the same assembly block before returning to Rust.
+    if !unsafe { arch::pic::unmask_irq(0) } {
+        serial_write("[FAIL] IRQ0 could not be unmasked for DF-preservation test\n");
+        halt_forever();
+    }
+    let before_df_test_ticks = arch::pit::ticks();
+    let irq_return_flags: u32;
+    unsafe {
+        asm!(
+            "std",
+            "sti",
+            "hlt",
+            "pushfd",
+            "pop {0:e}",
+            "cld",
+            "cli",
+            out(reg) irq_return_flags,
+        );
+    }
+    let df_test_ticks = arch::pit::ticks().wrapping_sub(before_df_test_ticks);
+    let df_test_remasked = unsafe { arch::pic::mask_irq(0) };
+    let df_test_reschedule = scheduler::take_reschedule_request();
+    if irq_return_flags & (1 << 10) == 0
+        || df_test_ticks == 0
+        || !df_test_reschedule
+        || scheduler::reschedule_pending()
+        || !df_test_remasked
+        || unsafe { arch::pic::is_masked(0) } != Some(true)
+    {
+        serial_write("[FAIL] IRQ stub DF clearing/IRETD restoration contract failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] IRQ stub clears DF for Rust and IRETD restores interrupted DF\n");
+
     serial_write("[INFO] Triggering controlled not-present page fault at 0xF0000000\n");
     unsafe {
         core::ptr::write_volatile(0xF000_0000 as *mut u32, 0x4C49_4F4E);
