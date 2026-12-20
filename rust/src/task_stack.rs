@@ -55,6 +55,12 @@ impl StackPool {
 
     /// Allocate and zero one dedicated kernel stack.
     pub fn allocate(&mut self) -> Option<StackBounds> {
+        // Never issue a new handle from corrupted allocator metadata. In
+        // particular, a rolled-back generation counter could otherwise
+        // recreate an identity retained by a released slot.
+        if !self.invariants_hold() {
+            return None;
+        }
         let index = self.slots.iter().position(|slot| !slot.in_use)?;
         let generation = self.next_generation;
         let next_generation = generation.checked_add(1)?;
