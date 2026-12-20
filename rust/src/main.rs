@@ -2507,7 +2507,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] Task stack handle ownership/generation self-test failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] Task stack handles reject mismatched ranges and stale generations\n");
+    serial_write("[ OK ] Task stack handles reject mismatched ranges and stale releases after slot reuse\n");
 
     if !scheduler_pool_ownership_self_test() {
         serial_write("[FAIL] Scheduler pool-owned stack lifecycle self-test failed\n");
@@ -2898,14 +2898,26 @@ fn task_stack_handle_ownership_self_test() -> bool {
         Some(bounds) => bounds,
         None => return false,
     };
+    // The allocator must reuse the released slot with a fresh generation.
+    // A stale handle must not be able to release the new owner's stack.
     let generations_isolated = first.handle != second.handle
+        && first.bottom == second.bottom
+        && first.top == second.top
         && !task_stack::owns_task_stack(first.handle, second.bottom, second.top)
         && task_stack::owns_task_stack(second.handle, second.bottom, second.top);
+    let stale_release_rejected = unsafe {
+        !task_stack::release_reaped_task_stack(first.handle)
+    };
+    let second_still_owned = task_stack::owns_task_stack(
+        second.handle, second.bottom, second.top,
+    );
     let second_released = unsafe {
         task_stack::release_reaped_task_stack(second.handle)
     };
 
     generations_isolated
+        && stale_release_rejected
+        && second_still_owned
         && second_released
         && task_stack::in_use_count() == 0
         && task_stack::invariants_hold()
