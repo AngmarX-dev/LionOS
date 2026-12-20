@@ -143,11 +143,11 @@ impl InterruptContextFrame {
 }
 
 /// Check that a complete normalized IRQ frame fits inside a task stack.
-////
-//// The range is half-open: `[frame_address, frame_address + 52)`.
-//// This is a numeric bounds check only; it does not prove that the memory is
-//// mapped or readable. The stack bounds must come from trusted scheduler
-//// metadata for the currently interrupted task.
+///
+/// The range is half-open: `[frame_address, frame_address + 52)`.
+/// This is a numeric bounds check only; it does not prove that the memory is
+/// mapped or readable. The stack bounds must come from trusted scheduler
+/// metadata for the currently interrupted task.
 pub const fn interrupt_frame_address_is_within_stack(
     frame_address: u32,
     stack_bottom: u32,
