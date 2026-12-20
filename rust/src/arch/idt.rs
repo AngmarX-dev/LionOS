@@ -25,21 +25,47 @@ impl IdtEntry {
     }
 }
 
+/// Normalized 32-bit interrupt frame produced by the NASM stubs.
+///
+/// The IRQ common path pushes all general-purpose registers followed by
+/// vector/error-code words. The CPU then contributes EIP, CS and EFLAGS.
+/// This kernel-only frame deliberately excludes privilege-transition ESP/SS.
 #[repr(C)]
-struct InterruptFrame {
-    edi: u32,
-    esi: u32,
-    ebp: u32,
-    saved_esp: u32,
-    ebx: u32,
-    edx: u32,
-    ecx: u32,
-    eax: u32,
-    vector: u32,
-    error_code: u32,
-    eip: u32,
-    cs: u32,
-    eflags: u32,
+#[derive(Clone, Copy)]
+pub struct InterruptFrame {
+    pub edi: u32,
+    pub esi: u32,
+    pub ebp: u32,
+    pub saved_esp: u32,
+    pub ebx: u32,
+    pub edx: u32,
+    pub ecx: u32,
+    pub eax: u32,
+    pub vector: u32,
+    pub error_code: u32,
+    pub eip: u32,
+    pub cs: u32,
+    pub eflags: u32,
+}
+
+pub const INTERRUPT_FRAME_BYTES: usize = 13 * core::mem::size_of::<u32>();
+const _: [(); INTERRUPT_FRAME_BYTES] = [(); size_of::<InterruptFrame>()];
+const _: [(); 32] = [(); core::mem::offset_of!(InterruptFrame, vector)];
+const _: [(); 36] = [(); core::mem::offset_of!(InterruptFrame, error_code)];
+const _: [(); 40] = [(); core::mem::offset_of!(InterruptFrame, eip)];
+const _: [(); 44] = [(); core::mem::offset_of!(InterruptFrame, cs)];
+const _: [(); 48] = [(); core::mem::offset_of!(InterruptFrame, eflags)];
+
+impl InterruptFrame {
+    /// Validate the normalized frame for the current ring-0 IRQ ABI.
+    /// User-mode interrupt return frames are not supported by this stage.
+    pub fn is_valid_kernel_irq(&self, irq: u8) -> bool {
+        irq < 16
+            && self.vector == 32 + irq as u32
+            && self.error_code == 0
+            && self.cs == 0x08
+            && self.eflags & 0x2 != 0
+    }
 }
 
 #[repr(C, packed)]
@@ -153,6 +179,10 @@ pub extern "C" fn lionos_irq_handler(frame: *const InterruptFrame) {
         crate::halt_forever();
     }
     let irq = (frame.vector - 32) as u8;
+    if !frame.is_valid_kernel_irq(irq) {
+        crate::serial_write("[IRQ] malformed normalized kernel interrupt frame\\n");
+        crate::halt_forever();
+    }
     match unsafe { super::pic::acknowledge_irq(irq) } {
         Some(true) => super::pit::handle_irq(irq),
         Some(false) => return,

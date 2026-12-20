@@ -1529,6 +1529,26 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
 
     serial_write("[ OK ] LionOS Rust stage-3 memory and synchronization milestone reached\n");
 
+    // Verify the exact frame shape shared by NASM IRQ stubs and the Rust ABI.
+    let valid_irq_frame = arch::idt::InterruptFrame {
+        edi: 0, esi: 0, ebp: 0, saved_esp: 0, ebx: 0, edx: 0, ecx: 0, eax: 0,
+        vector: 32, error_code: 0, eip: 0x0010_1000, cs: 0x08, eflags: 0x2,
+    };
+    let invalid_irq_error = arch::idt::InterruptFrame { error_code: 1, ..valid_irq_frame };
+    let invalid_irq_cs = arch::idt::InterruptFrame { cs: 0x10, ..valid_irq_frame };
+    let invalid_irq_flags = arch::idt::InterruptFrame { eflags: 0, ..valid_irq_frame };
+    if arch::idt::INTERRUPT_FRAME_BYTES != 52
+        || !valid_irq_frame.is_valid_kernel_irq(0)
+        || valid_irq_frame.is_valid_kernel_irq(1)
+        || invalid_irq_error.is_valid_kernel_irq(0)
+        || invalid_irq_cs.is_valid_kernel_irq(0)
+        || invalid_irq_flags.is_valid_kernel_irq(0)
+    {
+        serial_write("[FAIL] Normalized IRQ frame ABI validation failed\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Normalized 52-byte IRQ frame layout and ring-0 metadata validation passed\\n");
+
     // The IRQ-to-scheduler contract is deliberately deferred: requests coalesce,
     // and only an explicit safe-point consumer clears the pending bit.
     if scheduler::take_reschedule_request() {
