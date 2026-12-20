@@ -1088,6 +1088,37 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] Scheduler idle context validates dedicated stack ownership and interrupt-enabled EFLAGS\\n");
 
+    // A plan made while idle is needed must be rejected if a task becomes
+    // runnable before commit. This closes the stale-plan window between the
+    // read-only decision and the metadata transition.
+    let mut stale_idle_scheduler = scheduler::Scheduler::new();
+    if unsafe { stale_idle_scheduler.register_idle_context(
+        0x0082_6000, 0x0082_7000, 0x0082_7000 - scheduler::INITIAL_CONTEXT_BYTES, 0x202,
+    ) }.is_err() {
+        serial_write("[FAIL] Scheduler stale-idle registration failed\\n");
+        halt_forever();
+    }
+    let stale_idle_plan = match stale_idle_scheduler.plan_idle_dispatch() {
+        Ok(plan) => plan,
+        Err(_) => { serial_write("[FAIL] Scheduler stale-idle planning failed\\n"); halt_forever(); }
+    };
+    let late_ready_task = match stale_idle_scheduler.create_task(
+        0x0010_6960, 0x0082_4000, 0x0082_5000,
+    ) {
+        Ok(id) => id,
+        Err(_) => { serial_write("[FAIL] Scheduler late-ready task setup failed\\n"); halt_forever(); }
+    };
+    if unsafe { stale_idle_scheduler.prepare_initial_context(late_ready_task) }.is_err()
+        || stale_idle_scheduler.commit_idle_dispatch_plan(stale_idle_plan).is_ok()
+        || stale_idle_scheduler.idle_is_running()
+        || stale_idle_scheduler.current().is_some()
+        || stale_idle_scheduler.state(late_ready_task) != Some(scheduler::TaskState::Ready)
+        || !stale_idle_scheduler.invariants_hold() {
+        serial_write("[FAIL] Scheduler accepted stale idle plan after task became runnable\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler rejects stale idle plan when a prepared task becomes runnable before commit\\n");
+
     // Idle fallback and wakeup are revalidated metadata transitions only.
     let mut idle_dispatch_scheduler = scheduler::Scheduler::new();
     if unsafe { idle_dispatch_scheduler.register_idle_context(
