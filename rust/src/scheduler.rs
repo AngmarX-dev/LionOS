@@ -903,6 +903,12 @@ impl Scheduler {
         let mut running_count = 0usize;
         let mut running_id = None;
 
+        // The round-robin cursor and generation allocator are part of the
+        // scheduler's trusted metadata. Reject corrupted values before using
+        // either in indexing or issuing another TaskId.
+        if self.cursor >= MAX_TASKS || self.next_generation == 0 {
+            return false;
+        }
         if self.idle_running && self.idle_context.is_none() { return false; }
         if let Some(idle) = self.idle_context {
             if !Self::idle_frame_is_valid(&idle)
