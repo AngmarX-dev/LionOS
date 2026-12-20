@@ -88,6 +88,20 @@ pub struct DispatchPlan {
     saved_esp: u32,
     eflags: u32,
     expected_cursor: usize,
+    expected_idle_running: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct IdleDispatchPlan {
+    saved_esp: u32,
+    eflags: u32,
+    stack_bottom: u32,
+    stack_top: u32,
+}
+
+impl IdleDispatchPlan {
+    pub fn saved_esp(&self) -> u32 { self.saved_esp }
+    pub fn eflags(&self) -> u32 { self.eflags }
 }
 
 impl DispatchPlan {
@@ -124,6 +138,7 @@ pub struct Scheduler {
     current: Option<TaskId>,
     next_generation: u64,
     idle_context: Option<IdleContext>,
+    idle_running: bool,
 }
 
 impl Scheduler {
@@ -134,6 +149,7 @@ impl Scheduler {
             current: None,
             next_generation: 1,
             idle_context: None,
+            idle_running: false,
         }
     }
 
@@ -155,7 +171,7 @@ impl Scheduler {
         saved_esp: u32,
         eflags: u32,
     ) -> Result<(), SchedulerError> {
-        if self.current.is_some() {
+        if self.current.is_some() || self.idle_running {
             return Err(SchedulerError::CurrentTaskActive);
         }
         if self.idle_context.is_some() {
@@ -195,6 +211,51 @@ impl Scheduler {
     /// Return the registered idle context metadata, if one is configured.
     pub fn idle_context(&self) -> Option<IdleContext> {
         self.idle_context
+    }
+
+    /// Logical scheduler state only; this does not prove a CPU stack switch.
+    pub fn idle_is_running(&self) -> bool { self.idle_running }
+
+    /// Plan idle fallback only when no prepared task is runnable.
+    pub fn plan_idle_dispatch(&self) -> Result<IdleDispatchPlan, SchedulerError> {
+        if self.current.is_some() || self.idle_running {
+            return Err(SchedulerError::CurrentTaskActive);
+        }
+        let idle = self.idle_context.ok_or(SchedulerError::InvalidTransition)?;
+        if self.has_runnable_task() { return Err(SchedulerError::InvalidTransition); }
+        Ok(IdleDispatchPlan {
+            saved_esp: idle.saved_esp, eflags: idle.eflags,
+            stack_bottom: idle.stack_bottom, stack_top: idle.stack_top,
+        })
+    }
+
+    /// Revalidate and commit idle fallback metadata. Call under SchedulerLock.
+    /// This does not execute the architecture stack handoff.
+    pub fn commit_idle_dispatch_plan(&mut self, plan: IdleDispatchPlan) -> Result<u32, SchedulerError> {
+        if self.current.is_some() || self.idle_running {
+            return Err(SchedulerError::CurrentTaskActive);
+        }
+        let idle = self.idle_context.ok_or(SchedulerError::InvalidTransition)?;
+        if idle.saved_esp != plan.saved_esp || idle.eflags != plan.eflags
+            || idle.stack_bottom != plan.stack_bottom || idle.stack_top != plan.stack_top
+            || !Self::idle_frame_is_valid(&idle) || self.has_runnable_task() {
+            return Err(SchedulerError::InvalidTransition);
+        }
+        self.idle_running = true;
+        Ok(idle.saved_esp)
+    }
+
+    fn has_runnable_task(&self) -> bool {
+        self.slots.iter().any(|slot| slot.state == TaskState::Ready
+            && Self::stack_frame_is_valid(slot, slot.context.esp))
+    }
+
+    fn idle_frame_is_valid(idle: &IdleContext) -> bool {
+        idle.saved_esp != 0 && idle.saved_esp & 0x3 == 0
+            && idle.saved_esp.checked_add(INITIAL_CONTEXT_BYTES)
+                .map_or(false, |end| idle.saved_esp >= idle.stack_bottom && end <= idle.stack_top)
+            && idle.eflags & 0x202 == 0x202
+            && idle.eflags & ((1 << 10) | (3 << 12) | (1 << 14) | (1 << 17)) == 0
     }
 
     /// Register a task with caller-owned, 16-byte-aligned stack bounds.
@@ -396,6 +457,7 @@ impl Scheduler {
             {
                 self.slots[index].state = TaskState::Running;
                 self.current = Some(id);
+                self.idle_running = false;
                 self.cursor = (index + 1) % MAX_TASKS;
                 return Ok(id);
             }
@@ -424,6 +486,7 @@ impl Scheduler {
                     saved_esp: slot.context.esp,
                     eflags: slot.context.eflags,
                     expected_cursor: self.cursor,
+                    expected_idle_running: self.idle_running,
                 });
             }
         }
@@ -439,7 +502,8 @@ impl Scheduler {
         &mut self,
         plan: DispatchPlan,
     ) -> Result<TaskId, SchedulerError> {
-        if self.current.is_some() || self.cursor != plan.expected_cursor {
+        if self.current.is_some() || self.cursor != plan.expected_cursor
+            || self.idle_running != plan.expected_idle_running {
             return Err(SchedulerError::InvalidTransition);
         }
         let index = self.index_of(plan.task)?;
@@ -466,6 +530,7 @@ impl Scheduler {
 
         self.slots[index].state = TaskState::Running;
         self.current = Some(plan.task);
+        self.idle_running = false;
         self.cursor = (index + 1) % MAX_TASKS;
         Ok(plan.task)
     }
@@ -500,6 +565,7 @@ impl Scheduler {
                     generation: self.slots[index].generation,
                 };
                 self.current = Some(id);
+                self.idle_running = false;
                 self.cursor = (index + 1) % MAX_TASKS;
                 return Ok(id);
             }
@@ -597,8 +663,10 @@ impl Scheduler {
         let mut running_count = 0usize;
         let mut running_id = None;
 
+        if self.idle_running && self.idle_context.is_none() { return false; }
         if let Some(idle) = self.idle_context {
-            if idle.stack_bottom >= idle.stack_top
+            if !Self::idle_frame_is_valid(&idle)
+                || idle.stack_bottom >= idle.stack_top
                 || (idle.stack_bottom | idle.stack_top) & 0xF != 0
                 || idle.stack_top - idle.stack_bottom < 256
                 || idle.saved_esp & 0x3 != 0
@@ -661,7 +729,7 @@ impl Scheduler {
 
         match self.current {
             Some(id) => {
-                running_count == 1
+                !self.idle_running && running_count == 1
                     && running_id == Some(id)
                     && self.index_of(id).is_ok()
             }

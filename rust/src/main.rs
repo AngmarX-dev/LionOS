@@ -1088,6 +1088,51 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] Scheduler idle context validates dedicated stack ownership and interrupt-enabled EFLAGS\\n");
 
+    // Idle fallback and wakeup are revalidated metadata transitions only.
+    let mut idle_dispatch_scheduler = scheduler::Scheduler::new();
+    if unsafe { idle_dispatch_scheduler.register_idle_context(
+        0x0082_0000, 0x0082_1000, 0x0082_1000 - scheduler::INITIAL_CONTEXT_BYTES, 0x202,
+    ) }.is_err() {
+        serial_write("[FAIL] Scheduler idle-dispatch registration failed\\n");
+        halt_forever();
+    }
+    let idle_plan = match idle_dispatch_scheduler.plan_idle_dispatch() {
+        Ok(plan) => plan,
+        Err(_) => { serial_write("[FAIL] Scheduler idle-dispatch planning failed\\n"); halt_forever(); }
+    };
+    if idle_dispatch_scheduler.idle_is_running()
+        || idle_dispatch_scheduler.commit_idle_dispatch_plan(idle_plan) != Ok(idle_plan.saved_esp())
+        || !idle_dispatch_scheduler.idle_is_running()
+        || !idle_dispatch_scheduler.invariants_hold()
+        || idle_dispatch_scheduler.plan_idle_dispatch().is_ok() {
+        serial_write("[FAIL] Scheduler idle-dispatch commit or invariants failed\\n");
+        halt_forever();
+    }
+    let wake_task = match idle_dispatch_scheduler.create_task(
+        0x0010_6970, 0x0082_2000, 0x0082_3000,
+    ) {
+        Ok(id) => id,
+        Err(_) => { serial_write("[FAIL] Scheduler idle wake task setup failed\\n"); halt_forever(); }
+    };
+    let wake_esp = match unsafe { idle_dispatch_scheduler.prepare_initial_context(wake_task) } {
+        Ok(esp) => esp,
+        Err(_) => { serial_write("[FAIL] Scheduler idle wake task preparation failed\\n"); halt_forever(); }
+    };
+    let wake_plan = match idle_dispatch_scheduler.plan_next_runnable() {
+        Ok(plan) => plan,
+        Err(_) => { serial_write("[FAIL] Scheduler idle wake planning failed\\n"); halt_forever(); }
+    };
+    if wake_plan.saved_esp() != wake_esp
+        || idle_dispatch_scheduler.commit_dispatch_plan(wake_plan) != Ok(wake_task)
+        || idle_dispatch_scheduler.idle_is_running()
+        || idle_dispatch_scheduler.current() != Some(wake_task)
+        || !idle_dispatch_scheduler.invariants_hold() {
+        serial_write("[FAIL] Scheduler idle-to-task transition failed\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler plans and commits idle fallback, then transitions to a newly runnable task\\n");
+
+
     // With no other prepared Ready task, task retirement must produce an
     // explicit idle-needed result rather than inventing a runnable successor.
     let mut no_successor_scheduler = scheduler::Scheduler::new();
