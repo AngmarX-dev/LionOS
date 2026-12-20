@@ -1676,7 +1676,23 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         });
     }
     let valid_owned_irq_frame = unsafe { &*irq_frame_ptr };
-    if irq_frame_scheduler.current_task_irq_frame(valid_owned_irq_frame, 0)
+    let mut missing_reserved_eflags_bit = *valid_owned_irq_frame;
+    missing_reserved_eflags_bit.eflags &= !(1 << 1);
+    let mut nonzero_iopl_frame = *valid_owned_irq_frame;
+    nonzero_iopl_frame.eflags |= 3 << 12;
+    let mut nested_task_frame = *valid_owned_irq_frame;
+    nested_task_frame.eflags |= 1 << 14;
+    let mut virtual_8086_frame = *valid_owned_irq_frame;
+    virtual_8086_frame.eflags |= 1 << 17;
+    let mut wrong_code_selector_frame = *valid_owned_irq_frame;
+    wrong_code_selector_frame.cs = 0x1B;
+    if !valid_owned_irq_frame.is_valid_kernel_irq(0)
+        || missing_reserved_eflags_bit.is_valid_kernel_return()
+        || nonzero_iopl_frame.is_valid_kernel_return()
+        || nested_task_frame.is_valid_kernel_return()
+        || virtual_8086_frame.is_valid_kernel_return()
+        || wrong_code_selector_frame.is_valid_kernel_return()
+        || irq_frame_scheduler.current_task_irq_frame(valid_owned_irq_frame, 0)
             .map(|validated| validated.irq()) != Some(0)
         || irq_frame_scheduler.current_task_irq_frame(valid_owned_irq_frame, 1).is_some()
         || !irq_frame_scheduler.invariants_hold()
