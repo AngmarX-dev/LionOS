@@ -9,12 +9,12 @@ pub mod tss;
 
 /// Install the kernel descriptor tables while maskable interrupts remain disabled.
 pub unsafe fn early_init(kernel_stack_top: u32) -> bool {
-    crate::serial_write("[TRACE] early_init: entering GDT setup\\n");
+    crate::serial_write("[TRACE] early_init: entering GDT setup\n");
     gdt::init();
-    crate::serial_write("[TRACE] early_init: GDT setup returned\\n");
+    crate::serial_write("[TRACE] early_init: GDT setup returned\n");
     tss::init(kernel_stack_top);
-    crate::serial_write("[TRACE] early_init: TSS setup returned\\n");
+    crate::serial_write("[TRACE] early_init: TSS setup returned\n");
     idt::init();
-    crate::serial_write("[TRACE] early_init: IDT setup returned\\n");
+    crate::serial_write("[TRACE] early_init: IDT setup returned\n");
     pic::init()
 }

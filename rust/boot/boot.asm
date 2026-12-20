@@ -22,6 +22,7 @@ stack_top:
 section .text
 global _start
 global lionos_fatal_interrupt
+global lionos_load_gdt
 extern rust_kernel_main
 extern lionos_exception_handler
 extern lionos_irq_handler
@@ -63,6 +64,21 @@ _start:
     cli
     hlt
     jmp .halt
+
+; Keep descriptor-table reload and its far control transfer in one NASM routine.
+; This avoids relying on compiler-generated inline-assembly stack assumptions.
+lionos_load_gdt:
+    mov eax, [esp + 4]
+    lgdt [eax]
+    jmp 0x08:.gdt_reload_cs
+.gdt_reload_cs:
+    mov ax, 0x10
+    mov ds, ax
+    mov es, ax
+    mov fs, ax
+    mov gs, ax
+    mov ss, ax
+    ret
 
 lionos_fatal_interrupt:
     cli

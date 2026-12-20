@@ -1,6 +1,4 @@
 //! Flat 32-bit x86 GDT: ring-0/ring-3 code and data plus a 32-bit TSS.
-use core::arch::asm;
-
 #[repr(C, packed)]
 struct DescriptorPointer { limit: u16, base: u32 }
 
@@ -24,24 +22,15 @@ pub unsafe fn install_tss_descriptor(base: u32, limit: u32) {
     core::ptr::write_volatile(core::ptr::addr_of_mut!(GDT[5]), descriptor);
 }
 
+extern "C" {
+    /// Load GDTR and perform the far control transfer in a dedicated assembly routine.
+    fn lionos_load_gdt(pointer: *const DescriptorPointer);
+}
+
 pub unsafe fn init() {
     let pointer = DescriptorPointer {
         limit: (core::mem::size_of::<[u64; 6]>() - 1) as u16,
         base: core::ptr::addr_of!(GDT) as u32,
     };
-    asm!("lgdt [{0}]", in(reg) &pointer, options(readonly, nostack, preserves_flags));
-    asm!(
-        "push 0x08",
-        "lea eax, [2f]",
-        "push eax",
-        "retf",
-        "2:",
-        "mov ax, 0x10",
-        "mov ds, ax",
-        "mov es, ax",
-        "mov fs, ax",
-        "mov gs, ax",
-        "mov ss, ax",
-        out("eax") _,
-    );
+    lionos_load_gdt(&pointer);
 }
