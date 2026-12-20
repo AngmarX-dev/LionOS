@@ -415,6 +415,42 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] PS/2 keyboard identification prefix and device-code parsing passed\\n");
 
+    let pause_failure = arch::keyboard::DeviceCommandIoError::ResponseTimeout;
+    if arch::keyboard::recover_keyboard_after_pause_failure(pause_failure, Ok(()))
+            != arch::keyboard::KeyboardIdentifyError::PauseCommand(pause_failure)
+        || arch::keyboard::recover_keyboard_after_pause_failure(
+            pause_failure,
+            Err(arch::keyboard::DeviceCommandIoError::RetryLimitReached),
+        ) != arch::keyboard::KeyboardIdentifyError::PauseAndRestartFailed {
+            pause: pause_failure,
+            restart: arch::keyboard::DeviceCommandIoError::RetryLimitReached,
+        }
+    {
+        serial_write("[FAIL] PS/2 identification pause-recovery error preservation failed\\n");
+        halt_forever();
+    }
+
+    let valid_keyboard_id = arch::keyboard::KeyboardId { code: 0x83 };
+    let query_failure = arch::keyboard::KeyboardIdentifyFailure::ResponseTimeout;
+    if arch::keyboard::finish_keyboard_identification(Ok(valid_keyboard_id), Ok(()))
+            != Ok(valid_keyboard_id)
+        || arch::keyboard::finish_keyboard_identification(Ok(valid_keyboard_id), Err(pause_failure))
+            != Err(arch::keyboard::KeyboardIdentifyError::RestartCommand(pause_failure))
+        || arch::keyboard::finish_keyboard_identification(Err(query_failure), Ok(()))
+            != Err(arch::keyboard::KeyboardIdentifyError::Query(query_failure))
+        || arch::keyboard::finish_keyboard_identification(
+            Err(query_failure),
+            Err(arch::keyboard::DeviceCommandIoError::RetryLimitReached),
+        ) != Err(arch::keyboard::KeyboardIdentifyError::QueryAndRestartFailed {
+            query: query_failure,
+            restart: arch::keyboard::DeviceCommandIoError::RetryLimitReached,
+        })
+    {
+        serial_write("[FAIL] PS/2 identification query/restart outcome matrix failed\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] PS/2 identification always attempts scan recovery and preserves dual failures\\n");
+
     let mut ack_tracker = arch::keyboard::CommandAckTracker::new(2);
     if arch::keyboard::classify_device_command_response(0xFA)
             != arch::keyboard::DeviceCommandResponse::Ack

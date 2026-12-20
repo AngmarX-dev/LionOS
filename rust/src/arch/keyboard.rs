@@ -542,12 +542,26 @@ pub struct KeyboardId {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum KeyboardIdentifyError {
+pub enum KeyboardIdentifyFailure {
     Command(DeviceCommandIoError),
     Controller(ControllerError),
     ResponseTimeout,
     InvalidPrefix(u8),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum KeyboardIdentifyError {
+    PauseCommand(DeviceCommandIoError),
+    Query(KeyboardIdentifyFailure),
     RestartCommand(DeviceCommandIoError),
+    PauseAndRestartFailed {
+        pause: DeviceCommandIoError,
+        restart: DeviceCommandIoError,
+    },
+    QueryAndRestartFailed {
+        query: KeyboardIdentifyFailure,
+        restart: DeviceCommandIoError,
+    },
 }
 
 /// Parse the standard two-byte keyboard ID response (AB, device code).
@@ -555,7 +569,33 @@ pub const fn parse_keyboard_identification(prefix: u8, code: u8) -> Option<Keybo
     if prefix == 0xAB { Some(KeyboardId { code }) } else { None }
 }
 
-fn read_keyboard_id_byte() -> Result<u8, KeyboardIdentifyError> {
+/// Preserve both failures when a possibly accepted F5 pause must be recovered.
+pub(crate) fn recover_keyboard_after_pause_failure(
+    pause: DeviceCommandIoError,
+    restart: Result<(), DeviceCommandIoError>,
+) -> KeyboardIdentifyError {
+    match restart {
+        Ok(()) => KeyboardIdentifyError::PauseCommand(pause),
+        Err(restart) => KeyboardIdentifyError::PauseAndRestartFailed { pause, restart },
+    }
+}
+
+/// Preserve a query failure and any failure to restore keyboard scanning.
+pub(crate) fn finish_keyboard_identification(
+    query: Result<KeyboardId, KeyboardIdentifyFailure>,
+    restart: Result<(), DeviceCommandIoError>,
+) -> Result<KeyboardId, KeyboardIdentifyError> {
+    match (query, restart) {
+        (Ok(id), Ok(())) => Ok(id),
+        (Ok(_), Err(restart)) => Err(KeyboardIdentifyError::RestartCommand(restart)),
+        (Err(query), Ok(())) => Err(KeyboardIdentifyError::Query(query)),
+        (Err(query), Err(restart)) => {
+            Err(KeyboardIdentifyError::QueryAndRestartFailed { query, restart })
+        }
+    }
+}
+
+fn read_keyboard_id_byte() -> Result<u8, KeyboardIdentifyFailure> {
     for _ in 0..IO_POLL_LIMIT {
         let status: u8;
         unsafe {
@@ -566,7 +606,7 @@ fn read_keyboard_id_byte() -> Result<u8, KeyboardIdentifyError> {
             ControllerOutputStatus::Empty => core::hint::spin_loop(),
             ControllerOutputStatus::Error { .. } => {
                 discard_output_byte_if_full(status);
-                return Err(KeyboardIdentifyError::Controller(
+                return Err(KeyboardIdentifyFailure::Controller(
                     ControllerError::ControllerReportedError,
                 ));
             }
@@ -576,7 +616,7 @@ fn read_keyboard_id_byte() -> Result<u8, KeyboardIdentifyError> {
                     asm!("in al, dx", in("dx") DATA_PORT, out("al") _discarded,
                         options(nomem, nostack, preserves_flags));
                 }
-                return Err(KeyboardIdentifyError::Controller(
+                return Err(KeyboardIdentifyFailure::Controller(
                     ControllerError::UnexpectedAuxiliaryOutput,
                 ));
             }
@@ -590,7 +630,7 @@ fn read_keyboard_id_byte() -> Result<u8, KeyboardIdentifyError> {
             }
         }
     }
-    Err(KeyboardIdentifyError::ResponseTimeout)
+    Err(KeyboardIdentifyFailure::ResponseTimeout)
 }
 
 /// Identify the keyboard while scanning is paused.
@@ -598,24 +638,23 @@ fn read_keyboard_id_byte() -> Result<u8, KeyboardIdentifyError> {
 /// The F4 restart is attempted even if the query or response parsing fails.
 /// IRQ1 remains masked; this routine uses bounded polling only.
 pub fn identify_keyboard() -> Result<KeyboardId, KeyboardIdentifyError> {
-    send_keyboard_command_byte(0xF5).map_err(KeyboardIdentifyError::Command)?;
+    // A timeout does not prove that F5 was rejected: the device may have
+    // accepted it while its ACK was lost. Always attempt F4 recovery.
+    if let Err(pause) = send_keyboard_command_byte(0xF5) {
+        let restart = send_keyboard_command_byte(0xF4);
+        return Err(recover_keyboard_after_pause_failure(pause, restart));
+    }
 
-    let identification = (|| {
-        send_keyboard_command_byte(0xF2).map_err(KeyboardIdentifyError::Command)?;
+    let identification = (|| -> Result<KeyboardId, KeyboardIdentifyFailure> {
+        send_keyboard_command_byte(0xF2).map_err(KeyboardIdentifyFailure::Command)?;
         let prefix = read_keyboard_id_byte()?;
         let code = read_keyboard_id_byte()?;
         parse_keyboard_identification(prefix, code)
-            .ok_or(KeyboardIdentifyError::InvalidPrefix(prefix))
+            .ok_or(KeyboardIdentifyFailure::InvalidPrefix(prefix))
     })();
 
     let restart = send_keyboard_command_byte(0xF4);
-    match identification {
-        Err(error) => Err(error),
-        Ok(id) => {
-            restart.map_err(KeyboardIdentifyError::RestartCommand)?;
-            Ok(id)
-        }
-    }
+    finish_keyboard_identification(identification, restart)
 }
 
 /// Enable the keyboard port, perform a reset/BAT check, then select Set 1.
