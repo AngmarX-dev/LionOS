@@ -892,7 +892,9 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     serial_write(if cpu.sse42 { "yes" } else { "no" });
     serial_write(" AVX(OSXSAVE)=");
     serial_write(if cpu.avx_osxsave { "yes" } else { "no" });
-    serial_write(" topology-leaf-B=");\n    serial_write(if cpu.topology_leaf_supported { "yes" } else { "no" });\n    serial_write(" logical/package=");
+    serial_write(" topology-leaf-B=");
+    serial_write(if cpu.topology_leaf_supported { "yes" } else { "no" });
+    serial_write(" logical/package=");
     serial_hex(cpu.logical_processors_per_package as u32);
     serial_write(" initial-APIC-ID=");
     serial_hex(cpu.initial_apic_id);
