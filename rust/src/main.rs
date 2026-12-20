@@ -2176,6 +2176,24 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     let invalid_irq_reserved_flags = arch::idt::InterruptContextFrame {
         eflags: 0x2 | (1 << 5), ..valid_irq_frame
     };
+    // PUSHAD stores the pre-PUSHAD ESP, which must address the vector word
+    // 32 bytes beyond the beginning of this exact normalized frame.
+    let mut stack_layout_irq_frame = valid_irq_frame;
+    let stack_layout_frame_address = &stack_layout_irq_frame as *const _ as u32;
+    let expected_vector_address = stack_layout_frame_address
+        .checked_add(arch::idt::IRQ_FRAME_VECTOR_OFFSET as u32)
+        .unwrap_or(0);
+    stack_layout_irq_frame.saved_esp = expected_vector_address;
+    let invalid_stack_layout_irq_frame = arch::idt::InterruptContextFrame {
+        saved_esp: expected_vector_address.wrapping_add(4),
+        ..stack_layout_irq_frame
+    };
+    let stack_layout_irq_frame_valid =
+        arch::idt::KernelIrqFrame::validate_stack_frame(&stack_layout_irq_frame, 0)
+            .map(|frame| frame.irq()) == Some(0);
+    let stack_layout_irq_frame_invalid =
+        arch::idt::KernelIrqFrame::validate_stack_frame(&invalid_stack_layout_irq_frame, 0)
+            .is_none();
     // Exercise every forbidden EFLAGS bit, including both IOPL bits, NT and VM.
     let mut all_forbidden_eflags_bits_rejected = true;
     for bit in [3u8, 5, 12, 13, 14, 15, 17, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31] {
@@ -2231,6 +2249,8 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || invalid_irq_flags.is_valid_kernel_irq(0)
         || invalid_irq_reserved_flags.is_valid_kernel_irq(0)
         || !all_forbidden_eflags_bits_rejected
+        || !stack_layout_irq_frame_valid
+        || !stack_layout_irq_frame_invalid
         || arch::idt::KernelIrqFrame::validate(&valid_irq_frame, 0).map(|frame| frame.irq()) != Some(0)
         || arch::idt::KernelIrqFrame::validate(&valid_irq_frame, 1).is_some()
         || arch::idt::KernelIrqFrame::validate(&valid_irq_frame, 16).is_some()
