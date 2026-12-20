@@ -210,6 +210,34 @@ pub enum ControllerOutputStatus {
     Error { timeout: bool, parity: bool },
 }
 
+/// Action selected by the non-blocking PS/2 keyboard polling status decoder.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum KeyboardPollAction {
+    NoData,
+    ReadScancode,
+    DiscardAuxiliary,
+    DiscardControllerError { output_pending: bool },
+}
+
+/// Classify one 8042 status byte for a bounded keyboard polling pass.
+///
+/// Controller timeout/parity errors take precedence over OBF and AUX bits.
+/// When an errored byte is pending, the caller must drain it to unblock the
+/// controller; an empty error status requires no data-port read.
+pub const fn classify_keyboard_poll_status(status: u8) -> KeyboardPollAction {
+    if status & 0xC0 != 0 {
+        KeyboardPollAction::DiscardControllerError {
+            output_pending: status & 0x01 != 0,
+        }
+    } else if status & 0x01 == 0 {
+        KeyboardPollAction::NoData
+    } else if status & 0x20 != 0 {
+        KeyboardPollAction::DiscardAuxiliary
+    } else {
+        KeyboardPollAction::ReadScancode
+    }
+}
+
 /// Decode the 8042 status register without consuming the output byte.
 /// Bit 0 is OBF, bit 5 identifies the auxiliary port, bit 6 is timeout,
 /// and bit 7 is parity error.
