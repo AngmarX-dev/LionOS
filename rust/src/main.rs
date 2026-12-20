@@ -252,10 +252,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || arch::pic::eoi_plan(3, true).is_some()
         || arch::pic::eoi_plan(16, true).is_some()
     {
-        serial_write("[FAIL] PIC spurious IRQ EOI policy self-test failed\\n");
+        serial_write("[FAIL] PIC spurious IRQ EOI policy self-test failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] PIC spurious IRQ7/IRQ15 EOI policy validated\\n");
+    serial_write("[ OK ] PIC spurious IRQ7/IRQ15 EOI policy validated\n");
 
     if arch::pic::mask_transition(0xFF, 0xFF, 0, false) != Some((0xFE, 0xFF))
         || arch::pic::mask_transition(0xFF, 0xFF, 8, false) != Some((0xFB, 0xFE))
