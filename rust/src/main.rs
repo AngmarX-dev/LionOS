@@ -688,6 +688,38 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] PS/2 Set 1 decoder make/break, E0, Pause, independent modifiers and Caps Lock tests passed\n");
 
+    let mut keymap_decoder = arch::keyboard::ScancodeDecoder::new();
+    let lower_a = keymap_decoder.feed(0x1E).unwrap();
+    let shifted_a = {
+        let _ = keymap_decoder.feed(0x2A);
+        keymap_decoder.feed(0x1E).unwrap()
+    };
+    let _ = keymap_decoder.feed(0xAA);
+    let caps_a = {
+        let _ = keymap_decoder.feed(0x3A);
+        keymap_decoder.feed(0x1E).unwrap()
+    };
+    let _ = keymap_decoder.feed(0x2A);
+    let shift_caps_a = keymap_decoder.feed(0x1E).unwrap();
+    let shifted_digit = keymap_decoder.feed(0x03).unwrap();
+    let release_a = keymap_decoder.feed(0x9E).unwrap();
+    let extended_key = {
+        let _ = keymap_decoder.feed(0xE0);
+        keymap_decoder.feed(0x48).unwrap()
+    };
+    if arch::keyboard::key_event_to_ascii(lower_a) != Some(b'a')
+        || arch::keyboard::key_event_to_ascii(shifted_a) != Some(b'A')
+        || arch::keyboard::key_event_to_ascii(caps_a) != Some(b'A')
+        || arch::keyboard::key_event_to_ascii(shift_caps_a) != Some(b'a')
+        || arch::keyboard::key_event_to_ascii(shifted_digit) != Some(b'@')
+        || arch::keyboard::key_event_to_ascii(release_a).is_some()
+        || arch::keyboard::key_event_to_ascii(extended_key).is_some()
+    {
+        serial_write("[FAIL] US ASCII keyboard keymap modifier and filtering tests failed\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] US ASCII keymap handles Shift/Caps Lock, punctuation and non-text events\\n");
+
     let mut queued_decoder = arch::keyboard::ScancodeDecoder::new();
     if !arch::keyboard::enqueue_scancode(0xE0)
         || arch::keyboard::try_pop_key_event(&mut queued_decoder).is_some()
