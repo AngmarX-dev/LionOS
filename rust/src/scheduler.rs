@@ -742,10 +742,12 @@ impl Scheduler {
     /// Retry reclamation for every Exited task, including rollback records
     /// retained after a failed pool-stack release.
     ///
-    /// Successfully reaped slots are cleared immediately. If a release fails,
-    /// that slot keeps its handle and remains Exited for a later retry.
+    /// Successfully reaped slots are cleared immediately. If one pool release
+    /// fails, that slot keeps its handle and remains Exited for a later retry;
+    /// reclamation continues for the remaining independent Exited slots.
     pub unsafe fn reap_all_exited(&mut self) -> Result<usize, SchedulerError> {
         let mut reaped = 0usize;
+        let mut release_failed = false;
         for index in 0..MAX_TASKS {
             let slot = self.slots[index];
             if slot.state != TaskState::Exited {
@@ -758,13 +760,20 @@ impl Scheduler {
             }
             if let Some(handle) = slot.stack_handle {
                 if !crate::task_stack::release_reaped_task_stack(handle) {
-                    return Err(SchedulerError::StackReleaseFailed);
+                    // Keep this slot intact, but do not let one damaged or
+                    // stale handle prevent reclamation of other exited tasks.
+                    release_failed = true;
+                    continue;
                 }
             }
             self.slots[index] = TaskSlot::EMPTY;
             reaped += 1;
         }
-        Ok(reaped)
+        if release_failed {
+            Err(SchedulerError::StackReleaseFailed)
+        } else {
+            Ok(reaped)
+        }
     }
 
     /// Make a blocked task runnable and notify the scheduler safe point.
