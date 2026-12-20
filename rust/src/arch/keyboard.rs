@@ -1,8 +1,9 @@
 //! Bounded single-producer/single-consumer queue for legacy PS/2 keyboard scancodes.
 //!
-//! IRQ1 is the sole producer and kernel code is the sole consumer. The queue
-//! does not decode keymaps or initialize the controller; those are separate
-//! layers. IRQ1 remains masked until controller initialization is implemented.
+//! The queue has one active producer at a time: either the IRQ1 handler or the
+//! bounded polling path while IRQ1 is masked. Switching modes must preserve that
+//! invariant; the kernel remains the sole consumer. The queue does not decode
+//! keymaps or initialize the controller; those are separate layers.
 use core::arch::asm;
 use core::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 
@@ -79,11 +80,12 @@ static HEAD: AtomicU8 = AtomicU8::new(0);
 static TAIL: AtomicU8 = AtomicU8::new(0);
 static DROPPED: AtomicU32 = AtomicU32::new(0);
 
-/// Enqueue one raw set-1-compatible scancode from the IRQ producer.
+/// Enqueue one raw set-1-compatible scancode from the active input producer.
 ///
 /// Returns false when the bounded queue is full. The oldest queued input is
 /// never overwritten. This function is crate-visible for deterministic boot
-/// self-tests; device input enters through `handle_irq`.
+/// self-tests and is shared by IRQ and polling paths. Those paths must never
+/// produce concurrently; polling enforces the IRQ1-masked half of that invariant.
 pub(crate) fn enqueue_scancode(scancode: u8) -> bool {
     let head = HEAD.load(Ordering::Relaxed);
     let tail = TAIL.load(Ordering::Acquire);
@@ -979,7 +981,7 @@ impl ScancodeDecoder {
     }
 }
 
-/// Pop and decode the next available key event from the IRQ-fed queue.
+/// Pop and decode the next available key event from the keyboard input queue.
 ///
 /// Prefix bytes and the Pause sequence are consumed internally; this returns
 /// None when the queue has no complete key transition. The caller owns the
