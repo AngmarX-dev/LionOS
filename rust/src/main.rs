@@ -2417,6 +2417,12 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] i686 context-switch ABI symbol and 24-byte EFLAGS-preserving initial stack frame validated\n");
 
+    if !task_stack_handle_ownership_self_test() {
+        serial_write("[FAIL] Task stack handle ownership/generation self-test failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Task stack handles reject mismatched ranges and stale generations\n");
+
     if !scheduler_pool_ownership_self_test() {
         serial_write("[FAIL] Scheduler pool-owned stack lifecycle self-test failed\n");
         halt_forever();
@@ -2775,6 +2781,48 @@ fn idle_context_handoff_self_test(stack_bottom: u32, stack_limit: u32) -> bool {
         && idle.saved_esp() == live_saved_esp
         && scheduler.idle_is_running()
         && scheduler.invariants_hold()
+}
+
+/// Verify that pool handles authorize only their exact live allocation.
+#[inline(never)]
+fn task_stack_handle_ownership_self_test() -> bool {
+    if task_stack::in_use_count() != 0 || !task_stack::invariants_hold() {
+        return false;
+    }
+
+    let first = match task_stack::allocate_task_stack() {
+        Some(bounds) => bounds,
+        None => return false,
+    };
+    let first_is_owned = task_stack::owns_task_stack(
+        first.handle, first.bottom, first.top,
+    ) && !task_stack::owns_task_stack(
+        first.handle, first.bottom + 16, first.top,
+    ) && !task_stack::owns_task_stack(
+        first.handle, first.bottom, first.top - 16,
+    );
+    let first_released = unsafe {
+        task_stack::release_reaped_task_stack(first.handle)
+    };
+    if !first_is_owned || !first_released || !task_stack::invariants_hold() {
+        return false;
+    }
+
+    let second = match task_stack::allocate_task_stack() {
+        Some(bounds) => bounds,
+        None => return false,
+    };
+    let generations_isolated = first.handle != second.handle
+        && !task_stack::owns_task_stack(first.handle, second.bottom, second.top)
+        && task_stack::owns_task_stack(second.handle, second.bottom, second.top);
+    let second_released = unsafe {
+        task_stack::release_reaped_task_stack(second.handle)
+    };
+
+    generations_isolated
+        && second_released
+        && task_stack::in_use_count() == 0
+        && task_stack::invariants_hold()
 }
 
 /// Keep scheduler lifecycle test storage off the large kernel-entry stack frame.
