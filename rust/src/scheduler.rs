@@ -964,6 +964,23 @@ impl Scheduler {
         for index in 0..MAX_TASKS {
             let slot = &self.slots[index];
             if slot.state == TaskState::Empty {
+                // Empty is a fully retired record, not merely a state tag.
+                // Stale stack bounds or a retained pool handle here could be
+                // overwritten by the next create_task call and leak ownership.
+                if slot.generation != 0
+                    || slot.context.esp != 0
+                    || slot.context.eip != 0
+                    || slot.context.ebx != 0
+                    || slot.context.esi != 0
+                    || slot.context.edi != 0
+                    || slot.context.ebp != 0
+                    || slot.context.eflags != 0x2
+                    || slot.stack_bottom != 0
+                    || slot.stack_top != 0
+                    || slot.stack_handle.is_some()
+                {
+                    return false;
+                }
                 continue;
             }
 
