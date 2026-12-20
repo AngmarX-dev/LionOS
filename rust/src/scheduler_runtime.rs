@@ -148,6 +148,7 @@ fn block_wake_handoff_self_test() -> bool {
         BLOCK_WAKE_TASK_A_PHASE = 0;
         BLOCK_WAKE_TASK_B_PHASE = 0;
     }
+    let stacks_in_use_before = crate::task_stack::in_use_count();
 
     let mut scheduler = SCHEDULER.lock();
     let task_a = match unsafe {
@@ -207,6 +208,7 @@ fn block_wake_handoff_self_test() -> bool {
     scheduler.state(task_a).is_none()
         && scheduler.state(task_b).is_none()
         && scheduler.invariants_hold()
+        && crate::task_stack::in_use_count() == stacks_in_use_before
 }
 
 extern "C" fn block_wake_task_a_entry() {
@@ -239,13 +241,18 @@ extern "C" fn block_wake_task_b_entry() {
         let saved_esp = unsafe { BLOCK_WAKE_TASK_A_ESP };
         if saved_esp == 0
             || !scheduler.wake(task_a)
+            || !crate::scheduler::reschedule_pending()
+            || scheduler.state(task_a) != Some(crate::scheduler::TaskState::Ready)
+            || scheduler.wake(task_a)
             || scheduler.set_initial_stack(task_a, saved_esp).is_err()
         {
             halt_forever();
         }
     }
 
-    if !reschedule_if_requested() {
+    if !reschedule_if_requested()
+        || crate::scheduler::reschedule_pending()
+    {
         halt_forever();
     }
     unsafe { BLOCK_WAKE_TASK_B_PHASE = 1; }
