@@ -77,6 +77,25 @@ pub enum SchedulerError {
     CurrentTaskActive,
 }
 
+/// Immutable, revalidated proposal for the next runnable task.
+///
+/// Planning does not mutate scheduler state. Commit must occur while holding
+/// the scheduler lock and rechecks the cursor, task generation, state and
+/// saved frame before marking the task Running.
+#[derive(Clone, Copy)]
+pub struct DispatchPlan {
+    task: TaskId,
+    saved_esp: u32,
+    eflags: u32,
+    expected_cursor: usize,
+}
+
+impl DispatchPlan {
+    pub fn task(&self) -> TaskId { self.task }
+    pub fn saved_esp(&self) -> u32 { self.saved_esp }
+    pub fn eflags(&self) -> u32 { self.eflags }
+}
+
 pub struct Scheduler {
     slots: [TaskSlot; MAX_TASKS],
     cursor: usize,
@@ -296,6 +315,73 @@ impl Scheduler {
             }
         }
         Err(SchedulerError::InvalidTransition)
+    }
+
+    /// Build a non-mutating dispatch proposal for the next runnable task.
+    ///
+    /// The caller should hold SchedulerLock across planning and committing.
+    /// The plan is still revalidated by commit so stale or replayed plans fail.
+    pub fn plan_next_runnable(&self) -> Result<DispatchPlan, SchedulerError> {
+        if self.current.is_some() {
+            return Err(SchedulerError::CurrentTaskActive);
+        }
+        for offset in 0..MAX_TASKS {
+            let index = (self.cursor + offset) % MAX_TASKS;
+            let slot = &self.slots[index];
+            if slot.state != TaskState::Ready {
+                continue;
+            }
+            let id = TaskId { slot: index as u8, generation: slot.generation };
+            if Self::stack_frame_is_valid(slot, slot.context.esp) {
+                return Ok(DispatchPlan {
+                    task: id,
+                    saved_esp: slot.context.esp,
+                    eflags: slot.context.eflags,
+                    expected_cursor: self.cursor,
+                });
+            }
+        }
+        Err(SchedulerError::InvalidTransition)
+    }
+
+    /// Commit a previously prepared dispatch proposal.
+    ///
+    /// Call under SchedulerLock immediately before the architecture handoff.
+    /// A changed cursor, task state/generation or saved context invalidates
+    /// the proposal without mutating scheduler state.
+    pub fn commit_dispatch_plan(
+        &mut self,
+        plan: DispatchPlan,
+    ) -> Result<TaskId, SchedulerError> {
+        if self.current.is_some() || self.cursor != plan.expected_cursor {
+            return Err(SchedulerError::InvalidTransition);
+        }
+        let index = self.index_of(plan.task)?;
+        let slot = &self.slots[index];
+        if slot.state != TaskState::Ready
+            || slot.context.esp != plan.saved_esp
+            || slot.context.eflags != plan.eflags
+            || !Self::stack_frame_is_valid(slot, slot.context.esp)
+        {
+            return Err(SchedulerError::InvalidTransition);
+        }
+
+        // Ensure this remains the first eligible task in round-robin order.
+        let expected = (0..MAX_TASKS)
+            .map(|offset| (self.cursor + offset) % MAX_TASKS)
+            .find(|candidate| {
+                let candidate_slot = &self.slots[*candidate];
+                candidate_slot.state == TaskState::Ready
+                    && Self::stack_frame_is_valid(candidate_slot, candidate_slot.context.esp)
+            });
+        if expected != Some(index) {
+            return Err(SchedulerError::InvalidTransition);
+        }
+
+        self.slots[index].state = TaskState::Running;
+        self.current = Some(plan.task);
+        self.cursor = (index + 1) % MAX_TASKS;
+        Ok(plan.task)
     }
 
     /// Select only a Ready task with a complete, in-bounds saved context.

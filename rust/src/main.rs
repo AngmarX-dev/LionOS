@@ -797,6 +797,50 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[ OK ] Scheduler lifecycle, current-task and stack-ownership invariants hold\\n");
+
+    // Dispatch planning is read-only; commit revalidates the plan before
+    // changing Ready/Running state and returns the exact context to dispatch.
+    let mut dispatch_scheduler = scheduler::Scheduler::new();
+    let dispatch_task = match dispatch_scheduler.create_task(
+        0x0010_6800, 0x0081_2000, 0x0081_3000,
+    ) {
+        Ok(id) => id,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler dispatch-plan task setup failed\\n");
+            halt_forever();
+        }
+    };
+    let dispatch_esp = match unsafe {
+        dispatch_scheduler.prepare_initial_context(dispatch_task)
+    } {
+        Ok(esp) => esp,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler dispatch-plan stack preparation failed\\n");
+            halt_forever();
+        }
+    };
+    let dispatch_plan = match dispatch_scheduler.plan_next_runnable() {
+        Ok(plan) => plan,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler dispatch planning failed\\n");
+            halt_forever();
+        }
+    };
+    if dispatch_scheduler.current().is_some()
+        || dispatch_scheduler.state(dispatch_task) != Some(scheduler::TaskState::Ready)
+        || dispatch_plan.task() != dispatch_task
+        || dispatch_plan.saved_esp() != dispatch_esp
+        || dispatch_plan.eflags() != 0x2
+        || dispatch_scheduler.commit_dispatch_plan(dispatch_plan) != Ok(dispatch_task)
+        || dispatch_scheduler.current() != Some(dispatch_task)
+        || dispatch_scheduler.state(dispatch_task) != Some(scheduler::TaskState::Running)
+        || !dispatch_scheduler.invariants_hold()
+        || dispatch_scheduler.commit_dispatch_plan(dispatch_plan).is_ok()
+    {
+        serial_write("[FAIL] Scheduler dispatch-plan validation or commit failed\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler dispatch plan is non-mutating, validated and single-use\\n");
     if !fairness_scheduler.exit_current() {
         serial_write("[FAIL] Scheduler round-robin task retirement failed\\n");
         halt_forever();
