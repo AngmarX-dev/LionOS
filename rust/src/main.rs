@@ -1551,6 +1551,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || arch::idt::KernelIrqFrame::validate(&invalid_irq_error, 0).is_some()
         || arch::idt::KernelIrqFrame::validate(&invalid_irq_cs, 0).is_some()
         || arch::idt::KernelIrqFrame::validate(&invalid_irq_flags, 0).is_some()
+        || arch::idt::KernelIrqFrame::validate(&invalid_irq_reserved_flags, 0).is_some()
     {
         serial_write("[FAIL] Validated borrowed IRQ frame contract failed\n");
         halt_forever();

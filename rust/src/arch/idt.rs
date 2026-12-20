@@ -65,6 +65,8 @@ impl InterruptFrame {
             && self.error_code == 0
             && self.cs == 0x08
             && self.eflags & 0x2 != 0
+            // Reserved EFLAGS bits must remain clear in a ring-0 return frame.
+            && self.eflags & 0xFFC0_8028 == 0
     }
 }
 
