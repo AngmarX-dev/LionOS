@@ -11,6 +11,30 @@ BITS 32
     %error "legacy PIC vectors exceed the 256-entry IDT"
 %endif
 
+; Mirror the six-dword InitialStackFrame and cdecl argument positions used by
+; lionos_context_switch. Rust pins the matching struct layout with const checks.
+%define CONTEXT_WORD_BYTES 4
+%define INITIAL_CONTEXT_FRAME_WORDS 6
+%define INITIAL_CONTEXT_FRAME_BYTES (INITIAL_CONTEXT_FRAME_WORDS * CONTEXT_WORD_BYTES)
+%define CONTEXT_SWITCH_PUSHED_WORDS 5
+%define CONTEXT_SWITCH_PUSH_BYTES (CONTEXT_SWITCH_PUSHED_WORDS * CONTEXT_WORD_BYTES)
+%define CONTEXT_SWITCH_EFLAGS_ARG_OFFSET 12
+%define CONTEXT_SWITCH_CURRENT_ESP_ARG_OFFSET (4 + CONTEXT_SWITCH_PUSH_BYTES)
+%define CONTEXT_SWITCH_NEXT_ESP_ARG_OFFSET (8 + CONTEXT_SWITCH_PUSH_BYTES)
+
+%if INITIAL_CONTEXT_FRAME_BYTES != 24
+    %error "cooperative context frame must remain six 32-bit words"
+%endif
+%if CONTEXT_SWITCH_PUSH_BYTES != 20
+    %error "context switch save sequence must remain five 32-bit words"
+%endif
+%if CONTEXT_SWITCH_CURRENT_ESP_ARG_OFFSET != 24
+    %error "context switch current-ESP argument offset changed"
+%endif
+%if CONTEXT_SWITCH_NEXT_ESP_ARG_OFFSET != 28
+    %error "context switch next-ESP argument offset changed"
+%endif
+
 section .multiboot
 align 8
 mb2_header:
@@ -113,13 +137,13 @@ global lionos_context_switch
 lionos_context_switch:
     ; The third cdecl argument is the task's pre-critical-section EFLAGS snapshot.
     ; Push it explicitly instead of sampling flags after scheduler code may CLI.
-    push dword [esp + 12]
+    push dword [esp + CONTEXT_SWITCH_EFLAGS_ARG_OFFSET]
     push ebp
     push ebx
     push esi
     push edi
-    mov edx, [esp + 28]
-    mov eax, [esp + 24]
+    mov edx, [esp + CONTEXT_SWITCH_NEXT_ESP_ARG_OFFSET]
+    mov eax, [esp + CONTEXT_SWITCH_CURRENT_ESP_ARG_OFFSET]
     mov [eax], esp
     mov esp, edx
     pop edi
