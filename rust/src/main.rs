@@ -22,7 +22,7 @@ struct ContextTestStack([u32; 256]);
 // Dedicated writable BSS storage for validating the first-run frame writer.
 // This stack is never scheduled or used for a real context switch.
 static mut CONTEXT_TEST_STACK: ContextTestStack = ContextTestStack([0xA5A5_A5A5; 256]);
- 
+
 // Single-CPU boot self-test state for validating the assembly context switch.
 static mut CONTEXT_SWITCH_BOOTSTRAP_ESP: u32 = 0;
 static mut CONTEXT_SWITCH_TASK_ESP: u32 = 0;
@@ -775,7 +775,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     } {
         Ok(saved_esp) => saved_esp,
         Err(_) => {
-            serial_write("[FAIL] Context-switch runtime test stack preparation failed\\n");
+            serial_write("[FAIL] Context-switch runtime test stack preparation failed\n");
             halt_forever();
         }
     };
@@ -794,11 +794,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             || CONTEXT_SWITCH_TASK_ESP < test_stack_bottom
             || CONTEXT_SWITCH_TASK_ESP + arch::context::size_of_initial_frame() > test_stack_top
         {
-            serial_write("[FAIL] Context-switch runtime round-trip validation failed\\n");
+            serial_write("[FAIL] Context-switch runtime round-trip validation failed\n");
             halt_forever();
         }
     }
-    serial_write("[ OK ] i686 assembly context switch entered a first-run task and returned to the bootstrap stack\\n");
+    serial_write("[ OK ] i686 assembly context switch entered a first-run task and returned to the bootstrap stack\n");
 
     // Dispatch selection must never choose a Ready task whose saved ESP is
     // still zero. Keep an unprepared task ahead of the prepared task and
