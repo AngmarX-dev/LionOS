@@ -103,6 +103,7 @@ pub fn self_test() -> bool {
         }
     }
 
+    let scheduler = SCHEDULER.lock();
     scheduler.current().is_none()
         && scheduler.state(task_a).is_none()
         && scheduler.state(task_b).is_none()
