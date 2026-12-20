@@ -364,8 +364,20 @@ fn timer_reschedule_task_a_entry() {
 }
 
 fn timer_reschedule_task_b_entry() {
-    if !yield_to_bootstrap(unsafe { &mut TIMER_TASK_B_ESP }) {
+    let mut scheduler = SCHEDULER.lock();
+    let saved_esp = match scheduler.current_saved_esp_ptr() {
+        Some(pointer) => pointer,
+        None => halt_forever(),
+    };
+    if scheduler.current() != unsafe { TIMER_TASK_B_ID }
+        || !scheduler.yield_current()
+        || !scheduler.invariants_hold()
+    {
         halt_forever();
+    }
+    let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
+    unsafe {
+        context::switch_stack(&mut *saved_esp, BOOTSTRAP_ESP, flags);
     }
     unsafe { TIMER_TASK_B_PHASE = 1; }
 }
