@@ -427,6 +427,31 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] PS/2 IRQ status filter accepted empty, auxiliary, or corrupt data\\n");
         halt_forever();
     }
+    let mut poll_status_classification_valid = true;
+    for raw in 0u16..=255 {
+        let status = raw as u8;
+        let expected = if status & 0xC0 != 0 {
+            arch::keyboard::KeyboardPollAction::DiscardControllerError {
+                output_pending: status & 0x01 != 0,
+            }
+        } else if status & 0x01 == 0 {
+            arch::keyboard::KeyboardPollAction::NoData
+        } else if status & 0x20 != 0 {
+            arch::keyboard::KeyboardPollAction::DiscardAuxiliary
+        } else {
+            arch::keyboard::KeyboardPollAction::ReadScancode
+        };
+        if arch::keyboard::classify_keyboard_poll_status(status) != expected {
+            poll_status_classification_valid = false;
+            break;
+        }
+    }
+    if !poll_status_classification_valid {
+        serial_write("[FAIL] PS/2 polling status-to-action classification failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] PS/2 polling status classifier exhaustively validates all 256 controller states\n");
+
     serial_write("[ OK ] PS/2 IRQ status filter rejects empty, auxiliary, timeout and parity-error bytes\\n");
 
     serial_write("[ OK ] PS/2 keyboard port safety and reset BAT response classification passed\\n");
