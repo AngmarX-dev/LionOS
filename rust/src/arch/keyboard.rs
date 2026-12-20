@@ -925,24 +925,38 @@ pub fn key_event_to_ascii(event: KeyEvent) -> Option<u8> {
     let shift = event.modifiers.contains(MOD_SHIFT);
     let caps = event.modifiers.contains(MOD_CAPS_LOCK);
     let letter = match event.scancode {
-        0x10 => Some(b'q'), 0x11 => Some(b'w'), 0x12 => Some(b'e'),
-        0x13 => Some(b'r'), 0x14 => Some(b't'), 0x15 => Some(b'y'),
-        0x16 => Some(b'u'), 0x17 => Some(b'i'), 0x18 => Some(b'o'),
-        0x19 => Some(b'p'), 0x1E => Some(b'a'), 0x1F => Some(b's'),
-        0x20 => Some(b'd'), 0x21 => Some(b'f'), 0x22 => Some(b'g'),
-        0x23 => Some(b'h'), 0x24 => Some(b'j'), 0x25 => Some(b'k'),
-        0x26 => Some(b'l'), 0x2C => Some(b'z'), 0x2D => Some(b'x'),
-        0x2E => Some(b'c'), 0x2F => Some(b'v'), 0x30 => Some(b'b'),
-        0x31 => Some(b'n'), 0x32 => Some(b'm'),
+        0x10 => Some(113), 0x11 => Some(119), 0x12 => Some(101),
+        0x13 => Some(114), 0x14 => Some(116), 0x15 => Some(121),
+        0x16 => Some(117), 0x17 => Some(105), 0x18 => Some(111),
+        0x19 => Some(112), 0x1E => Some(97), 0x1F => Some(115),
+        0x20 => Some(100), 0x21 => Some(102), 0x22 => Some(103),
+        0x23 => Some(104), 0x24 => Some(106), 0x25 => Some(107),
+        0x26 => Some(108), 0x2C => Some(122), 0x2D => Some(120),
+        0x2E => Some(99), 0x2F => Some(118), 0x30 => Some(98),
+        0x31 => Some(110), 0x32 => Some(109),
         _ => None,
     };
     if let Some(lower) = letter {
-        return Some(if shift ^ caps { lower - b'a' + b'A' } else { lower });
+        return Some(if shift ^ caps { lower - 32 } else { lower });
     }
 
     let pair = match event.scancode {
-        0x02 => (b'1', b'!'), 0x03 => (b'2', b'@'),
-        0x04 => (b'3', b'#'), 0x05 => (b'4', b'
+        0x02 => (49, 33), 0x03 => (50, 64), 0x04 => (51, 35),
+        0x05 => (52, 36), 0x06 => (53, 37), 0x07 => (54, 94),
+        0x08 => (55, 38), 0x09 => (56, 42), 0x0A => (57, 40),
+        0x0B => (48, 41), 0x0C => (45, 95), 0x0D => (61, 43),
+        0x1A => (91, 123), 0x1B => (93, 125),
+        0x27 => (59, 58), 0x28 => (39, 34), 0x29 => (96, 126),
+        0x2B => (92, 124), 0x33 => (44, 60), 0x34 => (46, 62),
+        0x35 => (47, 63),
+        _ => return match event.scancode {
+            0x01 => Some(27), 0x0E => Some(8), 0x0F => Some(9),
+            0x1C => Some(10), 0x39 => Some(32), _ => None,
+        },
+    };
+    Some(if shift { pair.1 } else { pair.0 })
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ScancodeDecoder {
     extended_pending: bool,
