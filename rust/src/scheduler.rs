@@ -715,6 +715,26 @@ impl Scheduler {
         true
     }
 
+    /// Check whether a non-empty byte range belongs entirely to the current
+    /// task's registered kernel stack.
+    ///
+    /// This is a prerequisite for safely borrowing an IRQ frame from the
+    /// interrupted task stack. It validates address arithmetic and ownership
+    /// only; it does not dereference the range or make IRQ-frame switching safe.
+    pub fn current_task_owns_stack_range(&self, start: u32, length: u32) -> bool {
+        if length == 0 {
+            return false;
+        }
+        let Some(id) = self.current else { return false; };
+        let Ok(index) = self.index_of(id) else { return false; };
+        let slot = &self.slots[index];
+        if slot.state != TaskState::Running {
+            return false;
+        }
+        let Some(end) = start.checked_add(length) else { return false; };
+        start >= slot.stack_bottom && end <= slot.stack_top
+    }
+
     /// Obtain the stable saved-ESP slot for the currently Running task.
     ///
     /// The returned raw pointer remains valid only while this task slot is
