@@ -2152,11 +2152,41 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         }
     }
     let irq15_frame = arch::idt::InterruptContextFrame { vector: 47, ..valid_irq_frame };
-    if arch::idt::INTERRUPT_CONTEXT_FRAME_BYTES != 52
+    // Exercise every remapped legacy PIC vector and both sides of its range.
+    let mut all_legacy_irq_vectors_validated = true;
+    for irq in 0..16u8 {
+        let expected = arch::idt::InterruptContextFrame {
+            vector: 32 + irq as u32, ..valid_irq_frame
+        };
+        let wrong_line = arch::idt::KernelIrqFrame::validate(&expected, irq ^ 1);
+        if !expected.is_valid_kernel_irq(irq)
+            || arch::idt::KernelIrqFrame::validate(&expected, irq)
+                .map(|frame| frame.irq()) != Some(irq)
+            || wrong_line.is_some()
+        {
+            all_legacy_irq_vectors_validated = false;
+            break;
+        }
+    }
+    let below_irq_range = arch::idt::InterruptContextFrame {
+        vector: 31, ..valid_irq_frame
+    };
+    let above_irq_range = arch::idt::InterruptContextFrame {
+        vector: 48, ..valid_irq_frame
+    };
+    let unexpected_vector = arch::idt::InterruptContextFrame {
+        vector: 255, ..valid_irq_frame
+    };
+    if !all_legacy_irq_vectors_validated
+        || below_irq_range.is_valid_kernel_irq(0)
+        || above_irq_range.is_valid_kernel_irq(15)
+        || unexpected_vector.is_valid_kernel_irq(0)
+        || arch::idt::INTERRUPT_CONTEXT_FRAME_BYTES != 52
         || arch::idt::INTERRUPT_FRAME_BYTES != arch::idt::INTERRUPT_CONTEXT_FRAME_BYTES
         || core::mem::size_of::<arch::idt::InterruptContextFrame>() != 52
         || !valid_irq_frame.is_valid_kernel_return()
         || !valid_irq_frame.is_valid_kernel_irq(0)
+        || !all_legacy_irq_vectors_validated
         || valid_irq_frame.is_valid_kernel_irq(1)
         || invalid_irq_error.is_valid_kernel_irq(0)
         || invalid_irq_cs.is_valid_kernel_irq(0)
