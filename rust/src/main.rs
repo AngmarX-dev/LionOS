@@ -1677,6 +1677,31 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     let valid_owned_irq_frame = unsafe { &*irq_frame_ptr };
 
+    // Exercise the opposite stack boundary through the complete borrowed-frame
+    // validator: a 52-byte frame ending exactly at stack_top is still owned.
+    let boundary_irq_frame_ptr = (irq_test_top
+        - arch::idt::INTERRUPT_CONTEXT_FRAME_BYTES as u32)
+        as *mut arch::idt::InterruptContextFrame;
+    let boundary_irq_frame_address = boundary_irq_frame_ptr as usize;
+    let boundary_saved_esp = match boundary_irq_frame_address
+        .checked_add(arch::idt::IRQ_FRAME_VECTOR_OFFSET)
+        .and_then(|address| u32::try_from(address).ok())
+    {
+        Some(address) => address,
+        None => {
+            serial_write("[FAIL] Scheduler upper-boundary IRQ-frame address overflowed\\n");
+            halt_forever();
+        }
+    };
+    unsafe {
+        core::ptr::write(boundary_irq_frame_ptr, arch::idt::InterruptContextFrame {
+            edi: 0, esi: 0, ebp: 0, saved_esp: boundary_saved_esp,
+            ebx: 0, edx: 0, ecx: 0, eax: 0, vector: 32,
+            error_code: 0, eip: 0x0010_1000, cs: 0x08, eflags: 0x2,
+        });
+    }
+    let valid_upper_boundary_irq_frame = unsafe { &*boundary_irq_frame_ptr };
+
     // Exercise malformed frames through the complete scheduler-owned path,
     // not only through the standalone IDT validator. Each candidate occupies
     // a distinct slot inside the same task-owned stack, with its own PUSHAD
@@ -1765,6 +1790,8 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             irq_test_bottom - 4,
         )
         || irq_frame_scheduler.current_task_irq_frame(valid_owned_irq_frame, 0)
+            .map(|validated| validated.irq()) != Some(0)
+        || irq_frame_scheduler.current_task_irq_frame(valid_upper_boundary_irq_frame, 0)
             .map(|validated| validated.irq()) != Some(0)
         || irq_frame_scheduler.current_task_irq_frame(valid_owned_irq_frame, 1).is_some()
         || !irq_frame_scheduler.invariants_hold()
