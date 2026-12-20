@@ -69,10 +69,11 @@ pub struct InterruptFrame {
 /// Number of bytes in the normalized ring-0 IRQ frame.
 pub const INTERRUPT_FRAME_BYTES: usize = 13 * core::mem::size_of::<u32>();
 
-// Keep every field offset synchronized with PUSHAD and the NASM IRQ epilogue.
-// These compile-time assertions are the ABI contract used before introducing
-// any IRQ-frame save/restore or preemptive context-switch path.
+// Keep every field offset and the base alignment synchronized with PUSHAD
+// and the NASM IRQ epilogue. These assertions are the ABI contract used
+// before introducing any IRQ-frame save/restore or preemptive context switch.
 const _: [(); INTERRUPT_FRAME_BYTES] = [(); size_of::<InterruptFrame>()];
+const _: [(); 4] = [(); core::mem::align_of::<InterruptFrame>()];
 const _: [(); 0] = [(); core::mem::offset_of!(InterruptFrame, edi)];
 const _: [(); 4] = [(); core::mem::offset_of!(InterruptFrame, esi)];
 const _: [(); 8] = [(); core::mem::offset_of!(InterruptFrame, ebp)];
@@ -156,13 +157,13 @@ extern "C" {
 /// path is being stabilized.
 #[inline(always)]
 pub unsafe fn init() {
-    crate::serial_write("[TRACE] IDT: begin initialization\n");
+    crate::serial_write("[TRACE] IDT: begin initialization\\n");
     let fallback = lionos_fatal_interrupt as *const () as usize as u32;
     let fallback_gate = IdtEntry::interrupt_gate(fallback);
     for index in 0..256 {
         core::ptr::write_volatile(core::ptr::addr_of_mut!(IDT).cast::<IdtEntry>().add(index), fallback_gate);
     }
-    crate::serial_write("[TRACE] IDT: fallback gates installed\n");
+    crate::serial_write("[TRACE] IDT: fallback gates installed\\n");
 
     for vector in 0..32 {
         let handler = core::ptr::read_volatile(
@@ -172,7 +173,7 @@ pub unsafe fn init() {
         core::ptr::write_volatile(core::ptr::addr_of_mut!(IDT).cast::<IdtEntry>().add(vector), gate);
     }
 
-    crate::serial_write("[TRACE] IDT: exception gates installed\n");
+    crate::serial_write("[TRACE] IDT: exception gates installed\\n");
 
     for irq in 0..16 {
         let handler = core::ptr::read_volatile(
@@ -185,21 +186,21 @@ pub unsafe fn init() {
         );
     }
 
-    crate::serial_write("[TRACE] IDT: IRQ gates installed\n");
+    crate::serial_write("[TRACE] IDT: IRQ gates installed\\n");
     let pointer = Idtr {
         limit: (size_of::<[IdtEntry; 256]>() - 1) as u16,
         base: core::ptr::addr_of!(IDT) as u32,
     };
-    crate::serial_write("[TRACE] IDT: loading IDTR through assembly ABI\n");
+    crate::serial_write("[TRACE] IDT: loading IDTR through assembly ABI\\n");
     lionos_load_idt(core::ptr::addr_of!(pointer));
-    crate::serial_write("[TRACE] IDT: IDTR loaded\n");
+    crate::serial_write("[TRACE] IDT: IDTR loaded\\n");
 }
 
 /// CPU exceptions are diagnostic and fatal.
 #[no_mangle]
 pub extern "C" fn lionos_exception_handler(frame: *const InterruptFrame) -> ! {
     if frame.is_null() {
-        crate::serial_write("[EXCEPTION] invalid exception-frame pointer\n");
+        crate::serial_write("[EXCEPTION] invalid exception-frame pointer\\n");
         crate::halt_forever();
     }
     let frame = unsafe { &*frame };
@@ -213,7 +214,7 @@ pub extern "C" fn lionos_exception_handler(frame: *const InterruptFrame) -> ! {
     crate::serial_hex(frame.cs);
     crate::serial_write(" eflags=");
     crate::serial_hex(frame.eflags);
-    crate::serial_write("\n");
+    crate::serial_write("\\n");
 
     if frame.vector == 14 {
         let fault_address: u32;
@@ -224,10 +225,10 @@ pub extern "C" fn lionos_exception_handler(frame: *const InterruptFrame) -> ! {
         crate::serial_hex(fault_address);
         crate::serial_write(" access=");
         crate::serial_hex(frame.error_code);
-        crate::serial_write("\n");
+        crate::serial_write("\\n");
 
         if fault_address == 0xF000_0000 && frame.error_code & 1 == 0 {
-            crate::serial_write("[ OK ] Page-fault CR2 and not-present error-code self-test passed\n");
+            crate::serial_write("[ OK ] Page-fault CR2 and not-present error-code self-test passed\\n");
         }
     }
     crate::halt_forever()
@@ -247,7 +248,7 @@ pub extern "C" fn lionos_irq_handler(frame: *const InterruptFrame) {
     let validated = match KernelIrqFrame::validate(frame, irq) {
         Some(frame) => frame,
         None => {
-            crate::serial_write("[IRQ] malformed normalized kernel interrupt frame\n");
+            crate::serial_write("[IRQ] malformed normalized kernel interrupt frame\\n");
             crate::halt_forever();
         }
     };
