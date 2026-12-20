@@ -237,3 +237,17 @@ impl ScancodeDecoder {
         Some(KeyEvent { scancode, extended, pressed, modifiers: self.modifiers() })
     }
 }
+
+/// Pop and decode the next available key event from the IRQ-fed queue.
+///
+/// Prefix bytes and the Pause sequence are consumed internally; this returns
+/// None when the queue has no complete key transition. The caller owns the
+/// decoder state, so this API has an explicit single-consumer state lifetime.
+pub fn try_pop_key_event(decoder: &mut ScancodeDecoder) -> Option<KeyEvent> {
+    while let Some(byte) = try_pop_scancode() {
+        if let Some(event) = decoder.feed(byte) {
+            return Some(event);
+        }
+    }
+    None
+}

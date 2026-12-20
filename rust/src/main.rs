@@ -384,6 +384,33 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] PS/2 Set 1 decoder make/break, E0, Pause, independent modifiers and Caps Lock tests passed\\n");
 
+    let mut queued_decoder = arch::keyboard::ScancodeDecoder::new();
+    if !arch::keyboard::enqueue_scancode(0xE0)
+        || arch::keyboard::try_pop_key_event(&mut queued_decoder).is_some()
+        || !arch::keyboard::enqueue_scancode(0x48)
+        || arch::keyboard::try_pop_key_event(&mut queued_decoder)
+            .map(|event| (event.scancode, event.extended, event.pressed))
+            != Some((0x48, true, true))
+        || !arch::keyboard::enqueue_scancode(0x2A)
+        || !arch::keyboard::enqueue_scancode(0x1E)
+        || arch::keyboard::try_pop_key_event(&mut queued_decoder)
+            .map(|event| (event.scancode, event.extended, event.pressed, event.modifiers.contains(arch::keyboard::MOD_SHIFT)))
+            != Some((0x2A, false, true, true))
+        || arch::keyboard::try_pop_key_event(&mut queued_decoder)
+            .map(|event| (event.scancode, event.pressed, event.modifiers.contains(arch::keyboard::MOD_SHIFT)))
+            != Some((0x1E, true, true))
+        || !arch::keyboard::enqueue_scancode(0xAA)
+        || arch::keyboard::try_pop_key_event(&mut queued_decoder)
+            .map(|event| event.modifiers.contains(arch::keyboard::MOD_SHIFT))
+            != Some(false)
+        || arch::keyboard::pending_scancodes() != 0
+    {
+        serial_write("[FAIL] Keyboard IRQ queue to stateful key-event pipeline failed\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Keyboard scancode queue drains through persistent decoder into ordered key events\\n");
+
+
     if arch::pit::divisor_for_hz(100) != Some(11_932)
         || arch::pit::divisor_for_hz(0).is_some()
         || arch::pit::divisor_for_hz(1_193_183).is_some()
