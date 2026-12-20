@@ -751,6 +751,28 @@ impl Scheduler {
             )
     }
 
+    /// Validate an IRQ frame against both the normalized IRQ ABI and the
+    /// currently Running task's registered stack.
+    ///
+    /// The returned view borrows the caller's frame; this method never moves
+    /// or retains it. The scheduler check proves numeric stack containment,
+    /// while KernelIrqFrame validates the IRQ fields and PUSHAD saved-ESP
+    /// relationship. Idle context is intentionally not accepted.
+    pub fn current_task_irq_frame<'a>(
+        &self,
+        frame: &'a crate::arch::idt::InterruptContextFrame,
+        irq: u8,
+    ) -> Option<crate::arch::idt::KernelIrqFrame<'a>> {
+        let validated = crate::arch::idt::KernelIrqFrame::validate_stack_frame(frame, irq)?;
+        let frame_address = frame as *const crate::arch::idt::InterruptContextFrame as usize;
+        if frame_address > u32::MAX as usize
+            || !self.current_task_owns_interrupt_frame(frame_address as u32)
+        {
+            return None;
+        }
+        Some(validated)
+    }
+
     /// Obtain the stable saved-ESP slot for the currently Running task.
     ///
     /// The returned raw pointer remains valid only while this task slot is
