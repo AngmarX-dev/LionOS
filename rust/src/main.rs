@@ -961,6 +961,47 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[ OK ] Scheduler task exit returns a validated Ready successor plan\\n");
+
+    // With no other prepared Ready task, task retirement must produce an
+    // explicit idle-needed result rather than inventing a runnable successor.
+    let mut no_successor_scheduler = scheduler::Scheduler::new();
+    let final_task = match no_successor_scheduler.create_task(
+        0x0010_6950, 0x0081_9000, 0x0081_A000,
+    ) {
+        Ok(id) => id,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler no-successor task setup failed\\n");
+            halt_forever();
+        }
+    };
+    let final_initial_esp = match unsafe {
+        no_successor_scheduler.prepare_initial_context(final_task)
+    } {
+        Ok(esp) => esp,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler no-successor context setup failed\\n");
+            halt_forever();
+        }
+    };
+    if no_successor_scheduler.select_next_runnable() != Ok(final_task) {
+        serial_write("[FAIL] Scheduler no-successor task selection failed\\n");
+        halt_forever();
+    }
+    let no_successor_result = no_successor_scheduler
+        .exit_current_and_plan_next(final_initial_esp - 4);
+    match no_successor_result {
+        Ok((retired, None))
+            if retired == final_task
+                && no_successor_scheduler.current().is_none()
+                && no_successor_scheduler.state(final_task)
+                    == Some(scheduler::TaskState::Exited)
+                && no_successor_scheduler.invariants_hold() => {}
+        _ => {
+            serial_write("[FAIL] Scheduler empty-successor result or invariants failed\\n");
+            halt_forever();
+        }
+    }
+    serial_write("[ OK ] Scheduler task exit reports no successor without corrupting state\\n");
     if !successor_scheduler.exit_current() {
         serial_write("[FAIL] Scheduler successor cleanup failed\\n");
         halt_forever();
