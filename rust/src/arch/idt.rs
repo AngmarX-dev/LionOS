@@ -54,11 +54,13 @@ extern "C" {
 
 /// Install exception and IRQ gates. Other vectors remain fail-closed.
 pub unsafe fn init() {
+    crate::serial_write("[TRACE] IDT: begin initialization\n");
     let fallback = lionos_fatal_interrupt as *const () as usize as u32;
     let fallback_gate = IdtEntry::interrupt_gate(fallback);
     for index in 0..256 {
         core::ptr::write_volatile(core::ptr::addr_of_mut!(IDT).cast::<IdtEntry>().add(index), fallback_gate);
     }
+    crate::serial_write("[TRACE] IDT: fallback gates installed\n");
 
     for vector in 0..32 {
         let handler = core::ptr::read_volatile(
@@ -67,6 +69,8 @@ pub unsafe fn init() {
         let gate = IdtEntry::interrupt_gate(handler);
         core::ptr::write_volatile(core::ptr::addr_of_mut!(IDT).cast::<IdtEntry>().add(vector), gate);
     }
+
+    crate::serial_write("[TRACE] IDT: exception gates installed\n");
 
     for irq in 0..16 {
         let handler = core::ptr::read_volatile(
@@ -79,11 +83,14 @@ pub unsafe fn init() {
         );
     }
 
+    crate::serial_write("[TRACE] IDT: IRQ gates installed\n");
     let pointer = Idtr {
         limit: (size_of::<[IdtEntry; 256]>() - 1) as u16,
         base: core::ptr::addr_of!(IDT) as u32,
     };
+    crate::serial_write("[TRACE] IDT: loading IDTR\n");
     asm!("lidt [{0}]", in(reg) &pointer, options(readonly, nostack, preserves_flags));
+    crate::serial_write("[TRACE] IDT: IDTR loaded\n");
 }
 
 /// CPU exceptions are diagnostic and fatal.
