@@ -157,6 +157,75 @@ pub fn handle_irq(irq: u8) {
 
 
 
+/// Outcome of one non-blocking keyboard poll attempt.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum KeyboardPollResult {
+    /// IRQ1 must remain masked so polling is the queue's only hardware producer.
+    IrqNotMasked,
+    /// The controller output buffer is empty.
+    NoData,
+    /// One keyboard byte was queued for the stateful Set 1 decoder.
+    ScancodeQueued,
+    /// One auxiliary-port byte was consumed and discarded.
+    AuxiliaryDiscarded,
+    /// A timeout/parity error was reported by the controller; pending data was drained.
+    ControllerError,
+    /// A valid keyboard byte was consumed but the bounded queue was full.
+    QueueFull,
+}
+
+/// Read at most one controller output byte without waiting.
+///
+/// This is the runtime polling counterpart to the IRQ handler. IRQ1 is checked
+/// before touching the controller and must remain masked, preventing a second
+/// producer from racing the SPSC queue. Callers must also serialize polling
+/// against keyboard command transactions; this API is single-CPU only.
+pub fn poll_keyboard() -> KeyboardPollResult {
+    if unsafe { super::pic::is_masked(1) } != Some(true) {
+        return KeyboardPollResult::IrqNotMasked;
+    }
+
+    let status: u8;
+    unsafe {
+        asm!("in al, dx", in("dx") STATUS_COMMAND_PORT, out("al") status,
+            options(nomem, nostack, preserves_flags));
+    }
+
+    match classify_keyboard_poll_status(status) {
+        KeyboardPollAction::NoData => KeyboardPollResult::NoData,
+        KeyboardPollAction::ReadScancode => {
+            let scancode: u8;
+            unsafe {
+                asm!("in al, dx", in("dx") DATA_PORT, out("al") scancode,
+                    options(nomem, nostack, preserves_flags));
+            }
+            if enqueue_scancode(scancode) {
+                KeyboardPollResult::ScancodeQueued
+            } else {
+                KeyboardPollResult::QueueFull
+            }
+        }
+        KeyboardPollAction::DiscardAuxiliary => {
+            let _discarded: u8;
+            unsafe {
+                asm!("in al, dx", in("dx") DATA_PORT, out("al") _discarded,
+                    options(nomem, nostack, preserves_flags));
+            }
+            KeyboardPollResult::AuxiliaryDiscarded
+        }
+        KeyboardPollAction::DiscardControllerError { output_pending } => {
+            if output_pending {
+                let _discarded: u8;
+                unsafe {
+                    asm!("in al, dx", in("dx") DATA_PORT, out("al") _discarded,
+                        options(nomem, nostack, preserves_flags));
+                }
+            }
+            KeyboardPollResult::ControllerError
+        }
+    }
+}
+
 // --- PS/2 controller preparation -------------------------------------------
 
 const DATA_PORT: u16 = 0x60;
