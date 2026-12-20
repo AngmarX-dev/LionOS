@@ -179,7 +179,13 @@ const _: [(); 0] = [(); interrupt_frame_address_is_within_stack(
 const _: [(); 0] = [(); interrupt_frame_address_is_within_stack(
     0xFFFF_FFFC, 0xFFFF_F000, 0xFFFF_FFFF,
 ) as usize];
+
+const _: [(); 1] = [(); interrupt_frame_address_is_within_stack(
+    0xFFFF_FFC8, 0xFFFF_F000, 0xFFFF_FFFF,
+) as usize];
 const _: [(); 0] = [(); interrupt_frame_address_is_within_stack(
+    0xFFFF_FFCC, 0xFFFF_F000, 0xFFFF_FFFF,
+) as usize];const _: [(); 0] = [(); interrupt_frame_address_is_within_stack(
     0x1001, 0x1000, 0x2000,
 ) as usize];
 
