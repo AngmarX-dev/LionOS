@@ -15,6 +15,13 @@ mod memops;
 const MULTIBOOT2_BOOT_MAGIC: u32 = 0x36D7_6289;
 const SERIAL_COM1: u16 = 0x3F8;
 
+#[repr(align(16))]
+struct ContextTestStack([u32; 256]);
+
+// Dedicated writable BSS storage for validating the first-run frame writer.
+// This stack is never scheduled or used for a real context switch.
+static mut CONTEXT_TEST_STACK: ContextTestStack = ContextTestStack([0xA5A5_A5A5; 256]);
+
 unsafe fn outb(port: u16, value: u8) {
     asm!("out dx, al", in("dx") port, in("al") value, options(nomem, nostack, preserves_flags));
 }
@@ -490,6 +497,49 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[ OK ] Architecture initial-frame bounds, alignment and size tests passed\\n");
+
+    // Validate the actual memory image written for a first-run task. The
+    // storage is a dedicated aligned BSS buffer and is never switched onto.
+    let test_stack_bottom = core::ptr::addr_of_mut!(CONTEXT_TEST_STACK.0) as *mut u32 as u32;
+    let test_stack_top = test_stack_bottom + core::mem::size_of::<[u32; 256]>() as u32;
+    let test_stack_words = core::ptr::addr_of_mut!(CONTEXT_TEST_STACK.0) as *mut u32;
+    unsafe {
+        if test_stack_bottom & 0xF != 0
+            || test_stack_words.read() != 0xA5A5_A5A5
+            || arch::context::prepare_initial_stack(
+                test_stack_bottom, test_stack_top, 0, 0x0010_4000,
+            ) != Err(arch::context::StackError::NullEntry)
+            || arch::context::prepare_initial_stack(
+                test_stack_bottom, test_stack_top, 0x0010_4000, 0,
+            ) != Err(arch::context::StackError::NullTrampoline)
+            || test_stack_words.read() != 0xA5A5_A5A5
+        {
+            serial_write("[FAIL] Architecture initial-stack rejection/canary test failed\\n");
+            halt_forever();
+        }
+        let saved_esp = match arch::context::prepare_initial_stack(
+            test_stack_bottom, test_stack_top, 0x0010_4000, 0x0010_5000,
+        ) {
+            Ok(address) => address,
+            Err(_) => {
+                serial_write("[FAIL] Architecture initial-stack construction failed\\n");
+                halt_forever();
+            }
+        };
+        let frame = (saved_esp as *const arch::context::InitialStackFrame).read();
+        if saved_esp != test_stack_top - arch::context::size_of_initial_frame()
+            || frame.edi != 0
+            || frame.esi != 0
+            || frame.ebx != 0x0010_4000
+            || frame.ebp != 0
+            || frame.return_address != 0x0010_5000
+            || test_stack_words.read() != 0xA5A5_A5A5
+        {
+            serial_write("[FAIL] Architecture initial-stack frame contents/canary test failed\\n");
+            halt_forever();
+        }
+    }
+    serial_write("[ OK ] Architecture initial-stack writer, entry/trampoline and canary tests passed\\n");
 
     if !arch::context::abi_is_linked() {
         serial_write("[FAIL] i686 context-switch assembly ABI symbol is missing\n");
