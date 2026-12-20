@@ -283,6 +283,49 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] Per-line legacy IRQ counters start at zero and reject out-of-range indices\n");
 
+    if arch::keyboard::pending_scancodes() != 0
+        || arch::keyboard::try_pop_scancode().is_some()
+    {
+        serial_write("[FAIL] Keyboard scancode queue did not start empty\n");
+        halt_forever();
+    }
+    let dropped_before = arch::keyboard::dropped_scancodes();
+    for cycle in 0..4u16 {
+        for index in 0..arch::keyboard::SCANCODE_QUEUE_CAPACITY as u16 {
+            let value = (cycle * 64 + index) as u8;
+            if !arch::keyboard::enqueue_scancode(value) {
+                serial_write("[FAIL] Keyboard scancode queue rejected input before reaching capacity\n");
+                halt_forever();
+            }
+        }
+        if cycle == 0
+            && (arch::keyboard::enqueue_scancode(0xFF)
+                || arch::keyboard::dropped_scancodes() != dropped_before.wrapping_add(1))
+        {
+            serial_write("[FAIL] Keyboard scancode queue overflow policy failed\n");
+            halt_forever();
+        }
+        if arch::keyboard::pending_scancodes() != arch::keyboard::SCANCODE_QUEUE_CAPACITY {
+            serial_write("[FAIL] Keyboard scancode queue occupancy accounting failed\n");
+            halt_forever();
+        }
+        for index in 0..arch::keyboard::SCANCODE_QUEUE_CAPACITY as u16 {
+            let expected = (cycle * 64 + index) as u8;
+            if arch::keyboard::try_pop_scancode() != Some(expected) {
+                serial_write("[FAIL] Keyboard scancode queue ordering/wraparound failed\n");
+                halt_forever();
+            }
+        }
+    }
+    if arch::keyboard::pending_scancodes() != 0
+        || arch::keyboard::try_pop_scancode().is_some()
+        || arch::keyboard::dropped_scancodes() != dropped_before.wrapping_add(1)
+    {
+        serial_write("[FAIL] Keyboard scancode queue drain/accounting failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] PS/2 scancode queue capacity, FIFO ordering, overflow accounting and index wraparound passed\n");
+
     if arch::pit::divisor_for_hz(100) != Some(11_932)
         || arch::pit::divisor_for_hz(0).is_some()
         || arch::pit::divisor_for_hz(1_193_183).is_some()

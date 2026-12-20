@@ -238,6 +238,7 @@ pub extern "C" fn lionos_irq_handler(frame: *const InterruptFrame) {
         Some(true) => {
             LEGACY_IRQ_COUNTS[irq as usize].fetch_add(1, Ordering::Relaxed);
             super::pit::handle_irq(irq);
+            super::keyboard::handle_irq(irq);
         }
         Some(false) => return,
         None => crate::halt_forever(),
