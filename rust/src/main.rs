@@ -715,7 +715,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || arch::keyboard::key_event_to_ascii(release_a).is_some()
         || arch::keyboard::key_event_to_ascii(extended_key).is_some()
     {
-        serial_write("[FAIL] US ASCII keyboard keymap modifier and filtering tests failed\\n");
+        serial_write("[FAIL] US ASCII keyboard keymap modifier and filtering tests failed\n");
         halt_forever();
     }
     serial_write("[ OK ] US ASCII keymap handles Shift/Caps Lock, punctuation and non-text events\\n");
