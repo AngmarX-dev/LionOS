@@ -80,6 +80,12 @@ lionos_load_gdt:
     mov ss, ax
     ret
 
+; Load the packed 6-byte 32-bit IDTR through a stable cdecl assembly boundary.
+lionos_load_idt:
+    mov eax, [esp + 4]
+    lidt [eax]
+    ret
+
 lionos_fatal_interrupt:
     cli
 .fatal_halt:

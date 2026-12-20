@@ -1,5 +1,4 @@
 //! 256-entry IDT with normalized exception and hardware-IRQ frames.
-use core::arch::asm;
 use core::mem::size_of;
 
 #[repr(C, packed)]
@@ -45,6 +44,10 @@ struct InterruptFrame {
 #[repr(C, packed)]
 struct Idtr { limit: u16, base: u32 }
 
+extern "C" {
+    fn lionos_load_idt(pointer: *const Idtr);
+}
+
 static mut IDT: [IdtEntry; 256] = [IdtEntry::EMPTY; 256];
 extern "C" {
     fn lionos_fatal_interrupt() -> !;
@@ -88,8 +91,8 @@ pub unsafe fn init() {
         limit: (size_of::<[IdtEntry; 256]>() - 1) as u16,
         base: core::ptr::addr_of!(IDT) as u32,
     };
-    crate::serial_write("[TRACE] IDT: loading IDTR\n");
-    asm!("lidt [{0}]", in(reg) &pointer, options(readonly, nostack, preserves_flags));
+    crate::serial_write("[TRACE] IDT: loading IDTR through assembly ABI\n");
+    lionos_load_idt(core::ptr::addr_of!(pointer));
     crate::serial_write("[TRACE] IDT: IDTR loaded\n");
 }
 
