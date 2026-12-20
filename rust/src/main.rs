@@ -1676,6 +1676,49 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         });
     }
     let valid_owned_irq_frame = unsafe { &*irq_frame_ptr };
+
+    // Exercise malformed frames through the complete scheduler-owned path,
+    // not only through the standalone IDT validator. Each candidate occupies
+    // a distinct slot inside the same task-owned stack, with its own PUSHAD
+    // saved-ESP relationship.
+    let mut malformed_owned_frames = [
+        *valid_owned_irq_frame,
+        *valid_owned_irq_frame,
+        *valid_owned_irq_frame,
+        *valid_owned_irq_frame,
+        *valid_owned_irq_frame,
+        *valid_owned_irq_frame,
+    ];
+    malformed_owned_frames[0].cs = 0x1B;
+    malformed_owned_frames[1].vector = 33;
+    malformed_owned_frames[2].error_code = 1;
+    malformed_owned_frames[3].eflags &= !(1 << 1);
+    malformed_owned_frames[4].eflags |= 1 << 5;
+    malformed_owned_frames[5].saved_esp = malformed_owned_frames[5].saved_esp.wrapping_add(4);
+    let mut malformed_owned_frames_rejected = true;
+    for (index, malformed) in malformed_owned_frames.iter_mut().enumerate() {
+        let candidate_ptr = unsafe { irq_frame_ptr.add(index + 1) };
+        let candidate_address = candidate_ptr as usize;
+        let candidate_saved_esp = candidate_address
+            .checked_add(arch::idt::IRQ_FRAME_VECTOR_OFFSET)
+            .and_then(|address| u32::try_from(address).ok())
+            .unwrap_or(0);
+        if candidate_saved_esp == 0 {
+            malformed_owned_frames_rejected = false;
+            break;
+        }
+        malformed.saved_esp = candidate_saved_esp;
+        if index == 5 {
+            malformed.saved_esp = malformed.saved_esp.wrapping_add(4);
+        }
+        unsafe { core::ptr::write(candidate_ptr, *malformed); }
+        let candidate = unsafe { &*candidate_ptr };
+        if irq_frame_scheduler.current_task_irq_frame(candidate, 0).is_some() {
+            malformed_owned_frames_rejected = false;
+            break;
+        }
+    }
+
     let mut missing_reserved_eflags_bit = *valid_owned_irq_frame;
     missing_reserved_eflags_bit.eflags &= !(1 << 1);
     let mut nonzero_iopl_frame = *valid_owned_irq_frame;
