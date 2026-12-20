@@ -129,10 +129,23 @@ pub fn self_test() -> bool {
         && crate::task_stack::in_use_count() == stacks_in_use_before;
     drop(scheduler);
 
-    tasks_reaped
-        && single_task_reschedule_self_test()
-        && idle_to_task_handoff_self_test()
-        && block_wake_handoff_self_test()
+    if !tasks_reaped {
+        crate::serial_write("[FAIL] Scheduler runtime base yield/resume/reap self-test failed\\n");
+        return false;
+    }
+    if !single_task_reschedule_self_test() {
+        crate::serial_write("[FAIL] Scheduler runtime single-runnable safe-point self-test failed\\n");
+        return false;
+    }
+    if !idle_to_task_handoff_self_test() {
+        crate::serial_write("[FAIL] Scheduler runtime idle handoff self-test failed\\n");
+        return false;
+    }
+    if !block_wake_handoff_self_test() {
+        crate::serial_write("[FAIL] Scheduler runtime block/wake handoff self-test failed\\n");
+        return false;
+    }
+    true
 }
 
 
