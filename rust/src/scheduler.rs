@@ -537,6 +537,9 @@ impl Scheduler {
     /// remain Ready and are skipped. This is the only selector suitable for
     /// architecture context dispatch.
     pub fn select_next_runnable(&mut self) -> Result<TaskId, SchedulerError> {
+        if self.cursor >= MAX_TASKS {
+            return Err(SchedulerError::InvalidTransition);
+        }
         if self.current.is_some() {
             return Err(SchedulerError::CurrentTaskActive);
         }
@@ -564,6 +567,9 @@ impl Scheduler {
     /// The caller should hold SchedulerLock across planning and committing.
     /// The plan is still revalidated by commit so stale or replayed plans fail.
     pub fn plan_next_runnable(&self) -> Result<DispatchPlan, SchedulerError> {
+        if self.cursor >= MAX_TASKS {
+            return Err(SchedulerError::InvalidTransition);
+        }
         if self.current.is_some() {
             return Err(SchedulerError::CurrentTaskActive);
         }
@@ -596,7 +602,8 @@ impl Scheduler {
         &mut self,
         plan: DispatchPlan,
     ) -> Result<TaskId, SchedulerError> {
-        if self.current.is_some() || self.cursor != plan.expected_cursor
+        if self.cursor >= MAX_TASKS || self.current.is_some()
+            || self.cursor != plan.expected_cursor
             || self.idle_running != plan.expected_idle_running {
             return Err(SchedulerError::InvalidTransition);
         }
@@ -647,6 +654,9 @@ impl Scheduler {
     /// or resumed on the CPU unless its saved context has been independently
     /// prepared and validated.
     pub unsafe fn select_next_unchecked(&mut self) -> Result<TaskId, SchedulerError> {
+        if self.cursor >= MAX_TASKS {
+            return Err(SchedulerError::InvalidTransition);
+        }
         if self.current.is_some() {
             return Err(SchedulerError::CurrentTaskActive);
         }
