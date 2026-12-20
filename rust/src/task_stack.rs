@@ -105,7 +105,34 @@ impl StackPool {
         if self.next_generation == 0 {
             return false;
         }
-        for (index, slot) in self.slots.iter().enumerate() {
+
+        // Validate the backing storage itself, not only allocation metadata.
+        // Every slot must describe a representable, aligned, non-overlapping
+        // 32-bit stack range before its address can be handed to the scheduler.
+        for index in 0..STACK_CAPACITY {
+            let bottom = self.storage[index].0.as_ptr() as usize;
+            let Some(top) = bottom.checked_add(STACK_SIZE) else {
+                return false;
+            };
+            if bottom == 0
+                || bottom & 0xF != 0
+                || top & 0xF != 0
+                || top > u32::MAX as usize
+            {
+                return false;
+            }
+
+            for prior_index in 0..index {
+                let prior_bottom = self.storage[prior_index].0.as_ptr() as usize;
+                let Some(prior_top) = prior_bottom.checked_add(STACK_SIZE) else {
+                    return false;
+                };
+                if bottom < prior_top && prior_bottom < top {
+                    return false;
+                }
+            }
+
+            let slot = &self.slots[index];
             if slot.in_use
                 && (slot.generation == 0 || slot.generation >= self.next_generation)
             {
