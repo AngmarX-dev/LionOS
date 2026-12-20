@@ -876,6 +876,77 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] Scheduler dispatch plan is non-mutating, validated and single-use\\n");
 
+    // If an earlier round-robin slot becomes prepared after planning, the
+    // old proposal must not bypass it. These synthetic frames are metadata
+    // only: no stack memory is read or written by this test.
+    let mut stale_order_scheduler = scheduler::Scheduler::new();
+    let earlier_task = match stale_order_scheduler.create_task(
+        0x0010_6800, 0x0082_8000, 0x0082_9000,
+    ) {
+        Ok(id) => id,
+        Err(_) => { serial_write("[FAIL] Scheduler stale-order first task setup failed\\n"); halt_forever(); }
+    };
+    let later_task = match stale_order_scheduler.create_task(
+        0x0010_6810, 0x0082_A000, 0x0082_B000,
+    ) {
+        Ok(id) => id,
+        Err(_) => { serial_write("[FAIL] Scheduler stale-order second task setup failed\\n"); halt_forever(); }
+    };
+    if stale_order_scheduler.set_initial_stack(
+        later_task, 0x0082_B000 - scheduler::INITIAL_CONTEXT_BYTES,
+    ).is_err() {
+        serial_write("[FAIL] Scheduler stale-order initial candidate setup failed\\n");
+        halt_forever();
+    }
+    let stale_order_plan = match stale_order_scheduler.plan_next_runnable() {
+        Ok(plan) if plan.task() == later_task => plan,
+        _ => { serial_write("[FAIL] Scheduler stale-order planning selected wrong task\\n"); halt_forever(); }
+    };
+    if stale_order_scheduler.set_initial_stack(
+        earlier_task, 0x0082_9000 - scheduler::INITIAL_CONTEXT_BYTES,
+    ).is_err()
+        || stale_order_scheduler.commit_dispatch_plan(stale_order_plan).is_ok()
+        || stale_order_scheduler.current().is_some()
+        || stale_order_scheduler.state(earlier_task) != Some(scheduler::TaskState::Ready)
+        || stale_order_scheduler.state(later_task) != Some(scheduler::TaskState::Ready)
+        || !stale_order_scheduler.invariants_hold() {
+        serial_write("[FAIL] Scheduler committed a stale round-robin candidate\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler rejects stale dispatch plan when an earlier round-robin task becomes runnable\\n");
+
+    // A changed saved ESP invalidates a previously planned context even when
+    // the task remains the first eligible candidate.
+    let mut stale_esp_scheduler = scheduler::Scheduler::new();
+    let stale_esp_task = match stale_esp_scheduler.create_task(
+        0x0010_6820, 0x0082_C000, 0x0082_D000,
+    ) {
+        Ok(id) => id,
+        Err(_) => { serial_write("[FAIL] Scheduler stale-ESP task setup failed\\n"); halt_forever(); }
+    };
+    if stale_esp_scheduler.set_initial_stack(
+        stale_esp_task, 0x0082_D000 - scheduler::INITIAL_CONTEXT_BYTES,
+    ).is_err() {
+        serial_write("[FAIL] Scheduler stale-ESP initial frame setup failed\\n");
+        halt_forever();
+    }
+    let stale_esp_plan = match stale_esp_scheduler.plan_next_runnable() {
+        Ok(plan) => plan,
+        Err(_) => { serial_write("[FAIL] Scheduler stale-ESP planning failed\\n"); halt_forever(); }
+    };
+    if stale_esp_scheduler.set_initial_stack(
+        stale_esp_task, 0x0082_D000 - scheduler::INITIAL_CONTEXT_BYTES - 4,
+    ).is_err()
+        || stale_esp_scheduler.commit_dispatch_plan(stale_esp_plan).is_ok()
+        || stale_esp_scheduler.current().is_some()
+        || stale_esp_scheduler.state(stale_esp_task) != Some(scheduler::TaskState::Ready)
+        || !stale_esp_scheduler.invariants_hold() {
+        serial_write("[FAIL] Scheduler accepted stale saved-ESP dispatch plan\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler rejects stale dispatch plan after saved ESP changes\\n");
+
+
     // A task exit records the final stack frame before changing lifecycle
     // state; stack ownership remains reserved until a reaper runs elsewhere.
     let mut exit_stack_scheduler = scheduler::Scheduler::new();
