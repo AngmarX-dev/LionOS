@@ -892,12 +892,37 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
 
     if arch::pit::divisor_for_hz(100) != Some(11_932)
         || arch::pit::divisor_for_hz(0).is_some()
+        || arch::pit::divisor_for_hz(18).is_some()
+        || arch::pit::divisor_for_hz(19) != Some(62_799)
+        || arch::pit::divisor_for_hz(1_193_182) != Some(1)
         || arch::pit::divisor_for_hz(1_193_183).is_some()
         || arch::pit::mode_command() != 0x36
     {
-        serial_write("[FAIL] PIT divisor/mode self-test failed\n");
+        serial_write("[FAIL] PIT divisor/mode boundary self-test failed\\n");
         halt_forever();
     }
+
+    // Only IRQ0 may advance the timer or request a deferred scheduler pass.
+    // Clear any earlier test request so unrelated IRQ lines are isolated.
+    let _ = scheduler::take_reschedule_request();
+    let non_timer_irq_ticks = arch::pit::ticks();
+    arch::pit::handle_irq(1);
+    arch::pit::handle_irq(16);
+    if arch::pit::ticks() != non_timer_irq_ticks
+        || scheduler::take_reschedule_request()
+    {
+        serial_write("[FAIL] Non-timer IRQ changed PIT ticks or requested rescheduling\\n");
+        halt_forever();
+    }
+    arch::pit::handle_irq(0);
+    if arch::pit::ticks() != non_timer_irq_ticks.wrapping_add(1)
+        || !scheduler::take_reschedule_request()
+        || scheduler::reschedule_pending()
+    {
+        serial_write("[FAIL] PIT IRQ0 did not produce exactly one deferred timer tick\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] PIT divisor boundaries and IRQ-line filtering validated\\n");
     match unsafe { arch::pit::init(100) } {
         Some(11_932) => {
             serial_write("[ OK ] PIT channel 0 programmed for 100 Hz; IRQ0 remains masked\n");
