@@ -41,9 +41,13 @@ impl IdtEntry {
 
 /// Normalized 32-bit interrupt frame produced by the NASM stubs.
 ///
-/// The IRQ common path pushes all general-purpose registers followed by
-/// vector/error-code words. The CPU then contributes EIP, CS and EFLAGS.
+/// The IRQ common path executes PUSHAD, then the CPU frame follows the
+/// vector/error-code words. The resulting memory layout is:
+/// EDI, ESI, EBP, saved ESP, EBX, EDX, ECX, EAX, vector, error, EIP, CS,
+/// EFLAGS. The frame is exactly 13 dwords (52 bytes).
+///
 /// This kernel-only frame deliberately excludes privilege-transition ESP/SS.
+/// It is not interchangeable with the 24-byte cooperative context-switch frame.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct InterruptFrame {
@@ -62,8 +66,21 @@ pub struct InterruptFrame {
     pub eflags: u32,
 }
 
+/// Number of bytes in the normalized ring-0 IRQ frame.
 pub const INTERRUPT_FRAME_BYTES: usize = 13 * core::mem::size_of::<u32>();
+
+// Keep every field offset synchronized with PUSHAD and the NASM IRQ epilogue.
+// These compile-time assertions are the ABI contract used before introducing
+// any IRQ-frame save/restore or preemptive context-switch path.
 const _: [(); INTERRUPT_FRAME_BYTES] = [(); size_of::<InterruptFrame>()];
+const _: [(); 0] = [(); core::mem::offset_of!(InterruptFrame, edi)];
+const _: [(); 4] = [(); core::mem::offset_of!(InterruptFrame, esi)];
+const _: [(); 8] = [(); core::mem::offset_of!(InterruptFrame, ebp)];
+const _: [(); 12] = [(); core::mem::offset_of!(InterruptFrame, saved_esp)];
+const _: [(); 16] = [(); core::mem::offset_of!(InterruptFrame, ebx)];
+const _: [(); 20] = [(); core::mem::offset_of!(InterruptFrame, edx)];
+const _: [(); 24] = [(); core::mem::offset_of!(InterruptFrame, ecx)];
+const _: [(); 28] = [(); core::mem::offset_of!(InterruptFrame, eax)];
 const _: [(); 32] = [(); core::mem::offset_of!(InterruptFrame, vector)];
 const _: [(); 36] = [(); core::mem::offset_of!(InterruptFrame, error_code)];
 const _: [(); 40] = [(); core::mem::offset_of!(InterruptFrame, eip)];
