@@ -619,7 +619,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] Scheduler selected an unprepared task for dispatch\\n");
         halt_forever();
     }
-    serial_write("[ OK ] Scheduler runnable selection skips tasks without saved stacks\\n");
+    serial_write("[ OK ] Scheduler runnable selection skips tasks without saved stacks\n");
     serial_write("[ OK ] Scheduler validates saved ESP bounds before dispatch\n");
 
     // Model the scheduler half of a cooperative yield: preserve a changed
