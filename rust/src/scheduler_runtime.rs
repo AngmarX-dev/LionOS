@@ -1,8 +1,9 @@
 //! Single-CPU runtime validation of the scheduler/architecture handoff.
 //!
 //! This test uses two pool-backed tasks to exercise real round-robin dispatch,
-//! cooperative yield/resume, explicit task self-exit, and deferred stack reaping.
-//! It does not enable timer-driven preemption or change the production boot policy.
+//! cooperative yield/resume, normal task-function return through the architecture
+//! exit trampoline, and deferred stack reaping. It does not enable timer-driven
+//! preemption or change the production boot policy.
 
 use crate::arch::context;
 use crate::scheduler::SchedulerLock;
@@ -72,8 +73,8 @@ pub fn self_test() -> bool {
         return false;
     }
 
-    // A resumed from its saved assembly context and explicitly exited on
-    // its own stack. Reap only after the switch has returned to bootstrap.
+    // A resumed from its saved assembly context and returned normally.
+    // The assembly/Rust exit trampoline switched back to bootstrap; reap now.
     if unsafe { TASK_A_PHASE != 1 || TASK_B_PHASE != 0 } {
         return false;
     }
