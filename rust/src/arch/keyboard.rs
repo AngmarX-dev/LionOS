@@ -533,32 +533,41 @@ pub struct CommandAckTracker {
     resend_count: u8,
     max_resends: u8,
     acknowledged: bool,
+    failed: bool,
 }
 
 impl CommandAckTracker {
     pub const fn new(max_resends: u8) -> Self {
-        Self { resend_count: 0, max_resends, acknowledged: false }
+        Self { resend_count: 0, max_resends, acknowledged: false, failed: false }
     }
 
     pub const fn resend_count(&self) -> u8 { self.resend_count }
     pub const fn is_acknowledged(&self) -> bool { self.acknowledged }
+    pub const fn is_failed(&self) -> bool { self.failed }
 
     /// Consume one response byte. A Retry result means the caller may resend
-    /// the exact command byte; RetryLimitReached is terminal.
+    /// the exact command byte; RetryLimitReached is terminal and latched.
     pub fn observe(&mut self, byte: u8) -> AckProgress {
+        if self.failed {
+            return AckProgress::RetryLimitReached;
+        }
         match classify_device_command_response(byte) {
             DeviceCommandResponse::Ack => {
                 self.acknowledged = true;
                 AckProgress::Acknowledged
             }
             DeviceCommandResponse::Resend if self.acknowledged => {
+                self.failed = true;
                 AckProgress::RetryLimitReached
             }
             DeviceCommandResponse::Resend if self.resend_count < self.max_resends => {
                 self.resend_count += 1;
                 AckProgress::Retry
             }
-            DeviceCommandResponse::Resend => AckProgress::RetryLimitReached,
+            DeviceCommandResponse::Resend => {
+                self.failed = true;
+                AckProgress::RetryLimitReached
+            }
             DeviceCommandResponse::Data(value) => AckProgress::UnexpectedData(value),
         }
     }

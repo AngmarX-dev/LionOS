@@ -375,6 +375,8 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || ack_tracker.observe(0xFE) != arch::keyboard::AckProgress::Retry
         || ack_tracker.resend_count() != 2
         || ack_tracker.observe(0xFE) != arch::keyboard::AckProgress::RetryLimitReached
+        || !ack_tracker.is_failed()
+        || ack_tracker.observe(0xFA) != arch::keyboard::AckProgress::RetryLimitReached
         || ack_tracker.resend_count() != 2
     {
         serial_write("[FAIL] PS/2 ACK/RESEND classification or bounded retry test failed\\n");
@@ -384,6 +386,8 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     if successful_ack.observe(0xFA) != arch::keyboard::AckProgress::Acknowledged
         || !successful_ack.is_acknowledged()
         || successful_ack.observe(0xFE) != arch::keyboard::AckProgress::RetryLimitReached
+        || !successful_ack.is_failed()
+        || successful_ack.observe(0xFA) != arch::keyboard::AckProgress::RetryLimitReached
     {
         serial_write("[FAIL] PS/2 command ACK completion state failed\\n");
         halt_forever();
