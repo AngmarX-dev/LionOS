@@ -28,10 +28,10 @@ const fn legacy_irq_from_vector(vector: u32) -> Option<u8> {
 // Keep the exception/PIC vector boundary explicit and regression-tested.
 const _: [(); 0] = [(); legacy_irq_from_vector(31).is_some() as usize];
 const _: [(); 1] = [(); legacy_irq_from_vector(32).is_some() as usize];
-const _: [(); 0] = [(); legacy_irq_from_vector(32).unwrap_or(255) as usize];
-const _: [(); 1] = [(); legacy_irq_from_vector(33).unwrap_or(255) as usize];
-const _: [(); 14] = [(); legacy_irq_from_vector(46).unwrap_or(255) as usize];
-const _: [(); 15] = [(); legacy_irq_from_vector(47).unwrap_or(255) as usize];
+const _: [(); 0] = [(); match legacy_irq_from_vector(32) { Some(value) => value, None => 255 } as usize];
+const _: [(); 1] = [(); match legacy_irq_from_vector(33) { Some(value) => value, None => 255 } as usize];
+const _: [(); 14] = [(); match legacy_irq_from_vector(46) { Some(value) => value, None => 255 } as usize];
+const _: [(); 15] = [(); match legacy_irq_from_vector(47) { Some(value) => value, None => 255 } as usize];
 const _: [(); 0] = [(); legacy_irq_from_vector(48).is_some() as usize];
 
 #[repr(C, packed)]
