@@ -1,4 +1,5 @@
 //! 256-entry IDT with normalized exception and hardware-IRQ frames.
+use core::arch::asm;
 use core::mem::size_of;
 
 #[repr(C, packed)]
