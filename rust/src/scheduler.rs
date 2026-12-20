@@ -126,6 +126,8 @@ pub struct IdleDispatchPlan {
     eflags: u32,
     stack_bottom: u32,
     stack_top: u32,
+    /// Prevents committing an otherwise identical plan on another scheduler.
+    expected_scheduler: usize,
 }
 
 impl IdleDispatchPlan {
@@ -255,6 +257,7 @@ impl Scheduler {
         Ok(IdleDispatchPlan {
             saved_esp: idle.saved_esp, eflags: idle.eflags,
             stack_bottom: idle.stack_bottom, stack_top: idle.stack_top,
+            expected_scheduler: self as *const Self as usize,
         })
     }
 
@@ -263,6 +266,9 @@ impl Scheduler {
     pub fn commit_idle_dispatch_plan(&mut self, plan: IdleDispatchPlan) -> Result<u32, SchedulerError> {
         if self.current.is_some() || self.idle_running {
             return Err(SchedulerError::CurrentTaskActive);
+        }
+        if self as *const Self as usize != plan.expected_scheduler {
+            return Err(SchedulerError::InvalidTransition);
         }
         let idle = self.idle_context.ok_or(SchedulerError::InvalidTransition)?;
         if idle.saved_esp != plan.saved_esp || idle.eflags != plan.eflags
