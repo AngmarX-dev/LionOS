@@ -2,6 +2,29 @@
 //! by the architecture layer; this module validates and stores saved stacks.
 
 use crate::sync::{IrqSpinLock, IrqSpinLockGuard};
+use core::sync::atomic::{AtomicBool, Ordering};
+
+/// Coalesced deferred-reschedule signal shared by timer IRQ and scheduler safe points.
+/// Setting this flag never performs a context switch from interrupt context.
+static RESCHEDULE_PENDING: AtomicBool = AtomicBool::new(false);
+
+/// Request rescheduling from an interrupt or other asynchronous event.
+#[inline]
+pub fn request_reschedule() {
+    RESCHEDULE_PENDING.store(true, Ordering::Release);
+}
+
+/// Consume one deferred reschedule request at a scheduler-safe point.
+#[inline]
+pub fn take_reschedule_request() -> bool {
+    RESCHEDULE_PENDING.swap(false, Ordering::AcqRel)
+}
+
+/// Observe whether a deferred reschedule request is waiting.
+#[inline]
+pub fn reschedule_pending() -> bool {
+    RESCHEDULE_PENDING.load(Ordering::Acquire)
+}
 
 pub const MAX_TASKS: usize = 16;
 pub const INITIAL_CONTEXT_BYTES: u32 = 24;

@@ -1529,6 +1529,23 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
 
     serial_write("[ OK ] LionOS Rust stage-3 memory and synchronization milestone reached\n");
 
+    // The IRQ-to-scheduler contract is deliberately deferred: requests coalesce,
+    // and only an explicit safe-point consumer clears the pending bit.
+    if scheduler::take_reschedule_request() {
+        serial_write("[FAIL] Scheduler reschedule flag was unexpectedly set before timer test\n");
+        halt_forever();
+    }
+    scheduler::request_reschedule();
+    scheduler::request_reschedule();
+    if !scheduler::reschedule_pending()
+        || !scheduler::take_reschedule_request()
+        || scheduler::reschedule_pending()
+    {
+        serial_write("[FAIL] Deferred scheduler reschedule request/coalescing test failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Deferred scheduler reschedule requests coalesce and are consumed only at safe points\n");
+
     if !unsafe { arch::pic::init() } {
         serial_write("[FAIL] PIC reset before timer IRQ test failed\n");
         halt_forever();
@@ -1562,13 +1579,17 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
 
     let delivered_ticks = arch::pit::ticks().wrapping_sub(initial_ticks);
     let irq0_remasked = unsafe { arch::pic::mask_irq(0) };
+    let timer_reschedule_requested = scheduler::take_reschedule_request();
     if delivered_ticks == 0
+        || !timer_reschedule_requested
+        || scheduler::reschedule_pending()
         || !irq0_remasked
         || unsafe { arch::pic::is_masked(0) } != Some(true)
     {
-        serial_write("[FAIL] PIT IRQ0 runtime delivery or safe remask test failed\n");
+        serial_write("[FAIL] PIT IRQ0 delivery, deferred reschedule request, or safe remask test failed\n");
         halt_forever();
     }
+    serial_write("[ OK ] PIT IRQ0 deferred a scheduler reschedule request without switching stacks in IRQ context\n");
     serial_write("[ OK ] PIT IRQ0 delivered; ticks observed=");
     serial_hex(delivered_ticks);
     serial_write("; IRQ0 remasked with CPU interrupts disabled\n");

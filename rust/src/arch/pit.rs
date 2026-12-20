@@ -43,6 +43,8 @@ pub unsafe fn init(hz: u32) -> Option<u16> {
 pub fn handle_irq(irq: u8) {
     if irq == 0 {
         TICKS.fetch_add(1, Ordering::Relaxed);
+        // Defer scheduler work until a safe point; never switch stacks in the IRQ handler.
+        crate::scheduler::request_reschedule();
     }
 }
 
