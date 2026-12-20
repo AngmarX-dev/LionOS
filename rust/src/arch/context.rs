@@ -24,7 +24,16 @@ pub struct InitialStackFrame {
     pub return_address: u32,
 }
 
+// The NASM context-switch routine consumes six consecutive 32-bit words.
+// Pin every field offset so Rust layout changes cannot silently break that ABI.
 const _: [(); 24] = [(); size_of::<InitialStackFrame>()];
+const _: [(); 4] = [(); core::mem::align_of::<InitialStackFrame>()];
+const _: [(); 0] = [(); core::mem::offset_of!(InitialStackFrame, edi)];
+const _: [(); 4] = [(); core::mem::offset_of!(InitialStackFrame, esi)];
+const _: [(); 8] = [(); core::mem::offset_of!(InitialStackFrame, ebx)];
+const _: [(); 12] = [(); core::mem::offset_of!(InitialStackFrame, ebp)];
+const _: [(); 16] = [(); core::mem::offset_of!(InitialStackFrame, eflags)];
+const _: [(); 20] = [(); core::mem::offset_of!(InitialStackFrame, return_address)];
 
 /// Byte size of the saved i686 context frame used by the switch assembly.
 pub const fn size_of_initial_frame() -> u32 {
