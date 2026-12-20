@@ -130,7 +130,7 @@ fn idle_to_task_handoff_self_test() -> bool {
         IDLE_RUNTIME_TASK_PHASE = 0;
     }
 
-    let stack_bottom = core::ptr::addr_of_mut!(RUNTIME_IDLE_STACK.0) as *mut u32 as u32;
+    let stack_bottom = unsafe { core::ptr::addr_of_mut!(RUNTIME_IDLE_STACK.0) as *mut u32 as u32 };
     let stack_top = stack_bottom + core::mem::size_of::<RuntimeIdleStack>() as u32;
     let idle_esp = match unsafe {
         context::prepare_initial_stack(
