@@ -1,5 +1,16 @@
 BITS 32
 
+; Keep the NASM IRQ stub/table geometry in one place. These values mirror
+; LEGACY_PIC_VECTOR_BASE and LEGACY_PIC_IRQ_COUNT in arch::idt.
+%define LEGACY_PIC_VECTOR_BASE 32
+%define LEGACY_PIC_IRQ_COUNT 16
+%if LEGACY_PIC_IRQ_COUNT <= 0
+    %error "legacy PIC must expose at least one IRQ"
+%endif
+%if LEGACY_PIC_VECTOR_BASE + LEGACY_PIC_IRQ_COUNT > 256
+    %error "legacy PIC vectors exceed the 256-entry IDT"
+%endif
+
 section .multiboot
 align 8
 mb2_header:
@@ -224,28 +235,28 @@ lionos_irq_%1:
     jmp lionos_irq_common
 %endmacro
 
-IRQ_STUB 0, 32
-IRQ_STUB 1, 33
-IRQ_STUB 2, 34
-IRQ_STUB 3, 35
-IRQ_STUB 4, 36
-IRQ_STUB 5, 37
-IRQ_STUB 6, 38
-IRQ_STUB 7, 39
-IRQ_STUB 8, 40
-IRQ_STUB 9, 41
-IRQ_STUB 10, 42
-IRQ_STUB 11, 43
-IRQ_STUB 12, 44
-IRQ_STUB 13, 45
-IRQ_STUB 14, 46
-IRQ_STUB 15, 47
+IRQ_STUB 0, LEGACY_PIC_VECTOR_BASE + 0
+IRQ_STUB 1, LEGACY_PIC_VECTOR_BASE + 1
+IRQ_STUB 2, LEGACY_PIC_VECTOR_BASE + 2
+IRQ_STUB 3, LEGACY_PIC_VECTOR_BASE + 3
+IRQ_STUB 4, LEGACY_PIC_VECTOR_BASE + 4
+IRQ_STUB 5, LEGACY_PIC_VECTOR_BASE + 5
+IRQ_STUB 6, LEGACY_PIC_VECTOR_BASE + 6
+IRQ_STUB 7, LEGACY_PIC_VECTOR_BASE + 7
+IRQ_STUB 8, LEGACY_PIC_VECTOR_BASE + 8
+IRQ_STUB 9, LEGACY_PIC_VECTOR_BASE + 9
+IRQ_STUB 10, LEGACY_PIC_VECTOR_BASE + 10
+IRQ_STUB 11, LEGACY_PIC_VECTOR_BASE + 11
+IRQ_STUB 12, LEGACY_PIC_VECTOR_BASE + 12
+IRQ_STUB 13, LEGACY_PIC_VECTOR_BASE + 13
+IRQ_STUB 14, LEGACY_PIC_VECTOR_BASE + 14
+IRQ_STUB 15, LEGACY_PIC_VECTOR_BASE + 15
 
 align 4
 global lionos_irq_stub_table
 lionos_irq_stub_table:
 %assign irq_vector 0
-%rep 16
+%rep LEGACY_PIC_IRQ_COUNT
     dd lionos_irq_%+irq_vector
 %assign irq_vector irq_vector + 1
 %endrep
