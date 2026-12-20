@@ -385,10 +385,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         }
     }
     if !controller_config_normalization_valid {
-        serial_write("[FAIL] PS/2 configuration normalization changed unrelated bits\\n");
+        serial_write("[FAIL] PS/2 configuration normalization changed unrelated bits\n");
         halt_forever();
     }
-    serial_write("[ OK ] PS/2 configuration normalization clears IRQ/translation bits and preserves unrelated bits\\n");
+    serial_write("[ OK ] PS/2 configuration normalization clears IRQ/translation bits and preserves unrelated bits\n");
 
     let mut keyboard_port_safety_valid = true;
     for raw in 0u16..=255 {
@@ -411,7 +411,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || arch::keyboard::classify_keyboard_bat_response(0x1C)
             != arch::keyboard::KeyboardBatResponse::Other(0x1C)
     {
-        serial_write("[FAIL] PS/2 port IRQ isolation or keyboard BAT classification test failed\\n");
+        serial_write("[FAIL] PS/2 port IRQ isolation or keyboard BAT classification test failed\n");
         halt_forever();
     }
     let mut irq_status_filter_valid = true;
@@ -424,7 +424,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         }
     }
     if !irq_status_filter_valid {
-        serial_write("[FAIL] PS/2 IRQ status filter accepted empty, auxiliary, or corrupt data\\n");
+        serial_write("[FAIL] PS/2 IRQ status filter accepted empty, auxiliary, or corrupt data\n");
         halt_forever();
     }
     let mut poll_status_classification_valid = true;
@@ -452,15 +452,15 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] PS/2 polling status classifier exhaustively validates all 256 controller states\n");
 
-    serial_write("[ OK ] PS/2 IRQ status filter rejects empty, auxiliary, timeout and parity-error bytes\\n");
+    serial_write("[ OK ] PS/2 IRQ status filter rejects empty, auxiliary, timeout and parity-error bytes\n");
 
-    serial_write("[ OK ] PS/2 keyboard port safety and reset BAT response classification passed\\n");
+    serial_write("[ OK ] PS/2 keyboard port safety and reset BAT response classification passed\n");
 
     if arch::keyboard::KEYBOARD_SET1_INITIALIZATION_SEQUENCE != [0xF5, 0xF0, 0x01, 0xF4] {
-        serial_write("[FAIL] PS/2 Set 1 negotiation sequence is invalid\\n");
+        serial_write("[FAIL] PS/2 Set 1 negotiation sequence is invalid\n");
         halt_forever();
     }
-    serial_write("[ OK ] PS/2 Set 1 negotiation sequence validated\\n");
+    serial_write("[ OK ] PS/2 Set 1 negotiation sequence validated\n");
 
     let set1_command_failure = arch::keyboard::DeviceCommandIoError::ResponseTimeout;
     let set1_restart_failure = arch::keyboard::DeviceCommandIoError::RetryLimitReached;
@@ -479,10 +479,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             command: 0x01, error: set1_command_failure, restart: set1_restart_failure,
         })
     {
-        serial_write("[FAIL] PS/2 Set 1 scan-recovery outcome matrix failed\\n");
+        serial_write("[FAIL] PS/2 Set 1 scan-recovery outcome matrix failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] PS/2 Set 1 negotiation always attempts scan recovery and preserves dual failures\\n");
+    serial_write("[ OK ] PS/2 Set 1 negotiation always attempts scan recovery and preserves dual failures\n");
 
     let mut keyboard_id_parser_valid = true;
     for prefix in 0u16..=255 {
@@ -499,10 +499,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             != Some(arch::keyboard::KeyboardId { code: 0x41 })
         || arch::keyboard::parse_keyboard_identification(0x1C, 0x83).is_some()
     {
-        serial_write("[FAIL] PS/2 keyboard identification response parser failed\\n");
+        serial_write("[FAIL] PS/2 keyboard identification response parser failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] PS/2 keyboard identification prefix and device-code parsing passed\\n");
+    serial_write("[ OK ] PS/2 keyboard identification prefix and device-code parsing passed\n");
 
     let pause_failure = arch::keyboard::DeviceCommandIoError::ResponseTimeout;
     if arch::keyboard::recover_keyboard_after_pause_failure(pause_failure, Ok(()))
@@ -515,7 +515,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             restart: arch::keyboard::DeviceCommandIoError::RetryLimitReached,
         })
     {
-        serial_write("[FAIL] PS/2 identification pause-recovery error preservation failed\\n");
+        serial_write("[FAIL] PS/2 identification pause-recovery error preservation failed\n");
         halt_forever();
     }
 
@@ -535,10 +535,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             restart: arch::keyboard::DeviceCommandIoError::RetryLimitReached,
         })
     {
-        serial_write("[FAIL] PS/2 identification query/restart outcome matrix failed\\n");
+        serial_write("[FAIL] PS/2 identification query/restart outcome matrix failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] PS/2 identification always attempts scan recovery and preserves dual failures\\n");
+    serial_write("[ OK ] PS/2 identification always attempts scan recovery and preserves dual failures\n");
 
     let mut ack_tracker = arch::keyboard::CommandAckTracker::new(2);
     if arch::keyboard::classify_device_command_response(0xFA)
@@ -556,7 +556,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || ack_tracker.observe(0xFA) != arch::keyboard::AckProgress::RetryLimitReached
         || ack_tracker.resend_count() != 2
     {
-        serial_write("[FAIL] PS/2 ACK/RESEND classification or bounded retry test failed\\n");
+        serial_write("[FAIL] PS/2 ACK/RESEND classification or bounded retry test failed\n");
         halt_forever();
     }
     let mut successful_ack = arch::keyboard::CommandAckTracker::new(2);
@@ -566,7 +566,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || !successful_ack.is_failed()
         || successful_ack.observe(0xFA) != arch::keyboard::AckProgress::RetryLimitReached
     {
-        serial_write("[FAIL] PS/2 command ACK completion state failed\\n");
+        serial_write("[FAIL] PS/2 command ACK completion state failed\n");
         halt_forever();
     }
     let mut data_response = arch::keyboard::CommandAckTracker::new(1);
@@ -574,10 +574,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || data_response.is_acknowledged()
         || data_response.resend_count() != 0
     {
-        serial_write("[FAIL] PS/2 non-protocol response preservation failed\\n");
+        serial_write("[FAIL] PS/2 non-protocol response preservation failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] PS/2 ACK/RESEND classification, bounded retries and data preservation passed\\n");
+    serial_write("[ OK ] PS/2 ACK/RESEND classification, bounded retries and data preservation passed\n");
 
 
     let mut command_sequence = arch::keyboard::DeviceCommandSequence::new(&[0xF0, 0x02], 2);
@@ -596,7 +596,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || command_sequence.current_command().is_some()
         || command_sequence.observe(0xFA) != arch::keyboard::CommandSequenceProgress::Complete
     {
-        serial_write("[FAIL] PS/2 multi-byte command sequencing or retry reset failed\\n");
+        serial_write("[FAIL] PS/2 multi-byte command sequencing or retry reset failed\n");
         halt_forever();
     }
     let mut limited_sequence = arch::keyboard::DeviceCommandSequence::new(&[0xF4], 1);
@@ -610,7 +610,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || limited_sequence.observe(0xFA)
             != (arch::keyboard::CommandSequenceProgress::RetryLimitReached { index: 0 })
     {
-        serial_write("[FAIL] PS/2 command sequence retry limit failed\\n");
+        serial_write("[FAIL] PS/2 command sequence retry limit failed\n");
         halt_forever();
     }
     let mut unexpected_sequence = arch::keyboard::DeviceCommandSequence::new(&[0xF2], 1);
@@ -620,15 +620,15 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             })
         || unexpected_sequence.current_command() != Some(0xF2)
     {
-        serial_write("[FAIL] PS/2 command sequence lost unexpected device data\\n");
+        serial_write("[FAIL] PS/2 command sequence lost unexpected device data\n");
         halt_forever();
     }
     let empty_sequence = arch::keyboard::DeviceCommandSequence::new(&[], 0);
     if !empty_sequence.is_complete() || empty_sequence.current_command().is_some() {
-        serial_write("[FAIL] Empty PS/2 command sequence completion failed\\n");
+        serial_write("[FAIL] Empty PS/2 command sequence completion failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] PS/2 multi-byte command sequencing, per-byte retry bounds and unexpected-data preservation passed\\n");
+    serial_write("[ OK ] PS/2 multi-byte command sequencing, per-byte retry bounds and unexpected-data preservation passed\n");
 
     let mut decoder = arch::keyboard::ScancodeDecoder::new();
     if decoder.modifiers().bits() != 0
@@ -637,7 +637,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || decoder.feed(0x9E).map(|event| (event.scancode, event.pressed)) != Some((0x1E, false))
         || decoder.feed(0xAA).map(|event| event.modifiers.contains(arch::keyboard::MOD_SHIFT)) != Some(false)
     {
-        serial_write("[FAIL] Keyboard Set 1 make/break and left-shift decoding failed\\n");
+        serial_write("[FAIL] Keyboard Set 1 make/break and left-shift decoding failed\n");
         halt_forever();
     }
 
@@ -648,7 +648,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     if !modifiers_decoder.modifiers().contains(arch::keyboard::MOD_SHIFT)
         || modifiers_decoder.feed(0xB6).map(|event| event.modifiers.contains(arch::keyboard::MOD_SHIFT)) != Some(false)
     {
-        serial_write("[FAIL] Keyboard independent left/right shift state failed\\n");
+        serial_write("[FAIL] Keyboard independent left/right shift state failed\n");
         halt_forever();
     }
 
@@ -660,7 +660,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || extended_decoder.feed(0xE0).is_some()
         || extended_decoder.feed(0x48).map(|event| (event.extended, event.scancode, event.pressed)) != Some((true, 0x48, true))
     {
-        serial_write("[FAIL] Keyboard E0 extended-key and right-control decoding failed\\n");
+        serial_write("[FAIL] Keyboard E0 extended-key and right-control decoding failed\n");
         halt_forever();
     }
 
@@ -674,7 +674,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || caps_break.map(|event| event.modifiers.contains(arch::keyboard::MOD_CAPS_LOCK)) != Some(true)
         || caps_repress.map(|event| event.modifiers.contains(arch::keyboard::MOD_CAPS_LOCK)) != Some(false)
     {
-        serial_write("[FAIL] Keyboard Caps Lock edge-triggered toggle failed\\n");
+        serial_write("[FAIL] Keyboard Caps Lock edge-triggered toggle failed\n");
         halt_forever();
     }
 
@@ -683,10 +683,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || [0x1D, 0x45, 0xE1, 0x9D, 0xC5].iter().any(|byte| pause_decoder.feed(*byte).is_some())
         || pause_decoder.feed(0x1E).map(|event| (event.scancode, event.pressed, event.extended)) != Some((0x1E, true, false))
     {
-        serial_write("[FAIL] Keyboard Pause sequence isolation failed\\n");
+        serial_write("[FAIL] Keyboard Pause sequence isolation failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] PS/2 Set 1 decoder make/break, E0, Pause, independent modifiers and Caps Lock tests passed\\n");
+    serial_write("[ OK ] PS/2 Set 1 decoder make/break, E0, Pause, independent modifiers and Caps Lock tests passed\n");
 
     let mut queued_decoder = arch::keyboard::ScancodeDecoder::new();
     if !arch::keyboard::enqueue_scancode(0xE0)
@@ -709,10 +709,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             != Some(false)
         || arch::keyboard::pending_scancodes() != 0
     {
-        serial_write("[FAIL] Keyboard IRQ queue to stateful key-event pipeline failed\\n");
+        serial_write("[FAIL] Keyboard IRQ queue to stateful key-event pipeline failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] Keyboard scancode queue drains through persistent decoder into ordered key events\\n");
+    serial_write("[ OK ] Keyboard scancode queue drains through persistent decoder into ordered key events\n");
 
 
     if arch::pit::divisor_for_hz(100) != Some(11_932)
