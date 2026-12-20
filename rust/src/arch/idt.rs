@@ -19,7 +19,7 @@ const _: [(); 2047] = [(); IDT_LIMIT as usize];
 const _: [(); 1] = [(); (EXCEPTION_VECTOR_COUNT <= IDT_ENTRY_COUNT) as usize];
 const _: [(); 1] = [(); (LEGACY_PIC_VECTOR_BASE as usize + LEGACY_PIC_IRQ_COUNT <= IDT_ENTRY_COUNT) as usize];
 
-static LEGACY_IRQ_COUNTS: [AtomicU32; 16] = [
+static LEGACY_IRQ_COUNTS: [AtomicU32; LEGACY_PIC_IRQ_COUNT] = [
     AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0),
     AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0),
     AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0),
@@ -188,8 +188,8 @@ impl InterruptContextFrame {
 
     /// Validate the normalized frame for the expected legacy PIC IRQ line.
     pub fn is_valid_kernel_irq(&self, irq: u8) -> bool {
-        irq < 16
-            && self.vector == 32 + irq as u32
+        (irq as usize) < LEGACY_PIC_IRQ_COUNT
+            && self.vector == LEGACY_PIC_VECTOR_BASE + irq as u32
             && self.error_code == 0
             && self.is_valid_kernel_return()
     }
