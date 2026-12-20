@@ -39,18 +39,22 @@ impl IdtEntry {
     }
 }
 
-/// Normalized 32-bit interrupt frame produced by the NASM stubs.
+/// Saved 32-bit ring-0 interrupt context produced by the NASM IRQ stubs.
 ///
 /// The IRQ common path executes PUSHAD, then the CPU frame follows the
 /// vector/error-code words. The resulting memory layout is:
 /// EDI, ESI, EBP, saved ESP, EBX, EDX, ECX, EAX, vector, error, EIP, CS,
-/// EFLAGS. The frame is exactly 13 dwords (52 bytes).
+/// EFLAGS. The frame is exactly 13 dwords (52 bytes), matching the existing
+/// POPAD / discard-vector-and-error / IRETD epilogue.
 ///
-/// This kernel-only frame deliberately excludes privilege-transition ESP/SS.
+/// This ring-0 return image is the ABI foundation for a future IRQ-originated
+/// context handoff. The current IRQ handler only borrows it and returns; it
+/// does not switch stacks. Segment selectors and privilege-transition ESP/SS
+/// are not part of this kernel-only ABI, and user-mode return is unsupported.
 /// It is not interchangeable with the 24-byte cooperative context-switch frame.
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct InterruptFrame {
+pub struct InterruptContextFrame {
     pub edi: u32,
     pub esi: u32,
     pub ebp: u32,
@@ -66,39 +70,54 @@ pub struct InterruptFrame {
     pub eflags: u32,
 }
 
-/// Number of bytes in the normalized ring-0 IRQ frame.
-pub const INTERRUPT_FRAME_BYTES: usize = 13 * core::mem::size_of::<u32>();
+/// Number of bytes in the saved ring-0 interrupt return context.
+pub const INTERRUPT_CONTEXT_FRAME_BYTES: usize = 13 * core::mem::size_of::<u32>();
+
+/// Backward-compatible name for the normalized IRQ frame size.
+pub const INTERRUPT_FRAME_BYTES: usize = INTERRUPT_CONTEXT_FRAME_BYTES;
+
+/// Legacy type name retained while IRQ call sites migrate to the explicit
+/// interrupt-context terminology.
+pub type InterruptFrame = InterruptContextFrame;
 
 // Keep every field offset and the base alignment synchronized with PUSHAD
 // and the NASM IRQ epilogue. These assertions are the ABI contract used
 // before introducing any IRQ-frame save/restore or preemptive context switch.
-const _: [(); INTERRUPT_FRAME_BYTES] = [(); size_of::<InterruptFrame>()];
-const _: [(); 4] = [(); core::mem::align_of::<InterruptFrame>()];
-const _: [(); 0] = [(); core::mem::offset_of!(InterruptFrame, edi)];
-const _: [(); 4] = [(); core::mem::offset_of!(InterruptFrame, esi)];
-const _: [(); 8] = [(); core::mem::offset_of!(InterruptFrame, ebp)];
-const _: [(); 12] = [(); core::mem::offset_of!(InterruptFrame, saved_esp)];
-const _: [(); 16] = [(); core::mem::offset_of!(InterruptFrame, ebx)];
-const _: [(); 20] = [(); core::mem::offset_of!(InterruptFrame, edx)];
-const _: [(); 24] = [(); core::mem::offset_of!(InterruptFrame, ecx)];
-const _: [(); 28] = [(); core::mem::offset_of!(InterruptFrame, eax)];
-const _: [(); 32] = [(); core::mem::offset_of!(InterruptFrame, vector)];
-const _: [(); 36] = [(); core::mem::offset_of!(InterruptFrame, error_code)];
-const _: [(); 40] = [(); core::mem::offset_of!(InterruptFrame, eip)];
-const _: [(); 44] = [(); core::mem::offset_of!(InterruptFrame, cs)];
-const _: [(); 48] = [(); core::mem::offset_of!(InterruptFrame, eflags)];
+const _: [(); INTERRUPT_FRAME_BYTES] = [(); size_of::<InterruptContextFrame>()];
+const _: [(); 4] = [(); core::mem::align_of::<InterruptContextFrame>()];
+const _: [(); 0] = [(); core::mem::offset_of!(InterruptContextFrame, edi)];
+const _: [(); 4] = [(); core::mem::offset_of!(InterruptContextFrame, esi)];
+const _: [(); 8] = [(); core::mem::offset_of!(InterruptContextFrame, ebp)];
+const _: [(); 12] = [(); core::mem::offset_of!(InterruptContextFrame, saved_esp)];
+const _: [(); 16] = [(); core::mem::offset_of!(InterruptContextFrame, ebx)];
+const _: [(); 20] = [(); core::mem::offset_of!(InterruptContextFrame, edx)];
+const _: [(); 24] = [(); core::mem::offset_of!(InterruptContextFrame, ecx)];
+const _: [(); 28] = [(); core::mem::offset_of!(InterruptContextFrame, eax)];
+const _: [(); 32] = [(); core::mem::offset_of!(InterruptContextFrame, vector)];
+const _: [(); 36] = [(); core::mem::offset_of!(InterruptContextFrame, error_code)];
+const _: [(); 40] = [(); core::mem::offset_of!(InterruptContextFrame, eip)];
+const _: [(); 44] = [(); core::mem::offset_of!(InterruptContextFrame, cs)];
+const _: [(); 48] = [(); core::mem::offset_of!(InterruptContextFrame, eflags)];
 
-impl InterruptFrame {
-    /// Validate the normalized frame for the current ring-0 IRQ ABI.
-    /// User-mode interrupt return frames are not supported by this stage.
+impl InterruptContextFrame {
+    /// Validate the privilege and flags portion of a ring-0 IRETD image.
+    ///
+    /// The current kernel uses one shared code selector for all kernel tasks.
+    /// User-mode return frames and privilege-transition stack tails are not
+    /// supported by this ABI.
+    pub fn is_valid_kernel_return(&self) -> bool {
+        self.cs == 0x08
+            && self.eflags & 0x2 != 0
+            // Reserved EFLAGS bits must remain clear in a ring-0 return frame.
+            && self.eflags & 0xFFC0_8028 == 0
+    }
+
+    /// Validate the normalized frame for the expected legacy PIC IRQ line.
     pub fn is_valid_kernel_irq(&self, irq: u8) -> bool {
         irq < 16
             && self.vector == 32 + irq as u32
             && self.error_code == 0
-            && self.cs == 0x08
-            && self.eflags & 0x2 != 0
-            // Reserved EFLAGS bits must remain clear in a ring-0 return frame.
-            && self.eflags & 0xFFC0_8028 == 0
+            && self.is_valid_kernel_return()
     }
 }
 
@@ -109,13 +128,13 @@ impl InterruptFrame {
 /// stack; callers must not retain this view beyond the current dispatch.
 #[derive(Clone, Copy)]
 pub struct KernelIrqFrame<'a> {
-    frame: &'a InterruptFrame,
+    frame: &'a InterruptContextFrame,
     irq: u8,
 }
 
 impl<'a> KernelIrqFrame<'a> {
     /// Create a validated borrowed view for the expected legacy IRQ line.
-    pub fn validate(frame: &'a InterruptFrame, irq: u8) -> Option<Self> {
+    pub fn validate(frame: &'a InterruptContextFrame, irq: u8) -> Option<Self> {
         if frame.is_valid_kernel_irq(irq) {
             Some(Self { frame, irq })
         } else {
@@ -129,7 +148,7 @@ impl<'a> KernelIrqFrame<'a> {
     }
 
     /// Original normalized CPU/assembly frame, borrowed without taking ownership.
-    pub fn frame(&self) -> &'a InterruptFrame {
+    pub fn frame(&self) -> &'a InterruptContextFrame {
         self.frame
     }
 }
@@ -198,7 +217,7 @@ pub unsafe fn init() {
 
 /// CPU exceptions are diagnostic and fatal.
 #[no_mangle]
-pub extern "C" fn lionos_exception_handler(frame: *const InterruptFrame) -> ! {
+pub extern "C" fn lionos_exception_handler(frame: *const InterruptContextFrame) -> ! {
     if frame.is_null() {
         crate::serial_write("[EXCEPTION] invalid exception-frame pointer\n");
         crate::halt_forever();
@@ -236,7 +255,7 @@ pub extern "C" fn lionos_exception_handler(frame: *const InterruptFrame) -> ! {
 
 /// Acknowledge a remapped legacy IRQ. The PIC remains masked during this stage.
 #[no_mangle]
-pub extern "C" fn lionos_irq_handler(frame: *const InterruptFrame) {
+pub extern "C" fn lionos_irq_handler(frame: *const InterruptContextFrame) {
     if frame.is_null() {
         crate::halt_forever();
     }

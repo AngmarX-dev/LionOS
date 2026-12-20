@@ -2107,21 +2107,21 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     serial_write("[ OK ] LionOS Rust stage-3 memory and synchronization milestone reached\n");
 
     // Verify the exact frame shape shared by NASM IRQ stubs and the Rust ABI.
-    let valid_irq_frame = arch::idt::InterruptFrame {
+    let valid_irq_frame = arch::idt::InterruptContextFrame {
         edi: 0, esi: 0, ebp: 0, saved_esp: 0, ebx: 0, edx: 0, ecx: 0, eax: 0,
         vector: 32, error_code: 0, eip: 0x0010_1000, cs: 0x08, eflags: 0x2,
     };
-    let invalid_irq_error = arch::idt::InterruptFrame { error_code: 1, ..valid_irq_frame };
-    let invalid_irq_cs = arch::idt::InterruptFrame { cs: 0x10, ..valid_irq_frame };
-    let invalid_irq_flags = arch::idt::InterruptFrame { eflags: 0, ..valid_irq_frame };
-    let invalid_irq_reserved_flags = arch::idt::InterruptFrame {
+    let invalid_irq_error = arch::idt::InterruptContextFrame { error_code: 1, ..valid_irq_frame };
+    let invalid_irq_cs = arch::idt::InterruptContextFrame { cs: 0x10, ..valid_irq_frame };
+    let invalid_irq_flags = arch::idt::InterruptContextFrame { eflags: 0, ..valid_irq_frame };
+    let invalid_irq_reserved_flags = arch::idt::InterruptContextFrame {
         eflags: 0x2 | (1 << 5), ..valid_irq_frame
     };
     // Exercise every architecturally reserved EFLAGS bit rejected by the IRQ
     // return-frame validator, not just one representative bit.
     let mut all_reserved_eflags_bits_rejected = true;
     for bit in [3u8, 5, 15, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31] {
-        let malformed = arch::idt::InterruptFrame {
+        let malformed = arch::idt::InterruptContextFrame {
             eflags: 0x2 | (1u32 << bit), ..valid_irq_frame
         };
         if malformed.is_valid_kernel_irq(0)
@@ -2131,8 +2131,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             break;
         }
     }
-    let irq15_frame = arch::idt::InterruptFrame { vector: 47, ..valid_irq_frame };
-    if arch::idt::INTERRUPT_FRAME_BYTES != 52
+    let irq15_frame = arch::idt::InterruptContextFrame { vector: 47, ..valid_irq_frame };
+    if arch::idt::INTERRUPT_CONTEXT_FRAME_BYTES != 52
+        || arch::idt::INTERRUPT_FRAME_BYTES != arch::idt::INTERRUPT_CONTEXT_FRAME_BYTES
+        || core::mem::size_of::<arch::idt::InterruptContextFrame>() != 52
+        || !valid_irq_frame.is_valid_kernel_return()
         || !valid_irq_frame.is_valid_kernel_irq(0)
         || valid_irq_frame.is_valid_kernel_irq(1)
         || invalid_irq_error.is_valid_kernel_irq(0)
@@ -2152,7 +2155,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] Validated borrowed IRQ frame contract failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] 52-byte IRQ ABI and validated borrowed frame view reject mismatched or malformed IRQ metadata\n");
+    serial_write("[ OK ] Ring-0 interrupt return-context ABI and borrowed IRQ-frame validation passed\\n");
 
     // The IRQ-to-scheduler contract is deliberately deferred: requests coalesce,
     // and only an explicit safe-point consumer clears the pending bit.
