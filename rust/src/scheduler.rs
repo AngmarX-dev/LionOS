@@ -82,7 +82,7 @@ pub enum SchedulerError {
 /// Planning does not mutate scheduler state. Commit must occur while holding
 /// the scheduler lock and rechecks the cursor, task generation, state and
 /// saved frame before marking the task Running.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct DispatchPlan {
     task: TaskId,
     saved_esp: u32,
