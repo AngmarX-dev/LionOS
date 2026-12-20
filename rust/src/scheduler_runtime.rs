@@ -520,7 +520,7 @@ fn block_wake_task_b_entry() {
             || !crate::scheduler::reschedule_pending()
             || scheduler.state(task_a) != Some(crate::scheduler::TaskState::Ready)
             || scheduler.wake(task_a)
-            || scheduler.set_initial_stack(task_a, saved_esp).is_err()
+            || unsafe { scheduler.set_initial_stack(task_a, saved_esp) }.is_err()
         {
             halt_forever();
         }
