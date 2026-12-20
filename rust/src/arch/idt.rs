@@ -196,12 +196,37 @@ pub struct KernelIrqFrame<'a> {
 
 impl<'a> KernelIrqFrame<'a> {
     /// Create a validated borrowed view for the expected legacy IRQ line.
+    ///
+    /// This validates the frame fields but does not establish where the frame
+    /// resides in memory. IRQ entry code should prefer `validate_stack_frame`.
     pub fn validate(frame: &'a InterruptContextFrame, irq: u8) -> Option<Self> {
         if frame.is_valid_kernel_irq(irq) {
             Some(Self { frame, irq })
         } else {
             None
         }
+    }
+
+    /// Validate both the IRQ fields and the PUSHAD saved-ESP relationship.
+    ///
+    /// In the normalized frame, PUSHAD's saved ESP points to the vector word,
+    /// exactly 32 bytes after the frame base. This rejects a structurally
+    /// valid register snapshot that was not produced at the expected stack
+    /// location. It does not prove that the stack is owned or mapped.
+    pub fn validate_stack_frame(
+        frame: &'a InterruptContextFrame,
+        irq: u8,
+    ) -> Option<Self> {
+        let frame_address = frame as *const InterruptContextFrame as usize;
+        let expected_saved_esp = frame_address
+            .checked_add(IRQ_FRAME_VECTOR_OFFSET)?;
+        if expected_saved_esp > u32::MAX as usize
+            || frame_address & 0x3 != 0
+            || frame.saved_esp != expected_saved_esp as u32
+        {
+            return None;
+        }
+        Self::validate(frame, irq)
     }
 
     /// Legacy PIC IRQ line represented by this frame.
@@ -326,7 +351,7 @@ pub extern "C" fn lionos_irq_handler(frame: *const InterruptContextFrame) {
         32..48 => (frame.vector - 32) as u8,
         _ => crate::halt_forever(),
     };
-    let validated = match KernelIrqFrame::validate(frame, irq) {
+    let validated = match KernelIrqFrame::validate_stack_frame(frame, irq) {
         Some(frame) => frame,
         None => {
             crate::serial_write("[IRQ] malformed normalized kernel interrupt frame\n");
