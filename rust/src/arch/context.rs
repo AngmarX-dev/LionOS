@@ -21,6 +21,11 @@ pub struct InitialStackFrame {
 
 const _: [(); 20] = [(); size_of::<InitialStackFrame>()];
 
+/// Byte size of the saved i686 context frame used by the switch assembly.
+pub const fn size_of_initial_frame() -> u32 {
+    size_of::<InitialStackFrame>() as u32
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum StackError {
     NullEntry,

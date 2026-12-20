@@ -392,6 +392,34 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
 
+    // Validate the scheduler's attachment point for the architecture-built
+    // five-word frame. These addresses are metadata-only in this test: no
+    // stack memory is dereferenced or switched to.
+    let prepared_esp = 0x0020_5000 - arch::context::size_of_initial_frame();
+    if scheduler.set_initial_stack(replacement_task, prepared_esp).is_err()
+        || scheduler.context(replacement_task).map(|context| context.esp) != Some(prepared_esp)
+    {
+        serial_write("[FAIL] Scheduler rejected a valid prepared initial stack\n");
+        halt_forever();
+    }
+    if scheduler.set_initial_stack(replacement_task, 0x0020_4000 - 4).is_ok()
+        || scheduler.set_initial_stack(replacement_task, 0x0020_5000 - 16).is_ok()
+        || scheduler.set_initial_stack(replacement_task, prepared_esp + 1).is_ok()
+        || scheduler.set_initial_stack(replacement_task, 0xFFFF_FFF0).is_ok()
+        || scheduler.context(replacement_task).map(|context| context.esp) != Some(prepared_esp)
+    {
+        serial_write("[FAIL] Scheduler accepted an invalid initial stack pointer\n");
+        halt_forever();
+    }
+    if scheduler.select_next() != Ok(replacement_task)
+        || scheduler.set_initial_stack(replacement_task, prepared_esp).is_ok()
+        || !scheduler.exit_current()
+    {
+        serial_write("[FAIL] Scheduler allowed initial-stack mutation outside Ready state\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler prepared-stack bounds, alignment, overflow and state tests passed\n");
+
     // Fill every scheduler slot, verify deterministic capacity failure, then
     // retire one task and prove its slot can be reused without reviving its ID.
     let mut capacity_scheduler = scheduler::Scheduler::new();
