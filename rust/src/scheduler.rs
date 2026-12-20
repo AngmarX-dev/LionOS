@@ -1,6 +1,8 @@
 //! Allocation-free scheduler state core. CPU context switching is provided
 //! by the architecture layer; this module validates and stores saved stacks.
 
+use crate::sync::{IrqSpinLock, IrqSpinLockGuard};
+
 pub const MAX_TASKS: usize = 16;
 pub const INITIAL_CONTEXT_BYTES: u32 = 24;
 
@@ -384,5 +386,33 @@ impl Scheduler {
         self.index_of(id).ok().map(|index| {
             (self.slots[index].stack_bottom, self.slots[index].stack_top)
         })
+    }
+}
+
+/// IRQ-safe serialization wrapper for the scheduler's shared state.
+///
+/// Acquiring this lock saves EFLAGS and disables local maskable interrupts,
+/// then serializes access across CPUs. Callers must drop the guard before
+/// invoking the architecture context-switch primitive: restoring EFLAGS as
+/// part of guard destruction may re-enable interrupts on the current stack.
+pub struct SchedulerLock {
+    inner: IrqSpinLock<Scheduler>,
+}
+
+impl SchedulerLock {
+    pub const fn new() -> Self {
+        Self { inner: IrqSpinLock::new(Scheduler::new()) }
+    }
+
+    pub fn lock(&self) -> IrqSpinLockGuard<'_, Scheduler> {
+        self.inner.lock()
+    }
+
+    pub fn try_lock(&self) -> Option<IrqSpinLockGuard<'_, Scheduler>> {
+        self.inner.try_lock()
+    }
+
+    pub fn is_locked(&self) -> bool {
+        self.inner.is_locked()
     }
 }

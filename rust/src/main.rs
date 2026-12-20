@@ -797,6 +797,43 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
 
+    // Exercise the scheduler's IRQ-safe shared-state wrapper. The guard
+    // must mask local IRQs, reject recursive acquisition, and restore the
+    // caller's original IF state when released.
+    static SCHEDULER_LOCK_TEST: scheduler::SchedulerLock = scheduler::SchedulerLock::new();
+    let scheduler_flags_before = arch::context::capture_eflags();
+    let locked_task;
+    {
+        let mut guard = SCHEDULER_LOCK_TEST.lock();
+        locked_task = match guard.create_task(
+            0x0010_6700, 0x0081_0000, 0x0081_1000,
+        ) {
+            Ok(id) => id,
+            Err(_) => {
+                serial_write("[FAIL] SchedulerLock task setup failed\\n");
+                halt_forever();
+            }
+        };
+        if !SCHEDULER_LOCK_TEST.is_locked()
+            || SCHEDULER_LOCK_TEST.try_lock().is_some()
+            || arch::context::capture_eflags() & (1 << 9) != 0
+            || guard.state(locked_task) != Some(scheduler::TaskState::Ready)
+        {
+            serial_write("[FAIL] SchedulerLock IRQ masking or exclusion test failed\\n");
+            halt_forever();
+        }
+    }
+    let scheduler_flags_after = arch::context::capture_eflags();
+    if SCHEDULER_LOCK_TEST.is_locked()
+        || (scheduler_flags_before & (1 << 9)) != (scheduler_flags_after & (1 << 9))
+        || SCHEDULER_LOCK_TEST.lock().state(locked_task)
+            != Some(scheduler::TaskState::Ready)
+    {
+        serial_write("[FAIL] SchedulerLock release or IF restoration test failed\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] SchedulerLock serializes state and restores local IRQ state\\n");
+
     // Blocking must preserve the saved stack while removing the task from
     // runnable selection. Waking it makes the same context dispatchable again.
     let mut block_scheduler = scheduler::Scheduler::new();
