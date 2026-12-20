@@ -142,6 +142,47 @@ impl InterruptContextFrame {
     }
 }
 
+/// Check that a complete normalized IRQ frame fits inside a task stack.
+////
+//// The range is half-open: `[frame_address, frame_address + 52)`.
+//// This is a numeric bounds check only; it does not prove that the memory is
+//// mapped or readable. The stack bounds must come from trusted scheduler
+//// metadata for the currently interrupted task.
+pub const fn interrupt_frame_address_is_within_stack(
+    frame_address: u32,
+    stack_bottom: u32,
+    stack_top: u32,
+) -> bool {
+    if stack_bottom >= stack_top || frame_address & 0x3 != 0 {
+        return false;
+    }
+    let Some(frame_end) = frame_address.checked_add(INTERRUPT_CONTEXT_FRAME_BYTES as u32) else {
+        return false;
+    };
+    frame_address >= stack_bottom && frame_end <= stack_top
+}
+
+// Compile-time boundary checks keep the frame-range arithmetic independently
+// testable even in the freestanding build, which does not run Rust unit tests.
+const _: [(); 1] = [(); interrupt_frame_address_is_within_stack(
+    0x1000, 0x1000, 0x2000,
+) as usize];
+const _: [(); 1] = [(); interrupt_frame_address_is_within_stack(
+    0x1FCC, 0x1000, 0x2000,
+) as usize];
+const _: [(); 0] = [(); interrupt_frame_address_is_within_stack(
+    0x1FD0, 0x1000, 0x2000,
+) as usize];
+const _: [(); 0] = [(); interrupt_frame_address_is_within_stack(
+    0x0FFC, 0x1000, 0x2000,
+) as usize];
+const _: [(); 0] = [(); interrupt_frame_address_is_within_stack(
+    0xFFFF_FFFC, 0xFFFF_F000, 0xFFFF_FFFF,
+) as usize];
+const _: [(); 0] = [(); interrupt_frame_address_is_within_stack(
+    0x1001, 0x1000, 0x2000,
+) as usize];
+
 /// Borrowed view of an IRQ frame after its ring-0 ABI has been validated.
 ///
 /// This does not own or move the interrupt stack frame. The borrow is valid
