@@ -56,49 +56,30 @@ pub fn self_test() -> bool {
         return false;
     }
 
+    // Task A requests a deferred reschedule from its own safe point. It
+    // switches to B without entering the IRQ path; B then yields to bootstrap.
     if unsafe { TASK_A_PHASE != 0 || TASK_B_PHASE != 0 } {
         return false;
     }
     {
-        let mut scheduler = SCHEDULER.lock();
-        if scheduler.yield_current_with_stack(unsafe { TASK_A_ESP }) != Ok(task_a) {
-            return false;
-        }
-    }
-    if !unsafe { dispatch_task(task_b, &mut BOOTSTRAP_ESP) } {
-        return false;
-    }
-
-    if unsafe { TASK_A_PHASE != 0 || TASK_B_PHASE != 0 } {
-        return false;
-    }
-    {
-        let mut scheduler = SCHEDULER.lock();
-        if scheduler.yield_current_with_stack(unsafe { TASK_B_ESP }) != Ok(task_b) {
+        let scheduler = SCHEDULER.lock();
+        if scheduler.current().is_some()
+            || scheduler.state(task_a) != Some(crate::scheduler::TaskState::Ready)
+            || scheduler.state(task_b) != Some(crate::scheduler::TaskState::Ready)
+            || crate::scheduler::reschedule_pending()
+        {
             return false;
         }
     }
     if !unsafe { dispatch_task(task_a, &mut BOOTSTRAP_ESP) } {
         return false;
     }
-
-    // A resumed from its saved assembly context and returned normally.
-    // The assembly/Rust exit trampoline switched back to bootstrap; reap now.
     if unsafe { TASK_A_PHASE != 1 || TASK_B_PHASE != 0 } {
         return false;
-    }
-    {
-        let mut scheduler = SCHEDULER.lock();
-        if scheduler.state(task_a) != Some(crate::scheduler::TaskState::Exited)
-            || unsafe { scheduler.reap_exited(task_a) }.is_err()
-        {
-            return false;
-        }
     }
     if !unsafe { dispatch_task(task_b, &mut BOOTSTRAP_ESP) } {
         return false;
     }
-
     if unsafe { TASK_A_PHASE != 1 || TASK_B_PHASE != 1 } {
         return false;
     }
@@ -106,6 +87,20 @@ pub fn self_test() -> bool {
         let mut scheduler = SCHEDULER.lock();
         if scheduler.state(task_b) != Some(crate::scheduler::TaskState::Exited)
             || unsafe { scheduler.reap_exited(task_b) }.is_err()
+        {
+            return false;
+        }
+    }
+    if !unsafe { dispatch_task(task_a, &mut BOOTSTRAP_ESP) } {
+        return false;
+    }
+    if unsafe { TASK_A_PHASE != 2 || TASK_B_PHASE != 1 } {
+        return false;
+    }
+    {
+        let mut scheduler = SCHEDULER.lock();
+        if scheduler.state(task_a) != Some(crate::scheduler::TaskState::Exited)
+            || unsafe { scheduler.reap_exited(task_a) }.is_err()
         {
             return false;
         }
@@ -249,6 +244,52 @@ extern "C" fn idle_runtime_task_entry() {
     unsafe { IDLE_RUNTIME_TASK_PHASE = 2; }
 }
 
+/// Consume a deferred reschedule request at a task safe point.
+///
+/// The current task is made Ready while its saved-ESP slot remains stable.
+/// A successor is committed under the IRQ-safe scheduler lock, then the
+/// architecture switch saves this task's live ESP before loading the successor.
+/// No stack switch is ever attempted from an interrupt handler.
+pub fn reschedule_if_requested() -> bool {
+    let mut scheduler = SCHEDULER.lock();
+    let current = match scheduler.current() {
+        Some(id) => id,
+        None => return false,
+    };
+    if !crate::scheduler::take_reschedule_request() {
+        return false;
+    }
+    let current_saved_esp = match scheduler.current_saved_esp_ptr() {
+        Some(pointer) => pointer,
+        None => return false,
+    };
+    if !scheduler.yield_current() {
+        return false;
+    }
+    let plan = match scheduler.plan_next_runnable() {
+        Ok(plan) => plan,
+        Err(_) => {
+            // The just-yielded task must remain dispatchable; restore its
+            // Running state rather than leaving the runtime without a owner.
+            let _ = scheduler.select_next_runnable();
+            return false;
+        }
+    };
+    let next = plan.task();
+    if scheduler.commit_dispatch_plan(plan) != Ok(next) {
+        let _ = scheduler.select_next_runnable();
+        return false;
+    }
+    if next == current {
+        drop(scheduler);
+        return false;
+    }
+    let next_saved_esp = plan.saved_esp();
+    let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
+    unsafe { context::switch_stack(&mut *current_saved_esp, next_saved_esp, flags); }
+    true
+}
+
 /// Commit and perform one checked task-to-architecture handoff.
 ///
 /// Planning and commit happen under the same IRQ-safe lock. The lock is
@@ -276,7 +317,15 @@ fn dispatch_task(
 }
 
 extern "C" fn task_a_entry() {
-    unsafe { run_task(&mut TASK_A_ESP, &mut TASK_A_PHASE) }
+    crate::scheduler::request_reschedule();
+    if !reschedule_if_requested() {
+        halt_forever();
+    }
+    unsafe { TASK_A_PHASE = 1; }
+    if !yield_to_bootstrap(unsafe { &mut TASK_A_ESP }) {
+        halt_forever();
+    }
+    unsafe { TASK_A_PHASE = 2; }
 }
 
 extern "C" fn task_b_entry() {
