@@ -74,7 +74,9 @@ lionos_fatal_interrupt:
 align 16
 global lionos_context_switch
 lionos_context_switch:
-    pushfd
+    ; The third cdecl argument is the task's pre-critical-section EFLAGS snapshot.
+    ; Push it explicitly instead of sampling flags after scheduler code may CLI.
+    push dword [esp + 12]
     push ebp
     push ebx
     push esi

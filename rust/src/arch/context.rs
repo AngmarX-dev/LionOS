@@ -1,10 +1,13 @@
 //! i686 cooperative context-switch ABI and first-run stack construction.
 //!
-//! The switch primitive saves EFLAGS, EDI, ESI, EBX and EBP, then restores
-//! them before returning through the saved return address. For a new task EBX carries its entry address and the
-//! return address points at the assembly trampoline. The trampoline calls the
-//! task entry and halts if it returns; scheduler exit integration is not yet
-//! implemented.
+//! The switch primitive receives an explicit EFLAGS snapshot, saves it with
+//! EDI, ESI, EBX and EBP, then restores them before returning through the saved
+//! return address. Callers capture flags before entering scheduler critical
+//! sections so the saved task IF state is not accidentally replaced by the
+//! critical section's disabled-IRQ state. For a new task EBX carries its entry
+//! address and the return address points at the assembly trampoline. The
+//! trampoline calls the task entry and halts if it returns; scheduler exit
+//! integration is not yet implemented.
 
 use core::mem::size_of;
 
@@ -95,8 +98,26 @@ pub unsafe fn prepare_initial_stack(
 }
 
 extern "C" {
-    fn lionos_context_switch(current_saved_esp: *mut u32, next_saved_esp: u32);
+    fn lionos_context_switch(
+        current_saved_esp: *mut u32,
+        next_saved_esp: u32,
+        current_eflags: u32,
+    );
     static lionos_task_entry_trampoline: u8;
+}
+
+/// Capture the current EFLAGS before entering a scheduler critical section.
+///
+/// The snapshot can later be supplied to `switch_stack`, allowing the saved
+/// task context to retain its original IF bit even if the scheduler temporarily
+/// disables local interrupts while updating shared state.
+#[inline]
+pub fn capture_eflags() -> u32 {
+    let flags: u32;
+    unsafe {
+        core::arch::asm!("pushfd", "pop {0:e}", out(reg) flags, options(nomem));
+    }
+    flags
 }
 
 /// Address of the assembly first-run trampoline.
@@ -110,9 +131,17 @@ pub fn task_entry_trampoline() -> u32 {
 /// Both stack pointers must refer to valid, writable kernel stack memory.
 /// `next_saved_esp` must point to a complete six-word frame matching
 /// `InitialStackFrame`. The current stack slot must remain alive and writable.
+/// `current_eflags` must be a snapshot captured while executing this task,
+/// before entering any scheduler critical section that may disable IRQs.
+/// The caller must release all scheduler locks before switching stacks; a
+/// restored task may re-enable interrupts immediately through POPFD.
 /// The caller must enforce scheduler state and interrupt/locking invariants.
-pub unsafe fn switch_stack(current_saved_esp: &mut u32, next_saved_esp: u32) {
-    lionos_context_switch(current_saved_esp as *mut u32, next_saved_esp);
+pub unsafe fn switch_stack(
+    current_saved_esp: &mut u32,
+    next_saved_esp: u32,
+    current_eflags: u32,
+) {
+    lionos_context_switch(current_saved_esp as *mut u32, next_saved_esp, current_eflags);
 }
 
 /// Force the linker to resolve the assembly entry without executing it.

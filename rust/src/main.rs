@@ -558,6 +558,15 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] Architecture initial-frame bounds, alignment and size tests passed\\n");
 
+    // EFLAGS bit 1 is architecturally fixed; IF must still be clear during
+    // early boot. The helper is observational and does not alter it.
+    let captured_eflags = arch::context::capture_eflags();
+    if captured_eflags & 0x2 == 0 || captured_eflags & (1 << 9) != 0 {
+        serial_write("[FAIL] Context-switch EFLAGS snapshot self-test failed\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Context-switch EFLAGS snapshot preserves the current IF state\\n");
+
     // Validate the actual memory image written for a first-run task. The
     // storage is a dedicated aligned BSS buffer and is never switched onto.
     // Taking the raw address of mutable static storage is unsafe even when
