@@ -297,7 +297,8 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
 
     if arch::idt::legacy_irq_count(16).is_some()
         || (0..16u8).any(|irq| arch::idt::legacy_irq_count(irq) != Some(0))
-    {        serial_write("[FAIL] Legacy IRQ counter initialization/bounds self-test failed\n");
+    {
+        serial_write("[FAIL] Legacy IRQ counter initialization/bounds self-test failed\n");
         halt_forever();
     }
     serial_write("[ OK ] Per-line legacy IRQ counters start at zero and reject out-of-range indices\n");
@@ -619,6 +620,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[ OK ] PS/2 Set 1 decoder make/break, E0, Pause, independent modifiers and Caps Lock tests passed\\n");
+
     let mut queued_decoder = arch::keyboard::ScancodeDecoder::new();
     if !arch::keyboard::enqueue_scancode(0xE0)
         || arch::keyboard::try_pop_key_event(&mut queued_decoder).is_some()
@@ -917,7 +919,8 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             serial_write("[FAIL] Scheduler rejected adjacent non-overlapping stacks\n");
             halt_forever();
         }
-    };    if unsafe { stack_ownership_scheduler.reap_exited(stack_owner) }
+    };
+    if unsafe { stack_ownership_scheduler.reap_exited(stack_owner) }
             != Err(scheduler::SchedulerError::InvalidTransition)
         || unsafe { stack_ownership_scheduler.select_next_unchecked() } != Ok(stack_owner)
         || unsafe { stack_ownership_scheduler.reap_exited(stack_owner) }
@@ -1216,7 +1219,8 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     if dispatch_scheduler.saved_stack_is_valid(unprepared_task)
         || unsafe { dispatch_scheduler.prepare_initial_context(prepared_task) }.is_err()
         || !dispatch_scheduler.saved_stack_is_valid(prepared_task)
-        || dispatch_scheduler.select_next_runnable() != Ok(prepared_task)        || dispatch_scheduler.state(unprepared_task) != Some(scheduler::TaskState::Ready)
+        || dispatch_scheduler.select_next_runnable() != Ok(prepared_task)
+        || dispatch_scheduler.state(unprepared_task) != Some(scheduler::TaskState::Ready)
         || dispatch_scheduler.state(prepared_task) != Some(scheduler::TaskState::Running)
         || !dispatch_scheduler.exit_current()
         || dispatch_scheduler.select_next_runnable().is_ok()
@@ -1516,3 +1520,618 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     };
     let successor_esp = match unsafe {
         successor_scheduler.prepare_initial_context(successor_task)
+    } {
+        Ok(esp) => esp,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler successor context setup failed\n");
+            halt_forever();
+        }
+    };
+    let exiting_saved_esp = exiting_initial_esp - 4;
+    let (retired_id, successor_plan) = match successor_scheduler
+        .select_next_runnable()
+        .and_then(|selected| {
+            if selected != exiting_task {
+                return Err(scheduler::SchedulerError::InvalidTransition);
+            }
+            successor_scheduler.exit_current_and_plan_next(exiting_saved_esp)
+        }) {
+        Ok(result) => result,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler exit-and-plan operation failed\n");
+            halt_forever();
+        }
+    };
+    let successor_plan = match successor_plan {
+        Some(plan) => plan,
+        None => {
+            serial_write("[FAIL] Scheduler exit did not find prepared successor\n");
+            halt_forever();
+        }
+    };
+    if retired_id != exiting_task
+        || successor_plan.task() != successor_task
+        || successor_plan.saved_esp() != successor_esp
+        || successor_scheduler.state(exiting_task) != Some(scheduler::TaskState::Exited)
+        || successor_scheduler.state(successor_task) != Some(scheduler::TaskState::Ready)
+        || successor_scheduler.current().is_some()
+        || successor_scheduler.commit_dispatch_plan(successor_plan) != Ok(successor_task)
+        || successor_scheduler.current() != Some(successor_task)
+        || !successor_scheduler.invariants_hold()
+    {
+        serial_write("[FAIL] Scheduler exit successor plan or commit validation failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler task exit returns a validated Ready successor plan\n");
+
+    // Invalid final ESP must reject task retirement without partially
+    // changing the current task, its saved context, or scheduler invariants.
+    let mut invalid_exit_scheduler = scheduler::Scheduler::new();
+    let invalid_exit_task = match invalid_exit_scheduler.create_task(
+        0x0010_6948, 0x0081_8800, 0x0081_9800,
+    ) {
+        Ok(id) => id,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler invalid-exit task setup failed\n");
+            halt_forever();
+        }
+    };
+    let invalid_exit_initial_esp = match unsafe {
+        invalid_exit_scheduler.prepare_initial_context(invalid_exit_task)
+    } {
+        Ok(esp) => esp,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler invalid-exit context setup failed\n");
+            halt_forever();
+        }
+    };
+    if invalid_exit_scheduler.select_next_runnable() != Ok(invalid_exit_task)
+        || invalid_exit_scheduler.exit_current_and_plan_next(0xFFFF_FFF0)
+            != Err(scheduler::SchedulerError::InvalidStack)
+        || invalid_exit_scheduler.current() != Some(invalid_exit_task)
+        || invalid_exit_scheduler.state(invalid_exit_task)
+            != Some(scheduler::TaskState::Running)
+        || invalid_exit_scheduler.context(invalid_exit_task).map(|ctx| ctx.esp)
+            != Some(invalid_exit_initial_esp)
+        || !invalid_exit_scheduler.invariants_hold()
+    {
+        serial_write("[FAIL] Scheduler invalid final ESP mutated task state or context\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler rejects invalid task-exit ESP without mutating state\n");
+
+    // The idle context owns a separate stack and must resume with IF set
+    // so its halt loop can be awakened by interrupts.
+    let mut idle_context_scheduler = scheduler::Scheduler::new();
+    let idle_bottom = 0x0081_B000;
+    let idle_top = 0x0081_C000;
+    let idle_esp = idle_top - scheduler::INITIAL_CONTEXT_BYTES;
+    if unsafe {
+        idle_context_scheduler.register_idle_context(
+            idle_bottom, idle_top, idle_esp, 0x202,
+        )
+    }.is_err()
+        || idle_context_scheduler.idle_context().map(|idle| {
+            idle.saved_esp() == idle_esp
+                && idle.stack_bounds() == (idle_bottom, idle_top)
+                && idle.eflags() == 0x202
+        }) != Some(true)
+        || idle_context_scheduler.create_task(
+            0x0010_6958, 0x0081_B800, 0x0081_C800,
+        ) != Err(scheduler::SchedulerError::StackOverlap)
+        || idle_context_scheduler.create_task(
+            0x0010_6959, 0x0081_C000, 0x0081_D000,
+        ).is_err()
+        || !idle_context_scheduler.invariants_hold()
+    {
+        serial_write("[FAIL] Scheduler idle-context registration or stack ownership failed\n");
+        halt_forever();
+    }
+    let mut task_first_idle_scheduler = scheduler::Scheduler::new();
+    let task_first_id = match task_first_idle_scheduler.create_task(
+        0x0010_6960, 0x0081_D000, 0x0081_E000,
+    ) {
+        Ok(id) => id,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler task-first idle overlap setup failed\n");
+            halt_forever();
+        }
+    };
+    if unsafe {
+        task_first_idle_scheduler.register_idle_context(
+            0x0081_D800, 0x0081_E800, 0x0081_E000 - scheduler::INITIAL_CONTEXT_BYTES, 0x202,
+        )
+    } != Err(scheduler::SchedulerError::StackOverlap)
+        || task_first_idle_scheduler.state(task_first_id) != Some(scheduler::TaskState::Ready)
+        || task_first_idle_scheduler.idle_context().is_some()
+        || unsafe {
+            task_first_idle_scheduler.register_idle_context(
+                0x0081_E000, 0x0081_F000, 0x0081_F000 - scheduler::INITIAL_CONTEXT_BYTES, 0x2,
+            )
+        } != Err(scheduler::SchedulerError::InvalidStack)
+        || !task_first_idle_scheduler.invariants_hold()
+    {
+        serial_write("[FAIL] Scheduler task/idle stack collision or EFLAGS validation failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler idle context validates dedicated stack ownership and interrupt-enabled EFLAGS\n");
+
+    // A plan made while idle is needed must be rejected if a task becomes
+    // runnable before commit. This closes the stale-plan window between the
+    // read-only decision and the metadata transition.
+    let mut stale_idle_scheduler = scheduler::Scheduler::new();
+    if unsafe { stale_idle_scheduler.register_idle_context(
+        0x0082_6000, 0x0082_7000, 0x0082_7000 - scheduler::INITIAL_CONTEXT_BYTES, 0x202,
+    ) }.is_err() {
+        serial_write("[FAIL] Scheduler stale-idle registration failed\n");
+        halt_forever();
+    }
+    let stale_idle_plan = match stale_idle_scheduler.plan_idle_dispatch() {
+        Ok(plan) => plan,
+        Err(_) => { serial_write("[FAIL] Scheduler stale-idle planning failed\n"); halt_forever(); }
+    };
+    let late_ready_task = match stale_idle_scheduler.create_task(
+        0x0010_6960, 0x0082_4000, 0x0082_5000,
+    ) {
+        Ok(id) => id,
+        Err(_) => { serial_write("[FAIL] Scheduler late-ready task setup failed\n"); halt_forever(); }
+    };
+    if unsafe { stale_idle_scheduler.prepare_initial_context(late_ready_task) }.is_err()
+        || stale_idle_scheduler.commit_idle_dispatch_plan(stale_idle_plan).is_ok()
+        || stale_idle_scheduler.idle_is_running()
+        || stale_idle_scheduler.current().is_some()
+        || stale_idle_scheduler.state(late_ready_task) != Some(scheduler::TaskState::Ready)
+        || !stale_idle_scheduler.invariants_hold() {
+        serial_write("[FAIL] Scheduler accepted stale idle plan after task became runnable\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler rejects stale idle plan when a prepared task becomes runnable before commit\n");
+
+    // Idle fallback and wakeup are revalidated metadata transitions only.
+    let mut idle_dispatch_scheduler = scheduler::Scheduler::new();
+    if unsafe { idle_dispatch_scheduler.register_idle_context(
+        0x0082_0000, 0x0082_1000, 0x0082_1000 - scheduler::INITIAL_CONTEXT_BYTES, 0x202,
+    ) }.is_err() {
+        serial_write("[FAIL] Scheduler idle-dispatch registration failed\n");
+        halt_forever();
+    }
+    let idle_plan = match idle_dispatch_scheduler.plan_idle_dispatch() {
+        Ok(plan) => plan,
+        Err(_) => { serial_write("[FAIL] Scheduler idle-dispatch planning failed\n"); halt_forever(); }
+    };
+    if idle_dispatch_scheduler.idle_is_running()
+        || idle_dispatch_scheduler.commit_idle_dispatch_plan(idle_plan) != Ok(idle_plan.saved_esp())
+        || !idle_dispatch_scheduler.idle_is_running()
+        || !idle_dispatch_scheduler.invariants_hold()
+        || idle_dispatch_scheduler.plan_idle_dispatch().is_ok() {
+        serial_write("[FAIL] Scheduler idle-dispatch commit or invariants failed\n");
+        halt_forever();
+    }
+    let wake_task = match idle_dispatch_scheduler.create_task(
+        0x0010_6970, 0x0082_2000, 0x0082_3000,
+    ) {
+        Ok(id) => id,
+        Err(_) => { serial_write("[FAIL] Scheduler idle wake task setup failed\n"); halt_forever(); }
+    };
+    let wake_esp = match unsafe { idle_dispatch_scheduler.prepare_initial_context(wake_task) } {
+        Ok(esp) => esp,
+        Err(_) => { serial_write("[FAIL] Scheduler idle wake task preparation failed\n"); halt_forever(); }
+    };
+    let wake_plan = match idle_dispatch_scheduler.plan_next_runnable() {
+        Ok(plan) => plan,
+        Err(_) => { serial_write("[FAIL] Scheduler idle wake planning failed\n"); halt_forever(); }
+    };
+    if wake_plan.saved_esp() != wake_esp
+        || idle_dispatch_scheduler.commit_dispatch_plan(wake_plan) != Ok(wake_task)
+        || idle_dispatch_scheduler.idle_is_running()
+        || idle_dispatch_scheduler.current() != Some(wake_task)
+        || !idle_dispatch_scheduler.invariants_hold() {
+        serial_write("[FAIL] Scheduler idle-to-task transition failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler plans and commits idle fallback, then transitions to a newly runnable task\n");
+
+
+    // With no other prepared Ready task, task retirement must produce an
+    // explicit idle-needed result rather than inventing a runnable successor.
+    let mut no_successor_scheduler = scheduler::Scheduler::new();
+    let final_task = match no_successor_scheduler.create_task(
+        0x0010_6950, 0x0081_9000, 0x0081_A000,
+    ) {
+        Ok(id) => id,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler no-successor task setup failed\n");
+            halt_forever();
+        }
+    };
+    let final_initial_esp = match unsafe {
+        no_successor_scheduler.prepare_initial_context(final_task)
+    } {
+        Ok(esp) => esp,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler no-successor context setup failed\n");
+            halt_forever();
+        }
+    };
+    if no_successor_scheduler.select_next_runnable() != Ok(final_task) {
+        serial_write("[FAIL] Scheduler no-successor task selection failed\n");
+        halt_forever();
+    }
+    let no_successor_result = no_successor_scheduler
+        .exit_current_and_plan_next(final_initial_esp - 4);
+    match no_successor_result {
+        Ok((retired, None))
+            if retired == final_task
+                && no_successor_scheduler.current().is_none()
+                && no_successor_scheduler.state(final_task)
+                    == Some(scheduler::TaskState::Exited)
+                && no_successor_scheduler.invariants_hold() => {}
+        _ => {
+            serial_write("[FAIL] Scheduler empty-successor result or invariants failed\n");
+            halt_forever();
+        }
+    }
+    serial_write("[ OK ] Scheduler task exit reports no successor without corrupting state\n");
+    if !successor_scheduler.exit_current() {
+        serial_write("[FAIL] Scheduler successor cleanup failed\n");
+        halt_forever();
+    }
+    if !fairness_scheduler.exit_current() {
+        serial_write("[FAIL] Scheduler round-robin task retirement failed\n");
+        halt_forever();
+    }
+
+    // Exercise the scheduler's IRQ-safe shared-state wrapper. The guard
+    // must mask local IRQs, reject recursive acquisition, and restore the
+    // caller's original IF state when released.
+    static SCHEDULER_LOCK_TEST: scheduler::SchedulerLock = scheduler::SchedulerLock::new();
+    let scheduler_flags_before = arch::context::capture_eflags();
+    let locked_task;
+    {
+        let mut guard = SCHEDULER_LOCK_TEST.lock();
+        locked_task = match guard.create_task(
+            0x0010_6700, 0x0081_0000, 0x0081_1000,
+        ) {
+            Ok(id) => id,
+            Err(_) => {
+                serial_write("[FAIL] SchedulerLock task setup failed\n");
+                halt_forever();
+            }
+        };
+        if !SCHEDULER_LOCK_TEST.is_locked()
+            || SCHEDULER_LOCK_TEST.try_lock().is_some()
+            || arch::context::capture_eflags() & (1 << 9) != 0
+            || guard.state(locked_task) != Some(scheduler::TaskState::Ready)
+        {
+            serial_write("[FAIL] SchedulerLock IRQ masking or exclusion test failed\n");
+            halt_forever();
+        }
+    }
+    let scheduler_flags_after = arch::context::capture_eflags();
+    if SCHEDULER_LOCK_TEST.is_locked()
+        || (scheduler_flags_before & (1 << 9)) != (scheduler_flags_after & (1 << 9))
+        || SCHEDULER_LOCK_TEST.lock().state(locked_task)
+            != Some(scheduler::TaskState::Ready)
+    {
+        serial_write("[FAIL] SchedulerLock release or IF restoration test failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] SchedulerLock serializes state and restores local IRQ state\n");
+
+    // Keep local IRQs disabled across the scheduler lock-to-stack handoff.
+    let handoff_flags_before = arch::context::capture_eflags();
+    let handoff_guard = SCHEDULER_LOCK_TEST.lock();
+    let handoff_saved_flags = unsafe {
+        handoff_guard.unlock_keep_irqs_disabled()
+    };
+    let handoff_flags_during = arch::context::capture_eflags();
+    if SCHEDULER_LOCK_TEST.is_locked()
+        || handoff_flags_during & (1 << 9) != 0
+        || (handoff_saved_flags & (1 << 9)) != (handoff_flags_before & (1 << 9))
+    {
+        serial_write("[FAIL] Scheduler lock handoff did not preserve disabled IRQ state\n");
+        halt_forever();
+    }
+    unsafe {
+        asm!("push {0:e}", "popfd", in(reg) handoff_saved_flags, options(nomem));
+    }
+    if (arch::context::capture_eflags() & (1 << 9))
+        != (handoff_flags_before & (1 << 9))
+    {
+        serial_write("[FAIL] Scheduler lock handoff EFLAGS restoration failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler lock handoff releases lock while keeping local IRQs disabled\n");
+
+    // Blocking must preserve the saved stack while removing the task from
+    // runnable selection. Waking it makes the same context dispatchable again.
+    let mut block_scheduler = scheduler::Scheduler::new();
+    let block_task = match block_scheduler.create_task(
+        0x0010_6400, test_stack_bottom, test_stack_top,
+    ) {
+        Ok(id) => id,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler block/wake task setup failed\n");
+            halt_forever();
+        }
+    };
+    let block_initial_esp = match unsafe {
+        block_scheduler.prepare_initial_context(block_task)
+    } {
+        Ok(saved_esp) => saved_esp,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler block/wake initial context preparation failed\n");
+            halt_forever();
+        }
+    };
+    let blocked_esp = block_initial_esp - 4;
+    if block_scheduler.select_next_runnable() != Ok(block_task)
+        || block_scheduler.block_current_with_stack(0xFFFF_FFF0).is_ok()
+        || block_scheduler.current() != Some(block_task)
+        || block_scheduler.state(block_task) != Some(scheduler::TaskState::Running)
+        || block_scheduler.block_current_with_stack(blocked_esp) != Ok(block_task)
+        || block_scheduler.current().is_some()
+        || block_scheduler.state(block_task) != Some(scheduler::TaskState::Blocked)
+        || block_scheduler.context(block_task).map(|context| context.esp) != Some(blocked_esp)
+        || !block_scheduler.saved_stack_is_valid(block_task)
+        || block_scheduler.select_next_runnable().is_ok()
+        || !block_scheduler.wake(block_task)
+        || block_scheduler.wake(block_task)
+        || block_scheduler.state(block_task) != Some(scheduler::TaskState::Ready)
+        || block_scheduler.select_next_runnable() != Ok(block_task)
+        || block_scheduler.context(block_task).map(|context| context.esp) != Some(blocked_esp)
+        || !block_scheduler.exit_current()
+    {
+        serial_write("[FAIL] Scheduler saved-stack block/wake validation failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler preserves validated ESP across block/wake and resume\n");
+
+
+    if !arch::context::abi_is_linked() {
+        serial_write("[FAIL] i686 context-switch assembly ABI symbol is missing\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] i686 context-switch ABI symbol and 24-byte EFLAGS-preserving initial stack frame validated\n");
+
+    if !scheduler_pool_ownership_self_test() {
+        serial_write("[FAIL] Scheduler pool-owned stack lifecycle self-test failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler task creation owns a prepared pool stack and releases it only after reap\n");
+
+    serial_write("[ OK ] LionOS Rust stage-3 memory and synchronization milestone reached\n");
+
+    // Verify the exact frame shape shared by NASM IRQ stubs and the Rust ABI.
+    let valid_irq_frame = arch::idt::InterruptFrame {
+        edi: 0, esi: 0, ebp: 0, saved_esp: 0, ebx: 0, edx: 0, ecx: 0, eax: 0,
+        vector: 32, error_code: 0, eip: 0x0010_1000, cs: 0x08, eflags: 0x2,
+    };
+    let invalid_irq_error = arch::idt::InterruptFrame { error_code: 1, ..valid_irq_frame };
+    let invalid_irq_cs = arch::idt::InterruptFrame { cs: 0x10, ..valid_irq_frame };
+    let invalid_irq_flags = arch::idt::InterruptFrame { eflags: 0, ..valid_irq_frame };
+    let invalid_irq_reserved_flags = arch::idt::InterruptFrame {
+        eflags: 0x2 | (1 << 5), ..valid_irq_frame
+    };
+    // Exercise every architecturally reserved EFLAGS bit rejected by the IRQ
+    // return-frame validator, not just one representative bit.
+    let mut all_reserved_eflags_bits_rejected = true;
+    for bit in [3u8, 5, 15, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31] {
+        let malformed = arch::idt::InterruptFrame {
+            eflags: 0x2 | (1u32 << bit), ..valid_irq_frame
+        };
+        if malformed.is_valid_kernel_irq(0)
+            || arch::idt::KernelIrqFrame::validate(&malformed, 0).is_some()
+        {
+            all_reserved_eflags_bits_rejected = false;
+            break;
+        }
+    }
+    let irq15_frame = arch::idt::InterruptFrame { vector: 47, ..valid_irq_frame };
+    if arch::idt::INTERRUPT_FRAME_BYTES != 52
+        || !valid_irq_frame.is_valid_kernel_irq(0)
+        || valid_irq_frame.is_valid_kernel_irq(1)
+        || invalid_irq_error.is_valid_kernel_irq(0)
+        || invalid_irq_cs.is_valid_kernel_irq(0)
+        || invalid_irq_flags.is_valid_kernel_irq(0)
+        || invalid_irq_reserved_flags.is_valid_kernel_irq(0)
+        || !all_reserved_eflags_bits_rejected
+        || arch::idt::KernelIrqFrame::validate(&valid_irq_frame, 0).map(|frame| frame.irq()) != Some(0)
+        || arch::idt::KernelIrqFrame::validate(&valid_irq_frame, 1).is_some()
+        || arch::idt::KernelIrqFrame::validate(&valid_irq_frame, 16).is_some()
+        || arch::idt::KernelIrqFrame::validate(&irq15_frame, 15).map(|frame| frame.irq()) != Some(15)
+        || arch::idt::KernelIrqFrame::validate(&invalid_irq_error, 0).is_some()
+        || arch::idt::KernelIrqFrame::validate(&invalid_irq_cs, 0).is_some()
+        || arch::idt::KernelIrqFrame::validate(&invalid_irq_flags, 0).is_some()
+        || arch::idt::KernelIrqFrame::validate(&invalid_irq_reserved_flags, 0).is_some()
+    {
+        serial_write("[FAIL] Validated borrowed IRQ frame contract failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] 52-byte IRQ ABI and validated borrowed frame view reject mismatched or malformed IRQ metadata\n");
+
+    // The IRQ-to-scheduler contract is deliberately deferred: requests coalesce,
+    // and only an explicit safe-point consumer clears the pending bit.
+    if scheduler::take_reschedule_request() {
+        serial_write("[FAIL] Scheduler reschedule flag was unexpectedly set before timer test\n");
+        halt_forever();
+    }
+    scheduler::request_reschedule();
+    scheduler::request_reschedule();
+    if !scheduler::reschedule_pending()
+        || !scheduler::take_reschedule_request()
+        || scheduler::reschedule_pending()
+    {
+        serial_write("[FAIL] Deferred scheduler reschedule request/coalescing test failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Deferred scheduler reschedule requests coalesce and are consumed only at safe points\n");
+
+    if !unsafe { arch::pic::init() } {
+        serial_write("[FAIL] PIC reset before timer IRQ test failed\n");
+        halt_forever();
+    }
+    // Refresh all IDT gates immediately before the first live hardware IRQ.
+    // The timer test previously faulted with #GP error 0x102 (IDT vector 32).
+    serial_write("[TRACE] IDT: refreshing gates before timer IRQ test\n");
+    unsafe { arch::idt::init(); }
+    serial_write("[TRACE] IDT: refreshed before timer IRQ test\n");
+
+    if unsafe { arch::pit::init(100) } != Some(11_932) {
+        serial_write("[FAIL] PIT reprogramming before timer IRQ test failed\n");
+        halt_forever();
+    }
+    let initial_ticks = arch::pit::ticks();
+    let initial_irq0_count = arch::idt::legacy_irq_count(0).unwrap_or(u32::MAX);
+    if !unsafe { arch::pic::unmask_irq(0) }
+        || unsafe { arch::pic::is_masked(0) } != Some(false)
+    {
+        serial_write("[FAIL] IRQ0 could not be selectively unmasked\n");
+        halt_forever();
+    }
+
+    unsafe { asm!("sti", options(nomem, nostack)); }
+    for _ in 0..100_000_000u32 {
+        if arch::pit::ticks() != initial_ticks {
+            break;
+        }
+        unsafe { asm!("pause", options(nomem, nostack, preserves_flags)); }
+    }
+    unsafe { asm!("cli", options(nomem, nostack)); }
+
+    let delivered_ticks = arch::pit::ticks().wrapping_sub(initial_ticks);
+    let delivered_irq0_count = arch::idt::legacy_irq_count(0)
+        .unwrap_or(initial_irq0_count).wrapping_sub(initial_irq0_count);
+    let irq0_remasked = unsafe { arch::pic::mask_irq(0) };
+    let timer_reschedule_requested = scheduler::take_reschedule_request();
+    if delivered_ticks == 0
+        || delivered_irq0_count != delivered_ticks
+        || (1..16u8).any(|irq| arch::idt::legacy_irq_count(irq) != Some(0))
+        || !timer_reschedule_requested
+        || scheduler::reschedule_pending()
+        || !irq0_remasked
+        || unsafe { arch::pic::is_masked(0) } != Some(true)
+    {
+        serial_write("[FAIL] PIT IRQ0 delivery, deferred reschedule request, or safe remask test failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] PIT IRQ0 deferred a scheduler reschedule request without switching stacks in IRQ context\n");
+    serial_write("[ OK ] PIT IRQ0 delivered; ticks observed=");
+    serial_hex(delivered_ticks);
+    serial_write("; IRQ0 remasked with CPU interrupts disabled; per-line IRQ count=");
+    serial_hex(delivered_irq0_count);
+    serial_write("\n");
+    serial_write("[ OK ] Non-IRQ0 legacy IRQ counters remained unchanged during PIT delivery\n");
+
+    // Validate the IRQ stub's direction-flag contract end to end. The stub
+    // must clear DF before entering Rust, while IRETD must restore the
+    // interrupted DF bit. Capture EFLAGS immediately after HLT resumes and
+    // clear DF inside the same assembly block before returning to Rust.
+    if !unsafe { arch::pic::unmask_irq(0) } {
+        serial_write("[FAIL] IRQ0 could not be unmasked for DF-preservation test\n");
+        halt_forever();
+    }
+    let before_df_test_ticks = arch::pit::ticks();
+    let before_df_irq0_count = arch::idt::legacy_irq_count(0).unwrap_or(u32::MAX);
+    let irq_return_flags: u32;
+    unsafe {
+        asm!(
+            "std",
+            "sti",
+            "hlt",
+            "pushfd",
+            "pop {0:e}",
+            "cld",
+            "cli",
+            out(reg) irq_return_flags,
+        );
+    }
+    let df_test_ticks = arch::pit::ticks().wrapping_sub(before_df_test_ticks);
+    let df_irq0_count = arch::idt::legacy_irq_count(0)
+        .unwrap_or(before_df_irq0_count).wrapping_sub(before_df_irq0_count);
+    let df_test_remasked = unsafe { arch::pic::mask_irq(0) };
+    let df_test_reschedule = scheduler::take_reschedule_request();
+    if irq_return_flags & (1 << 10) == 0
+        || df_test_ticks == 0
+        || df_irq0_count != df_test_ticks
+        || !df_test_reschedule
+        || scheduler::reschedule_pending()
+        || !df_test_remasked
+        || unsafe { arch::pic::is_masked(0) } != Some(true)
+    {
+        serial_write("[FAIL] IRQ stub DF clearing/IRETD restoration contract failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] IRQ stub clears DF for Rust and IRETD restores interrupted DF\n");
+
+    serial_write("[INFO] Triggering controlled not-present page fault at 0xF0000000\n");
+    unsafe {
+        core::ptr::write_volatile(0xF000_0000 as *mut u32, 0x4C49_4F4E);
+    }
+    serial_write("[FAIL] Unmapped-page access unexpectedly succeeded\n");
+    halt_forever()
+}
+
+// First-run task used only by the context-switch ABI round-trip self-test.
+extern "C" fn context_switch_test_task() -> ! {
+    unsafe {
+        CONTEXT_SWITCH_TEST_RAN = 1;
+        let task_flags = arch::context::capture_eflags();
+        arch::context::switch_stack(
+            &mut CONTEXT_SWITCH_TASK_ESP,
+            CONTEXT_SWITCH_BOOTSTRAP_ESP,
+            task_flags,
+        );
+    }
+    // This task must never be resumed a second time in the boot self-test.
+    halt_forever()
+}
+
+/// Keep scheduler lifecycle test storage off the large kernel-entry stack frame.
+#[inline(never)]
+fn scheduler_pool_ownership_self_test() -> bool {
+    let mut scheduler = scheduler::Scheduler::new();
+    if task_stack::in_use_count() != 0 {
+        return false;
+    }
+    let task = match unsafe {
+        scheduler.create_task_with_pool_stack(scheduler_pool_test_entry as usize as u32)
+    } {
+        Ok(id) => id,
+        Err(_) => return false,
+    };
+    if task_stack::in_use_count() != 1
+        || !scheduler.saved_stack_is_valid(task)
+        || !scheduler.invariants_hold()
+        || scheduler.select_next_runnable() != Ok(task)
+    {
+        return false;
+    }
+    let saved_esp = match scheduler.context(task) {
+        Some(context) if context.esp != 0 => context.esp,
+        _ => return false,
+    };
+    if scheduler.exit_current_with_stack(saved_esp).is_err() {
+        return false;
+    }
+    if unsafe { scheduler.reap_exited(task) }.is_err() {
+        return false;
+    }
+    scheduler.state(task).is_none()
+        && task_stack::in_use_count() == 0
+        && scheduler.invariants_hold()
+}
+
+extern "C" fn scheduler_pool_test_entry() -> ! {
+    halt_forever()
+}
+
+pub(crate) fn halt_forever() -> ! {
+    loop { unsafe { asm!("cli; hlt", options(nomem, nostack)); } }
+}
+
+#[panic_handler]
+fn panic(_info: &PanicInfo) -> ! {
+    serial_write("[PANIC] Rust kernel panic\n");
+    halt_forever()
+}

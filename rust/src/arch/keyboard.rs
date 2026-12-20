@@ -247,6 +247,7 @@ fn controller_status_classification_is_valid() -> bool {
 pub struct ControllerInfo {
     pub configuration: u8,
 }
+
 #[inline]
 fn wait_input_empty() -> bool {
     for _ in 0..IO_POLL_LIMIT {
@@ -497,7 +498,8 @@ fn wait_keyboard_bat() -> Result<(), KeyboardInitError> {
                 return Err(KeyboardInitError::Controller(
                     ControllerError::UnexpectedAuxiliaryOutput,
                 ));
-            }            ControllerOutputStatus::Keyboard => {
+            }
+            ControllerOutputStatus::Keyboard => {
                 let response: u8;
                 unsafe {
                     asm!("in al, dx", in("dx") DATA_PORT, out("al") response,
@@ -785,6 +787,7 @@ pub struct KeyEvent {
     pub pressed: bool,
     pub modifiers: KeyModifiers,
 }
+
 /// Stateful decoder for one ordered PS/2 Set 1-compatible byte stream.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ScancodeDecoder {
