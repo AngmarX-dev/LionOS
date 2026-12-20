@@ -718,7 +718,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] US ASCII keyboard keymap modifier and filtering tests failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] US ASCII keymap handles Shift/Caps Lock, punctuation and non-text events\\n");
+    serial_write("[ OK ] US ASCII keymap handles Shift/Caps Lock, punctuation and non-text events\n");
 
     let mut queued_decoder = arch::keyboard::ScancodeDecoder::new();
     if !arch::keyboard::enqueue_scancode(0xE0)
