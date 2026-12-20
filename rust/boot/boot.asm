@@ -23,6 +23,7 @@ section .text
 global _start
 global lionos_fatal_interrupt
 global lionos_load_gdt
+global lionos_load_idt
 extern rust_kernel_main
 extern lionos_exception_handler
 extern lionos_irq_handler
