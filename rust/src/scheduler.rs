@@ -423,6 +423,21 @@ impl Scheduler {
 
     pub fn yield_current(&mut self) -> bool { self.transition_current(TaskState::Ready) }
     pub fn block_current(&mut self) -> bool { self.transition_current(TaskState::Blocked) }
+    /// Retire the current task after validating and recording its final stack.
+    ///
+    /// The task's stack remains owned by the Exited slot until an explicit
+    /// unsafe reap occurs from a distinct scheduler/reaper stack.
+    pub fn exit_current_with_stack(
+        &mut self,
+        saved_esp: u32,
+    ) -> Result<TaskId, SchedulerError> {
+        let id = self.save_current_stack(saved_esp)?;
+        if !self.transition_current(TaskState::Exited) {
+            return Err(SchedulerError::InvalidTransition);
+        }
+        Ok(id)
+    }
+
     pub fn exit_current(&mut self) -> bool { self.transition_current(TaskState::Exited) }
 
     fn transition_current(&mut self, next: TaskState) -> bool {

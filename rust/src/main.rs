@@ -841,6 +841,50 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[ OK ] Scheduler dispatch plan is non-mutating, validated and single-use\\n");
+
+    // A task exit records the final stack frame before changing lifecycle
+    // state; stack ownership remains reserved until a reaper runs elsewhere.
+    let mut exit_stack_scheduler = scheduler::Scheduler::new();
+    let exit_stack_task = match exit_stack_scheduler.create_task(
+        0x0010_6900, 0x0081_4000, 0x0081_5000,
+    ) {
+        Ok(id) => id,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler exit-stack task setup failed\\n");
+            halt_forever();
+        }
+    };
+    let exit_initial_esp = match unsafe {
+        exit_stack_scheduler.prepare_initial_context(exit_stack_task)
+    } {
+        Ok(esp) => esp,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler exit-stack preparation failed\\n");
+            halt_forever();
+        }
+    };
+    let exit_saved_esp = exit_initial_esp - 4;
+    if exit_stack_scheduler.select_next_runnable() != Ok(exit_stack_task)
+        || exit_stack_scheduler.exit_current_with_stack(exit_saved_esp)
+            != Ok(exit_stack_task)
+        || exit_stack_scheduler.current().is_some()
+        || exit_stack_scheduler.state(exit_stack_task) != Some(scheduler::TaskState::Exited)
+        || exit_stack_scheduler.context(exit_stack_task).map(|ctx| ctx.esp)
+            != Some(exit_saved_esp)
+        || !exit_stack_scheduler.saved_stack_is_valid(exit_stack_task)
+        || exit_stack_scheduler.create_task(
+            0x0010_6910, 0x0081_4000, 0x0081_5000,
+        ) != Err(scheduler::SchedulerError::StackOverlap)
+        || !exit_stack_scheduler.invariants_hold()
+        || unsafe { exit_stack_scheduler.reap_exited(exit_stack_task) }.is_err()
+        || exit_stack_scheduler.create_task(
+            0x0010_6920, 0x0081_4000, 0x0081_5000,
+        ).is_err()
+    {
+        serial_write("[FAIL] Scheduler final-stack exit or deferred-reap validation failed\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler task exit records final ESP and defers stack reuse until reap\\n");
     if !fairness_scheduler.exit_current() {
         serial_write("[FAIL] Scheduler round-robin task retirement failed\\n");
         halt_forever();
