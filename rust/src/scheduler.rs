@@ -429,9 +429,14 @@ impl Scheduler {
 
     /// Attach a prepared architecture stack frame to a Ready task.
     ///
-    /// The saved ESP must cover the complete six-word i686 switch frame and
-    /// stay within the task's registered stack. This does not dereference it.
-    pub fn set_initial_stack(
+    /// # Safety
+    /// The complete six-word `InitialStackFrame` at `saved_esp` must already
+    /// be initialized, mapped, writable kernel memory owned exclusively by
+    /// this task, and valid for the cooperative context-switch ABI. This
+    /// method validates only the address range; it does not inspect frame
+    /// contents. Metadata-only tests may use synthetic frames only when they
+    /// never pass the resulting context to the architecture switch routine.
+    pub unsafe fn set_initial_stack(
         &mut self,
         id: TaskId,
         saved_esp: u32,
@@ -478,7 +483,7 @@ impl Scheduler {
             trampoline,
         ).map_err(|_| SchedulerError::InvalidStack)?;
 
-        self.set_initial_stack(id, saved_esp)?;
+        unsafe { self.set_initial_stack(id, saved_esp)?; }
         Ok(saved_esp)
     }
 
