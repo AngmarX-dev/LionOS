@@ -359,12 +359,16 @@ impl Scheduler {
         if entry == 0 {
             return Err(SchedulerError::InvalidEntry);
         }
-        if !self.slots.iter().any(|slot| slot.state == TaskState::Empty) {
-            return Err(SchedulerError::CapacityExhausted);
-        }
-        if self.next_generation.checked_add(1).is_none() {
-            return Err(SchedulerError::GenerationExhausted);
-        }
+        // Reserve the exact rollback record before allocating. If task
+        // registration unexpectedly fails and pool release also fails, this
+        // slot and generation are guaranteed to remain available because
+        // create_task leaves scheduler metadata untouched on every error.
+        let rollback_index = self.slots.iter().position(|slot| {
+            slot.state == TaskState::Empty
+        }).ok_or(SchedulerError::CapacityExhausted)?;
+        let rollback_generation = self.next_generation;
+        let rollback_next_generation = rollback_generation.checked_add(1)
+            .ok_or(SchedulerError::GenerationExhausted)?;
 
         let allocation = crate::task_stack::allocate_task_stack()
             .ok_or(SchedulerError::CapacityExhausted)?;
@@ -374,13 +378,9 @@ impl Scheduler {
                 if !crate::task_stack::release_reaped_task_stack(allocation.handle) {
                     // Preserve the only remaining reference to a stack whose
                     // rollback failed. A later reap_all_exited() can retry.
-                    let index = self.slots.iter().position(|slot| {
-                        slot.state == TaskState::Empty
-                    }).ok_or(SchedulerError::StackReleaseFailed)?;
-                    let generation = self.next_generation;
-                    self.next_generation = generation + 1;
-                    self.slots[index] = TaskSlot {
-                        generation,
+                    self.next_generation = rollback_next_generation;
+                    self.slots[rollback_index] = TaskSlot {
+                        generation: rollback_generation,
                         state: TaskState::Exited,
                         context: TaskContext::EMPTY,
                         stack_bottom: allocation.bottom,
