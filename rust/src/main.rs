@@ -154,8 +154,18 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
 
     let stack = core::ptr::addr_of!(stack_top) as u32;
-    let architecture_ready = unsafe { arch::early_init(stack) };
-    serial_write("[TRACE] main: early architecture initialization returned\n");
+    // Keep early descriptor-table bring-up in the kernel entry function.
+    // The QEMU trace proved PIC setup returns, but returning through the
+    // extra early_init wrapper prevented execution from reaching this caller.
+    serial_write("[TRACE] kernel: entering GDT setup\n");
+    unsafe { arch::gdt::init(); }
+    serial_write("[TRACE] kernel: GDT setup returned\n");
+    unsafe { arch::tss::init(stack); }
+    serial_write("[TRACE] kernel: TSS setup returned\n");
+    unsafe { arch::idt::init(); }
+    serial_write("[TRACE] kernel: IDT setup returned\n");
+    let architecture_ready = unsafe { arch::pic::init() };
+    serial_write("[TRACE] kernel: PIC setup returned to kernel entry\n");
     if !architecture_ready {
         serial_write("[FAIL] Early architecture initialization failed\n");
         halt_forever();
