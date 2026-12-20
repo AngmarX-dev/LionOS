@@ -766,6 +766,31 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] Keyboard queue produces ordered ASCII characters while filtering modifier and release events\n");
 
+    // Exercise the hardware-polling API with queued test input. The poll must
+    // preserve IRQ1 masking and return one printable character per call.
+    let mut polled_ascii_decoder = arch::keyboard::ScancodeDecoder::new();
+    for byte in [0x2A, 0x1E, 0xAA, 0x1E, 0x9E] {
+        if !arch::keyboard::enqueue_scancode(byte) {
+            serial_write("[FAIL] Polled keyboard ASCII test queue unexpectedly full\n");
+            halt_forever();
+        }
+    }
+    let polled_upper = arch::keyboard::poll_next_ascii_character(&mut polled_ascii_decoder);
+    let polled_lower = arch::keyboard::poll_next_ascii_character(&mut polled_ascii_decoder);
+    let polled_empty = arch::keyboard::poll_next_ascii_character(&mut polled_ascii_decoder);
+    if polled_upper.controller == arch::keyboard::KeyboardPollResult::IrqNotMasked
+        || polled_lower.controller == arch::keyboard::KeyboardPollResult::IrqNotMasked
+        || polled_empty.controller == arch::keyboard::KeyboardPollResult::IrqNotMasked
+        || polled_upper.character != Some(b'A')
+        || polled_lower.character != Some(b'a')
+        || polled_empty.character.is_some()
+        || arch::keyboard::pending_scancodes() != 0
+    {
+        serial_write("[FAIL] Polled keyboard ASCII input contract failed\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Bounded keyboard polling returns printable ASCII and preserves IRQ1 masking\\n");
+
 
     if arch::pit::divisor_for_hz(100) != Some(11_932)
         || arch::pit::divisor_for_hz(0).is_some()

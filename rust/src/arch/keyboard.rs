@@ -1081,6 +1081,31 @@ pub fn poll_next_key_event(decoder: &mut ScancodeDecoder) -> KeyboardInputPoll {
     KeyboardInputPoll { controller, event }
 }
 
+/// Result of one bounded keyboard poll and its next printable ASCII character.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct KeyboardAsciiPoll {
+    /// Hardware polling outcome; IrqNotMasked guarantees the queue was untouched.
+    pub controller: KeyboardPollResult,
+    /// Next printable US-ASCII character, if one was available.
+    pub character: Option<u8>,
+}
+
+/// Poll the controller once and consume queued input until a printable byte is found.
+///
+/// Modifier transitions, releases, extended keys and non-text events are
+/// skipped. IRQ1 must remain masked and this must run only after device
+/// initialization, outside PS/2 command transactions. Keep the decoder alive
+/// across calls to preserve modifier and prefix state.
+pub fn poll_next_ascii_character(decoder: &mut ScancodeDecoder) -> KeyboardAsciiPoll {
+    let controller = poll_keyboard();
+    let character = if controller == KeyboardPollResult::IrqNotMasked {
+        None
+    } else {
+        try_pop_ascii_character(decoder)
+    };
+    KeyboardAsciiPoll { controller, character }
+}
+
 // --- PS/2 device command response handling ---------------------------------
 
 /// Result of classifying the first byte returned for a device command.
