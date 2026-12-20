@@ -438,6 +438,25 @@ impl Scheduler {
         Ok(id)
     }
 
+    /// Retire the current task and prepare (but do not commit) its successor.
+    ///
+    /// Call while holding SchedulerLock so no other CPU can change scheduler
+    /// metadata between retirement and successor planning. The returned plan
+    /// remains Ready until commit_dispatch_plan is called immediately before
+    /// the architecture handoff. None means no prepared runnable task exists.
+    pub fn exit_current_and_plan_next(
+        &mut self,
+        saved_esp: u32,
+    ) -> Result<(TaskId, Option<DispatchPlan>), SchedulerError> {
+        let exited = self.exit_current_with_stack(saved_esp)?;
+        let next = match self.plan_next_runnable() {
+            Ok(plan) => Some(plan),
+            Err(SchedulerError::InvalidTransition) => None,
+            Err(error) => return Err(error),
+        };
+        Ok((exited, next))
+    }
+
     pub fn exit_current(&mut self) -> bool { self.transition_current(TaskState::Exited) }
 
     fn transition_current(&mut self, next: TaskState) -> bool {

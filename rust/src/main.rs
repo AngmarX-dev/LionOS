@@ -885,6 +885,86 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[ OK ] Scheduler task exit records final ESP and defers stack reuse until reap\\n");
+
+    // Retiring a task returns a validated successor proposal without marking
+    // that successor Running; the caller commits only at the handoff boundary.
+    let mut successor_scheduler = scheduler::Scheduler::new();
+    let exiting_task = match successor_scheduler.create_task(
+        0x0010_6930, 0x0081_6000, 0x0081_7000,
+    ) {
+        Ok(id) => id,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler successor-exit task setup failed\\n");
+            halt_forever();
+        }
+    };
+    let successor_task = match successor_scheduler.create_task(
+        0x0010_6940, 0x0081_7000, 0x0081_8000,
+    ) {
+        Ok(id) => id,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler successor task setup failed\\n");
+            halt_forever();
+        }
+    };
+    let exiting_initial_esp = match unsafe {
+        successor_scheduler.prepare_initial_context(exiting_task)
+    } {
+        Ok(esp) => esp,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler exiting-task context setup failed\\n");
+            halt_forever();
+        }
+    };
+    let successor_esp = match unsafe {
+        successor_scheduler.prepare_initial_context(successor_task)
+    } {
+        Ok(esp) => esp,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler successor context setup failed\\n");
+            halt_forever();
+        }
+    };
+    let exiting_saved_esp = exiting_initial_esp - 4;
+    let (retired_id, successor_plan) = match successor_scheduler
+        .select_next_runnable()
+        .and_then(|selected| {
+            if selected != exiting_task {
+                return Err(scheduler::SchedulerError::InvalidTransition);
+            }
+            successor_scheduler.exit_current_and_plan_next(exiting_saved_esp)
+        }) {
+        Ok(result) => result,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler exit-and-plan operation failed\\n");
+            halt_forever();
+        }
+    };
+    let successor_plan = match successor_plan {
+        Some(plan) => plan,
+        None => {
+            serial_write("[FAIL] Scheduler exit did not find prepared successor\\n");
+            halt_forever();
+        }
+    };
+    if retired_id != exiting_task
+        || successor_plan.task() != successor_task
+        || successor_plan.saved_esp() != successor_esp
+        || successor_scheduler.state(exiting_task) != Some(scheduler::TaskState::Exited)
+        || successor_scheduler.state(successor_task) != Some(scheduler::TaskState::Ready)
+        || successor_scheduler.current().is_some()
+        || successor_scheduler.commit_dispatch_plan(successor_plan) != Ok(successor_task)
+        || successor_scheduler.current() != Some(successor_task)
+        || !successor_scheduler.invariants_hold()
+    {
+        serial_write("[FAIL] Scheduler exit successor plan or commit validation failed\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler task exit returns a validated Ready successor plan\\n");
+    if !successor_scheduler.exit_current() {
+        serial_write("[FAIL] Scheduler successor cleanup failed\\n");
+        halt_forever();
+    }
     if !fairness_scheduler.exit_current() {
         serial_write("[FAIL] Scheduler round-robin task retirement failed\\n");
         halt_forever();
