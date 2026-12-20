@@ -622,6 +622,27 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     serial_write("[ OK ] Scheduler runnable selection skips tasks without saved stacks\\n");
     serial_write("[ OK ] Scheduler validates saved ESP bounds before dispatch\n");
 
+    // Model the scheduler half of a cooperative yield: preserve a changed
+    // live ESP, reject a corrupt pointer without changing Running state, and
+    // prove the task can be selected again with the saved context intact.
+    let resumed_esp = prepared_esp - 4;
+    if dispatch_scheduler.save_current_stack(0xFFFF_FFF0).is_ok()
+        || dispatch_scheduler.current() != Some(prepared_task)
+        || dispatch_scheduler.state(prepared_task) != Some(scheduler::TaskState::Running)
+        || dispatch_scheduler.yield_current_with_stack(resumed_esp) != Ok(prepared_task)
+        || dispatch_scheduler.current().is_some()
+        || dispatch_scheduler.state(prepared_task) != Some(scheduler::TaskState::Ready)
+        || dispatch_scheduler.context(prepared_task).map(|context| context.esp) != Some(resumed_esp)
+        || !dispatch_scheduler.saved_stack_is_valid(prepared_task)
+        || dispatch_scheduler.select_next_runnable() != Ok(prepared_task)
+        || dispatch_scheduler.context(prepared_task).map(|context| context.esp) != Some(resumed_esp)
+        || !dispatch_scheduler.exit_current()
+    {
+        serial_write("[FAIL] Scheduler saved-stack yield/resume validation failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler preserves validated ESP across cooperative yield and resume\n");
+
     if !arch::context::abi_is_linked() {
         serial_write("[FAIL] i686 context-switch assembly ABI symbol is missing\n");
         halt_forever();

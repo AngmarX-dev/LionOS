@@ -198,13 +198,7 @@ impl Scheduler {
         Ok(index)
     }
 
-    /// Check that a task's saved ESP covers the complete switch frame inside
-    /// its registered stack. The frame is five 32-bit words and ESP is
-    /// required to be four-byte aligned. No stack memory is dereferenced.
-    pub fn saved_stack_is_valid(&self, id: TaskId) -> bool {
-        let Ok(index) = self.index_of(id) else { return false; };
-        let slot = &self.slots[index];
-        let saved_esp = slot.context.esp;
+    fn stack_frame_is_valid(slot: &TaskSlot, saved_esp: u32) -> bool {
         if saved_esp == 0 || saved_esp & 0x3 != 0 {
             return false;
         }
@@ -212,6 +206,51 @@ impl Scheduler {
             return false;
         };
         saved_esp >= slot.stack_bottom && frame_end <= slot.stack_top
+    }
+
+    /// Check that a task's saved ESP covers the complete switch frame inside
+    /// its registered stack. The frame is five 32-bit words and ESP is
+    /// required to be four-byte aligned. No stack memory is dereferenced.
+    pub fn saved_stack_is_valid(&self, id: TaskId) -> bool {
+        let Ok(index) = self.index_of(id) else { return false; };
+        Self::stack_frame_is_valid(&self.slots[index], self.slots[index].context.esp)
+    }
+
+    /// Save the live stack pointer of the currently Running task.
+    ///
+    /// The update is rejected without changing scheduler state if the saved
+    /// frame is misaligned or outside the task's registered stack.
+    pub fn save_current_stack(&mut self, saved_esp: u32) -> Result<TaskId, SchedulerError> {
+        let id = self.current.ok_or(SchedulerError::InvalidTransition)?;
+        let index = self.index_of(id)?;
+        let slot = &mut self.slots[index];
+        if slot.state != TaskState::Running
+            || !Self::stack_frame_is_valid(slot, saved_esp)
+        {
+            return Err(SchedulerError::InvalidStack);
+        }
+        slot.context.esp = saved_esp;
+        Ok(id)
+    }
+
+    /// Atomically save a Running task's stack pointer and make it Ready.
+    /// This models the scheduler half of a cooperative yield; it does not
+    /// execute the architecture stack switch.
+    pub fn yield_current_with_stack(&mut self, saved_esp: u32) -> Result<TaskId, SchedulerError> {
+        let id = self.save_current_stack(saved_esp)?;
+        if !self.transition_current(TaskState::Ready) {
+            return Err(SchedulerError::InvalidTransition);
+        }
+        Ok(id)
+    }
+
+    /// Save a Running task's stack pointer and block it.
+    pub fn block_current_with_stack(&mut self, saved_esp: u32) -> Result<TaskId, SchedulerError> {
+        let id = self.save_current_stack(saved_esp)?;
+        if !self.transition_current(TaskState::Blocked) {
+            return Err(SchedulerError::InvalidTransition);
+        }
+        Ok(id)
     }
 
     /// Select the next Ready task with a fully validated saved stack frame.
