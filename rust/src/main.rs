@@ -2832,30 +2832,50 @@ fn scheduler_pool_ownership_self_test() -> bool {
     if task_stack::in_use_count() != 0 {
         return false;
     }
-    let task = match unsafe {
+    let first = match unsafe {
         scheduler.create_task_with_pool_stack(scheduler_pool_test_entry as usize as u32)
     } {
         Ok(id) => id,
         Err(_) => return false,
     };
-    if task_stack::in_use_count() != 1
-        || !scheduler.saved_stack_is_valid(task)
+    let second = match unsafe {
+        scheduler.create_task_with_pool_stack(scheduler_pool_test_entry as usize as u32)
+    } {
+        Ok(id) => id,
+        Err(_) => return false,
+    };
+    if task_stack::in_use_count() != 2
+        || !scheduler.saved_stack_is_valid(first)
+        || !scheduler.saved_stack_is_valid(second)
         || !scheduler.invariants_hold()
-        || scheduler.select_next_runnable() != Ok(task)
+        || scheduler.select_next_runnable() != Ok(first)
     {
         return false;
     }
-    let saved_esp = match scheduler.context(task) {
+
+    let first_esp = match scheduler.context(first) {
         Some(context) if context.esp != 0 => context.esp,
         _ => return false,
     };
-    if scheduler.exit_current_with_stack(saved_esp).is_err() {
+    if scheduler.exit_current_with_stack(first_esp).is_err()
+        || scheduler.select_next_runnable() != Ok(second)
+    {
         return false;
     }
-    if unsafe { scheduler.reap_exited(task) }.is_err() {
+    let second_esp = match scheduler.context(second) {
+        Some(context) if context.esp != 0 => context.esp,
+        _ => return false,
+    };
+    if scheduler.exit_current_with_stack(second_esp).is_err()
+        || !scheduler.invariants_hold()
+    {
         return false;
     }
-    scheduler.state(task).is_none()
+
+    let reaped = unsafe { scheduler.reap_all_exited() };
+    reaped == Ok(2)
+        && scheduler.state(first).is_none()
+        && scheduler.state(second).is_none()
         && task_stack::in_use_count() == 0
         && scheduler.invariants_hold()
 }
