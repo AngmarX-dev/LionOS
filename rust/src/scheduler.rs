@@ -1,6 +1,8 @@
-//! Allocation-free scheduler state core. This module does not switch CPU contexts.
+//! Allocation-free scheduler state core. CPU context switching is provided
+//! by the architecture layer; this module validates and stores saved stacks.
 
 pub const MAX_TASKS: usize = 16;
+pub const INITIAL_CONTEXT_BYTES: u32 = 20;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct TaskId {
@@ -18,11 +20,11 @@ pub enum TaskState {
     Exited = 4,
 }
 
-/// Initial register metadata. A future assembly switcher will define the exact
-/// save/restore contract; this structure is descriptive and is not yet consumed.
+/// Register image consumed by the i686 context-switch primitive.
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct TaskContext {
+    /// Saved ESP points to EDI, ESI, EBX, EBP, return EIP.
     pub esp: u32,
     pub eip: u32,
     pub ebx: u32,
@@ -104,32 +106,21 @@ impl Scheduler {
             return Err(SchedulerError::InvalidStack);
         }
 
-        let index = self
-            .slots
-            .iter()
-            .position(|slot| {
-                slot.state == TaskState::Empty || slot.state == TaskState::Exited
-            })
-            .ok_or(SchedulerError::CapacityExhausted)?;
+        let index = self.slots.iter().position(|slot| {
+            slot.state == TaskState::Empty || slot.state == TaskState::Exited
+        }).ok_or(SchedulerError::CapacityExhausted)?;
 
-        // Never wrap a generation: stale TaskIds must not become valid again
-        // after slot reuse. Exhaustion is theoretical; failing closed preserves
-        // the handle-identity guarantee.
         let generation = self.next_generation;
-        let next_generation = generation
-            .checked_add(1)
+        let next_generation = generation.checked_add(1)
             .ok_or(SchedulerError::GenerationExhausted)?;
         self.next_generation = next_generation;
 
-        let id = TaskId {
-            slot: index as u8,
-            generation,
-        };
+        let id = TaskId { slot: index as u8, generation };
         self.slots[index] = TaskSlot {
             generation,
             state: TaskState::Ready,
             context: TaskContext {
-                esp: stack_top,
+                esp: 0,
                 eip: entry,
                 eflags: 0x2,
                 ..TaskContext::EMPTY
@@ -138,6 +129,29 @@ impl Scheduler {
             stack_top,
         };
         Ok(id)
+    }
+
+    /// Attach a prepared architecture stack frame to a Ready task.
+    ///
+    /// The saved ESP must cover the complete five-word i686 switch frame and
+    /// stay within the task's registered stack. This does not dereference it.
+    pub fn set_initial_stack(
+        &mut self,
+        id: TaskId,
+        saved_esp: u32,
+    ) -> Result<(), SchedulerError> {
+        let index = self.index_of(id)?;
+        let slot = &mut self.slots[index];
+        if slot.state != TaskState::Ready || saved_esp & 0x3 != 0 {
+            return Err(SchedulerError::InvalidStack);
+        }
+        let frame_end = saved_esp.checked_add(INITIAL_CONTEXT_BYTES)
+            .ok_or(SchedulerError::InvalidStack)?;
+        if saved_esp < slot.stack_bottom || frame_end > slot.stack_top {
+            return Err(SchedulerError::InvalidStack);
+        }
+        slot.context.esp = saved_esp;
+        Ok(())
     }
 
     fn index_of(&self, id: TaskId) -> Result<usize, SchedulerError> {
@@ -152,7 +166,6 @@ impl Scheduler {
         Ok(index)
     }
 
-    /// Select the next Ready task in round-robin slot order.
     pub fn select_next(&mut self) -> Result<TaskId, SchedulerError> {
         if self.current.is_some() {
             return Err(SchedulerError::CurrentTaskActive);
@@ -173,60 +186,36 @@ impl Scheduler {
         Err(SchedulerError::InvalidTransition)
     }
 
-    pub fn yield_current(&mut self) -> bool {
-        self.transition_current(TaskState::Ready)
-    }
-
-    pub fn block_current(&mut self) -> bool {
-        self.transition_current(TaskState::Blocked)
-    }
-
-    pub fn exit_current(&mut self) -> bool {
-        self.transition_current(TaskState::Exited)
-    }
+    pub fn yield_current(&mut self) -> bool { self.transition_current(TaskState::Ready) }
+    pub fn block_current(&mut self) -> bool { self.transition_current(TaskState::Blocked) }
+    pub fn exit_current(&mut self) -> bool { self.transition_current(TaskState::Exited) }
 
     fn transition_current(&mut self, next: TaskState) -> bool {
-        let Some(id) = self.current else {
-            return false;
-        };
-        let Ok(index) = self.index_of(id) else {
-            return false;
-        };
-        if self.slots[index].state != TaskState::Running {
-            return false;
-        }
+        let Some(id) = self.current else { return false; };
+        let Ok(index) = self.index_of(id) else { return false; };
+        if self.slots[index].state != TaskState::Running { return false; }
         self.slots[index].state = next;
         self.current = None;
         true
     }
 
     pub fn wake(&mut self, id: TaskId) -> bool {
-        let Ok(index) = self.index_of(id) else {
-            return false;
-        };
-        if self.slots[index].state != TaskState::Blocked {
-            return false;
-        }
+        let Ok(index) = self.index_of(id) else { return false; };
+        if self.slots[index].state != TaskState::Blocked { return false; }
         self.slots[index].state = TaskState::Ready;
         true
     }
 
-    pub fn current(&self) -> Option<TaskId> {
-        self.current
-    }
-
+    pub fn current(&self) -> Option<TaskId> { self.current }
     pub fn state(&self, id: TaskId) -> Option<TaskState> {
         self.index_of(id).ok().map(|index| self.slots[index].state)
     }
-
     pub fn context(&self, id: TaskId) -> Option<TaskContext> {
         self.index_of(id).ok().map(|index| self.slots[index].context)
     }
-
-    /// Return the registered stack bounds for diagnostics and later guard checks.
     pub fn stack_bounds(&self, id: TaskId) -> Option<(u32, u32)> {
-        self.index_of(id)
-            .ok()
-            .map(|index| (self.slots[index].stack_bottom, self.slots[index].stack_top))
+        self.index_of(id).ok().map(|index| {
+            (self.slots[index].stack_bottom, self.slots[index].stack_top)
+        })
     }
 }
