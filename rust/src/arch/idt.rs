@@ -180,7 +180,7 @@ pub extern "C" fn lionos_irq_handler(frame: *const InterruptFrame) {
     }
     let irq = (frame.vector - 32) as u8;
     if !frame.is_valid_kernel_irq(irq) {
-        crate::serial_write("[IRQ] malformed normalized kernel interrupt frame\\n");
+        crate::serial_write("[IRQ] malformed normalized kernel interrupt frame\n");
         crate::halt_forever();
     }
     match unsafe { super::pic::acknowledge_irq(irq) } {

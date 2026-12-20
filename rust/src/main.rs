@@ -1547,7 +1547,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] Normalized IRQ frame ABI validation failed\\n");
         halt_forever();
     }
-    serial_write("[ OK ] Normalized 52-byte IRQ frame layout and ring-0 metadata validation passed\\n");
+    serial_write("[ OK ] Normalized 52-byte IRQ frame layout and ring-0 metadata validation passed\n");
 
     // The IRQ-to-scheduler contract is deliberately deferred: requests coalesce,
     // and only an explicit safe-point consumer clears the pending bit.
