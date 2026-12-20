@@ -2833,9 +2833,9 @@ fn scheduler_pool_ownership_self_test() -> bool {
         return false;
     }
 
-    // Caller-owned stacks must be retired and reaped without being returned
-    // to the kernel pool. Use the dedicated aligned boot-test stack, which is
-    // never active while this self-test runs.
+    // Mix a caller-owned stack with pool-owned stacks in one scheduler batch.
+    // The reaper must retire all three without trying to return the external
+    // stack to the pool or leaving any pool allocation behind.
     let (external_bottom, external_top) = unsafe {
         let words = core::ptr::addr_of_mut!(CONTEXT_TEST_STACK.0) as *mut u32;
         let bottom = words as u32;
@@ -2849,21 +2849,7 @@ fn scheduler_pool_ownership_self_test() -> bool {
         Ok(id) => id,
         Err(_) => return false,
     };
-    if unsafe { scheduler.prepare_initial_context(external) }.is_err()
-        || scheduler.select_next_runnable() != Ok(external)
-    {
-        return false;
-    }
-    let external_esp = match scheduler.context(external) {
-        Some(context) if context.esp != 0 => context.esp,
-        _ => return false,
-    };
-    if scheduler.exit_current_with_stack(external_esp) != Ok(external)
-        || unsafe { scheduler.reap_all_exited() } != Ok(1)
-        || scheduler.state(external).is_some()
-        || task_stack::in_use_count() != 0
-        || !scheduler.invariants_hold()
-    {
+    if unsafe { scheduler.prepare_initial_context(external) }.is_err() {
         return false;
     }
 
@@ -2880,9 +2866,20 @@ fn scheduler_pool_ownership_self_test() -> bool {
         Err(_) => return false,
     };
     if task_stack::in_use_count() != 2
+        || !scheduler.saved_stack_is_valid(external)
         || !scheduler.saved_stack_is_valid(first)
         || !scheduler.saved_stack_is_valid(second)
         || !scheduler.invariants_hold()
+        || scheduler.select_next_runnable() != Ok(external)
+    {
+        return false;
+    }
+
+    let external_esp = match scheduler.context(external) {
+        Some(context) if context.esp != 0 => context.esp,
+        _ => return false,
+    };
+    if scheduler.exit_current_with_stack(external_esp) != Ok(external)
         || scheduler.select_next_runnable() != Ok(first)
     {
         return false;
@@ -2897,6 +2894,7 @@ fn scheduler_pool_ownership_self_test() -> bool {
     {
         return false;
     }
+
     let second_esp = match scheduler.context(second) {
         Some(context) if context.esp != 0 => context.esp,
         _ => return false,
@@ -2908,7 +2906,8 @@ fn scheduler_pool_ownership_self_test() -> bool {
     }
 
     let reaped = unsafe { scheduler.reap_all_exited() };
-    reaped == Ok(2)
+    reaped == Ok(3)
+        && scheduler.state(external).is_none()
         && scheduler.state(first).is_none()
         && scheduler.state(second).is_none()
         && task_stack::in_use_count() == 0
