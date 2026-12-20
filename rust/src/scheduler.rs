@@ -64,6 +64,7 @@ pub enum SchedulerError {
     InvalidEntry,
     InvalidStack,
     CapacityExhausted,
+    StackOverlap,
     GenerationExhausted,
     InvalidTask,
     InvalidTransition,
@@ -104,6 +105,17 @@ impl Scheduler {
             || stack_top - stack_bottom < 256
         {
             return Err(SchedulerError::InvalidStack);
+        }
+
+        // Every live task must own a disjoint stack interval. Exited slots no
+        // longer own their stack and may be safely reused by a later task.
+        if self.slots.iter().any(|slot| {
+            slot.state != TaskState::Empty
+                && slot.state != TaskState::Exited
+                && stack_bottom < slot.stack_top
+                && slot.stack_bottom < stack_top
+        }) {
+            return Err(SchedulerError::StackOverlap);
         }
 
         let index = self.slots.iter().position(|slot| {

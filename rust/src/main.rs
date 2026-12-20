@@ -427,6 +427,47 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] Scheduler prepared-stack bounds, alignment, overflow and state tests passed\n");
 
+    // Active tasks must never share any part of their kernel stacks.
+    // Adjacent half-open intervals are valid; an exited task releases its range.
+    let mut stack_ownership_scheduler = scheduler::Scheduler::new();
+    let stack_owner = match stack_ownership_scheduler.create_task(
+        0x0010_5100, 0x0060_0000, 0x0060_1000,
+    ) {
+        Ok(id) => id,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler stack-ownership setup failed\\n");
+            halt_forever();
+        }
+    };
+    if stack_ownership_scheduler.create_task(
+        0x0010_5200, 0x0060_0800, 0x0060_1800,
+    ) != Err(scheduler::SchedulerError::StackOverlap)
+    {
+        serial_write("[FAIL] Scheduler accepted overlapping active task stacks\\n");
+        halt_forever();
+    }
+    let adjacent_stack_owner = match stack_ownership_scheduler.create_task(
+        0x0010_5300, 0x0060_1000, 0x0060_2000,
+    ) {
+        Ok(id) => id,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler rejected adjacent non-overlapping stacks\\n");
+            halt_forever();
+        }
+    };
+    if stack_ownership_scheduler.select_next() != Ok(stack_owner)
+        || !stack_ownership_scheduler.exit_current()
+        || stack_ownership_scheduler.create_task(
+            0x0010_5400, 0x0060_0000, 0x0060_1000,
+        ).is_err()
+        || stack_ownership_scheduler.state(adjacent_stack_owner)
+            != Some(scheduler::TaskState::Ready)
+    {
+        serial_write("[FAIL] Scheduler did not release an exited task stack range\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler rejects overlapping live stacks and releases exited stack ownership\\n");
+
     // Fill every scheduler slot, verify deterministic capacity failure, then
     // retire one task and prove its slot can be reused without reviving its ID.
     let mut capacity_scheduler = scheduler::Scheduler::new();
