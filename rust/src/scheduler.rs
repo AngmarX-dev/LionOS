@@ -198,22 +198,41 @@ impl Scheduler {
         Ok(index)
     }
 
-    /// Select the next Ready task that has a validated initial/saved stack.
+    /// Check that a task's saved ESP covers the complete switch frame inside
+    /// its registered stack. The frame is five 32-bit words and ESP is
+    /// required to be four-byte aligned. No stack memory is dereferenced.
+    pub fn saved_stack_is_valid(&self, id: TaskId) -> bool {
+        let Ok(index) = self.index_of(id) else { return false; };
+        let slot = &self.slots[index];
+        let saved_esp = slot.context.esp;
+        if saved_esp == 0 || saved_esp & 0x3 != 0 {
+            return false;
+        }
+        let Some(frame_end) = saved_esp.checked_add(INITIAL_CONTEXT_BYTES) else {
+            return false;
+        };
+        saved_esp >= slot.stack_bottom && frame_end <= slot.stack_top
+    }
+
+    /// Select the next Ready task with a fully validated saved stack frame.
     ///
-    /// Unlike `select_next`, this is the dispatch-safe selection path for
-    /// architecture context switching. Tasks registered without a prepared
-    /// stack remain Ready and are skipped until their context is initialized.
+    /// Tasks without a prepared context, or with a stale/corrupt saved ESP,
+    /// remain Ready and are skipped. This is the only selector suitable for
+    /// architecture context dispatch.
     pub fn select_next_runnable(&mut self) -> Result<TaskId, SchedulerError> {
         if self.current.is_some() {
             return Err(SchedulerError::CurrentTaskActive);
         }
         for offset in 0..MAX_TASKS {
             let index = (self.cursor + offset) % MAX_TASKS;
-            let slot = &self.slots[index];
-            if slot.state == TaskState::Ready && slot.context.esp != 0 {
-                let generation = slot.generation;
+            let id = TaskId {
+                slot: index as u8,
+                generation: self.slots[index].generation,
+            };
+            if self.slots[index].state == TaskState::Ready
+                && self.saved_stack_is_valid(id)
+            {
                 self.slots[index].state = TaskState::Running;
-                let id = TaskId { slot: index as u8, generation };
                 self.current = Some(id);
                 self.cursor = (index + 1) % MAX_TASKS;
                 return Ok(id);
