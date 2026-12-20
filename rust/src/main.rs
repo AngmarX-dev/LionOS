@@ -22,6 +22,11 @@ struct ContextTestStack([u32; 256]);
 // Dedicated writable BSS storage for validating the first-run frame writer.
 // This stack is never scheduled or used for a real context switch.
 static mut CONTEXT_TEST_STACK: ContextTestStack = ContextTestStack([0xA5A5_A5A5; 256]);
+ 
+// Single-CPU boot self-test state for validating the assembly context switch.
+static mut CONTEXT_SWITCH_BOOTSTRAP_ESP: u32 = 0;
+static mut CONTEXT_SWITCH_TASK_ESP: u32 = 0;
+static mut CONTEXT_SWITCH_TEST_RAN: u32 = 0;
 
 unsafe fn outb(port: u16, value: u8) {
     asm!("out dx, al", in("dx") port, in("al") value, options(nomem, nostack, preserves_flags));
@@ -756,6 +761,44 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[ OK ] Scheduler architecture-stack preparation integration test passed\\n");
+
+    // Execute one real assembly stack handoff and return to the bootstrap
+    // stack. This validates the i686 save/restore ABI without enabling the
+    // scheduler or making task dispatch part of normal kernel operation.
+    let switch_test_esp = match unsafe {
+        arch::context::prepare_initial_stack(
+            test_stack_bottom,
+            test_stack_top,
+            context_switch_test_task as usize as u32,
+            arch::context::task_entry_trampoline(),
+        )
+    } {
+        Ok(saved_esp) => saved_esp,
+        Err(_) => {
+            serial_write("[FAIL] Context-switch runtime test stack preparation failed\\n");
+            halt_forever();
+        }
+    };
+    unsafe {
+        CONTEXT_SWITCH_BOOTSTRAP_ESP = 0;
+        CONTEXT_SWITCH_TASK_ESP = 0;
+        CONTEXT_SWITCH_TEST_RAN = 0;
+        let bootstrap_flags = arch::context::capture_eflags();
+        arch::context::switch_stack(
+            &mut CONTEXT_SWITCH_BOOTSTRAP_ESP,
+            switch_test_esp,
+            bootstrap_flags,
+        );
+        if CONTEXT_SWITCH_TEST_RAN != 1
+            || CONTEXT_SWITCH_BOOTSTRAP_ESP == 0
+            || CONTEXT_SWITCH_TASK_ESP < test_stack_bottom
+            || CONTEXT_SWITCH_TASK_ESP + arch::context::size_of_initial_frame() > test_stack_top
+        {
+            serial_write("[FAIL] Context-switch runtime round-trip validation failed\\n");
+            halt_forever();
+        }
+    }
+    serial_write("[ OK ] i686 assembly context switch entered a first-run task and returned to the bootstrap stack\\n");
 
     // Dispatch selection must never choose a Ready task whose saved ESP is
     // still zero. Keep an unprepared task ahead of the prepared task and
@@ -1516,6 +1559,21 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         core::ptr::write_volatile(0xF000_0000 as *mut u32, 0x4C49_4F4E);
     }
     serial_write("[FAIL] Unmapped-page access unexpectedly succeeded\n");
+    halt_forever()
+}
+
+// First-run task used only by the context-switch ABI round-trip self-test.
+extern "C" fn context_switch_test_task() -> ! {
+    unsafe {
+        CONTEXT_SWITCH_TEST_RAN = 1;
+        let task_flags = arch::context::capture_eflags();
+        arch::context::switch_stack(
+            &mut CONTEXT_SWITCH_TASK_ESP,
+            CONTEXT_SWITCH_BOOTSTRAP_ESP,
+            task_flags,
+        );
+    }
+    // This task must never be resumed a second time in the boot self-test.
     halt_forever()
 }
 
