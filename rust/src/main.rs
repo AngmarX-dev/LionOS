@@ -1465,6 +1465,12 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] PIC reset before timer IRQ test failed\n");
         halt_forever();
     }
+    // Refresh all IDT gates immediately before the first live hardware IRQ.
+    // The timer test previously faulted with #GP error 0x102 (IDT vector 32).
+    serial_write("[TRACE] IDT: refreshing gates before timer IRQ test\\n");
+    unsafe { arch::idt::init(); }
+    serial_write("[TRACE] IDT: refreshed before timer IRQ test\\n");
+
     if unsafe { arch::pit::init(100) } != Some(11_932) {
         serial_write("[FAIL] PIT reprogramming before timer IRQ test failed\n");
         halt_forever();
