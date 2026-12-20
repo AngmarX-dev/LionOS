@@ -169,6 +169,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     // Exercise the fixed-capacity kernel-owned task stack pool before it
     // becomes the backing store for scheduler-created tasks.
     let mut stack_allocations = [None; task_stack::STACK_CAPACITY];
+    if !task_stack::invariants_hold() {
+        serial_write("[FAIL] Kernel task stack pool initial invariants failed\n");
+        halt_forever();
+    }
     for index in 0..task_stack::STACK_CAPACITY {
         let allocation = match task_stack::allocate_task_stack() {
             Some(value) => value,
@@ -189,6 +193,12 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             halt_forever();
         }
         stack_allocations[index] = Some(allocation);
+        if !task_stack::invariants_hold()
+            || task_stack::in_use_count() != index + 1
+        {
+            serial_write("[FAIL] Kernel task stack pool allocation invariants failed\n");
+            halt_forever();
+        }
     }
     if task_stack::allocate_task_stack().is_some() {
         serial_write("[FAIL] Kernel task stack pool exceeded fixed capacity\n");
@@ -206,6 +216,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             halt_forever();
         }
     }
+    if !task_stack::invariants_hold() || task_stack::in_use_count() != 0 {
+        serial_write("[FAIL] Kernel task stack pool release invariants failed\n");
+        halt_forever();
+    }
     let reused_stack = match task_stack::allocate_task_stack() {
         Some(value) => value,
         None => {
@@ -221,8 +235,12 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             && core::ptr::read_volatile((reused_stack.top - 1) as *const u8) == 0
     };
     if !reused_first_stack || !reused_stack_is_zeroed
+        || !task_stack::invariants_hold()
+        || task_stack::in_use_count() != 1
         || unsafe { task_stack::release_reaped_task_stack(first_stack.handle) }
         || !unsafe { task_stack::release_reaped_task_stack(reused_stack.handle) }
+        || !task_stack::invariants_hold()
+        || task_stack::in_use_count() != 0
     {
         serial_write("[FAIL] Kernel task stack reuse, zeroing or stale-handle checks failed\n");
         halt_forever();
