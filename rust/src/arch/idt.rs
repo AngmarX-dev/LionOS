@@ -16,6 +16,24 @@ pub fn legacy_irq_count(irq: u8) -> Option<u32> {
     LEGACY_IRQ_COUNTS.get(irq as usize).map(|count| count.load(Ordering::Relaxed))
 }
 
+/// Translate a remapped legacy PIC vector into its IRQ line.
+const fn legacy_irq_from_vector(vector: u32) -> Option<u8> {
+    if vector >= 32 && vector < 48 {
+        Some((vector - 32) as u8)
+    } else {
+        None
+    }
+}
+
+// Keep the exception/PIC vector boundary explicit and regression-tested.
+const _: [(); 0] = [(); legacy_irq_from_vector(31).is_some() as usize];
+const _: [(); 1] = [(); legacy_irq_from_vector(32).is_some() as usize];
+const _: [(); 0] = [(); legacy_irq_from_vector(32).unwrap_or(255) as usize];
+const _: [(); 1] = [(); legacy_irq_from_vector(33).unwrap_or(255) as usize];
+const _: [(); 14] = [(); legacy_irq_from_vector(46).unwrap_or(255) as usize];
+const _: [(); 15] = [(); legacy_irq_from_vector(47).unwrap_or(255) as usize];
+const _: [(); 0] = [(); legacy_irq_from_vector(48).is_some() as usize];
+
 #[repr(C, packed)]
 #[derive(Clone, Copy)]
 struct IdtEntry {
@@ -384,9 +402,9 @@ pub extern "C" fn lionos_irq_handler(frame: *const InterruptContextFrame) {
         crate::halt_forever();
     }
     let frame = unsafe { &*frame };
-    let irq = match frame.vector {
-        32..48 => (frame.vector - 32) as u8,
-        _ => crate::halt_forever(),
+    let irq = match legacy_irq_from_vector(frame.vector) {
+        Some(irq) => irq,
+        None => crate::halt_forever(),
     };
     let validated = match KernelIrqFrame::validate_stack_frame(frame, irq) {
         Some(frame) => frame,
