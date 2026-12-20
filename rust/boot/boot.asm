@@ -31,32 +31,29 @@ _start:
     mov esp, stack_top
     xor ebp, ebp
     cld
-    ; Preserve Multiboot2 arguments before CPUID clobbers EAX/EBX.
     sub esp, 8
     push ebx
     push eax
 
-    ; The i686 Rust ABI may emit SSE2 instructions. Enable OS support
-    ; before entering compiler-generated Rust code.
     mov eax, 1
     cpuid
-    test edx, (1 << 26)             ; SSE2
+    test edx, (1 << 26)
     jz .halt
 
     mov eax, cr0
-    and eax, ~(1 << 2)              ; CR0.EM = 0
-    and eax, ~(1 << 3)              ; CR0.TS = 0
-    or eax, (1 << 1)                ; CR0.MP = 1
+    and eax, ~(1 << 2)
+    and eax, ~(1 << 3)
+    or eax, (1 << 1)
     mov cr0, eax
 
     mov eax, cr4
-    or eax, (1 << 9)                ; CR4.OSFXSR
-    or eax, (1 << 10)               ; CR4.OSXMMEXCPT
+    or eax, (1 << 9)
+    or eax, (1 << 10)
     mov cr4, eax
 
-    fninit                          ; reset x87 state
+    fninit
     sub esp, 4
-    mov dword [esp], 0x1F80         ; default MXCSR
+    mov dword [esp], 0x1F80
     ldmxcsr [esp]
     add esp, 4
 
@@ -67,19 +64,13 @@ _start:
     hlt
     jmp .halt
 
-; Early IDT fallback: no IRET because exception vectors may push error codes.
 lionos_fatal_interrupt:
     cli
 .fatal_halt:
     hlt
     jmp .fatal_halt
 
-; i686 C ABI context switch primitive.
-; Arguments: [esp+4] = pointer to current saved-ESP slot,
-;            [esp+8] = next saved ESP.
-; The saved stack layout at ESP is: EDI, ESI, EBX, EBP, return address.
-; A fresh task stack must be built in exactly that order. This routine
-; preserves all C-ABI callee-saved registers and resumes via RET.
+; C-ABI cooperative switch. Saved frame: EDI, ESI, EBX, EBP, return EIP.
 align 16
 global lionos_context_switch
 lionos_context_switch:
@@ -87,23 +78,32 @@ lionos_context_switch:
     push ebx
     push esi
     push edi
-
-    mov edx, [esp + 24]             ; next saved ESP
-    mov eax, [esp + 20]             ; current saved-ESP pointer
+    mov edx, [esp + 24]
+    mov eax, [esp + 20]
     mov [eax], esp
     mov esp, edx
-
     pop edi
     pop esi
     pop ebx
     pop ebp
     ret
 
+; First-run task frame places its entry point in EBX and this trampoline
+; in the return-address slot. A returning task is fail-closed until scheduler
+; exit/trampoline integration is implemented.
+align 16
+global lionos_task_entry_trampoline
+lionos_task_entry_trampoline:
+    call ebx
+.task_returned:
+    cli
+    hlt
+    jmp .task_returned
+
 section .note.GNU-stack noalloc noexec nowrite progbits
 
 section .text
 
-; Normalize CPU exceptions to vector, error_code, eip, cs, eflags.
 %macro ISR_NO_ERROR 1
 global lionos_isr_%1
 lionos_isr_%1:
@@ -173,8 +173,6 @@ lionos_exception_halt_loop:
     hlt
     jmp lionos_exception_halt_loop
 
-; Hardware IRQs 0..15 map to vectors 0x20..0x2F.
-; IRQ gates are interrupt gates and IF remains clear until explicitly enabled.
 %macro IRQ_STUB 2
 global lionos_irq_%1
 lionos_irq_%1:
@@ -211,8 +209,6 @@ lionos_irq_stub_table:
 
 lionos_irq_common:
     pushad
-    ; Keep the normalized frame pointer in callee-saved EBP while aligning
-    ; the temporary call stack for the Rust i686 C ABI.
     mov ebp, esp
     and esp, 0xFFFFFFF0
     sub esp, 12

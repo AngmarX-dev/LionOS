@@ -1,44 +1,32 @@
 # Rust Migration Plan
 
-The migration proceeds subsystem by subsystem while preserving the existing C
-implementation as a behavioral reference. Work on
-`migration/rust-native-kernel` is limited to the kernel; GUI work is deferred.
+Migration is performed subsystem by subsystem while preserving the existing C
+kernel as a behavioral reference. Changes on
+`migration/rust-native-kernel` are restricted to the kernel; GUI work is
+deferred.
 
 ### Stage 4 — Tasks, scheduler, processes, and system calls
 
-**Current status:** the allocation-free scheduler state core is QEMU-tested
-for task creation and stack-bound validation, fixed-capacity exhaustion and
-slot reuse, non-wrapping generation-checked task IDs, round-robin selection,
-yield, block, wake, exit, and the no-runnable-task case. A first i686
-cooperative context-switch primitive is now defined: it saves/restores the
-C-ABI callee-saved registers (EDI, ESI, EBX, EBP) and resumes from a saved
-return address. The five-word initial stack image is represented by a
-20-byte `repr(C)` Rust type and its assembly symbol is link-checked in QEMU.
-The primitive is not yet executed as a live task switch; task-entry trampoline,
-stack ownership, scheduler integration, interrupt-frame ownership, idle task,
-and timer-driven preemption remain unimplemented.
+**Current status:** the allocation-free scheduler state core has QEMU-tested
+task lifecycle transitions, round-robin selection, capacity exhaustion, slot
+reuse and generation-checked IDs. The i686 switch primitive saves/restores
+EDI, ESI, EBX and EBP. Its five-word initial stack image is now constructible
+through a bounds- and alignment-checked helper: EBX carries the task entry
+address and the saved return address targets an assembly trampoline. The
+trampoline invokes the entry and halts if it returns. These additions define
+first-run stack construction but do not yet execute a live task switch.
 
-- Add a fixed-capacity, allocation-free scheduler core with non-wrapping
-  generation-checked task IDs, validated initial task metadata and caller-owned
-  stack bounds, round-robin ready selection, and Ready/Running/Blocked/Exited
-  transitions.
-- Define and ABI-test the architecture context-switch primitive and initial
-  stack frame before wiring live stack changes into scheduler state transitions.
-- Add dedicated task stacks, a safe task-exit trampoline, idle-task behavior,
-  and interrupt-frame ownership before adding timer-driven preemption.
-- Port context switching, preemption, per-CPU scheduling, process lifecycle,
-  ring-3 transitions, syscall ABI, IPC, pipes, signals, fork/COW, exec, and wait.
-- Preserve user-visible syscall semantics and error codes.
+Remaining work includes scheduler-owned stack allocation, scheduler/context
+integration, a task-exit trampoline, idle-task behavior, interrupt-frame
+ownership, lock/interrupt invariants, timer-driven preemption, process
+lifecycle, ring-3 transitions, syscall ABI, IPC, pipes, signals, fork/COW,
+exec and wait.
 
-**Exit criteria:** existing process, COW, IPC, signal, and user-mode tests pass
-against Rust.
+**Exit criteria:** existing process, COW, IPC, signal and user-mode tests pass
+against the Rust implementation.
 
 ## Validation policy
 
-- Keep the existing C implementation as a behavioral oracle until the Rust
-  replacement reaches feature parity.
-- Add Rust tests at module level and integration tests at subsystem boundaries.
-- Use QEMU for deterministic boot and regression tests; QEMU success does not
-  replace physical-hardware validation.
-- Preserve build logs and boot serial markers as CI artifacts when useful.
-- A green compile alone is not a boot or correctness guarantee.
+Use module and subsystem tests plus deterministic QEMU boot checks. A green
+compile alone is not a boot or correctness guarantee, and QEMU success does
+not replace physical-hardware validation.
