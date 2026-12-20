@@ -16,7 +16,7 @@ Exited tasks retain stack ownership until an explicit unsafe reap, whose
 caller must prove execution has moved to a different stack; slot reuse is
 blocked before that point. The i686 switch frame now includes EFLAGS supplied explicitly by the caller. The caller captures the running task's flags before entering a scheduler critical section, and must release scheduler locks before switching because POPFD may re-enable interrupts.
 
-Live switching is deliberately not yet wired into scheduler transitions.
+Both exception and IRQ assembly entry paths now execute CLD before calling Rust, so an interrupted context with DF=1 cannot violate the compiler's direction-flag ABI assumptions; IRET/IRETD restores the interrupted EFLAGS on return.\n\nLive switching is deliberately not yet wired into scheduler transitions.
 Next work must add scheduler-owned stack lifetime, an atomic switch protocol
 that uses the pre-critical-section EFLAGS snapshot and releases scheduler locks
 before POPFD can restore interrupt delivery, a task-return exit path, and an

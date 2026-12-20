@@ -167,6 +167,8 @@ lionos_exception_stub_table:
 
 lionos_exception_common:
     pushad
+    ; Rust exception handlers require DF=0; IRET restores the interrupted EFLAGS.
+    cld ; Rust exception ABI: clear direction flag before entering Rust.
     mov eax, esp
     and esp, 0xFFFFFFF0
     sub esp, 12
@@ -213,6 +215,8 @@ lionos_irq_stub_table:
 
 lionos_irq_common:
     pushad
+    ; Rust IRQ handlers require DF=0; IRETD restores the interrupted EFLAGS.
+    cld ; Rust IRQ ABI: clear direction flag before entering Rust.
     mov ebp, esp
     and esp, 0xFFFFFFF0
     sub esp, 12
