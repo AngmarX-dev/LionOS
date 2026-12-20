@@ -620,7 +620,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[ OK ] Scheduler runnable selection skips tasks without saved stacks\\n");
-    serial_write("[ OK ] Scheduler validates saved ESP bounds before dispatch\\n");
+    serial_write("[ OK ] Scheduler validates saved ESP bounds before dispatch\n");
 
     if !arch::context::abi_is_linked() {
         serial_write("[FAIL] i686 context-switch assembly ABI symbol is missing\n");
