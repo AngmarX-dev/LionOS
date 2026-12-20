@@ -72,9 +72,9 @@ pub struct InterruptContextFrame {
 
 /// EFLAGS bits that must not be set when returning to the current ring-0 ABI.
 ///
-/// This rejects architecturally reserved bits plus NT (task return) and VM
-/// (virtual-8086 mode), neither of which is supported by this kernel return path.
-pub const EFLAGS_FORBIDDEN_KERNEL_RETURN: u32 = 0xFFC2_C028;
+/// This rejects architecturally reserved bits, NT, VM, and nonzero IOPL.
+/// The current kernel returns only with ring-0 I/O privilege level zero.
+pub const EFLAGS_FORBIDDEN_KERNEL_RETURN: u32 = 0xFFC2_F028;
 
 /// Number of bytes in the saved ring-0 interrupt return context.
 pub const INTERRUPT_CONTEXT_FRAME_BYTES: usize = 13 * core::mem::size_of::<u32>();
@@ -114,7 +114,7 @@ impl InterruptContextFrame {
     pub fn is_valid_kernel_return(&self) -> bool {
         self.cs == 0x08
             && self.eflags & 0x2 != 0
-            // Reserved EFLAGS bits must remain clear in a ring-0 return frame.
+            // Unsupported and reserved EFLAGS states must remain clear.
             && self.eflags & EFLAGS_FORBIDDEN_KERNEL_RETURN == 0
     }
 
