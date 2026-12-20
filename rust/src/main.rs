@@ -154,7 +154,9 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
 
     let stack = core::ptr::addr_of!(stack_top) as u32;
-    if !unsafe { arch::early_init(stack) } {
+    let architecture_ready = unsafe { arch::early_init(stack) };
+    serial_write("[TRACE] main: early architecture initialization returned\n");
+    if !architecture_ready {
         serial_write("[FAIL] Early architecture initialization failed\n");
         halt_forever();
     }

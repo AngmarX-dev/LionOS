@@ -16,5 +16,7 @@ pub unsafe fn early_init(kernel_stack_top: u32) -> bool {
     crate::serial_write("[TRACE] early_init: TSS setup returned\n");
     idt::init();
     crate::serial_write("[TRACE] early_init: IDT setup returned\n");
-    pic::init()
+    let pic_ready = pic::init();
+    crate::serial_write("[TRACE] early_init: PIC setup returned\n");
+    pic_ready
 }
