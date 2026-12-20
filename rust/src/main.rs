@@ -545,6 +545,46 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] Architecture initial-stack writer, entry/trampoline and canary tests passed\\n");
 
+    // Exercise the complete Scheduler -> architecture stack-builder path
+    // using the dedicated BSS test stack. The task is never dispatched.
+    let mut integrated_scheduler = scheduler::Scheduler::new();
+    let integrated_task = match integrated_scheduler.create_task(
+        0x0010_6000, test_stack_bottom, test_stack_top,
+    ) {
+        Ok(id) => id,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler/architecture integration task setup failed\\n");
+            halt_forever();
+        }
+    };
+    let integrated_esp = match unsafe {
+        integrated_scheduler.prepare_initial_context(integrated_task)
+    } {
+        Ok(saved_esp) => saved_esp,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler could not prepare architecture initial context\\n");
+            halt_forever();
+        }
+    };
+    let integrated_context = integrated_scheduler.context(integrated_task);
+    let integrated_frame = unsafe {
+        (integrated_esp as *const arch::context::InitialStackFrame).read()
+    };
+    if integrated_scheduler.state(integrated_task) != Some(scheduler::TaskState::Ready)
+        || integrated_context.map(|context| context.esp) != Some(integrated_esp)
+        || integrated_context.map(|context| context.eip) != Some(0x0010_6000)
+        || integrated_esp != test_stack_top - arch::context::size_of_initial_frame()
+        || integrated_frame.ebx != 0x0010_6000
+        || integrated_frame.return_address != arch::context::task_entry_trampoline()
+        || integrated_frame.edi != 0
+        || integrated_frame.esi != 0
+        || integrated_frame.ebp != 0
+    {
+        serial_write("[FAIL] Scheduler/architecture initial-context integration validation failed\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler architecture-stack preparation integration test passed\\n");
+
     if !arch::context::abi_is_linked() {
         serial_write("[FAIL] i686 context-switch assembly ABI symbol is missing\n");
         halt_forever();

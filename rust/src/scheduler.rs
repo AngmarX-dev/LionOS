@@ -154,6 +154,38 @@ impl Scheduler {
         Ok(())
     }
 
+    /// Build and attach the architecture-defined first-run frame for a Ready task.
+    ///
+    /// # Safety
+    /// The task's registered stack interval must be mapped, writable kernel
+    /// memory exclusively owned by this task. Its entry and the linked
+    /// architecture trampoline must be valid executable kernel addresses.
+    /// This prepares metadata and stack memory only; it does not switch stacks.
+    pub unsafe fn prepare_initial_context(
+        &mut self,
+        id: TaskId,
+    ) -> Result<u32, SchedulerError> {
+        let index = self.index_of(id)?;
+        let slot = self.slots[index];
+        if slot.state != TaskState::Ready {
+            return Err(SchedulerError::InvalidTransition);
+        }
+        if slot.context.eip == 0 {
+            return Err(SchedulerError::InvalidEntry);
+        }
+
+        let trampoline = crate::arch::context::task_entry_trampoline();
+        let saved_esp = crate::arch::context::prepare_initial_stack(
+            slot.stack_bottom,
+            slot.stack_top,
+            slot.context.eip,
+            trampoline,
+        ).map_err(|_| SchedulerError::InvalidStack)?;
+
+        self.set_initial_stack(id, saved_esp)?;
+        Ok(saved_esp)
+    }
+
     fn index_of(&self, id: TaskId) -> Result<usize, SchedulerError> {
         let index = id.slot as usize;
         if index >= MAX_TASKS {
