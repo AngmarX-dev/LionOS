@@ -526,10 +526,25 @@ fn wait_keyboard_bat() -> Result<(), KeyboardInitError> {
 /// IRQ1 stays masked throughout. This routine is deliberately separate from
 /// early boot so the caller can invoke it only after IDT, queue and controller
 /// initialization have been validated.
+/// Select the hardware scan-code set consumed by the Set 1 decoder.
+///
+/// Scanning is stopped before changing the set, and restarted only after both
+/// command bytes have been acknowledged. A failure before the final F4 leaves
+/// scanning disabled so partially configured input is not delivered.
+pub const KEYBOARD_SET1_INITIALIZATION_SEQUENCE: [u8; 4] = [0xF5, 0xF0, 0x01, 0xF4];
+
+pub fn configure_keyboard_set1() -> Result<(), DeviceCommandIoError> {
+    for command in KEYBOARD_SET1_INITIALIZATION_SEQUENCE {
+        send_keyboard_command_byte(command)?;
+    }
+    Ok(())
+}
+
 pub fn initialize_keyboard_device() -> Result<(), KeyboardInitError> {
     enable_keyboard_port()?;
     send_keyboard_command_byte(0xFF).map_err(KeyboardInitError::DeviceCommand)?;
-    wait_keyboard_bat()
+    wait_keyboard_bat()?;
+    configure_keyboard_set1().map_err(KeyboardInitError::DeviceCommand)
 }
 
 /// Put the legacy controller into a quiescent, inspectable state.

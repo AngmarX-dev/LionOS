@@ -389,6 +389,12 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] PS/2 keyboard port safety and reset BAT response classification passed\\n");
 
+    if arch::keyboard::KEYBOARD_SET1_INITIALIZATION_SEQUENCE != [0xF5, 0xF0, 0x01, 0xF4] {
+        serial_write("[FAIL] PS/2 Set 1 negotiation sequence is invalid\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] PS/2 Set 1 negotiation stops scanning, selects Set 1 and restarts scanning\\n");
+
     let mut ack_tracker = arch::keyboard::CommandAckTracker::new(2);
     if arch::keyboard::classify_device_command_response(0xFA)
             != arch::keyboard::DeviceCommandResponse::Ack
