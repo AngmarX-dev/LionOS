@@ -2832,6 +2832,41 @@ fn scheduler_pool_ownership_self_test() -> bool {
     if task_stack::in_use_count() != 0 {
         return false;
     }
+
+    // Caller-owned stacks must be retired and reaped without being returned
+    // to the kernel pool. Use the dedicated aligned boot-test stack, which is
+    // never active while this self-test runs.
+    let (external_bottom, external_top) = unsafe {
+        let words = core::ptr::addr_of_mut!(CONTEXT_TEST_STACK.0) as *mut u32;
+        let bottom = words as u32;
+        (bottom, bottom + core::mem::size_of::<[u32; 256]>() as u32)
+    };
+    let external = match scheduler.create_task(
+        scheduler_pool_test_entry as usize as u32,
+        external_bottom,
+        external_top,
+    ) {
+        Ok(id) => id,
+        Err(_) => return false,
+    };
+    if unsafe { scheduler.prepare_initial_context(external) }.is_err()
+        || scheduler.select_next_runnable() != Ok(external)
+    {
+        return false;
+    }
+    let external_esp = match scheduler.context(external) {
+        Some(context) if context.esp != 0 => context.esp,
+        _ => return false,
+    };
+    if scheduler.exit_current_with_stack(external_esp) != Ok(external)
+        || unsafe { scheduler.reap_all_exited() } != Ok(1)
+        || scheduler.state(external).is_some()
+        || task_stack::in_use_count() != 0
+        || !scheduler.invariants_hold()
+    {
+        return false;
+    }
+
     let first = match unsafe {
         scheduler.create_task_with_pool_stack(scheduler_pool_test_entry as usize as u32)
     } {
