@@ -115,6 +115,9 @@ pub struct DispatchPlan {
     eflags: u32,
     expected_cursor: usize,
     expected_idle_running: bool,
+    /// Address identity prevents a valid proposal from another Scheduler
+    /// instance with coincidentally matching task IDs and metadata.
+    expected_scheduler: usize,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -587,6 +590,7 @@ impl Scheduler {
                     eflags: slot.context.eflags,
                     expected_cursor: self.cursor,
                     expected_idle_running: self.idle_running,
+                    expected_scheduler: self as *const Self as usize,
                 });
             }
         }
@@ -602,7 +606,9 @@ impl Scheduler {
         &mut self,
         plan: DispatchPlan,
     ) -> Result<TaskId, SchedulerError> {
-        if self.cursor >= MAX_TASKS || self.current.is_some()
+        if self.cursor >= MAX_TASKS
+            || self as *const Self as usize != plan.expected_scheduler
+            || self.current.is_some()
             || self.cursor != plan.expected_cursor
             || self.idle_running != plan.expected_idle_running {
             return Err(SchedulerError::InvalidTransition);
