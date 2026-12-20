@@ -3010,12 +3010,38 @@ fn scheduler_pool_ownership_self_test() -> bool {
         return false;
     }
 
+    // A Running task must never be reaped, even if a caller supplies its ID.
+    let active_reap_rejected = unsafe {
+        scheduler.reap_exited(first) == Err(scheduler::SchedulerError::CurrentTaskActive)
+    };
+    if !active_reap_rejected
+        || scheduler.current() != Some(first)
+        || scheduler.state(first) != Some(scheduler::TaskState::Running)
+        || task_stack::in_use_count() != 2
+        || !scheduler.invariants_hold()
+    {
+        return false;
+    }
+
     let first_esp = match scheduler.context(first) {
         Some(context) if context.esp != 0 => context.esp,
         _ => return false,
     };
     if scheduler.exit_current_with_stack(first_esp).is_err()
         || scheduler.select_next_runnable() != Ok(second)
+    {
+        return false;
+    }
+
+    // Once execution is on the successor stack, reclaim the exited task
+    // immediately without disturbing the newly Running task.
+    let first_reaped = unsafe { scheduler.reap_exited(first) };
+    if first_reaped.is_err()
+        || scheduler.state(first).is_some()
+        || scheduler.current() != Some(second)
+        || scheduler.state(second) != Some(scheduler::TaskState::Running)
+        || task_stack::in_use_count() != 1
+        || !scheduler.invariants_hold()
     {
         return false;
     }
@@ -3030,8 +3056,10 @@ fn scheduler_pool_ownership_self_test() -> bool {
         return false;
     }
 
+    // The final batch contains the external stack and the remaining pool
+    // stack; only the pool-backed allocation is returned to the stack pool.
     let reaped = unsafe { scheduler.reap_all_exited() };
-    reaped == Ok(3)
+    reaped == Ok(2)
         && scheduler.state(external).is_none()
         && scheduler.state(first).is_none()
         && scheduler.state(second).is_none()
