@@ -630,8 +630,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     // still zero. Keep an unprepared task ahead of the prepared task and
     // verify the architecture-aware selector skips it.
     let mut dispatch_scheduler = scheduler::Scheduler::new();
+    // The unprepared task still owns a distinct registered stack range;
+    // it is never dereferenced because no initial context is prepared for it.
     let unprepared_task = match dispatch_scheduler.create_task(
-        0x0010_6100, test_stack_bottom, test_stack_top,
+        0x0010_6100, 0x0070_0000, 0x0070_1000,
     ) {
         Ok(id) => id,
         Err(_) => {
