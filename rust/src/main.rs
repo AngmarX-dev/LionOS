@@ -239,6 +239,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                 arch::keyboard::ControllerError::InputBufferTimeout => "input buffer timeout",
                 arch::keyboard::ControllerError::OutputBufferTimeout => "output buffer timeout",
                 arch::keyboard::ControllerError::ControllerReportedError => "controller status error",
+                arch::keyboard::ControllerError::ConfigurationReadbackMismatch => "configuration readback mismatch",
             });
             serial_write("; IRQ1 remains masked\n");
         }

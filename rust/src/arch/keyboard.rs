@@ -154,6 +154,7 @@ pub enum ControllerError {
     InputBufferTimeout,
     OutputBufferTimeout,
     ControllerReportedError,
+    ConfigurationReadbackMismatch,
 }
 
 /// Minimal controller information gathered while both ports remain disabled.
@@ -213,6 +214,16 @@ fn read_controller_data() -> Result<u8, ControllerError> {
     Ok(value)
 }
 
+#[inline]
+fn write_controller_data(value: u8) -> Result<(), ControllerError> {
+    if !wait_input_empty() { return Err(ControllerError::InputBufferTimeout); }
+    unsafe {
+        asm!("out dx, al", in("dx") DATA_PORT, in("al") value,
+            options(nomem, nostack, preserves_flags));
+    }
+    Ok(())
+}
+
 /// Put the legacy controller into a quiescent, inspectable state.
 ///
 /// Both ports are disabled before pending output is drained. The controller
@@ -223,6 +234,7 @@ pub fn prepare_controller() -> Result<ControllerInfo, ControllerError> {
     controller_command(0xAD)?;
     controller_command(0xA7)?;
 
+    let mut drained = false;
     for _ in 0..OUTPUT_DRAIN_LIMIT {
         let status: u8;
         unsafe {
@@ -230,7 +242,7 @@ pub fn prepare_controller() -> Result<ControllerInfo, ControllerError> {
                 options(nomem, nostack, preserves_flags));
         }
         if status & 0xC0 != 0 { return Err(ControllerError::ControllerReportedError); }
-        if status & 0x01 == 0 { break; }
+        if status & 0x01 == 0 { drained = true; break; }
         let _discarded: u8;
         unsafe {
             asm!("in al, dx", in("dx") DATA_PORT, out("al") _discarded,
@@ -238,8 +250,19 @@ pub fn prepare_controller() -> Result<ControllerInfo, ControllerError> {
         }
     }
 
+    if !drained { return Err(ControllerError::OutputBufferTimeout); }
+
+    controller_command(0x20)?;
+    let initial_configuration = read_controller_data()?;
+    let safe_configuration = initial_configuration & !0x43;
+    controller_command(0x60)?;
+    write_controller_data(safe_configuration)?;
+
     controller_command(0x20)?;
     let configuration = read_controller_data()?;
+    if configuration & 0x43 != 0 {
+        return Err(ControllerError::ConfigurationReadbackMismatch);
+    }
     Ok(ControllerInfo { configuration })
 }
 
