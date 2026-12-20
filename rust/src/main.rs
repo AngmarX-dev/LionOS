@@ -500,9 +500,13 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
 
     // Validate the actual memory image written for a first-run task. The
     // storage is a dedicated aligned BSS buffer and is never switched onto.
-    let test_stack_bottom = core::ptr::addr_of_mut!(CONTEXT_TEST_STACK.0) as *mut u32 as u32;
+    // Taking the raw address of mutable static storage is unsafe even when
+    // using addr_of_mut!, so keep both address expressions in one unsafe block.
+    let (test_stack_bottom, test_stack_words) = unsafe {
+        let words = core::ptr::addr_of_mut!(CONTEXT_TEST_STACK.0) as *mut u32;
+        (words as u32, words)
+    };
     let test_stack_top = test_stack_bottom + core::mem::size_of::<[u32; 256]>() as u32;
-    let test_stack_words = core::ptr::addr_of_mut!(CONTEXT_TEST_STACK.0) as *mut u32;
     unsafe {
         if test_stack_bottom & 0xF != 0
             || test_stack_words.read() != 0xA5A5_A5A5

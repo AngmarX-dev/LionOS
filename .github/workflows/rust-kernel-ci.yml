@@ -91,6 +91,10 @@ jobs:
           grep -F "[ OK ] IRQ-safe SpinLock masks local IRQs and restores prior IF state" build/rust-serial.log
           grep -F "[ OK ] IRQ-safe SpinLock restores IF=1 after guard release" build/rust-serial.log
           grep -F "[ OK ] Fixed-capacity scheduler lifecycle, capacity and stale-ID tests passed" build/rust-serial.log
+          grep -F "[ OK ] Scheduler prepared-stack bounds, alignment, overflow and state tests passed" build/rust-serial.log
+          grep -F "[ OK ] Architecture initial-frame bounds, alignment and size tests passed" build/rust-serial.log
+          grep -F "[ OK ] Architecture initial-stack writer, entry/trampoline and canary tests passed" build/rust-serial.log
+          grep -F "[ OK ] i686 context-switch ABI symbol and 20-byte initial stack frame validated" build/rust-serial.log
           grep -F "[ OK ] Page-fault CR2 and not-present error-code self-test passed" build/rust-serial.log
           grep -F "[ OK ] LionOS Rust stage-3 memory and synchronization milestone reached" build/rust-serial.log
           grep -F "[ OK ] PIT IRQ0 delivered; ticks observed=" build/rust-serial.log
