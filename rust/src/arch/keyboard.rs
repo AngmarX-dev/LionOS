@@ -995,6 +995,31 @@ pub fn try_pop_key_event(decoder: &mut ScancodeDecoder) -> Option<KeyEvent> {
     None
 }
 
+/// Combined result of one bounded controller poll and one decoded input event.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct KeyboardInputPoll {
+    /// Outcome of the hardware poll. `IrqNotMasked` means no queue data was consumed.
+    pub controller: KeyboardPollResult,
+    /// At most one decoded key transition from the shared input queue.
+    pub event: Option<KeyEvent>,
+}
+
+/// Poll the initialized keyboard once, then return at most one decoded event.
+///
+/// Call only after keyboard device initialization and outside controller/device
+/// command transactions. IRQ1 must remain masked for the polling producer; if
+/// it is not masked this function leaves the consumer queue untouched. The
+/// decoder remains caller-owned so modifier and prefix state has one lifetime.
+pub fn poll_next_key_event(decoder: &mut ScancodeDecoder) -> KeyboardInputPoll {
+    let controller = poll_keyboard();
+    let event = if controller == KeyboardPollResult::IrqNotMasked {
+        None
+    } else {
+        try_pop_key_event(decoder)
+    };
+    KeyboardInputPoll { controller, event }
+}
+
 // --- PS/2 device command response handling ---------------------------------
 
 /// Result of classifying the first byte returned for a device command.
