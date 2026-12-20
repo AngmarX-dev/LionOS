@@ -14,7 +14,7 @@ saved-ESP: it rejects non-Ready tasks, unaligned pointers, overflow and frames
 that extend outside the registered stack. It does not dereference stack memory.
 Exited tasks retain stack ownership until an explicit unsafe reap, whose
 caller must prove execution has moved to a different stack; slot reuse is
-blocked before that point. Reaper tests now reject both Ready and currently Running tasks, then verify that an Exited task can be reaped and its stale ID becomes invalid. The i686 switch frame now includes EFLAGS supplied explicitly by the caller. The caller captures the running task's flags before entering a scheduler critical section, and must release scheduler locks before switching because POPFD may re-enable interrupts.
+blocked before that point. Reaper tests now reject both Ready and currently Running tasks, then verify that an Exited task can be reaped and its stale ID becomes invalid. QEMU coverage also verifies round-robin fairness across two prepared metadata-only tasks, per-task saved-ESP preservation, and skipping Exited tasks during selection. The i686 switch frame now includes EFLAGS supplied explicitly by the caller. The caller captures the running task's flags before entering a scheduler critical section, and must release scheduler locks before switching because POPFD may re-enable interrupts.
 
 The scheduler's TaskContext documentation now distinguishes its logical metadata from the actual assembly-owned stack-frame layout. Both exception and IRQ assembly entry paths now execute CLD before calling Rust, so an interrupted context with DF=1 cannot violate the compiler's direction-flag ABI assumptions; IRET/IRETD restores the interrupted EFLAGS on return.
 

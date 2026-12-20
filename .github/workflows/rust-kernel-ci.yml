@@ -101,6 +101,8 @@ jobs:
           grep -F "[ OK ] Scheduler runnable selection skips tasks without saved stacks" build/rust-serial.log
           grep -F "[ OK ] Scheduler validates saved ESP bounds before dispatch" build/rust-serial.log
           grep -F "[ OK ] Scheduler preserves validated ESP across cooperative yield and resume" build/rust-serial.log
+          grep -F "[ OK ] Scheduler round-robin fairness and per-task ESP preservation validated" build/rust-serial.log
+          grep -F "[ OK ] Scheduler round-robin selection skips exited tasks" build/rust-serial.log
           grep -F "[ OK ] Scheduler preserves validated ESP across block/wake and resume" build/rust-serial.log
           grep -F "[ OK ] i686 context-switch ABI symbol and 24-byte EFLAGS-preserving initial stack frame validated" build/rust-serial.log
           grep -F "[ OK ] Page-fault CR2 and not-present error-code self-test passed" build/rust-serial.log
