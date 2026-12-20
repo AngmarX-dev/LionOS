@@ -344,6 +344,23 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] PS/2 scancode queue capacity, FIFO ordering, overflow accounting and index wraparound passed\n");
 
+    // Exhaustively verify that PS/2 normalization clears only the three
+    // controlled configuration bits and preserves every unrelated bit.
+    let mut controller_config_normalization_valid = true;
+    for raw in 0u16..=255 {
+        let original = raw as u8;
+        let normalized = arch::keyboard::normalized_configuration(original);
+        if normalized & 0x43 != 0 || normalized & !0x43 != original & !0x43 {
+            controller_config_normalization_valid = false;
+            break;
+        }
+    }
+    if !controller_config_normalization_valid {
+        serial_write("[FAIL] PS/2 configuration normalization changed unrelated bits\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] PS/2 configuration normalization clears IRQ/translation bits and preserves unrelated bits\\n");
+
     let mut decoder = arch::keyboard::ScancodeDecoder::new();
     if decoder.modifiers().bits() != 0
         || decoder.feed(0x2A).map(|event| event.modifiers.contains(arch::keyboard::MOD_SHIFT)) != Some(true)

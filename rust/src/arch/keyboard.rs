@@ -148,6 +148,13 @@ const DATA_PORT: u16 = 0x60;
 const STATUS_COMMAND_PORT: u16 = 0x64;
 const IO_POLL_LIMIT: u32 = 100_000;
 const OUTPUT_DRAIN_LIMIT: u8 = 32;
+const CONFIGURATION_CONTROLLED_BITS: u8 = 0x43;
+
+/// Clear only the controller configuration bits owned by this initialization stage.
+/// IRQ1, IRQ12 and translation are disabled; all unrelated bits are preserved.
+pub(crate) const fn normalized_configuration(configuration: u8) -> u8 {
+    configuration & !CONFIGURATION_CONTROLLED_BITS
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ControllerError {
@@ -254,13 +261,13 @@ pub fn prepare_controller() -> Result<ControllerInfo, ControllerError> {
 
     controller_command(0x20)?;
     let initial_configuration = read_controller_data()?;
-    let safe_configuration = initial_configuration & !0x43;
+    let safe_configuration = normalized_configuration(initial_configuration);
     controller_command(0x60)?;
     write_controller_data(safe_configuration)?;
 
     controller_command(0x20)?;
     let configuration = read_controller_data()?;
-    if configuration & 0x43 != 0 {
+    if configuration & CONFIGURATION_CONTROLLED_BITS != 0 {
         return Err(ControllerError::ConfigurationReadbackMismatch);
     }
     Ok(ControllerInfo { configuration })
