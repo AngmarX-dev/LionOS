@@ -1,8 +1,8 @@
-//! Single-CPU runtime validation of the scheduler/architecture handoff.
+//! Single-CPU runtime validation of scheduler/architecture handoffs.
 //!
-//! This test uses two pool-backed tasks to exercise real round-robin dispatch,
-//! cooperative yield/resume, normal task-function return through the architecture
-//! exit trampoline, and deferred stack reaping. It does not enable timer-driven
+//! The self-test exercises pool-backed task dispatch, cooperative yield/resume,
+//! idle-to-task handoff, normal task return through the architecture exit
+//! trampoline, and deferred stack reaping. It does not enable timer-driven
 //! preemption or change the production boot policy.
 
 use crate::arch::context;
@@ -14,6 +14,13 @@ static mut TASK_A_ESP: u32 = 0;
 static mut TASK_B_ESP: u32 = 0;
 static mut TASK_A_PHASE: u32 = 0;
 static mut TASK_B_PHASE: u32 = 0;
+static mut IDLE_RUNTIME_TASK_ESP: u32 = 0;
+static mut IDLE_RUNTIME_TASK_PHASE: u32 = 0;
+
+#[repr(align(16))]
+struct RuntimeIdleStack([u32; 256]);
+
+static mut RUNTIME_IDLE_STACK: RuntimeIdleStack = RuntimeIdleStack([0; 256]);
 
 #[inline(never)]
 pub fn self_test() -> bool {
@@ -23,6 +30,8 @@ pub fn self_test() -> bool {
         TASK_B_ESP = 0;
         TASK_A_PHASE = 0;
         TASK_B_PHASE = 0;
+        IDLE_RUNTIME_TASK_ESP = 0;
+        IDLE_RUNTIME_TASK_PHASE = 0;
     }
     let stacks_in_use_before = crate::task_stack::in_use_count();
 
@@ -103,15 +112,144 @@ pub fn self_test() -> bool {
     }
 
     let scheduler = SCHEDULER.lock();
-    scheduler.current().is_none()
+    let tasks_reaped = scheduler.current().is_none()
         && scheduler.state(task_a).is_none()
         && scheduler.state(task_b).is_none()
         && scheduler.invariants_hold()
-        && crate::task_stack::in_use_count() == stacks_in_use_before
+        && crate::task_stack::in_use_count() == stacks_in_use_before;
+    drop(scheduler);
+
+    tasks_reaped && idle_to_task_handoff_self_test()
 }
 
 
-/// Commit and perform one checked scheduler-to-architecture handoff.
+/// Exercise the real idle-stack-to-task handoff and subsequent task resume.
+fn idle_to_task_handoff_self_test() -> bool {
+    unsafe {
+        IDLE_RUNTIME_TASK_ESP = 0;
+        IDLE_RUNTIME_TASK_PHASE = 0;
+    }
+
+    let stack_bottom = core::ptr::addr_of_mut!(RUNTIME_IDLE_STACK.0) as *mut u32 as u32;
+    let stack_top = stack_bottom + core::mem::size_of::<RuntimeIdleStack>() as u32;
+    let idle_esp = match unsafe {
+        context::prepare_initial_stack(
+            stack_bottom,
+            stack_top,
+            idle_runtime_entry as usize as u32,
+            context::task_entry_trampoline(),
+        )
+    } {
+        Ok(saved_esp) => saved_esp,
+        Err(_) => return false,
+    };
+    unsafe {
+        let frame = idle_esp as *mut context::InitialStackFrame;
+        (*frame).eflags = 0x202;
+    }
+
+    let mut scheduler = SCHEDULER.lock();
+    if unsafe {
+        scheduler.register_idle_context(stack_bottom, stack_top, idle_esp, 0x202)
+    }.is_err() {
+        return false;
+    }
+    let idle_plan = match scheduler.plan_idle_dispatch() {
+        Ok(plan) => plan,
+        Err(_) => return false,
+    };
+    if scheduler.commit_idle_dispatch_plan(idle_plan) != Ok(idle_esp) {
+        return false;
+    }
+    let task = match unsafe {
+        scheduler.create_task_with_pool_stack(idle_runtime_task_entry as usize as u32)
+    } {
+        Ok(id) => id,
+        Err(_) => return false,
+    };
+    let idle_saved_esp = match scheduler.current_execution_saved_esp_ptr() {
+        Some(pointer) if unsafe { *pointer } == idle_esp => pointer,
+        _ => return false,
+    };
+    if !scheduler.invariants_hold() {
+        return false;
+    }
+    let bootstrap_flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
+    unsafe { context::switch_stack(&mut BOOTSTRAP_ESP, idle_esp, bootstrap_flags); }
+
+    if unsafe { IDLE_RUNTIME_TASK_PHASE != 1 } {
+        return false;
+    }
+    {
+        let scheduler = SCHEDULER.lock();
+        if scheduler.current() != Some(task) || scheduler.idle_is_running() {
+            return false;
+        }
+    }
+    {
+        let mut scheduler = SCHEDULER.lock();
+        if scheduler.yield_current_with_stack(unsafe { IDLE_RUNTIME_TASK_ESP }) != Ok(task)
+            || scheduler.state(task) != Some(crate::scheduler::TaskState::Ready)
+            || !scheduler.invariants_hold()
+        {
+            return false;
+        }
+    }
+    if !dispatch_task(task, unsafe { &mut BOOTSTRAP_ESP }) {
+        return false;
+    }
+
+    let idle_saved_esp_after_switch = unsafe { *idle_saved_esp };
+    let mut scheduler = SCHEDULER.lock();
+    let idle = match scheduler.idle_context() {
+        Some(idle) => idle,
+        None => return false,
+    };
+    let valid = unsafe { IDLE_RUNTIME_TASK_PHASE == 2 }
+        && scheduler.current().is_none()
+        && scheduler.state(task) == Some(crate::scheduler::TaskState::Exited)
+        && !scheduler.idle_is_running()
+        && idle.saved_esp() == idle_saved_esp_after_switch
+        && idle_saved_esp_after_switch >= stack_bottom
+        && idle_saved_esp_after_switch
+            .checked_add(context::size_of_initial_frame())
+            .map_or(false, |end| end <= stack_top)
+        && scheduler.invariants_hold();
+    if !valid || unsafe { scheduler.reap_exited(task) }.is_err() {
+        return false;
+    }
+    scheduler.state(task).is_none() && scheduler.invariants_hold()
+}
+
+/// First-run idle test entry: dispatch a newly runnable task from the idle stack.
+extern "C" fn idle_runtime_entry() -> ! {
+    let mut scheduler = SCHEDULER.lock();
+    let idle_saved_esp = match scheduler.current_execution_saved_esp_ptr() {
+        Some(pointer) => pointer,
+        None => halt_forever(),
+    };
+    let plan = match scheduler.plan_next_runnable() {
+        Ok(plan) => plan,
+        Err(_) => halt_forever(),
+    };
+    let next_saved_esp = plan.saved_esp();
+    if scheduler.commit_dispatch_plan(plan).is_err() {
+        halt_forever();
+    }
+    let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
+    unsafe { context::switch_stack(&mut *idle_saved_esp, next_saved_esp, flags); }
+    halt_forever()
+}
+
+extern "C" fn idle_runtime_task_entry() {
+    unsafe { IDLE_RUNTIME_TASK_PHASE = 1; }
+    if !yield_to_bootstrap(unsafe { &mut IDLE_RUNTIME_TASK_ESP }) {
+        halt_forever();
+    }
+    unsafe { IDLE_RUNTIME_TASK_PHASE = 2; }
+}
+
+/// Commit and perform one checked task-to-architecture handoff.
 ///
 /// Planning and commit happen under the same IRQ-safe lock. The lock is
 /// released without restoring IF, so no local IRQ can run between the
