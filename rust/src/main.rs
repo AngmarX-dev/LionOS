@@ -2304,7 +2304,7 @@ extern "C" fn idle_context_handoff_probe() -> ! {
 /// Validate that the scheduler's active-execution ESP slot is updated by the
 /// actual assembly switch when the registered idle stack is switched out.
 #[inline(never)]
-fn idle_context_handoff_self_test(stack_bottom: u32, stack_top: u32) -> bool {
+fn idle_context_handoff_self_test(stack_bottom: u32, stack_limit: u32) -> bool {
     unsafe {
         IDLE_SWITCH_BOOTSTRAP_ESP = 0;
         IDLE_SWITCH_TASK_ESP = 0;
@@ -2315,7 +2315,7 @@ fn idle_context_handoff_self_test(stack_bottom: u32, stack_top: u32) -> bool {
     let initial_esp = match unsafe {
         arch::context::prepare_initial_stack(
             stack_bottom,
-            stack_top,
+            stack_limit,
             idle_context_handoff_probe as usize as u32,
             arch::context::task_entry_trampoline(),
         )
@@ -2333,7 +2333,7 @@ fn idle_context_handoff_self_test(stack_bottom: u32, stack_top: u32) -> bool {
 
     let mut scheduler = scheduler::Scheduler::new();
     if unsafe {
-        scheduler.register_idle_context(stack_bottom, stack_top, initial_esp, 0x202)
+        scheduler.register_idle_context(stack_bottom, stack_limit, initial_esp, 0x202)
     }.is_err() {
         return false;
     }
@@ -2366,22 +2366,34 @@ fn idle_context_handoff_self_test(stack_bottom: u32, stack_top: u32) -> bool {
     }
 
     let live_saved_esp = unsafe { *saved_esp_ptr };
-    scheduler.idle_context().map_or(false, |idle| {
-        unsafe { IDLE_SWITCH_TEST_RAN == 1 && IDLE_SWITCH_IF_ENABLED == 1 }
-            && IDLE_SWITCH_BOOTSTRAP_ESP != 0
-            && IDLE_SWITCH_TASK_ESP >= stack_bottom
-            && IDLE_SWITCH_TASK_ESP
-                .checked_add(arch::context::size_of_initial_frame())
-                .map_or(false, |end| end <= stack_top)
-            && live_saved_esp != initial_esp
-            && live_saved_esp >= stack_bottom
-            && live_saved_esp
-                .checked_add(arch::context::size_of_initial_frame())
-                .map_or(false, |end| end <= stack_top)
-            && idle.saved_esp() == live_saved_esp
-            && scheduler.idle_is_running()
-            && scheduler.invariants_hold()
-    })
+    let idle = match scheduler.idle_context() {
+        Some(context) => context,
+        None => return false,
+    };
+    let (bootstrap_esp, task_esp, probe_ran, if_enabled) = unsafe {
+        (
+            IDLE_SWITCH_BOOTSTRAP_ESP,
+            IDLE_SWITCH_TASK_ESP,
+            IDLE_SWITCH_TEST_RAN,
+            IDLE_SWITCH_IF_ENABLED,
+        )
+    };
+
+    probe_ran == 1
+        && if_enabled == 1
+        && bootstrap_esp != 0
+        && task_esp >= stack_bottom
+        && task_esp
+            .checked_add(arch::context::size_of_initial_frame())
+            .map_or(false, |end| end <= stack_limit)
+        && live_saved_esp != initial_esp
+        && live_saved_esp >= stack_bottom
+        && live_saved_esp
+            .checked_add(arch::context::size_of_initial_frame())
+            .map_or(false, |end| end <= stack_limit)
+        && idle.saved_esp() == live_saved_esp
+        && scheduler.idle_is_running()
+        && scheduler.invariants_hold()
 }
 
 /// Keep scheduler lifecycle test storage off the large kernel-entry stack frame.
