@@ -1,4 +1,5 @@
 //! Early x86 architecture initialization for the freestanding Rust kernel.
+pub mod context;
 pub mod cpu;
 pub mod gdt;
 pub mod idt;

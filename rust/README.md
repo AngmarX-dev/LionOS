@@ -25,13 +25,18 @@ the reference implementation; this migration does not modify the GUI or the
 - Allocation-free scheduler state management with task lifecycle transitions,
   round-robin selection, stack-bound validation, fixed-capacity exhaustion,
   slot reuse, and non-wrapping generation-checked task IDs.
+- A documented i686 cooperative context-switch ABI and linked assembly
+  save/restore primitive. The primitive is not yet wired into scheduler state
+  transitions or exercised as a live task switch.
 
 ## Scheduler boundary
 
-The scheduler currently manages task metadata and state only. It does **not**
-yet switch CPU contexts, build executable initial task stack frames, run an
-idle task, or perform timer-driven preemption. Those features require a
-documented and tested i686 assembly/Rust context-switch ABI before integration.
+The scheduler currently manages task metadata and state only. The new
+assembly primitive saves EDI, ESI, EBX and EBP, then resumes through the saved
+return address. Its initial stack image is five 32-bit words (20 bytes).
+Live switching, task-entry trampoline construction, idle-task behavior,
+interrupt-frame ownership and timer-driven preemption remain future work.
+The caller must enforce stack validity, scheduler locking and interrupt policy.
 
 ## Build and validation
 

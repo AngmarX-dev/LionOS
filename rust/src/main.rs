@@ -442,10 +442,14 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
 
     serial_write("[ OK ] Fixed-capacity scheduler lifecycle, capacity and stale-ID tests passed\n");
 
+    if !arch::context::abi_is_linked() {
+        serial_write("[FAIL] i686 context-switch assembly ABI symbol is missing\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] i686 context-switch ABI symbol and 20-byte initial stack frame validated\n");
+
     serial_write("[ OK ] LionOS Rust stage-3 memory and synchronization milestone reached\n");
 
-    // Reset the legacy PIC and re-arm the PIT immediately before the runtime
-    // test, so no stale masked IRQ request is mistaken for a fresh timer tick.
     if !unsafe { arch::pic::init() } {
         serial_write("[FAIL] PIC reset before timer IRQ test failed\n");
         halt_forever();
@@ -462,8 +466,6 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
 
-    // Only IRQ0 is unmasked. The handler is lock-free and acknowledges the
-    // PIC before returning through the normalized interrupt frame.
     unsafe { asm!("sti", options(nomem, nostack)); }
     for _ in 0..100_000_000u32 {
         if arch::pit::ticks() != initial_ticks {

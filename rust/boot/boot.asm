@@ -74,6 +74,31 @@ lionos_fatal_interrupt:
     hlt
     jmp .fatal_halt
 
+; i686 C ABI context switch primitive.
+; Arguments: [esp+4] = pointer to current saved-ESP slot,
+;            [esp+8] = next saved ESP.
+; The saved stack layout at ESP is: EDI, ESI, EBX, EBP, return address.
+; A fresh task stack must be built in exactly that order. This routine
+; preserves all C-ABI callee-saved registers and resumes via RET.
+align 16
+global lionos_context_switch
+lionos_context_switch:
+    push ebp
+    push ebx
+    push esi
+    push edi
+
+    mov edx, [esp + 24]             ; next saved ESP
+    mov eax, [esp + 20]             ; current saved-ESP pointer
+    mov [eax], esp
+    mov esp, edx
+
+    pop edi
+    pop esi
+    pop ebx
+    pop ebp
+    ret
+
 section .note.GNU-stack noalloc noexec nowrite progbits
 
 section .text
