@@ -91,6 +91,12 @@ impl StackPool {
     /// different stack. In either case, no CPU, interrupt frame, saved
     /// context, or other reference may still use the stack.
     pub unsafe fn release_reaped(&mut self, handle: StackHandle) -> bool {
+        // Refuse to mutate ownership metadata if any slot or backing range is
+        // already inconsistent. Leaking a stack is safer than releasing one
+        // from a corrupted pool state.
+        if !self.invariants_hold() {
+            return false;
+        }
         let index = handle.index as usize;
         if index >= STACK_CAPACITY {
             return false;
@@ -170,6 +176,11 @@ impl StackPool {
     /// This cross-checks scheduler metadata against the pool's authoritative
     /// slot generation and backing-storage address range.
     pub fn owns(&self, handle: StackHandle, bottom: u32, top: u32) -> bool {
+        // A locally matching slot is not sufficient if global pool metadata
+        // has been corrupted (for example, duplicate retained generations).
+        if !self.invariants_hold() {
+            return false;
+        }
         let index = handle.index as usize;
         if index >= STACK_CAPACITY {
             return false;
