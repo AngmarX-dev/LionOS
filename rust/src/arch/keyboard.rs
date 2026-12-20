@@ -247,7 +247,6 @@ fn controller_status_classification_is_valid() -> bool {
 pub struct ControllerInfo {
     pub configuration: u8,
 }
-
 #[inline]
 fn wait_input_empty() -> bool {
     for _ in 0..IO_POLL_LIMIT {
@@ -441,6 +440,7 @@ pub fn send_keyboard_command_byte(command: u8) -> Result<(), DeviceCommandIoErro
 pub enum KeyboardInitError {
     Controller(ControllerError),
     DeviceCommand(DeviceCommandIoError),
+    Set1Configuration(KeyboardSet1ConfigureError),
     BatTimeout,
     BatFailed(u8),
     ScancodeQueueFull,
@@ -497,8 +497,7 @@ fn wait_keyboard_bat() -> Result<(), KeyboardInitError> {
                 return Err(KeyboardInitError::Controller(
                     ControllerError::UnexpectedAuxiliaryOutput,
                 ));
-            }
-            ControllerOutputStatus::Keyboard => {
+            }            ControllerOutputStatus::Keyboard => {
                 let response: u8;
                 unsafe {
                     asm!("in al, dx", in("dx") DATA_PORT, out("al") response,
@@ -523,16 +522,55 @@ fn wait_keyboard_bat() -> Result<(), KeyboardInitError> {
 
 /// Select the hardware scan-code set consumed by the Set 1 decoder.
 ///
-/// Scanning is stopped before changing the set, and restarted only after both
-/// command bytes have been acknowledged. A failure before the final F4 leaves
-/// scanning disabled so partially configured input is not delivered.
+/// Scanning is stopped before changing the set. F4 is attempted even when
+/// F5/F0/01 reports an error, because a lost ACK does not prove that the
+/// keyboard rejected the command. Both the original failure and recovery
+/// failure are retained when recovery also fails.
 pub const KEYBOARD_SET1_INITIALIZATION_SEQUENCE: [u8; 4] = [0xF5, 0xF0, 0x01, 0xF4];
 
-pub fn configure_keyboard_set1() -> Result<(), DeviceCommandIoError> {
-    for command in KEYBOARD_SET1_INITIALIZATION_SEQUENCE {
-        send_keyboard_command_byte(command)?;
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum KeyboardSet1ConfigureError {
+    Command { command: u8, error: DeviceCommandIoError },
+    Restart(DeviceCommandIoError),
+    CommandAndRestart {
+        command: u8,
+        error: DeviceCommandIoError,
+        restart: DeviceCommandIoError,
+    },
+}
+
+/// Combine the Set 1 negotiation result with the mandatory scan-restart result.
+pub(crate) fn finish_keyboard_set1_configuration(
+    command_failure: Option<(u8, DeviceCommandIoError)>,
+    restart: Result<(), DeviceCommandIoError>,
+) -> Result<(), KeyboardSet1ConfigureError> {
+    match (command_failure, restart) {
+        (None, Ok(())) => Ok(()),
+        (None, Err(restart)) => Err(KeyboardSet1ConfigureError::Restart(restart)),
+        (Some((command, error)), Ok(())) => {
+            Err(KeyboardSet1ConfigureError::Command { command, error })
+        }
+        (Some((command, error)), Err(restart)) => {
+            Err(KeyboardSet1ConfigureError::CommandAndRestart {
+                command, error, restart,
+            })
+        }
     }
-    Ok(())
+}
+
+pub fn configure_keyboard_set1() -> Result<(), KeyboardSet1ConfigureError> {
+    let mut command_failure = None;
+    for command in [0xF5, 0xF0, 0x01] {
+        if let Err(error) = send_keyboard_command_byte(command) {
+            command_failure = Some((command, error));
+            break;
+        }
+    }
+
+    // Always try to restore scanning, including when F5 may have succeeded
+    // but its ACK was lost, or when scan-set selection failed part-way through.
+    let restart = send_keyboard_command_byte(0xF4);
+    finish_keyboard_set1_configuration(command_failure, restart)
 }
 
 /// Two-byte identifier returned by a standard PS/2 keyboard after command F2.
@@ -666,7 +704,7 @@ pub fn initialize_keyboard_device() -> Result<(), KeyboardInitError> {
     enable_keyboard_port()?;
     send_keyboard_command_byte(0xFF).map_err(KeyboardInitError::DeviceCommand)?;
     wait_keyboard_bat()?;
-    configure_keyboard_set1().map_err(KeyboardInitError::DeviceCommand)
+    configure_keyboard_set1().map_err(KeyboardInitError::Set1Configuration)
 }
 
 /// Put the legacy controller into a quiescent, inspectable state.
@@ -747,7 +785,6 @@ pub struct KeyEvent {
     pub pressed: bool,
     pub modifiers: KeyModifiers,
 }
-
 /// Stateful decoder for one ordered PS/2 Set 1-compatible byte stream.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ScancodeDecoder {
