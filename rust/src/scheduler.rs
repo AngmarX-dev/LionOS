@@ -764,14 +764,15 @@ impl Scheduler {
         frame: &'a crate::arch::idt::InterruptContextFrame,
         irq: u8,
     ) -> Option<crate::arch::idt::KernelIrqFrame<'a>> {
-        let validated = crate::arch::idt::KernelIrqFrame::validate_stack_frame(frame, irq)?;
+        // Establish that the complete frame is on the currently Running
+        // task's stack before inspecting any of its saved register/return data.
         let frame_address = frame as *const crate::arch::idt::InterruptContextFrame as usize;
         if frame_address > u32::MAX as usize
             || !self.current_task_owns_interrupt_frame(frame_address as u32)
         {
             return None;
         }
-        Some(validated)
+        crate::arch::idt::KernelIrqFrame::validate_stack_frame(frame, irq)
     }
 
     /// Obtain the stable saved-ESP slot for the currently Running task.
