@@ -387,7 +387,60 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] Scheduler task generation/context initialization failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] Fixed-capacity scheduler task lifecycle and round-robin self-test passed\n");
+    if scheduler.stack_bounds(replacement_task) != Some((0x0020_4000, 0x0020_5000)) {
+        serial_write("[FAIL] Scheduler stack-bound metadata self-test failed\n");
+        halt_forever();
+    }
+
+    // Fill every scheduler slot, verify deterministic capacity failure, then
+    // retire one task and prove its slot can be reused without reviving its ID.
+    let mut capacity_scheduler = scheduler::Scheduler::new();
+    let first_capacity_task = match capacity_scheduler.create_task(
+        0x0011_0000, 0x0040_0000, 0x0040_0800,
+    ) {
+        Ok(id) => id,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler capacity setup failed\n");
+            halt_forever();
+        }
+    };
+    for index in 1..scheduler::MAX_TASKS {
+        let bottom = 0x0040_0000 + (index as u32) * 0x1000;
+        if capacity_scheduler.create_task(
+            0x0011_0000 + (index as u32) * 0x10,
+            bottom,
+            bottom + 0x800,
+        ).is_err() {
+            serial_write("[FAIL] Scheduler could not fill its fixed task capacity\n");
+            halt_forever();
+        }
+    }
+    if capacity_scheduler.create_task(0x0012_0000, 0x0050_0000, 0x0050_0800)
+        != Err(scheduler::SchedulerError::CapacityExhausted)
+        || capacity_scheduler.select_next() != Ok(first_capacity_task)
+        || !capacity_scheduler.exit_current()
+    {
+        serial_write("[FAIL] Scheduler capacity exhaustion/retirement test failed\n");
+        halt_forever();
+    }
+    let reused_capacity_task = match capacity_scheduler.create_task(
+        0x0012_1000, 0x0050_1000, 0x0050_1800,
+    ) {
+        Ok(id) => id,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler failed to reuse a retired slot\n");
+            halt_forever();
+        }
+    };
+    if capacity_scheduler.state(first_capacity_task).is_some()
+        || capacity_scheduler.state(reused_capacity_task) != Some(scheduler::TaskState::Ready)
+        || reused_capacity_task == first_capacity_task
+    {
+        serial_write("[FAIL] Scheduler stale task ID became valid after slot reuse\n");
+        halt_forever();
+    }
+
+    serial_write("[ OK ] Fixed-capacity scheduler lifecycle, capacity and stale-ID tests passed\n");
 
     serial_write("[ OK ] LionOS Rust stage-3 memory and synchronization milestone reached\n");
 

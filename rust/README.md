@@ -1,21 +1,39 @@
-# LionOS Rust Kernel (Stage 3)
+# LionOS Rust Kernel Migration
 
-This is the isolated Rust-native kernel migration track. The original C kernel remains the reference implementation and is not modified by this work.
+This directory contains the isolated freestanding Rust kernel used by the
+`migration/rust-native-kernel` branch. The existing C implementation remains
+the reference implementation; this migration does not modify the GUI or the
+`main` branch.
 
-## Current milestone
+## Implemented and QEMU-validated foundations
 
-- Freestanding `no_std` i686 kernel entry using the existing Multiboot2 boot contract.
-- COM1 serial diagnostics and bounded structural validation of Multiboot2 tags.
-- Flat 32-bit GDT, loaded TSS with a bootstrap ring-0 stack, and a 256-entry fail-closed IDT.
-- CPUID feature discovery (PSE, PAE, APIC, SSE, SSE2).
-- Multiboot2 memory-map traversal with 64-bit region bounds and 32-bit physical-address clipping.
-- A 4 KiB physical frame allocator backed by a 1 MiB bitmap covering the 4 GiB i386 physical address space.
-- Low memory, the linked kernel image, and the Multiboot2 information block are reserved before allocation.
-- QEMU boot-time allocation/free self-test verifies alignment and free-frame accounting.
+- `no_std` / `no_main` i686 kernel entry using the Multiboot2 boot contract.
+- Early x87/SSE2 state initialization before entering compiler-generated Rust.
+- Bounded Multiboot2 metadata validation and memory-map traversal.
+- Flat 32-bit GDT, loaded TSS, 256-entry IDT, normalized CPU exception frames,
+  and diagnostic page-fault handling with CR2 capture.
+- 8259 PIC remapping, masked-by-default IRQ lines, validated mask/unmask
+  operations, slave cascade management, IRQ dispatch stubs, and correct EOI
+  ordering.
+- PIT channel 0 setup at 100 Hz and a controlled QEMU IRQ0 delivery test.
+- PAE paging with a 256 MiB identity map, an MMIO virtual window, and
+  map/write/read/unmap validation.
+- Multiboot2-backed physical frame allocation with low-memory, kernel,
+  boot-information, and module reservations.
+- Atomic spin locks and an IRQ-safe spin lock that restores the previous IF
+  state.
+- Allocation-free scheduler state management with task lifecycle transitions,
+  round-robin selection, stack-bound validation, fixed-capacity exhaustion,
+  slot reuse, and non-wrapping generation-checked task IDs.
 
-The allocator is an early physical-memory subsystem only. Paging, virtual address spaces, a kernel heap, dedicated exception frames, PIC/APIC routing, IRQ dispatch, and timer setup remain future work. The IDT currently routes all vectors to a fail-closed halt stub. Maskable interrupts remain disabled.
+## Scheduler boundary
 
-## Build
+The scheduler currently manages task metadata and state only. It does **not**
+yet switch CPU contexts, build executable initial task stack frames, run an
+idle task, or perform timer-driven preemption. Those features require a
+documented and tested i686 assembly/Rust context-switch ABI before integration.
+
+## Build and validation
 
 From this directory:
 
@@ -23,4 +41,7 @@ From this directory:
 cargo build --release
 ```
 
-The target and linker configuration are in `.cargo/config.toml`.
+The GitHub Actions workflow `.github/workflows/rust-kernel-ci.yml` builds the
+freestanding kernel, validates its Multiboot2 ELF, packages a GRUB ISO, boots it
+in QEMU, and checks the serial self-test markers. A successful QEMU run is not
+a substitute for physical-hardware validation.

@@ -93,9 +93,9 @@ Remaining in this stage:
 
 ### Stage 4 — Tasks, scheduler, processes, and system calls
 
-**Current status:** the first allocation-free scheduler state core is implemented and QEMU-tested for task creation/validation, generation-safe slot reuse, round-robin selection, yield, block, wake, exit, and the no-runnable-task case. CPU context switching, task stack construction, idle task, and preemption are not implemented yet.
+**Current status:** the allocation-free scheduler state core is QEMU-tested for task creation and stack-bound validation, fixed-capacity exhaustion and slot reuse, non-wrapping generation-checked task IDs, round-robin selection, yield, block, wake, exit, and the no-runnable-task case. Task context metadata is still descriptive: CPU context switching, construction of an executable initial stack frame, idle-task behavior, and timer-driven preemption are not implemented. The next implementation step is to define and test the exact i686 save/restore ABI before wiring a context switcher into scheduler state transitions.
 
-- Add a fixed-capacity, allocation-free scheduler core with generation-checked task IDs, validated initial task metadata, round-robin ready selection, and Ready/Running/Blocked/Exited transitions. This is state-management only; it does not yet switch CPU stacks or execute task entry points.
+- Add a fixed-capacity, allocation-free scheduler core with non-wrapping generation-checked task IDs, validated initial task metadata and caller-owned stack bounds, round-robin ready selection, and Ready/Running/Blocked/Exited transitions. This is state-management only; it does not yet switch CPU stacks or execute task entry points.
 - Next implement and ABI-test the architecture context-switch primitive, dedicated task stacks, idle-task behavior, and interrupt-frame ownership before adding timer-driven preemption.
 - Port context switching, preemption, per-CPU scheduling, process lifecycle, ring-3 transitions, syscall ABI, IPC, pipes, signals, fork/COW, exec, and wait.
 - Preserve user-visible syscall semantics and error codes.

@@ -5,7 +5,7 @@ pub const MAX_TASKS: usize = 16;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct TaskId {
     slot: u8,
-    generation: u16,
+    generation: u64,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -33,12 +33,14 @@ pub struct TaskContext {
 }
 
 impl TaskContext {
-    const EMPTY: Self = Self { esp: 0, eip: 0, ebx: 0, esi: 0, edi: 0, ebp: 0, eflags: 0x2 };
+    const EMPTY: Self = Self {
+        esp: 0, eip: 0, ebx: 0, esi: 0, edi: 0, ebp: 0, eflags: 0x2,
+    };
 }
 
 #[derive(Clone, Copy)]
 struct TaskSlot {
-    generation: u16,
+    generation: u64,
     state: TaskState,
     context: TaskContext,
     stack_bottom: u32,
@@ -60,6 +62,7 @@ pub enum SchedulerError {
     InvalidEntry,
     InvalidStack,
     CapacityExhausted,
+    GenerationExhausted,
     InvalidTask,
     InvalidTransition,
     CurrentTaskActive,
@@ -69,7 +72,7 @@ pub struct Scheduler {
     slots: [TaskSlot; MAX_TASKS],
     cursor: usize,
     current: Option<TaskId>,
-    next_generation: u16,
+    next_generation: u64,
 }
 
 impl Scheduler {
@@ -101,16 +104,27 @@ impl Scheduler {
             return Err(SchedulerError::InvalidStack);
         }
 
-        let index = self.slots.iter().position(|slot| {
-            slot.state == TaskState::Empty || slot.state == TaskState::Exited
-        }).ok_or(SchedulerError::CapacityExhausted)?;
+        let index = self
+            .slots
+            .iter()
+            .position(|slot| {
+                slot.state == TaskState::Empty || slot.state == TaskState::Exited
+            })
+            .ok_or(SchedulerError::CapacityExhausted)?;
 
-        let mut generation = self.next_generation;
-        if generation == 0 { generation = 1; }
-        self.next_generation = generation.wrapping_add(1);
-        if self.next_generation == 0 { self.next_generation = 1; }
+        // Never wrap a generation: stale TaskIds must not become valid again
+        // after slot reuse. Exhaustion is theoretical; failing closed preserves
+        // the handle-identity guarantee.
+        let generation = self.next_generation;
+        let next_generation = generation
+            .checked_add(1)
+            .ok_or(SchedulerError::GenerationExhausted)?;
+        self.next_generation = next_generation;
 
-        let id = TaskId { slot: index as u8, generation };
+        let id = TaskId {
+            slot: index as u8,
+            generation,
+        };
         self.slots[index] = TaskSlot {
             generation,
             state: TaskState::Ready,
@@ -172,8 +186,12 @@ impl Scheduler {
     }
 
     fn transition_current(&mut self, next: TaskState) -> bool {
-        let Some(id) = self.current else { return false; };
-        let Ok(index) = self.index_of(id) else { return false; };
+        let Some(id) = self.current else {
+            return false;
+        };
+        let Ok(index) = self.index_of(id) else {
+            return false;
+        };
         if self.slots[index].state != TaskState::Running {
             return false;
         }
@@ -183,7 +201,9 @@ impl Scheduler {
     }
 
     pub fn wake(&mut self, id: TaskId) -> bool {
-        let Ok(index) = self.index_of(id) else { return false; };
+        let Ok(index) = self.index_of(id) else {
+            return false;
+        };
         if self.slots[index].state != TaskState::Blocked {
             return false;
         }
@@ -191,7 +211,9 @@ impl Scheduler {
         true
     }
 
-    pub fn current(&self) -> Option<TaskId> { self.current }
+    pub fn current(&self) -> Option<TaskId> {
+        self.current
+    }
 
     pub fn state(&self, id: TaskId) -> Option<TaskState> {
         self.index_of(id).ok().map(|index| self.slots[index].state)
@@ -203,8 +225,8 @@ impl Scheduler {
 
     /// Return the registered stack bounds for diagnostics and later guard checks.
     pub fn stack_bounds(&self, id: TaskId) -> Option<(u32, u32)> {
-        self.index_of(id).ok().map(|index| {
-            (self.slots[index].stack_bottom, self.slots[index].stack_top)
-        })
+        self.index_of(id)
+            .ok()
+            .map(|index| (self.slots[index].stack_bottom, self.slots[index].stack_top))
     }
 }
