@@ -247,6 +247,36 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] Fixed-capacity kernel task stack pool alignment, bounds, exhaustion, reuse, zeroing and stale-handle checks passed\n");
 
+    // Exercise the scheduler-to-pool ownership transfer and the matching
+    // release path. The test remains on the kernel stack throughout.
+    let mut pool_scheduler = scheduler::Scheduler::new();
+    let pool_task = match unsafe {
+        pool_scheduler.create_task_with_pool_stack(0x0010_4000)
+    } {
+        Ok(id) => id,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler could not create a pool-backed task\n");
+            halt_forever();
+        }
+    };
+    let pool_task_bounds = pool_scheduler.stack_bounds(pool_task);
+    if pool_task_bounds.map_or(true, |(bottom, top)| {
+            bottom == 0 || bottom & 0xF != 0 || top - bottom != task_stack::STACK_SIZE as u32
+        })
+        || task_stack::in_use_count() != 1
+        || !task_stack::invariants_hold()
+        || pool_scheduler.select_next() != Ok(pool_task)
+        || !pool_scheduler.exit_current()
+        || unsafe { pool_scheduler.reap_exited(pool_task) }.is_err()
+        || pool_scheduler.state(pool_task).is_some()
+        || task_stack::in_use_count() != 0
+        || !task_stack::invariants_hold()
+    {
+        serial_write("[FAIL] Scheduler and task stack pool ownership lifecycle failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler pool-backed task creation, dispatch, exit and stack reap passed\n");
+
     let stack = core::ptr::addr_of!(stack_top) as u32;
     // Keep early descriptor-table bring-up in the kernel entry function.
     // The QEMU trace proved PIC setup returns, but returning through the
