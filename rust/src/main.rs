@@ -393,6 +393,34 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] PIC IRQ mask API preserves flags and slave cascade invariants\n");
 
+    // Exercise every legacy line from the fully masked baseline. Enabling
+    // and then masking each line must restore both PIC masks exactly.
+    for irq in 0..16u8 {
+        let enabled = match arch::pic::mask_transition(0xFF, 0xFF, irq, false) {
+            Some(masks) => masks,
+            None => {
+                serial_write("[FAIL] PIC rejected a valid IRQ enable transition\n");
+                halt_forever();
+            }
+        };
+        if arch::pic::mask_transition(enabled.0, enabled.1, irq, true)
+            != Some((0xFF, 0xFF))
+        {
+            serial_write("[FAIL] PIC IRQ enable/disable round-trip changed unrelated masks\n");
+            halt_forever();
+        }
+    }
+    // A masked master cascade with an enabled slave line is invalid input;
+    // no unrelated operation may carry that state forward.
+    if arch::pic::mask_transition(0xFF, 0xFE, 0, false).is_some()
+        || arch::pic::mask_transition(0xFF, 0xFE, 8, true).is_some()
+        || arch::pic::mask_transition(0xFB, 0xFE, 2, true).is_some()
+    {
+        serial_write("[FAIL] PIC propagated an invalid master/slave cascade state\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] PIC all-line mask round-trips and invalid cascade rejection passed\n");
+
     if arch::idt::legacy_irq_count(16).is_some()
         || (0..16u8).any(|irq| arch::idt::legacy_irq_count(irq) != Some(0))
     {
