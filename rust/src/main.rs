@@ -1662,6 +1662,48 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] Scheduler dispatch plan is non-mutating, validated and single-use\n");
 
+    // Task IDs are local to a Scheduler. A plan from another instance must
+    // not be accepted merely because its slot, generation, ESP and cursor
+    // happen to match this scheduler's metadata.
+    let mut plan_owner = scheduler::Scheduler::new();
+    let mut plan_impostor = scheduler::Scheduler::new();
+    let owner_task = match plan_owner.create_task(
+        0x0010_6840, 0x0081_6000, 0x0081_7000,
+    ) {
+        Ok(id) => id,
+        Err(_) => { serial_write("[FAIL] Scheduler plan-owner setup failed\\n"); halt_forever(); }
+    };
+    let impostor_task = match plan_impostor.create_task(
+        0x0010_6840, 0x0081_6000, 0x0081_7000,
+    ) {
+        Ok(id) => id,
+        Err(_) => { serial_write("[FAIL] Scheduler plan-impostor setup failed\\n"); halt_forever(); }
+    };
+    let matching_ids = owner_task == impostor_task;
+    let matching_esp = 0x0081_7000 - scheduler::INITIAL_CONTEXT_BYTES;
+    if !matching_ids
+        || plan_owner.set_initial_stack(owner_task, matching_esp).is_err()
+        || plan_impostor.set_initial_stack(impostor_task, matching_esp).is_err()
+    {
+        serial_write("[FAIL] Scheduler cross-instance plan fixture setup failed\\n");
+        halt_forever();
+    }
+    let foreign_plan = match plan_owner.plan_next_runnable() {
+        Ok(plan) => plan,
+        Err(_) => { serial_write("[FAIL] Scheduler cross-instance plan creation failed\\n"); halt_forever(); }
+    };
+    if plan_impostor.commit_dispatch_plan(foreign_plan).is_ok()
+        || plan_impostor.current().is_some()
+        || plan_impostor.state(impostor_task) != Some(scheduler::TaskState::Ready)
+        || plan_owner.commit_dispatch_plan(foreign_plan) != Ok(owner_task)
+        || !plan_owner.invariants_hold()
+        || !plan_impostor.invariants_hold()
+    {
+        serial_write("[FAIL] Scheduler accepted a dispatch plan from another instance\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler rejects cross-instance dispatch plans with matching task IDs\\n");
+
     // An IRQ frame may only be borrowed after proving its complete byte range
     // remains inside the interrupted task's owned kernel stack. These checks
     // validate ownership only; the IRQ epilogue still returns on the same stack.
