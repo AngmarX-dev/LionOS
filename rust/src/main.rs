@@ -1593,7 +1593,20 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         }
     };
     let irq_frame_bytes = arch::idt::INTERRUPT_CONTEXT_FRAME_BYTES as u32;
-    if !dispatch_scheduler.current_task_owns_stack_range(dispatch_stack_bottom, irq_frame_bytes)
+    let mut unowned_irq_frame = arch::idt::InterruptContextFrame {
+        edi: 0, esi: 0, ebp: 0, saved_esp: 0, ebx: 0, edx: 0, ecx: 0, eax: 0,
+        vector: 32, error_code: 0, eip: 0x0010_1000, cs: 0x08, eflags: 0x2,
+    };
+    let unowned_frame_address = &unowned_irq_frame as *const _ as usize;
+    let unowned_saved_esp = unowned_frame_address
+        .checked_add(arch::idt::IRQ_FRAME_VECTOR_OFFSET)
+        .and_then(|address| u32::try_from(address).ok())
+        .unwrap_or(0);
+    unowned_irq_frame.saved_esp = unowned_saved_esp;
+    if unowned_saved_esp == 0
+        || dispatch_scheduler.current_task_irq_frame(&unowned_irq_frame, 0).is_some()
+        || dispatch_scheduler.current_task_irq_frame(&unowned_irq_frame, 1).is_some()
+        || !dispatch_scheduler.current_task_owns_stack_range(dispatch_stack_bottom, irq_frame_bytes)
         || !dispatch_scheduler.current_task_owns_stack_range(
             dispatch_stack_top - irq_frame_bytes, irq_frame_bytes,
         )
