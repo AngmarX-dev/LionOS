@@ -27,7 +27,7 @@ pub fn reschedule_pending() -> bool {
 }
 
 pub const MAX_TASKS: usize = 16;
-pub const INITIAL_CONTEXT_BYTES: u32 = 24;
+pub const INITIAL_CONTEXT_BYTES: u32 = core::mem::size_of::<crate::arch::context::InitialStackFrame>() as u32;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct TaskId {
