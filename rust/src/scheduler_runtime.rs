@@ -136,38 +136,44 @@ fn dispatch_task(
     true
 }
 
-extern "C" fn task_a_entry() -> ! {
+extern "C" fn task_a_entry() {
     unsafe { run_task(&mut TASK_A_ESP, &mut TASK_A_PHASE) }
 }
 
-extern "C" fn task_b_entry() -> ! {
+extern "C" fn task_b_entry() {
     unsafe { run_task(&mut TASK_B_ESP, &mut TASK_B_PHASE) }
 }
 
-unsafe fn run_task(saved_esp: &mut u32, phase: &mut u32) -> ! {
+unsafe fn run_task(saved_esp: &mut u32, phase: &mut u32) {
     if !yield_to_bootstrap(saved_esp) {
         halt_forever();
     }
     *phase = 1;
-    // Explicit exit transfers control to bootstrap, which reaps this stack.
-    if !exit_to_bootstrap(saved_esp) {
-        halt_forever();
-    }
-    halt_forever()
+    // Returning normally enters the assembly task-return trampoline, which
+    // retires this task and switches to the bootstrap/reaper stack.
 }
 
-/// Retire the current task, then transfer to the bootstrap/reaper stack.
+/// Non-returning Rust half of the architecture task-return trampoline.
 ///
-/// The task remains allocated while its stack is still active. The bootstrap
-/// caller may release it only after this switch has completed.
-fn exit_to_bootstrap(saved_esp: &mut u32) -> bool {
+/// The current task is marked Exited while its stack remains allocated. The
+/// switch saves its final ESP into the stable scheduler slot, then returns to
+/// the bootstrap stack; only that caller may reap and release the stack.
+#[no_mangle]
+pub extern "C" fn lionos_task_returned() -> ! {
     let mut scheduler = SCHEDULER.lock();
-    if scheduler.current().is_none() || !scheduler.exit_current() {
-        return false;
+    let saved_esp = match scheduler.current_saved_esp_ptr() {
+        Some(pointer) => pointer,
+        None => halt_forever(),
+    };
+    if !scheduler.exit_current() {
+        halt_forever();
     }
     let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
-    unsafe { context::switch_stack(saved_esp, BOOTSTRAP_ESP, flags); }
-    true
+    unsafe {
+        context::switch_stack(&mut *saved_esp, BOOTSTRAP_ESP, flags);
+    }
+    // A retired task must never resume through its return trampoline.
+    halt_forever()
 }
 
 fn yield_to_bootstrap(saved_esp: &mut u32) -> bool {

@@ -709,6 +709,20 @@ impl Scheduler {
         true
     }
 
+    /// Obtain the stable saved-ESP slot for the currently Running task.
+    ///
+    /// The returned raw pointer remains valid only while this task slot is
+    /// allocated. Runtime exit code may use it to save the final stack pointer
+    /// during the switch away from the task, then reap only from another stack.
+    pub(crate) fn current_saved_esp_ptr(&mut self) -> Option<*mut u32> {
+        let id = self.current?;
+        let index = self.index_of(id).ok()?;
+        if self.slots[index].state != TaskState::Running {
+            return None;
+        }
+        Some(core::ptr::addr_of_mut!(self.slots[index].context.esp))
+    }
+
     pub fn current(&self) -> Option<TaskId> { self.current }
     pub fn state(&self, id: TaskId) -> Option<TaskState> {
         self.index_of(id).ok().map(|index| self.slots[index].state)

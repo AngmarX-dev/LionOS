@@ -27,6 +27,7 @@ global lionos_fatal_interrupt
 global lionos_load_gdt
 global lionos_load_idt
 extern rust_kernel_main
+extern lionos_task_returned
 extern lionos_exception_handler
 extern lionos_irq_handler
 
@@ -117,14 +118,16 @@ lionos_context_switch:
     popfd
     ret
 
-; First-run task frame restores EFLAGS with interrupts disabled, places its entry point in EBX and this trampoline
-; in the return-address slot. A returning task is fail-closed until scheduler
-; exit/trampoline integration is implemented.
+; First-run task frame restores EFLAGS with interrupts disabled, places its
+; entry point in EBX and this trampoline in the return-address slot. A normal
+; task return enters the non-returning Rust scheduler exit handler.
 align 16
 global lionos_task_entry_trampoline
 global lionos_idle_entry_trampoline
 lionos_task_entry_trampoline:
     call ebx
+    cli
+    call lionos_task_returned
 .task_returned:
     cli
     hlt

@@ -6,8 +6,8 @@
 //! sections so the saved task IF state is not accidentally replaced by the
 //! critical section's disabled-IRQ state. For a new task EBX carries its entry
 //! address and the return address points at the assembly trampoline. The
-//! trampoline calls the task entry and halts if it returns; scheduler exit
-//! integration is not yet implemented.
+//! trampoline calls the task entry and routes a normal return to the
+//! non-returning Rust scheduler exit handler.
 
 use core::mem::size_of;
 
@@ -70,8 +70,8 @@ pub fn initial_frame_address(
 /// # Safety
 /// The complete interval `[stack_bottom, stack_top)` must be mapped,
 /// writable kernel memory exclusively owned by the new task. Both entry
-/// addresses must be valid executable kernel addresses with the expected
-/// `extern "C" fn() -> !` task-entry contract.
+/// addresses must be valid executable kernel addresses. The entry uses the
+/// `extern "C" fn()` ABI and may return; the trampoline handles normal return.
 pub unsafe fn prepare_initial_stack(
     stack_bottom: u32,
     stack_top: u32,
