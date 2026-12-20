@@ -998,6 +998,62 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] Scheduler rejects invalid task-exit ESP without mutating state\\n");
 
+    // The idle context owns a separate stack and must resume with IF set
+    // so its halt loop can be awakened by interrupts.
+    let mut idle_context_scheduler = scheduler::Scheduler::new();
+    let idle_bottom = 0x0081_B000;
+    let idle_top = 0x0081_C000;
+    let idle_esp = idle_top - scheduler::INITIAL_CONTEXT_BYTES;
+    if unsafe {
+        idle_context_scheduler.register_idle_context(
+            idle_bottom, idle_top, idle_esp, 0x202,
+        )
+    }.is_err()
+        || idle_context_scheduler.idle_context().map(|idle| {
+            idle.saved_esp() == idle_esp
+                && idle.stack_bounds() == (idle_bottom, idle_top)
+                && idle.eflags() == 0x202
+        }) != Some(true)
+        || idle_context_scheduler.create_task(
+            0x0010_6958, 0x0081_B800, 0x0081_C800,
+        ) != Err(scheduler::SchedulerError::StackOverlap)
+        || idle_context_scheduler.create_task(
+            0x0010_6959, 0x0081_C000, 0x0081_D000,
+        ).is_err()
+        || !idle_context_scheduler.invariants_hold()
+    {
+        serial_write("[FAIL] Scheduler idle-context registration or stack ownership failed\\n");
+        halt_forever();
+    }
+    let mut task_first_idle_scheduler = scheduler::Scheduler::new();
+    let task_first_id = match task_first_idle_scheduler.create_task(
+        0x0010_6960, 0x0081_D000, 0x0081_E000,
+    ) {
+        Ok(id) => id,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler task-first idle overlap setup failed\\n");
+            halt_forever();
+        }
+    };
+    if unsafe {
+        task_first_idle_scheduler.register_idle_context(
+            0x0081_D800, 0x0081_E800, 0x0081_E000 - scheduler::INITIAL_CONTEXT_BYTES, 0x202,
+        )
+    } != Err(scheduler::SchedulerError::StackOverlap)
+        || task_first_idle_scheduler.state(task_first_id) != Some(scheduler::TaskState::Ready)
+        || task_first_idle_scheduler.idle_context().is_some()
+        || unsafe {
+            task_first_idle_scheduler.register_idle_context(
+                0x0081_E000, 0x0081_F000, 0x0081_F000 - scheduler::INITIAL_CONTEXT_BYTES, 0x2,
+            )
+        } != Err(scheduler::SchedulerError::InvalidStack)
+        || !task_first_idle_scheduler.invariants_hold()
+    {
+        serial_write("[FAIL] Scheduler task/idle stack collision or EFLAGS validation failed\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler idle context validates dedicated stack ownership and interrupt-enabled EFLAGS\\n");
+
     // With no other prepared Ready task, task retirement must produce an
     // explicit idle-needed result rather than inventing a runnable successor.
     let mut no_successor_scheduler = scheduler::Scheduler::new();

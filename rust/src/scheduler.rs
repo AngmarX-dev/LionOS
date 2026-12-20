@@ -96,11 +96,34 @@ impl DispatchPlan {
     pub fn eflags(&self) -> u32 { self.eflags }
 }
 
+/// Dedicated idle execution context, kept outside the ordinary task table.
+///
+/// Registration validates address ownership and the interrupt-enabled
+/// EFLAGS contract. The caller must have already constructed the six-word
+/// architecture frame in the supplied stack; this type does not create or
+/// dispatch the idle context.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct IdleContext {
+    saved_esp: u32,
+    stack_bottom: u32,
+    stack_top: u32,
+    eflags: u32,
+}
+
+impl IdleContext {
+    pub fn saved_esp(&self) -> u32 { self.saved_esp }
+    pub fn stack_bounds(&self) -> (u32, u32) {
+        (self.stack_bottom, self.stack_top)
+    }
+    pub fn eflags(&self) -> u32 { self.eflags }
+}
+
 pub struct Scheduler {
     slots: [TaskSlot; MAX_TASKS],
     cursor: usize,
     current: Option<TaskId>,
     next_generation: u64,
+    idle_context: Option<IdleContext>,
 }
 
 impl Scheduler {
@@ -110,7 +133,68 @@ impl Scheduler {
             cursor: 0,
             current: None,
             next_generation: 1,
+            idle_context: None,
         }
+    }
+
+    /// Register the dedicated idle stack and its already-built switch frame.
+    ///
+    /// The idle frame must resume an architecture idle loop that enables
+    /// interrupts before halting. IF and the reserved EFLAGS bit must be set;
+    /// DF, IOPL, NT and VM must be clear.
+    ///
+    /// # Safety
+    /// The complete stack interval must be mapped, writable kernel memory,
+    /// exclusively owned by the idle context, and the six-word frame at
+    /// saved_esp must already be initialized and valid for the i686 switch
+    /// ABI. The entry code must be a valid non-returning idle loop.
+    pub unsafe fn register_idle_context(
+        &mut self,
+        stack_bottom: u32,
+        stack_top: u32,
+        saved_esp: u32,
+        eflags: u32,
+    ) -> Result<(), SchedulerError> {
+        if self.current.is_some() {
+            return Err(SchedulerError::CurrentTaskActive);
+        }
+        if self.idle_context.is_some() {
+            return Err(SchedulerError::InvalidTransition);
+        }
+        if stack_bottom >= stack_top
+            || stack_bottom & 0xF != 0
+            || stack_top & 0xF != 0
+            || stack_top - stack_bottom < 256
+            || saved_esp & 0x3 != 0
+            || saved_esp.checked_add(INITIAL_CONTEXT_BYTES)
+                .map_or(true, |end| saved_esp < stack_bottom || end > stack_top)
+            || eflags & 0x202 != 0x202
+            || eflags & ((1 << 10) | (3 << 12) | (1 << 14) | (1 << 17)) != 0
+        {
+            return Err(SchedulerError::InvalidStack);
+        }
+        if self.slots.iter().any(|slot| {
+            slot.state != TaskState::Empty
+                && stack_bottom < slot.stack_top
+                && slot.stack_bottom < stack_top
+        }) || self.idle_context.map_or(false, |idle| {
+            stack_bottom < idle.stack_top && idle.stack_bottom < stack_top
+        }) {
+            return Err(SchedulerError::StackOverlap);
+        }
+
+        self.idle_context = Some(IdleContext {
+            saved_esp,
+            stack_bottom,
+            stack_top,
+            eflags,
+        });
+        Ok(())
+    }
+
+    /// Return the registered idle context metadata, if one is configured.
+    pub fn idle_context(&self) -> Option<IdleContext> {
+        self.idle_context
     }
 
     /// Register a task with caller-owned, 16-byte-aligned stack bounds.
@@ -511,6 +595,20 @@ impl Scheduler {
         let mut running_count = 0usize;
         let mut running_id = None;
 
+        if let Some(idle) = self.idle_context {
+            if idle.stack_bottom >= idle.stack_top
+                || (idle.stack_bottom | idle.stack_top) & 0xF != 0
+                || idle.stack_top - idle.stack_bottom < 256
+                || idle.saved_esp & 0x3 != 0
+                || idle.saved_esp.checked_add(INITIAL_CONTEXT_BYTES)
+                    .map_or(true, |end| idle.saved_esp < idle.stack_bottom || end > idle.stack_top)
+                || idle.eflags & 0x202 != 0x202
+                || idle.eflags & ((1 << 10) | (3 << 12) | (1 << 14) | (1 << 17)) != 0
+            {
+                return false;
+            }
+        }
+
         for index in 0..MAX_TASKS {
             let slot = &self.slots[index];
             if slot.state == TaskState::Empty {
@@ -536,6 +634,14 @@ impl Scheduler {
                     slot: index as u8,
                     generation: slot.generation,
                 });
+            }
+
+            if let Some(idle) = self.idle_context {
+                if slot.stack_bottom < idle.stack_top
+                    && idle.stack_bottom < slot.stack_top
+                {
+                    return false;
+                }
             }
 
             for other_index in (index + 1)..MAX_TASKS {
