@@ -314,6 +314,7 @@ impl Scheduler {
             },
             stack_bottom,
             stack_top,
+            stack_handle: None,
         };
         Ok(id)
     }
