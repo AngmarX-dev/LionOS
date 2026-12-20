@@ -2577,9 +2577,14 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             halt_forever();
         }
     };
+    // Clear unrelated earlier requests so the stale-ID attempt can be
+    // checked for an unintended scheduler notification as well as a wake.
+    let _ = scheduler::take_reschedule_request();
+    let stale_wake_result = stale_wake_scheduler.wake(stale_wake_id);
     if replacement_wake_id.slot != stale_wake_id.slot
         || replacement_wake_id.generation == stale_wake_id.generation
-        || stale_wake_scheduler.wake(stale_wake_id)
+        || stale_wake_result
+        || scheduler::reschedule_pending()
         || stale_wake_scheduler.state(replacement_wake_id) != Some(scheduler::TaskState::Ready)
         || !stale_wake_scheduler.invariants_hold()
     {
