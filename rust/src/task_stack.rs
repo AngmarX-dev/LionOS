@@ -141,9 +141,14 @@ impl StackPool {
             {
                 return false;
             }
-            if slot.in_use && self.slots[..index].iter().any(|other| {
-                other.in_use && other.generation == slot.generation
-            }) {
+            // Every non-zero generation was issued exactly once, including
+            // generations retained by released slots. Checking only live
+            // allocations would miss corrupted rollback history.
+            if slot.generation != 0
+                && self.slots[..index].iter().any(|other| {
+                    other.generation == slot.generation
+                })
+            {
                 return false;
             }
         }
