@@ -5,7 +5,7 @@
 //! invariant; the kernel remains the sole consumer. The queue does not decode
 //! keymaps or initialize the controller; those are separate layers.
 use core::arch::asm;
-use core::sync::atomic::{AtomicU8, AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 
 pub const SCANCODE_QUEUE_CAPACITY: u8 = 64;
 const QUEUE_MASK: u8 = SCANCODE_QUEUE_CAPACITY - 1;
@@ -79,6 +79,8 @@ static SCANCODES: [AtomicU8; 64] = [
 static HEAD: AtomicU8 = AtomicU8::new(0);
 static TAIL: AtomicU8 = AtomicU8::new(0);
 static DROPPED: AtomicU32 = AtomicU32::new(0);
+// Set only after reset, identification and Set 1 setup all complete.
+static KEYBOARD_READY: AtomicBool = AtomicBool::new(false);
 
 /// Enqueue one raw set-1-compatible scancode from the active input producer.
 ///
@@ -118,6 +120,11 @@ pub fn pending_scancodes() -> u8 {
 /// Total scancodes rejected because the bounded queue was full.
 pub fn dropped_scancodes() -> u32 {
     DROPPED.load(Ordering::Relaxed)
+}
+
+/// Whether the PS/2 keyboard completed its bounded device initialization.
+pub fn keyboard_is_ready() -> bool {
+    KEYBOARD_READY.load(Ordering::Acquire)
 }
 
 /// Accept only a ready, non-auxiliary byte with no controller timeout/parity error.
@@ -164,6 +171,8 @@ pub fn handle_irq(irq: u8) {
 pub enum KeyboardPollResult {
     /// IRQ1 must remain masked so polling is the queue's only hardware producer.
     IrqNotMasked,
+    /// The keyboard has not completed device initialization.
+    NotInitialized,
     /// The controller output buffer is empty.
     NoData,
     /// One keyboard byte was queued for the stateful Set 1 decoder.
@@ -185,6 +194,9 @@ pub enum KeyboardPollResult {
 pub fn poll_keyboard() -> KeyboardPollResult {
     if unsafe { super::pic::is_masked(1) } != Some(true) {
         return KeyboardPollResult::IrqNotMasked;
+    }
+    if !keyboard_is_ready() {
+        return KeyboardPollResult::NotInitialized;
     }
 
     let status: u8;
@@ -226,6 +238,11 @@ pub fn poll_keyboard() -> KeyboardPollResult {
             KeyboardPollResult::ControllerError
         }
     }
+}
+
+/// Whether a poll result permits draining already queued scancodes.
+pub const fn poll_result_allows_queue_consumption(result: KeyboardPollResult) -> bool {
+    !matches!(result, KeyboardPollResult::IrqNotMasked | KeyboardPollResult::NotInitialized)
 }
 
 // --- PS/2 controller preparation -------------------------------------------
@@ -820,6 +837,7 @@ pub fn identify_keyboard() -> Result<KeyboardId, KeyboardIdentifyError> {
 /// returned identifier lets callers distinguish supported keyboard classes
 /// before a later, separately controlled IRQ activation stage.
 pub fn initialize_keyboard_device() -> Result<KeyboardId, KeyboardInitError> {
+    KEYBOARD_READY.store(false, Ordering::Release);
     enable_keyboard_port()?;
     send_keyboard_command_byte(0xFF).map_err(KeyboardInitError::DeviceCommand)?;
     wait_keyboard_bat()?;
@@ -827,6 +845,7 @@ pub fn initialize_keyboard_device() -> Result<KeyboardId, KeyboardInitError> {
     let identification =
         identify_keyboard().map_err(KeyboardInitError::Identification)?;
     configure_keyboard_set1().map_err(KeyboardInitError::Set1Configuration)?;
+    KEYBOARD_READY.store(true, Ordering::Release);
     Ok(identification)
 }
 
@@ -837,6 +856,7 @@ pub fn initialize_keyboard_device() -> Result<KeyboardId, KeyboardInitError> {
 /// stays masked and keyboard scanning stays untouched until a later stage
 /// explicitly validates device presence and command/response handling.
 pub fn prepare_controller() -> Result<ControllerInfo, ControllerError> {
+    KEYBOARD_READY.store(false, Ordering::Release);
     if !controller_status_classification_is_valid() {
         return Err(ControllerError::StatusClassificationInvariantFailed);
     }
@@ -1059,7 +1079,7 @@ pub fn try_pop_ascii_character(decoder: &mut ScancodeDecoder) -> Option<u8> {
 /// Combined result of one bounded controller poll and one decoded input event.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct KeyboardInputPoll {
-    /// Outcome of the hardware poll. `IrqNotMasked` means no queue data was consumed.
+    /// Outcome of the hardware poll. Unsafe states mean no queue data was consumed.
     pub controller: KeyboardPollResult,
     /// At most one decoded key transition from the shared input queue.
     pub event: Option<KeyEvent>,
@@ -1073,7 +1093,7 @@ pub struct KeyboardInputPoll {
 /// decoder remains caller-owned so modifier and prefix state has one lifetime.
 pub fn poll_next_key_event(decoder: &mut ScancodeDecoder) -> KeyboardInputPoll {
     let controller = poll_keyboard();
-    let event = if controller == KeyboardPollResult::IrqNotMasked {
+    let event = if !poll_result_allows_queue_consumption(controller) {
         None
     } else {
         try_pop_key_event(decoder)
@@ -1084,7 +1104,7 @@ pub fn poll_next_key_event(decoder: &mut ScancodeDecoder) -> KeyboardInputPoll {
 /// Result of one bounded keyboard poll and its next printable ASCII character.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct KeyboardAsciiPoll {
-    /// Hardware polling outcome; IrqNotMasked guarantees the queue was untouched.
+    /// Hardware polling outcome; unsafe poll states leave the queue untouched.
     pub controller: KeyboardPollResult,
     /// Next printable US-ASCII character, if one was available.
     pub character: Option<u8>,
@@ -1098,7 +1118,7 @@ pub struct KeyboardAsciiPoll {
 /// across calls to preserve modifier and prefix state.
 pub fn poll_next_ascii_character(decoder: &mut ScancodeDecoder) -> KeyboardAsciiPoll {
     let controller = poll_keyboard();
-    let character = if controller == KeyboardPollResult::IrqNotMasked {
+    let character = if !poll_result_allows_queue_consumption(controller) {
         None
     } else {
         try_pop_ascii_character(decoder)
