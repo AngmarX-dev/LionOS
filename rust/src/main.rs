@@ -379,6 +379,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] Scheduler wake/exit/no-runnable transition failed\n");
         halt_forever();
     }
+    // The test now runs on the kernel/test stack, not on task_a's registered stack.
+    if unsafe { scheduler.reap_exited(task_a) }.is_err() {
+        serial_write("[FAIL] Scheduler could not reap an exited task from the test stack\n");
+        halt_forever();
+    }
     let replacement_task = match scheduler.create_task(0x0010_3000, 0x0020_4000, 0x0020_5000) {
         Ok(id) => id,
         Err(_) => {
@@ -459,14 +464,18 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || !stack_ownership_scheduler.exit_current()
         || stack_ownership_scheduler.create_task(
             0x0010_5400, 0x0060_0000, 0x0060_1000,
-        ).is_err()
+        ) != Err(scheduler::SchedulerError::StackOverlap)
         || stack_ownership_scheduler.state(adjacent_stack_owner)
             != Some(scheduler::TaskState::Ready)
+        || unsafe { stack_ownership_scheduler.reap_exited(stack_owner) }.is_err()
+        || stack_ownership_scheduler.create_task(
+            0x0010_5500, 0x0060_0000, 0x0060_1000,
+        ).is_err()
     {
-        serial_write("[FAIL] Scheduler did not release an exited task stack range\n");
+        serial_write("[FAIL] Scheduler exited-stack ownership/reaping test failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] Scheduler rejects overlapping live stacks and releases exited stack ownership\n");
+    serial_write("[ OK ] Scheduler defers exited-task stack reuse until explicit reap\n");
 
     // Fill every scheduler slot, verify deterministic capacity failure, then
     // retire one task and prove its slot can be reused without reviving its ID.
@@ -495,6 +504,9 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         != Err(scheduler::SchedulerError::CapacityExhausted)
         || capacity_scheduler.select_next() != Ok(first_capacity_task)
         || !capacity_scheduler.exit_current()
+        || capacity_scheduler.create_task(0x0012_0800, 0x0050_1000, 0x0050_1800)
+            != Err(scheduler::SchedulerError::CapacityExhausted)
+        || unsafe { capacity_scheduler.reap_exited(first_capacity_task) }.is_err()
     {
         serial_write("[FAIL] Scheduler capacity exhaustion/retirement test failed\n");
         halt_forever();

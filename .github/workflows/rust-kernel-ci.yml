@@ -91,7 +91,7 @@ jobs:
           grep -F "[ OK ] IRQ-safe SpinLock masks local IRQs and restores prior IF state" build/rust-serial.log
           grep -F "[ OK ] IRQ-safe SpinLock restores IF=1 after guard release" build/rust-serial.log
           grep -F "[ OK ] Fixed-capacity scheduler lifecycle, capacity and stale-ID tests passed" build/rust-serial.log
-          grep -F "[ OK ] Scheduler rejects overlapping live stacks and releases exited stack ownership" build/rust-serial.log
+          grep -F "[ OK ] Scheduler defers exited-task stack reuse until explicit reap" build/rust-serial.log
           grep -F "[ OK ] Scheduler prepared-stack bounds, alignment, overflow and state tests passed" build/rust-serial.log
           grep -F "[ OK ] Architecture initial-frame bounds, alignment and size tests passed" build/rust-serial.log
           grep -F "[ OK ] Architecture initial-stack writer, entry/trampoline and canary tests passed" build/rust-serial.log

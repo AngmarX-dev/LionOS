@@ -12,6 +12,9 @@ IDs. The i686 context-switch primitive and five-word first-run frame are
 defined. The scheduler now has a checked attachment point for a prepared
 saved-ESP: it rejects non-Ready tasks, unaligned pointers, overflow and frames
 that extend outside the registered stack. It does not dereference stack memory.
+Exited tasks retain stack ownership until an explicit unsafe reap, whose
+caller must prove execution has moved to a different stack; slot reuse is
+blocked before that point. The i686 switch frame now includes EFLAGS.
 
 Live switching is deliberately not yet wired into scheduler transitions.
 Next work must add scheduler-owned stack lifetime, an atomic switch protocol

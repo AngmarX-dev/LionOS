@@ -107,11 +107,11 @@ impl Scheduler {
             return Err(SchedulerError::InvalidStack);
         }
 
-        // Every live task must own a disjoint stack interval. Exited slots no
-        // longer own their stack and may be safely reused by a later task.
+        // Exited tasks retain ownership until execution has moved to another
+        // stack and an explicit reap occurs. State transition alone does not
+        // prove that the CPU has stopped using the old stack.
         if self.slots.iter().any(|slot| {
             slot.state != TaskState::Empty
-                && slot.state != TaskState::Exited
                 && stack_bottom < slot.stack_top
                 && slot.stack_bottom < stack_top
         }) {
@@ -119,7 +119,7 @@ impl Scheduler {
         }
 
         let index = self.slots.iter().position(|slot| {
-            slot.state == TaskState::Empty || slot.state == TaskState::Exited
+            slot.state == TaskState::Empty
         }).ok_or(SchedulerError::CapacityExhausted)?;
 
         let generation = self.next_generation;
@@ -145,7 +145,7 @@ impl Scheduler {
 
     /// Attach a prepared architecture stack frame to a Ready task.
     ///
-    /// The saved ESP must cover the complete five-word i686 switch frame and
+    /// The saved ESP must cover the complete six-word i686 switch frame and
     /// stay within the task's registered stack. This does not dereference it.
     pub fn set_initial_stack(
         &mut self,
@@ -221,7 +221,7 @@ impl Scheduler {
     }
 
     /// Check that a task's saved ESP covers the complete switch frame inside
-    /// its registered stack. The frame is five 32-bit words and ESP is
+    /// its registered stack. The frame is six 32-bit words and ESP is
     /// required to be four-byte aligned. No stack memory is dereferenced.
     pub fn saved_stack_is_valid(&self, id: TaskId) -> bool {
         let Ok(index) = self.index_of(id) else { return false; };
@@ -323,6 +323,26 @@ impl Scheduler {
         self.slots[index].state = next;
         self.current = None;
         true
+    }
+
+    /// Release an exited task slot and its stack ownership.
+    ///
+    /// # Safety
+    /// The caller must have completed a context switch away from this task's
+    /// stack. No CPU, interrupt frame, saved context, or other execution path
+    /// may still reference or execute on the registered stack interval.
+    /// Calling this immediately after `exit_current` on the exiting stack is
+    /// unsound; perform reaping only from a distinct scheduler/reaper stack.
+    pub unsafe fn reap_exited(&mut self, id: TaskId) -> Result<(), SchedulerError> {
+        let index = self.index_of(id)?;
+        if self.current == Some(id) {
+            return Err(SchedulerError::CurrentTaskActive);
+        }
+        if self.slots[index].state != TaskState::Exited {
+            return Err(SchedulerError::InvalidTransition);
+        }
+        self.slots[index] = TaskSlot::EMPTY;
+        Ok(())
     }
 
     pub fn wake(&mut self, id: TaskId) -> bool {
