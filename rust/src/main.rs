@@ -470,6 +470,27 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
 
     serial_write("[ OK ] Fixed-capacity scheduler lifecycle, capacity and stale-ID tests passed\n");
 
+    // Exercise the architecture stack-frame address calculator without
+    // touching memory or switching stacks. This keeps boundary validation
+    // independently covered from the scheduler's saved-ESP checks.
+    let frame_bottom = 0x0030_0000;
+    let frame_top = 0x0030_1000;
+    let expected_frame = frame_top - arch::context::size_of_initial_frame();
+    if arch::context::initial_frame_address(frame_bottom, frame_top) != Ok(expected_frame)
+        || arch::context::initial_frame_address(frame_bottom, frame_bottom)
+            != Err(arch::context::StackError::InvalidBounds)
+        || arch::context::initial_frame_address(frame_bottom + 1, frame_top)
+            != Err(arch::context::StackError::MisalignedBounds)
+        || arch::context::initial_frame_address(frame_bottom, frame_top - 1)
+            != Err(arch::context::StackError::MisalignedBounds)
+        || arch::context::initial_frame_address(frame_bottom, frame_bottom + 16)
+            != Err(arch::context::StackError::TooSmall)
+    {
+        serial_write("[FAIL] Architecture initial-frame address validation failed\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Architecture initial-frame bounds, alignment and size tests passed\\n");
+
     if !arch::context::abi_is_linked() {
         serial_write("[FAIL] i686 context-switch assembly ABI symbol is missing\n");
         halt_forever();
