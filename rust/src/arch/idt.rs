@@ -220,7 +220,12 @@ impl<'a> KernelIrqFrame<'a> {
         let frame_address = frame as *const InterruptContextFrame as usize;
         let expected_saved_esp = frame_address
             .checked_add(IRQ_FRAME_VECTOR_OFFSET)?;
+        // Validate the entire half-open frame range, not just the PUSHAD
+        // saved-ESP field. The exclusive end must remain representable in the
+        // 32-bit kernel address space before any scheduler stack check.
+        let frame_end = frame_address.checked_add(INTERRUPT_CONTEXT_FRAME_BYTES)?;
         if expected_saved_esp > u32::MAX as usize
+            || frame_end > u32::MAX as usize
             || frame_address & 0x3 != 0
             || frame.saved_esp != expected_saved_esp as u32
         {
