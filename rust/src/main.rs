@@ -1301,7 +1301,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     // Taking the raw address of mutable static storage is unsafe even when
     // using addr_of_mut!, so keep both address expressions in one unsafe block.
     let (test_stack_bottom, test_stack_words) = unsafe {
-        let words = core::ptr::addr_of_mut!(SCHEDULER_EXTERNAL_TEST_STACK.0) as *mut u32;
+        let words = core::ptr::addr_of_mut!(CONTEXT_TEST_STACK.0) as *mut u32;
         (words as u32, words)
     };
     let test_stack_top = test_stack_bottom + core::mem::size_of::<[u32; 256]>() as u32;
@@ -2840,7 +2840,7 @@ fn scheduler_pool_ownership_self_test() -> bool {
     // The reaper must retire all three without trying to return the external
     // stack to the pool or leaving any pool allocation behind.
     let (external_bottom, external_top) = unsafe {
-        let words = core::ptr::addr_of_mut!(CONTEXT_TEST_STACK.0) as *mut u32;
+        let words = core::ptr::addr_of_mut!(SCHEDULER_EXTERNAL_TEST_STACK.0) as *mut u32;
         let bottom = words as u32;
         (bottom, bottom + core::mem::size_of::<[u32; 256]>() as u32)
     };
