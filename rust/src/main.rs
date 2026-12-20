@@ -1860,10 +1860,18 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
 
     // Idle fallback and wakeup are revalidated metadata transitions only.
     let mut idle_dispatch_scheduler = scheduler::Scheduler::new();
+    if idle_dispatch_scheduler.current_execution_saved_esp_ptr().is_some() {
+        serial_write("[FAIL] Scheduler exposed an execution stack before any context became active\\n");
+        halt_forever();
+    }
     if unsafe { idle_dispatch_scheduler.register_idle_context(
         0x0082_0000, 0x0082_1000, 0x0082_1000 - scheduler::INITIAL_CONTEXT_BYTES, 0x202,
     ) }.is_err() {
         serial_write("[FAIL] Scheduler idle-dispatch registration failed\n");
+        halt_forever();
+    }
+    if idle_dispatch_scheduler.current_execution_saved_esp_ptr().is_some() {
+        serial_write("[FAIL] Scheduler exposed an unselected idle stack as active\\n");
         halt_forever();
     }
     let idle_plan = match idle_dispatch_scheduler.plan_idle_dispatch() {
