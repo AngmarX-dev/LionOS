@@ -29,6 +29,12 @@ static mut CONTEXT_SWITCH_BOOTSTRAP_ESP: u32 = 0;
 static mut CONTEXT_SWITCH_TASK_ESP: u32 = 0;
 static mut CONTEXT_SWITCH_TEST_RAN: u32 = 0;
 
+// Single-CPU self-test state for saving a live registered idle-context stack.
+static mut IDLE_SWITCH_BOOTSTRAP_ESP: u32 = 0;
+static mut IDLE_SWITCH_TASK_ESP: u32 = 0;
+static mut IDLE_SWITCH_TEST_RAN: u32 = 0;
+static mut IDLE_SWITCH_IF_ENABLED: u32 = 0;
+
 unsafe fn outb(port: u16, value: u8) {
     asm!("out dx, al", in("dx") port, in("al") value, options(nomem, nostack, preserves_flags));
 }
@@ -1357,6 +1363,12 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] i686 assembly context switch entered a first-run task and returned to the bootstrap stack\n");
 
+    if !idle_context_handoff_self_test(test_stack_bottom, test_stack_top) {
+        serial_write("[FAIL] Registered idle-context stack handoff self-test failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Registered idle context performed a real stack handoff and saved its live ESP before returning to bootstrap\n");
+
     if !scheduler_runtime::self_test() {
         serial_write("[FAIL] Scheduler runtime dispatch/yield/exit/reap integration test failed\n");
         halt_forever();
@@ -2268,6 +2280,108 @@ extern "C" fn context_switch_test_task() -> ! {
     }
     // This task must never be resumed a second time in the boot self-test.
     halt_forever()
+}
+
+// A bounded probe entry for the registered idle-stack handoff test. It is
+// deliberately not the production HLT trampoline: it returns control to the
+// bootstrap stack so the test can inspect the ESP saved into IdleContext.
+extern "C" fn idle_context_handoff_probe() -> ! {
+    unsafe {
+        IDLE_SWITCH_TEST_RAN = 1;
+        IDLE_SWITCH_IF_ENABLED =
+            (arch::context::capture_eflags() & 0x200 != 0) as u32;
+        let task_flags = arch::context::capture_eflags();
+        arch::context::switch_stack(
+            &mut IDLE_SWITCH_TASK_ESP,
+            IDLE_SWITCH_BOOTSTRAP_ESP,
+            task_flags,
+        );
+    }
+    // The probe is one-shot and must never resume during this boot test.
+    halt_forever()
+}
+
+/// Validate that the scheduler's active-execution ESP slot is updated by the
+/// actual assembly switch when the registered idle stack is switched out.
+#[inline(never)]
+fn idle_context_handoff_self_test(stack_bottom: u32, stack_top: u32) -> bool {
+    unsafe {
+        IDLE_SWITCH_BOOTSTRAP_ESP = 0;
+        IDLE_SWITCH_TASK_ESP = 0;
+        IDLE_SWITCH_TEST_RAN = 0;
+        IDLE_SWITCH_IF_ENABLED = 0;
+    }
+
+    let initial_esp = match unsafe {
+        arch::context::prepare_initial_stack(
+            stack_bottom,
+            stack_top,
+            idle_context_handoff_probe as usize as u32,
+            arch::context::task_entry_trampoline(),
+        )
+    } {
+        Ok(saved_esp) => saved_esp,
+        Err(_) => return false,
+    };
+
+    // The probe uses the task-entry ABI but is registered as an idle context;
+    // enable IF to validate the idle-context EFLAGS contract on first entry.
+    unsafe {
+        let frame = initial_esp as *mut arch::context::InitialStackFrame;
+        (*frame).eflags = 0x202;
+    }
+
+    let mut scheduler = scheduler::Scheduler::new();
+    if unsafe {
+        scheduler.register_idle_context(stack_bottom, stack_top, initial_esp, 0x202)
+    }.is_err() {
+        return false;
+    }
+    let plan = match scheduler.plan_idle_dispatch() {
+        Ok(plan) => plan,
+        Err(_) => return false,
+    };
+    if scheduler.commit_idle_dispatch_plan(plan) != Ok(initial_esp)
+        || !scheduler.idle_is_running()
+        || !scheduler.invariants_hold()
+    {
+        return false;
+    }
+
+    let saved_esp_ptr = match scheduler.current_execution_saved_esp_ptr() {
+        Some(pointer) => pointer,
+        None => return false,
+    };
+    if unsafe { *saved_esp_ptr } != initial_esp {
+        return false;
+    }
+
+    let bootstrap_flags = arch::context::capture_eflags();
+    unsafe {
+        arch::context::switch_stack(
+            &mut IDLE_SWITCH_BOOTSTRAP_ESP,
+            initial_esp,
+            bootstrap_flags,
+        );
+    }
+
+    let live_saved_esp = unsafe { *saved_esp_ptr };
+    scheduler.idle_context().map_or(false, |idle| {
+        unsafe { IDLE_SWITCH_TEST_RAN == 1 && IDLE_SWITCH_IF_ENABLED == 1 }
+            && IDLE_SWITCH_BOOTSTRAP_ESP != 0
+            && IDLE_SWITCH_TASK_ESP >= stack_bottom
+            && IDLE_SWITCH_TASK_ESP
+                .checked_add(arch::context::size_of_initial_frame())
+                .map_or(false, |end| end <= stack_top)
+            && live_saved_esp != initial_esp
+            && live_saved_esp >= stack_bottom
+            && live_saved_esp
+                .checked_add(arch::context::size_of_initial_frame())
+                .map_or(false, |end| end <= stack_top)
+            && idle.saved_esp() == live_saved_esp
+            && scheduler.idle_is_running()
+            && scheduler.invariants_hold()
+    })
 }
 
 /// Keep scheduler lifecycle test storage off the large kernel-entry stack frame.
