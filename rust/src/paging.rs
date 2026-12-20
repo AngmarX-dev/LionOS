@@ -48,27 +48,16 @@ pub unsafe fn init(pae_supported: bool) -> Result<(), PagingError> {
         let pd = pd_base.add(i);
         write_entry(pdpt, i, (pd as u32 as u64 & ADDRESS_MASK) | PRESENT);
     }
-    crate::serial_write("[INFO] PAE page tables populated; PDPT=");
-    crate::serial_hex(root_address);
-    crate::serial_write(" PD0=");
-    crate::serial_hex(pd_base as u32);
-    crate::serial_write(" PD3=");
-    crate::serial_hex(pd_base.add(3) as u32);
-    crate::serial_write("\n");
-
     let mut cr4: u32;
     asm!("mov {0:e}, cr4", out(reg) cr4, options(nomem, nostack, preserves_flags));
     cr4 |= 1 << 5;
     asm!("mov cr4, {0:e}", in(reg) cr4, options(nostack, preserves_flags));
-    crate::serial_write("[INFO] CR4.PAE enabled\n");
     asm!("mov cr3, {0:e}", in(reg) root_address, options(nostack, preserves_flags));
-    crate::serial_write("[INFO] CR3 loaded with PDPT\n");
     let mut cr0: u32;
     asm!("mov {0:e}, cr0", out(reg) cr0, options(nomem, nostack, preserves_flags));
     cr0 |= (1 << 31) | (1 << 16);
     asm!("mov cr0, {0:e}", in(reg) cr0, options(nostack, preserves_flags));
     asm!("jmp 2f; 2:", options(nostack));
-    crate::serial_write("[ OK ] Paging active; instruction stream resumed\n");
     Ok(())
 }
 pub unsafe fn map_kernel_page(virtual_address: u32, physical_address: u64, flags: u32) -> bool {
