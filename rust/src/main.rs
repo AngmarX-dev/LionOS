@@ -1752,6 +1752,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || nonzero_error_frame.is_valid_kernel_irq(0)
         || arch::idt::KernelIrqFrame::validate(valid_owned_irq_frame, 16).is_some()
         || forbidden_eflags_accepted
+        || !malformed_owned_frames_rejected
         || irq_frame_scheduler.current_task_irq_frame(valid_owned_irq_frame, 0)
             .map(|validated| validated.irq()) != Some(0)
         || irq_frame_scheduler.current_task_irq_frame(valid_owned_irq_frame, 1).is_some()
