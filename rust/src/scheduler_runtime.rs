@@ -16,7 +16,6 @@ static mut TASK_A_PHASE: u32 = 0;
 static mut TASK_B_PHASE: u32 = 0;
 static mut IDLE_RUNTIME_TASK_ESP: u32 = 0;
 static mut IDLE_RUNTIME_TASK_PHASE: u32 = 0;
-static mut BLOCK_WAKE_BOOTSTRAP_ESP: u32 = 0;
 static mut BLOCK_WAKE_TASK_A_ESP: u32 = 0;
 static mut BLOCK_WAKE_TASK_A_ID: Option<crate::scheduler::TaskId> = None;
 static mut BLOCK_WAKE_TASK_B_ID: Option<crate::scheduler::TaskId> = None;
@@ -142,7 +141,7 @@ pub fn self_test() -> bool {
 /// their stacks are reaped only after execution has left them.
 fn block_wake_handoff_self_test() -> bool {
     unsafe {
-        BLOCK_WAKE_BOOTSTRAP_ESP = 0;
+        BOOTSTRAP_ESP = 0;
         BLOCK_WAKE_TASK_A_ESP = 0;
         BLOCK_WAKE_TASK_A_ID = None;
         BLOCK_WAKE_TASK_B_ID = None;
@@ -169,7 +168,7 @@ fn block_wake_handoff_self_test() -> bool {
     }
     drop(scheduler);
 
-    if !dispatch_task(task_a, unsafe { &mut BLOCK_WAKE_BOOTSTRAP_ESP }) {
+    if !dispatch_task(task_a, unsafe { &mut BOOTSTRAP_ESP }) {
         return false;
     }
 
@@ -187,7 +186,7 @@ fn block_wake_handoff_self_test() -> bool {
         }
     }
 
-    if !dispatch_task(task_b, unsafe { &mut BLOCK_WAKE_BOOTSTRAP_ESP }) {
+    if !dispatch_task(task_b, unsafe { &mut BOOTSTRAP_ESP }) {
         return false;
     }
     if unsafe { BLOCK_WAKE_TASK_A_PHASE != 1 || BLOCK_WAKE_TASK_B_PHASE != 1 } {
