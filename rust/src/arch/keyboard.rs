@@ -139,3 +139,101 @@ pub fn handle_irq(irq: u8) {
     }
     let _ = enqueue_scancode(scancode);
 }
+
+
+// --- Set 1 scancode decoding ------------------------------------------------
+
+pub const MOD_SHIFT: u8 = 1 << 0;
+pub const MOD_CTRL: u8 = 1 << 1;
+pub const MOD_ALT: u8 = 1 << 2;
+pub const MOD_CAPS_LOCK: u8 = 1 << 3;
+
+/// Modifier state attached to each decoded key transition.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct KeyModifiers(u8);
+
+impl KeyModifiers {
+    pub const fn bits(self) -> u8 { self.0 }
+    pub const fn contains(self, modifier: u8) -> bool { self.0 & modifier == modifier }
+}
+
+/// Normalized Set 1 transition; scancode is the seven-bit key code.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct KeyEvent {
+    pub scancode: u8,
+    pub extended: bool,
+    pub pressed: bool,
+    pub modifiers: KeyModifiers,
+}
+
+/// Stateful decoder for one ordered PS/2 Set 1-compatible byte stream.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ScancodeDecoder {
+    extended_pending: bool,
+    pause_bytes_remaining: u8,
+    left_shift: bool,
+    right_shift: bool,
+    left_ctrl: bool,
+    right_ctrl: bool,
+    left_alt: bool,
+    right_alt: bool,
+    caps_down: bool,
+    caps_lock: bool,
+}
+
+impl ScancodeDecoder {
+    pub const fn new() -> Self {
+        Self {
+            extended_pending: false, pause_bytes_remaining: 0,
+            left_shift: false, right_shift: false,
+            left_ctrl: false, right_ctrl: false,
+            left_alt: false, right_alt: false,
+            caps_down: false, caps_lock: false,
+        }
+    }
+
+    pub const fn modifiers(&self) -> KeyModifiers {
+        let mut bits = 0;
+        if self.left_shift || self.right_shift { bits |= MOD_SHIFT; }
+        if self.left_ctrl || self.right_ctrl { bits |= MOD_CTRL; }
+        if self.left_alt || self.right_alt { bits |= MOD_ALT; }
+        if self.caps_lock { bits |= MOD_CAPS_LOCK; }
+        KeyModifiers(bits)
+    }
+
+    /// Prefixes and the five trailing Pause bytes do not emit events.
+    /// E0 applies to exactly the next non-prefix byte.
+    pub fn feed(&mut self, byte: u8) -> Option<KeyEvent> {
+        if self.pause_bytes_remaining != 0 {
+            self.pause_bytes_remaining -= 1;
+            return None;
+        }
+        if byte == 0xE1 {
+            self.extended_pending = false;
+            self.pause_bytes_remaining = 5;
+            return None;
+        }
+        if byte == 0xE0 {
+            self.extended_pending = true;
+            return None;
+        }
+
+        let extended = core::mem::replace(&mut self.extended_pending, false);
+        let pressed = byte & 0x80 == 0;
+        let scancode = byte & 0x7F;
+        match (extended, scancode) {
+            (false, 0x2A) => self.left_shift = pressed,
+            (false, 0x36) => self.right_shift = pressed,
+            (false, 0x1D) => self.left_ctrl = pressed,
+            (true, 0x1D) => self.right_ctrl = pressed,
+            (false, 0x38) => self.left_alt = pressed,
+            (true, 0x38) => self.right_alt = pressed,
+            (false, 0x3A) => {
+                if pressed && !self.caps_down { self.caps_lock = !self.caps_lock; }
+                self.caps_down = pressed;
+            }
+            _ => {}
+        }
+        Some(KeyEvent { scancode, extended, pressed, modifiers: self.modifiers() })
+    }
+}

@@ -326,6 +326,64 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] PS/2 scancode queue capacity, FIFO ordering, overflow accounting and index wraparound passed\n");
 
+    let mut decoder = arch::keyboard::ScancodeDecoder::new();
+    if decoder.modifiers().bits() != 0
+        || decoder.feed(0x2A).map(|event| event.modifiers.contains(arch::keyboard::MOD_SHIFT)) != Some(true)
+        || decoder.feed(0x1E).map(|event| (event.scancode, event.pressed, event.modifiers.contains(arch::keyboard::MOD_SHIFT))) != Some((0x1E, true, true))
+        || decoder.feed(0x9E).map(|event| (event.scancode, event.pressed)) != Some((0x1E, false))
+        || decoder.feed(0xAA).map(|event| event.modifiers.contains(arch::keyboard::MOD_SHIFT)) != Some(false)
+    {
+        serial_write("[FAIL] Keyboard Set 1 make/break and left-shift decoding failed\\n");
+        halt_forever();
+    }
+
+    let mut modifiers_decoder = arch::keyboard::ScancodeDecoder::new();
+    let _ = modifiers_decoder.feed(0x2A);
+    let _ = modifiers_decoder.feed(0x36);
+    let _ = modifiers_decoder.feed(0xAA);
+    if !modifiers_decoder.modifiers().contains(arch::keyboard::MOD_SHIFT)
+        || modifiers_decoder.feed(0xB6).map(|event| event.modifiers.contains(arch::keyboard::MOD_SHIFT)) != Some(false)
+    {
+        serial_write("[FAIL] Keyboard independent left/right shift state failed\\n");
+        halt_forever();
+    }
+
+    let mut extended_decoder = arch::keyboard::ScancodeDecoder::new();
+    if extended_decoder.feed(0xE0).is_some()
+        || extended_decoder.feed(0x1D).map(|event| (event.extended, event.pressed, event.modifiers.contains(arch::keyboard::MOD_CTRL))) != Some((true, true, true))
+        || extended_decoder.feed(0xE0).is_some()
+        || extended_decoder.feed(0x9D).map(|event| (event.extended, event.pressed, event.modifiers.contains(arch::keyboard::MOD_CTRL))) != Some((true, false, false))
+        || extended_decoder.feed(0xE0).is_some()
+        || extended_decoder.feed(0x48).map(|event| (event.extended, event.scancode, event.pressed)) != Some((true, 0x48, true))
+    {
+        serial_write("[FAIL] Keyboard E0 extended-key and right-control decoding failed\\n");
+        halt_forever();
+    }
+
+    let mut lock_decoder = arch::keyboard::ScancodeDecoder::new();
+    let caps_make = lock_decoder.feed(0x3A);
+    let caps_repeat = lock_decoder.feed(0x3A);
+    let caps_break = lock_decoder.feed(0xBA);
+    let caps_repress = lock_decoder.feed(0x3A);
+    if caps_make.map(|event| event.modifiers.contains(arch::keyboard::MOD_CAPS_LOCK)) != Some(true)
+        || caps_repeat.map(|event| event.modifiers.contains(arch::keyboard::MOD_CAPS_LOCK)) != Some(true)
+        || caps_break.map(|event| event.modifiers.contains(arch::keyboard::MOD_CAPS_LOCK)) != Some(true)
+        || caps_repress.map(|event| event.modifiers.contains(arch::keyboard::MOD_CAPS_LOCK)) != Some(false)
+    {
+        serial_write("[FAIL] Keyboard Caps Lock edge-triggered toggle failed\\n");
+        halt_forever();
+    }
+
+    let mut pause_decoder = arch::keyboard::ScancodeDecoder::new();
+    if pause_decoder.feed(0xE1).is_some()
+        || [0x1D, 0x45, 0xE1, 0x9D, 0xC5].iter().any(|byte| pause_decoder.feed(*byte).is_some())
+        || pause_decoder.feed(0x1E).map(|event| (event.scancode, event.pressed, event.extended)) != Some((0x1E, true, false))
+    {
+        serial_write("[FAIL] Keyboard Pause sequence isolation failed\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] PS/2 Set 1 decoder make/break, E0, Pause, independent modifiers and Caps Lock tests passed\\n");
+
     if arch::pit::divisor_for_hz(100) != Some(11_932)
         || arch::pit::divisor_for_hz(0).is_some()
         || arch::pit::divisor_for_hz(1_193_183).is_some()
