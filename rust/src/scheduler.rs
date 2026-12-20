@@ -53,6 +53,7 @@ struct TaskSlot {
     context: TaskContext,
     stack_bottom: u32,
     stack_top: u32,
+    stack_handle: Option<crate::task_stack::StackHandle>,
 }
 
 impl TaskSlot {
@@ -62,6 +63,7 @@ impl TaskSlot {
         context: TaskContext::EMPTY,
         stack_bottom: 0,
         stack_top: 0,
+        stack_handle: None,
     };
 }
 
@@ -75,6 +77,7 @@ pub enum SchedulerError {
     InvalidTask,
     InvalidTransition,
     CurrentTaskActive,
+    StackReleaseFailed,
 }
 
 /// Immutable, revalidated proposal for the next runnable task.
@@ -312,6 +315,36 @@ impl Scheduler {
             stack_bottom,
             stack_top,
         };
+        Ok(id)
+    }
+
+    /// Create a task using a zeroed stack owned by the kernel stack pool.
+    ///
+    /// The stack is released only by `reap_exited` after switching away.
+    /// Callers holding SchedulerLock acquire the stack-pool lock second.
+    ///
+    /// # Safety
+    /// `entry` must be a valid executable kernel address with the
+    /// `extern "C" fn() -> !` task-entry contract.
+    pub unsafe fn create_task_with_pool_stack(&mut self, entry: u32)
+        -> Result<TaskId, SchedulerError>
+    {
+        let allocation = crate::task_stack::allocate_task_stack()
+            .ok_or(SchedulerError::CapacityExhausted)?;
+        let id = match self.create_task(entry, allocation.bottom, allocation.top) {
+            Ok(id) => id,
+            Err(error) => {
+                let _ = crate::task_stack::release_reaped_task_stack(allocation.handle);
+                return Err(error);
+            }
+        };
+        let index = id.slot as usize;
+        self.slots[index].stack_handle = Some(allocation.handle);
+        if self.prepare_initial_context(id).is_err() {
+            self.slots[index] = TaskSlot::EMPTY;
+            let _ = crate::task_stack::release_reaped_task_stack(allocation.handle);
+            return Err(SchedulerError::InvalidStack);
+        }
         Ok(id)
     }
 
@@ -635,6 +668,11 @@ impl Scheduler {
         }
         if self.slots[index].state != TaskState::Exited {
             return Err(SchedulerError::InvalidTransition);
+        }
+        if let Some(handle) = self.slots[index].stack_handle {
+            if !crate::task_stack::release_reaped_task_stack(handle) {
+                return Err(SchedulerError::StackReleaseFailed);
+            }
         }
         self.slots[index] = TaskSlot::EMPTY;
         Ok(())

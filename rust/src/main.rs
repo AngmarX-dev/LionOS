@@ -1459,6 +1459,36 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] i686 context-switch ABI symbol and 24-byte EFLAGS-preserving initial stack frame validated\n");
 
+    // Exercise pool-owned stack lifetime through scheduler task reaping.
+    let mut pool_owned_scheduler = scheduler::Scheduler::new();
+    if task_stack::in_use_count() != 0 {
+        serial_write("[FAIL] Task stack pool was not empty before scheduler ownership test\n");
+        halt_forever();
+    }
+    let pool_owned_task = match unsafe {
+        pool_owned_scheduler.create_task_with_pool_stack(scheduler_pool_test_entry as usize as u32)
+    } {
+        Ok(id) => id,
+        Err(_) => { serial_write("[FAIL] Scheduler could not create a pool-owned task\n"); halt_forever(); }
+    };
+    if task_stack::in_use_count() != 1
+        || !pool_owned_scheduler.saved_stack_is_valid(pool_owned_task)
+        || !pool_owned_scheduler.invariants_hold()
+        || pool_owned_scheduler.select_next_runnable() != Ok(pool_owned_task) {
+        serial_write("[FAIL] Pool-owned task stack preparation or selection failed\n");
+        halt_forever();
+    }
+    let pool_owned_saved_esp = pool_owned_scheduler.context(pool_owned_task).unwrap().esp;
+    if pool_owned_scheduler.exit_current_with_stack(pool_owned_saved_esp).is_err()
+        || unsafe { pool_owned_scheduler.reap_exited(pool_owned_task) }.is_err()
+        || pool_owned_scheduler.state(pool_owned_task).is_some()
+        || task_stack::in_use_count() != 0
+        || !pool_owned_scheduler.invariants_hold() {
+        serial_write("[FAIL] Scheduler did not release its stack after safe reap\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler task creation owns a prepared pool stack and releases it only after reap\n");
+
     serial_write("[ OK ] LionOS Rust stage-3 memory and synchronization milestone reached\n");
 
     if !unsafe { arch::pic::init() } {
@@ -1510,6 +1540,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         core::ptr::write_volatile(0xF000_0000 as *mut u32, 0x4C49_4F4E);
     }
     serial_write("[FAIL] Unmapped-page access unexpectedly succeeded\n");
+    halt_forever()
+}
+
+extern "C" fn scheduler_pool_test_entry() -> ! {
     halt_forever()
 }
 

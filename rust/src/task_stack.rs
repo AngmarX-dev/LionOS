@@ -115,3 +115,9 @@ pub fn allocate_task_stack() -> Option<StackBounds> {
 pub unsafe fn release_reaped_task_stack(handle: StackHandle) -> bool {
     TASK_STACK_POOL.lock().release_reaped(handle)
 }
+
+/// Number of currently allocated kernel task stacks (diagnostics only).
+pub fn in_use_count() -> usize {
+    TASK_STACK_POOL.lock().in_use_count()
+}
+

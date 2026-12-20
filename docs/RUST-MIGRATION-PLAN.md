@@ -24,13 +24,18 @@ next scheduler integration step. It provides sixteen zeroed, 4 KiB,
 handles. Releasing a stack is unsafe and requires proof that it was never attached to a task,
 or that its exited task was reaped after switching to a different stack. QEMU validates bounds,
 non-overlap, capacity exhaustion, reuse and stale-handle rejection. The pool
-is not yet wired into task creation or dispatch.
+now has an ownership-aware creation path that allocates a pool stack,
+constructs the initial architecture frame, attaches a generation-checked
+handle to the task slot, and releases the allocation only during a successful
+reap from a distinct stack. QEMU validates create/prepare/select/exit/reap and
+confirms the pool returns to zero live allocations. Dispatch remains metadata
+only: the CPU context switch is not yet executed and task-return still halts.
 
 Live switching is deliberately not yet wired into scheduler transitions.
-Next work must add scheduler-owned stack lifetime, an atomic switch protocol
-that uses the pre-critical-section EFLAGS snapshot and releases scheduler locks
-before POPFD can restore interrupt delivery, a task-return exit path, and an
-idle task before timer-driven preemption. Process lifecycle, ring-3, syscall
+Next work must implement and validate the atomic architecture handoff using
+the pre-critical-section EFLAGS snapshot, release scheduler locks before
+POPFD can restore interrupt delivery, add a task-return exit path, and connect
+the dedicated idle task before timer-driven preemption. Process lifecycle, ring-3, syscall
 ABI, IPC, pipes, signals, fork/COW, exec and wait follow later.
 
 **Exit criteria:** existing process, COW, IPC, signal and user-mode tests pass
