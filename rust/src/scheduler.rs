@@ -702,10 +702,16 @@ impl Scheduler {
         Ok(())
     }
 
+    /// Make a blocked task runnable and notify the scheduler safe point.
+    ///
+    /// The request is deferred: callers in interrupt context never trigger a
+    /// context switch here. The runtime consumes it after returning to a safe
+    /// scheduling boundary.
     pub fn wake(&mut self, id: TaskId) -> bool {
         let Ok(index) = self.index_of(id) else { return false; };
         if self.slots[index].state != TaskState::Blocked { return false; }
         self.slots[index].state = TaskState::Ready;
+        request_reschedule();
         true
     }
 

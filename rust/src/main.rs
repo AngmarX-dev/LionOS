@@ -1009,11 +1009,16 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     if !scheduler.exit_current()
         || scheduler.state(task_a) != Some(scheduler::TaskState::Exited)
         || !scheduler.wake(task_b)
+        || !scheduler::reschedule_pending()
         || unsafe { scheduler.select_next_unchecked() } != Ok(task_b)
         || !scheduler.exit_current()
         || scheduler.select_next().is_ok()
     {
         serial_write("[FAIL] Scheduler wake/exit/no-runnable transition failed\n");
+        halt_forever();
+    }
+    if !scheduler::take_reschedule_request() || scheduler::reschedule_pending() {
+        serial_write("[FAIL] Scheduler wake did not leave a consumable deferred reschedule request\n");
         halt_forever();
     }
     // The test now runs on the kernel/test stack, not on task_a's registered stack.
@@ -2071,7 +2076,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || !block_scheduler.saved_stack_is_valid(block_task)
         || block_scheduler.select_next_runnable().is_ok()
         || !block_scheduler.wake(block_task)
+        || !scheduler::reschedule_pending()
+        || !scheduler::take_reschedule_request()
+        || scheduler::reschedule_pending()
         || block_scheduler.wake(block_task)
+        || scheduler::reschedule_pending()
         || block_scheduler.state(block_task) != Some(scheduler::TaskState::Ready)
         || block_scheduler.select_next_runnable() != Ok(block_task)
         || block_scheduler.context(block_task).map(|context| context.esp) != Some(blocked_esp)
