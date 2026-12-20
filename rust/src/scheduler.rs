@@ -2,7 +2,7 @@
 //! by the architecture layer; this module validates and stores saved stacks.
 
 pub const MAX_TASKS: usize = 16;
-pub const INITIAL_CONTEXT_BYTES: u32 = 20;
+pub const INITIAL_CONTEXT_BYTES: u32 = 24;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct TaskId {
@@ -20,11 +20,11 @@ pub enum TaskState {
     Exited = 4,
 }
 
-/// Register image consumed by the i686 context-switch primitive.
+/// Scheduler metadata for a task; `esp` points to the architecture-owned saved frame.
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct TaskContext {
-    /// Saved ESP points to EDI, ESI, EBX, EBP, return EIP.
+    /// Saved ESP points to EDI, ESI, EBX, EBP, EFLAGS, return EIP.
     pub esp: u32,
     pub eip: u32,
     pub ebx: u32,

@@ -400,7 +400,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
 
     // Validate the scheduler's attachment point for the architecture-built
-    // five-word frame. These addresses are metadata-only in this test: no
+    // six-word frame. These addresses are metadata-only in this test: no
     // stack memory is dereferenced or switched to.
     let prepared_esp = 0x0020_5000 - arch::context::size_of_initial_frame();
     if scheduler.set_initial_stack(replacement_task, prepared_esp).is_err()
@@ -577,6 +577,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             || frame.esi != 0
             || frame.ebx != 0x0010_4000
             || frame.ebp != 0
+            || frame.eflags != 0x2
             || frame.return_address != 0x0010_5000
             || test_stack_words.read() != 0xA5A5_A5A5
         {
@@ -620,6 +621,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || integrated_frame.edi != 0
         || integrated_frame.esi != 0
         || integrated_frame.ebp != 0
+        || integrated_frame.eflags != 0x2
     {
         serial_write("[FAIL] Scheduler/architecture initial-context integration validation failed\\n");
         halt_forever();
@@ -756,7 +758,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] i686 context-switch assembly ABI symbol is missing\n");
         halt_forever();
     }
-    serial_write("[ OK ] i686 context-switch ABI symbol and 20-byte initial stack frame validated\n");
+    serial_write("[ OK ] i686 context-switch ABI symbol and 24-byte EFLAGS-preserving initial stack frame validated\n");
 
     serial_write("[ OK ] LionOS Rust stage-3 memory and synchronization milestone reached\n");
 

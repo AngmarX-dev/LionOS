@@ -100,7 +100,7 @@ jobs:
           grep -F "[ OK ] Scheduler validates saved ESP bounds before dispatch" build/rust-serial.log
           grep -F "[ OK ] Scheduler preserves validated ESP across cooperative yield and resume" build/rust-serial.log
           grep -F "[ OK ] Scheduler preserves validated ESP across block/wake and resume" build/rust-serial.log
-          grep -F "[ OK ] i686 context-switch ABI symbol and 20-byte initial stack frame validated" build/rust-serial.log
+          grep -F "[ OK ] i686 context-switch ABI symbol and 24-byte EFLAGS-preserving initial stack frame validated" build/rust-serial.log
           grep -F "[ OK ] Page-fault CR2 and not-present error-code self-test passed" build/rust-serial.log
           grep -F "[ OK ] LionOS Rust stage-3 memory and synchronization milestone reached" build/rust-serial.log
           grep -F "[ OK ] PIT IRQ0 delivered; ticks observed=" build/rust-serial.log

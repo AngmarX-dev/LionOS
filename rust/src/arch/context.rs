@@ -1,7 +1,7 @@
 //! i686 cooperative context-switch ABI and first-run stack construction.
 //!
-//! The switch primitive saves EDI, ESI, EBX and EBP, then returns through the
-//! saved return address. For a new task EBX carries its entry address and the
+//! The switch primitive saves EFLAGS, EDI, ESI, EBX and EBP, then restores
+//! them before returning through the saved return address. For a new task EBX carries its entry address and the
 //! return address points at the assembly trampoline. The trampoline calls the
 //! task entry and halts if it returns; scheduler exit integration is not yet
 //! implemented.
@@ -16,10 +16,12 @@ pub struct InitialStackFrame {
     pub esi: u32,
     pub ebx: u32,
     pub ebp: u32,
+    /// EFLAGS restored for this task; new tasks start with interrupts disabled.
+    pub eflags: u32,
     pub return_address: u32,
 }
 
-const _: [(); 20] = [(); size_of::<InitialStackFrame>()];
+const _: [(); 24] = [(); size_of::<InitialStackFrame>()];
 
 /// Byte size of the saved i686 context frame used by the switch assembly.
 pub const fn size_of_initial_frame() -> u32 {
@@ -85,6 +87,7 @@ pub unsafe fn prepare_initial_stack(
         esi: 0,
         ebx: entry,
         ebp: 0,
+        eflags: 0x2,
         return_address: trampoline,
     };
     (frame_address as *mut InitialStackFrame).write(frame);
@@ -105,7 +108,7 @@ pub fn task_entry_trampoline() -> u32 {
 ///
 /// # Safety
 /// Both stack pointers must refer to valid, writable kernel stack memory.
-/// `next_saved_esp` must point to a complete five-word frame matching
+/// `next_saved_esp` must point to a complete six-word frame matching
 /// `InitialStackFrame`. The current stack slot must remain alive and writable.
 /// The caller must enforce scheduler state and interrupt/locking invariants.
 pub unsafe fn switch_stack(current_saved_esp: &mut u32, next_saved_esp: u32) {

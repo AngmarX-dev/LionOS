@@ -70,25 +70,27 @@ lionos_fatal_interrupt:
     hlt
     jmp .fatal_halt
 
-; C-ABI cooperative switch. Saved frame: EDI, ESI, EBX, EBP, return EIP.
+; C-ABI cooperative switch. Saved frame: EDI, ESI, EBX, EBP, EFLAGS, return EIP.
 align 16
 global lionos_context_switch
 lionos_context_switch:
+    pushfd
     push ebp
     push ebx
     push esi
     push edi
-    mov edx, [esp + 24]
-    mov eax, [esp + 20]
+    mov edx, [esp + 28]
+    mov eax, [esp + 24]
     mov [eax], esp
     mov esp, edx
     pop edi
     pop esi
     pop ebx
     pop ebp
+    popfd
     ret
 
-; First-run task frame places its entry point in EBX and this trampoline
+; First-run task frame restores EFLAGS with interrupts disabled, places its entry point in EBX and this trampoline
 ; in the return-address slot. A returning task is fail-closed until scheduler
 ; exit/trampoline integration is implemented.
 align 16
