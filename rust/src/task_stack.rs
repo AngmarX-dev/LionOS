@@ -133,8 +133,11 @@ impl StackPool {
             }
 
             let slot = &self.slots[index];
-            if slot.in_use
-                && (slot.generation == 0 || slot.generation >= self.next_generation)
+            // Generations are monotonic for the lifetime of the pool. Released
+            // slots retain their last generation, so validate those values too:
+            // a stale handle must never become current after counter rollback.
+            if slot.generation >= self.next_generation
+                || (slot.in_use && slot.generation == 0)
             {
                 return false;
             }
