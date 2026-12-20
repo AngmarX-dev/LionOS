@@ -865,6 +865,16 @@ impl Scheduler {
                 return false;
             }
 
+            // Pool-backed tasks must retain a live handle for this exact
+            // storage range. SchedulerLock is acquired before the pool lock.
+            if let Some(handle) = slot.stack_handle {
+                if !crate::task_stack::owns_task_stack(
+                    handle, slot.stack_bottom, slot.stack_top,
+                ) {
+                    return false;
+                }
+            }
+
             if slot.context.esp != 0
                 && !Self::stack_frame_is_valid(slot, slot.context.esp)
             {
