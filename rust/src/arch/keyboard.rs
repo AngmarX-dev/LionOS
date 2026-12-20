@@ -585,23 +585,35 @@ pub struct DeviceCommandSequence<'a> {
     resend_count: u8,
     max_resends: u8,
     complete: bool,
+    failed: bool,
 }
 
 impl<'a> DeviceCommandSequence<'a> {
     pub const fn new(commands: &'a [u8], max_resends: u8) -> Self {
-        Self { commands, index: 0, resend_count: 0, max_resends, complete: commands.is_empty() }
+        Self {
+            commands,
+            index: 0,
+            resend_count: 0,
+            max_resends,
+            complete: commands.is_empty(),
+            failed: false,
+        }
     }
 
     pub const fn current_command(&self) -> Option<u8> {
-        if self.complete { None } else { Some(self.commands[self.index]) }
+        if self.complete || self.failed { None } else { Some(self.commands[self.index]) }
     }
 
     pub const fn current_index(&self) -> usize { self.index }
     pub const fn resend_count(&self) -> u8 { self.resend_count }
     pub const fn is_complete(&self) -> bool { self.complete }
+    pub const fn is_failed(&self) -> bool { self.failed }
 
     pub fn observe(&mut self, byte: u8) -> CommandSequenceProgress {
         if self.complete { return CommandSequenceProgress::Complete; }
+        if self.failed {
+            return CommandSequenceProgress::RetryLimitReached { index: self.index };
+        }
         match classify_device_command_response(byte) {
             DeviceCommandResponse::Ack => {
                 let accepted_index = self.index;
@@ -626,6 +638,7 @@ impl<'a> DeviceCommandSequence<'a> {
                 }
             }
             DeviceCommandResponse::Resend => {
+                self.failed = true;
                 CommandSequenceProgress::RetryLimitReached { index: self.index }
             }
             DeviceCommandResponse::Data(value) => {

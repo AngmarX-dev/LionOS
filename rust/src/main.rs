@@ -424,7 +424,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         })
         || limited_sequence.observe(0xFE)
             != (arch::keyboard::CommandSequenceProgress::RetryLimitReached { index: 0 })
-        || limited_sequence.current_command() != Some(0xF4)
+        || !limited_sequence.is_failed()
+        || limited_sequence.current_command().is_some()
+        || limited_sequence.observe(0xFA)
+            != (arch::keyboard::CommandSequenceProgress::RetryLimitReached { index: 0 })
     {
         serial_write("[FAIL] PS/2 command sequence retry limit failed\\n");
         halt_forever();
