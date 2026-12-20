@@ -164,6 +164,34 @@ pub const fn eoi_ports(irq: u8) -> Option<(u16, Option<u16>)> {
     else { None }
 }
 
+/// EOI plan for a real or spurious legacy PIC interrupt.
+pub const fn eoi_plan(irq: u8, spurious: bool) -> Option<(Option<u16>, Option<u16>)> {
+    if irq >= 16 { return None; }
+    if spurious {
+        if irq == 7 { Some((None, None)) }
+        else if irq == 15 { Some((Some(MASTER_COMMAND), None)) }
+        else { None }
+    } else if irq < 8 {
+        Some((Some(MASTER_COMMAND), None))
+    } else {
+        Some((Some(SLAVE_COMMAND), Some(MASTER_COMMAND)))
+    }
+}
+
+/// Detect spurious IRQ7/IRQ15 via the PIC In-Service Register and acknowledge correctly.
+pub unsafe fn acknowledge_irq(irq: u8) -> Option<bool> {
+    if irq >= 16 { return None; }
+    let spurious = if irq == 7 || irq == 15 {
+        let command = if irq == 7 { MASTER_COMMAND } else { SLAVE_COMMAND };
+        outb(command, 0x0B);
+        inb(command) & 0x80 == 0
+    } else { false };
+    let (first, second) = eoi_plan(irq, spurious)?;
+    if let Some(port) = first { outb(port, 0x20); }
+    if let Some(port) = second { outb(port, 0x20); }
+    Some(!spurious)
+}
+
 pub unsafe fn send_eoi(irq: u8) -> bool {
     match eoi_ports(irq) {
         Some((first, second)) => {
@@ -174,3 +202,4 @@ pub unsafe fn send_eoi(irq: u8) -> bool {
         None => false,
     }
 }
+
