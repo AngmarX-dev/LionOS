@@ -35,6 +35,15 @@ pub struct TaskId {
     generation: u64,
 }
 
+impl TaskId {
+    /// Return whether two opaque task IDs refer to the same scheduler slot.
+    /// Generation equality must still be checked separately when identity matters.
+    #[inline]
+    pub const fn shares_slot_with(self, other: Self) -> bool {
+        self.slot == other.slot
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum TaskState {
