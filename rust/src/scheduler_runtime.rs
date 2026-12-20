@@ -239,17 +239,31 @@ fn block_wake_handoff_self_test() -> bool {
     let stacks_in_use_before = crate::task_stack::in_use_count();
 
     let mut scheduler = SCHEDULER.lock();
-    let task_a = match unsafe {
-        scheduler.create_task_with_pool_stack(block_wake_task_a_entry as usize as u32)
+    let first_created = match unsafe {
+        scheduler.create_task_with_pool_stack(block_wake_task_entry as usize as u32)
     } {
         Ok(id) => id,
         Err(_) => return false,
     };
-    let task_b = match unsafe {
-        scheduler.create_task_with_pool_stack(block_wake_task_b_entry as usize as u32)
+    let second_created = match unsafe {
+        scheduler.create_task_with_pool_stack(block_wake_task_entry as usize as u32)
     } {
-        Ok(id) if id != task_a => id,
+        Ok(id) if id != first_created => id,
         _ => return false,
+    };
+    // The scheduler cursor is intentionally preserved across runtime tests.
+    // Bind the A role to whichever task the current round-robin order selects
+    // first, rather than assuming newly allocated slot zero runs first.
+    let first_runnable = match scheduler.plan_next_runnable() {
+        Ok(plan) => plan.task(),
+        Err(_) => return false,
+    };
+    let (task_a, task_b) = if first_runnable == first_created {
+        (first_created, second_created)
+    } else if first_runnable == second_created {
+        (second_created, first_created)
+    } else {
+        return false;
     };
     unsafe {
         BLOCK_WAKE_TASK_A_ID = Some(task_a);
@@ -299,7 +313,20 @@ fn block_wake_handoff_self_test() -> bool {
         && crate::task_stack::in_use_count() == stacks_in_use_before
 }
 
-extern "C" fn block_wake_task_a_entry() {
+extern "C" fn block_wake_task_entry() {
+    let current = SCHEDULER.lock().current();
+    let task_a = unsafe { BLOCK_WAKE_TASK_A_ID };
+    let task_b = unsafe { BLOCK_WAKE_TASK_B_ID };
+    if current.is_some() && current == task_a {
+        block_wake_task_a_entry();
+    } else if current.is_some() && current == task_b {
+        block_wake_task_b_entry();
+    } else {
+        halt_forever();
+    }
+}
+
+fn block_wake_task_a_entry() {
     let task_b = match unsafe { BLOCK_WAKE_TASK_B_ID } {
         Some(id) => id,
         None => halt_forever(),
@@ -319,7 +346,7 @@ extern "C" fn block_wake_task_a_entry() {
     unsafe { BLOCK_WAKE_TASK_A_PHASE = 1; }
 }
 
-extern "C" fn block_wake_task_b_entry() {
+fn block_wake_task_b_entry() {
     let task_a = match unsafe { BLOCK_WAKE_TASK_A_ID } {
         Some(id) => id,
         None => halt_forever(),
