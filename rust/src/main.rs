@@ -2914,11 +2914,38 @@ fn task_stack_handle_ownership_self_test() -> bool {
     let second_released = unsafe {
         task_stack::release_reaped_task_stack(second.handle)
     };
+    if !generations_isolated || !stale_release_rejected
+        || !second_still_owned || !second_released
+        || task_stack::in_use_count() != 0 || !task_stack::invariants_hold()
+    {
+        return false;
+    }
 
-    generations_isolated
-        && stale_release_rejected
-        && second_still_owned
-        && second_released
+    // Exercise the fixed-capacity boundary and prove every slot can be
+    // returned without leaking pool ownership.
+    let mut allocations = [None; task_stack::STACK_CAPACITY];
+    for index in 0..task_stack::STACK_CAPACITY {
+        allocations[index] = match task_stack::allocate_task_stack() {
+            Some(bounds) => Some(bounds),
+            None => return false,
+        };
+    }
+    let capacity_enforced = task_stack::in_use_count() == task_stack::STACK_CAPACITY
+        && task_stack::allocate_task_stack().is_none()
+        && task_stack::invariants_hold();
+    let mut all_released = true;
+    for index in (0..task_stack::STACK_CAPACITY).rev() {
+        if let Some(bounds) = allocations[index] {
+            if !unsafe { task_stack::release_reaped_task_stack(bounds.handle) } {
+                all_released = false;
+            }
+        } else {
+            all_released = false;
+        }
+    }
+
+    capacity_enforced
+        && all_released
         && task_stack::in_use_count() == 0
         && task_stack::invariants_hold()
 }
