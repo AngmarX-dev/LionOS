@@ -898,7 +898,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || arch::pit::divisor_for_hz(1_193_183).is_some()
         || arch::pit::mode_command() != 0x36
     {
-        serial_write("[FAIL] PIT divisor/mode boundary self-test failed\\n");
+        serial_write("[FAIL] PIT divisor/mode boundary self-test failed\n");
         halt_forever();
     }
 
@@ -911,7 +911,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     if arch::pit::ticks() != non_timer_irq_ticks
         || scheduler::take_reschedule_request()
     {
-        serial_write("[FAIL] Non-timer IRQ changed PIT ticks or requested rescheduling\\n");
+        serial_write("[FAIL] Non-timer IRQ changed PIT ticks or requested rescheduling\n");
         halt_forever();
     }
     arch::pit::handle_irq(0);
@@ -919,10 +919,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || !scheduler::take_reschedule_request()
         || scheduler::reschedule_pending()
     {
-        serial_write("[FAIL] PIT IRQ0 did not produce exactly one deferred timer tick\\n");
+        serial_write("[FAIL] PIT IRQ0 did not produce exactly one deferred timer tick\n");
         halt_forever();
     }
-    serial_write("[ OK ] PIT divisor boundaries and IRQ-line filtering validated\\n");
+    serial_write("[ OK ] PIT divisor boundaries and IRQ-line filtering validated\n");
     match unsafe { arch::pit::init(100) } {
         Some(11_932) => {
             serial_write("[ OK ] PIT channel 0 programmed for 100 Hz; IRQ0 remains masked\n");
@@ -2308,7 +2308,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     // Idle fallback and wakeup are revalidated metadata transitions only.
     let mut idle_dispatch_scheduler = scheduler::Scheduler::new();
     if idle_dispatch_scheduler.current_execution_saved_esp_ptr().is_some() {
-        serial_write("[FAIL] Scheduler exposed an execution stack before any context became active\\n");
+        serial_write("[FAIL] Scheduler exposed an execution stack before any context became active\n");
         halt_forever();
     }
     if unsafe { idle_dispatch_scheduler.register_idle_context(
@@ -2318,7 +2318,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     if idle_dispatch_scheduler.current_execution_saved_esp_ptr().is_some() {
-        serial_write("[FAIL] Scheduler exposed an unselected idle stack as active\\n");
+        serial_write("[FAIL] Scheduler exposed an unselected idle stack as active\n");
         halt_forever();
     }
     let idle_plan = match idle_dispatch_scheduler.plan_idle_dispatch() {
