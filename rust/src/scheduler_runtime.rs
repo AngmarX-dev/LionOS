@@ -22,6 +22,12 @@ static mut BLOCK_WAKE_TASK_B_ID: Option<crate::scheduler::TaskId> = None;
 static mut BLOCK_WAKE_TASK_A_PHASE: u32 = 0;
 static mut BLOCK_WAKE_TASK_B_PHASE: u32 = 0;
 static mut SINGLE_TASK_PHASE: u32 = 0;
+static mut TIMER_TASK_A_ID: Option<crate::scheduler::TaskId> = None;
+static mut TIMER_TASK_B_ID: Option<crate::scheduler::TaskId> = None;
+static mut TIMER_TASK_B_ESP: u32 = 0;
+static mut TIMER_TASK_A_PHASE: u32 = 0;
+static mut TIMER_TASK_B_PHASE: u32 = 0;
+static mut TIMER_TASK_BASE_TICKS: u32 = 0;
 
 
 #[repr(align(16))]
@@ -137,6 +143,10 @@ pub fn self_test() -> bool {
         crate::serial_write("[FAIL] Scheduler runtime single-runnable safe-point self-test failed\\n");
         return false;
     }
+    if !timer_reschedule_safe_point_self_test() {
+        crate::serial_write("[FAIL] Scheduler runtime PIT-deferred reschedule safe-point self-test failed\\n");
+        return false;
+    }
     if !idle_to_task_handoff_self_test() {
         crate::serial_write("[FAIL] Scheduler runtime idle handoff self-test failed\\n");
         return false;
@@ -219,6 +229,145 @@ extern "C" fn single_task_reschedule_entry() {
     }
     drop(scheduler);
     unsafe { SINGLE_TASK_PHASE = 1; }
+}
+
+/// Verify that a PIT tick only requests rescheduling and that the actual
+/// stack handoff occurs later at a task safe point.
+fn timer_reschedule_safe_point_self_test() -> bool {
+    unsafe {
+        BOOTSTRAP_ESP = 0;
+        TIMER_TASK_A_ID = None;
+        TIMER_TASK_B_ID = None;
+        TIMER_TASK_B_ESP = 0;
+        TIMER_TASK_A_PHASE = 0;
+        TIMER_TASK_B_PHASE = 0;
+        TIMER_TASK_BASE_TICKS = crate::arch::pit::ticks();
+    }
+    if crate::scheduler::reschedule_pending() {
+        return false;
+    }
+    let stacks_in_use_before = crate::task_stack::in_use_count();
+    let mut scheduler = SCHEDULER.lock();
+    let first = match unsafe {
+        scheduler.create_task_with_pool_stack(timer_reschedule_task_entry as usize as u32)
+    } {
+        Ok(id) => id,
+        Err(_) => return false,
+    };
+    let second = match unsafe {
+        scheduler.create_task_with_pool_stack(timer_reschedule_task_entry as usize as u32)
+    } {
+        Ok(id) if id != first => id,
+        _ => return false,
+    };
+    let first_runnable = match scheduler.plan_next_runnable() {
+        Ok(plan) => plan.task(),
+        Err(_) => return false,
+    };
+    let (task_a, task_b) = if first_runnable == first {
+        (first, second)
+    } else if first_runnable == second {
+        (second, first)
+    } else {
+        return false;
+    };
+    unsafe {
+        TIMER_TASK_A_ID = Some(task_a);
+        TIMER_TASK_B_ID = Some(task_b);
+    }
+    drop(scheduler);
+
+    if !dispatch_task(task_a, unsafe { &mut BOOTSTRAP_ESP }) {
+        return false;
+    }
+    let deferred_only = crate::arch::pit::ticks()
+        == unsafe { TIMER_TASK_BASE_TICKS.wrapping_add(1) }
+        && !crate::scheduler::reschedule_pending()
+        && unsafe { TIMER_TASK_A_PHASE == 0 && TIMER_TASK_B_PHASE == 0 }
+        && {
+            let scheduler = SCHEDULER.lock();
+            scheduler.current().is_none()
+                && scheduler.state(task_a) == Some(crate::scheduler::TaskState::Ready)
+                && scheduler.state(task_b) == Some(crate::scheduler::TaskState::Ready)
+                && scheduler.invariants_hold()
+        };
+    if !deferred_only {
+        return false;
+    }
+
+    if !dispatch_task(task_a, unsafe { &mut BOOTSTRAP_ESP })
+        || unsafe { TIMER_TASK_A_PHASE != 1 }
+    {
+        return false;
+    }
+    if !dispatch_task(task_b, unsafe { &mut BOOTSTRAP_ESP })
+        || unsafe { TIMER_TASK_B_PHASE != 1 }
+    {
+        return false;
+    }
+
+    let mut scheduler = SCHEDULER.lock();
+    let valid = scheduler.current().is_none()
+        && scheduler.state(task_a) == Some(crate::scheduler::TaskState::Exited)
+        && scheduler.state(task_b) == Some(crate::scheduler::TaskState::Exited)
+        && scheduler.invariants_hold();
+    if !valid
+        || unsafe { scheduler.reap_exited(task_a) }.is_err()
+        || unsafe { scheduler.reap_exited(task_b) }.is_err()
+    {
+        return false;
+    }
+    scheduler.state(task_a).is_none()
+        && scheduler.state(task_b).is_none()
+        && scheduler.invariants_hold()
+        && crate::task_stack::in_use_count() == stacks_in_use_before
+}
+
+extern "C" fn timer_reschedule_task_entry() {
+    let current = SCHEDULER.lock().current();
+    let task_a = unsafe { TIMER_TASK_A_ID };
+    let task_b = unsafe { TIMER_TASK_B_ID };
+    if current.is_some() && current == task_a {
+        timer_reschedule_task_a_entry();
+    } else if current.is_some() && current == task_b {
+        timer_reschedule_task_b_entry();
+    } else {
+        halt_forever();
+    }
+}
+
+fn timer_reschedule_task_a_entry() {
+    crate::arch::pit::handle_irq(0);
+    if !crate::scheduler::reschedule_pending()
+        || crate::arch::pit::ticks()
+            != unsafe { TIMER_TASK_BASE_TICKS.wrapping_add(1) }
+    {
+        halt_forever();
+    }
+    {
+        let scheduler = SCHEDULER.lock();
+        if scheduler.current() != unsafe { TIMER_TASK_A_ID }
+            || scheduler.state(unsafe { TIMER_TASK_A_ID.unwrap() })
+                != Some(crate::scheduler::TaskState::Running)
+            || scheduler.state(unsafe { TIMER_TASK_B_ID.unwrap() })
+                != Some(crate::scheduler::TaskState::Ready)
+            || !scheduler.invariants_hold()
+        {
+            halt_forever();
+        }
+    }
+    // This is the first point where the pending timer request may switch stacks.
+    if !reschedule_if_requested() || crate::scheduler::reschedule_pending() {
+        halt_forever();
+    }
+    unsafe { TIMER_TASK_A_PHASE = 1; }
+}
+
+fn timer_reschedule_task_b_entry() {
+    if !yield_to_bootstrap(unsafe { &mut TIMER_TASK_B_ESP }) {
+        halt_forever();
+    }
+    unsafe { TIMER_TASK_B_PHASE = 1; }
 }
 
 /// Exercise a real Blocked -> Ready wakeup and deferred task-to-task handoff.
