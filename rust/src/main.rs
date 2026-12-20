@@ -361,6 +361,41 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] PS/2 configuration normalization clears IRQ/translation bits and preserves unrelated bits\\n");
 
+    let mut ack_tracker = arch::keyboard::CommandAckTracker::new(2);
+    if arch::keyboard::classify_device_command_response(0xFA)
+            != arch::keyboard::DeviceCommandResponse::Ack
+        || arch::keyboard::classify_device_command_response(0xFE)
+            != arch::keyboard::DeviceCommandResponse::Resend
+        || arch::keyboard::classify_device_command_response(0xAB)
+            != arch::keyboard::DeviceCommandResponse::Data(0xAB)
+        || ack_tracker.observe(0xFE) != arch::keyboard::AckProgress::Retry
+        || ack_tracker.resend_count() != 1
+        || ack_tracker.observe(0xFE) != arch::keyboard::AckProgress::Retry
+        || ack_tracker.resend_count() != 2
+        || ack_tracker.observe(0xFE) != arch::keyboard::AckProgress::RetryLimitReached
+        || ack_tracker.resend_count() != 2
+    {
+        serial_write("[FAIL] PS/2 ACK/RESEND classification or bounded retry test failed\\n");
+        halt_forever();
+    }
+    let mut successful_ack = arch::keyboard::CommandAckTracker::new(2);
+    if successful_ack.observe(0xFA) != arch::keyboard::AckProgress::Acknowledged
+        || !successful_ack.is_acknowledged()
+        || successful_ack.observe(0xFE) != arch::keyboard::AckProgress::RetryLimitReached
+    {
+        serial_write("[FAIL] PS/2 command ACK completion state failed\\n");
+        halt_forever();
+    }
+    let mut data_response = arch::keyboard::CommandAckTracker::new(1);
+    if data_response.observe(0xAB) != arch::keyboard::AckProgress::UnexpectedData(0xAB)
+        || data_response.is_acknowledged()
+        || data_response.resend_count() != 0
+    {
+        serial_write("[FAIL] PS/2 non-protocol response preservation failed\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] PS/2 ACK/RESEND classification, bounded retries and data preservation passed\\n");
+
     let mut decoder = arch::keyboard::ScancodeDecoder::new();
     if decoder.modifiers().bits() != 0
         || decoder.feed(0x2A).map(|event| event.modifiers.contains(arch::keyboard::MOD_SHIFT)) != Some(true)

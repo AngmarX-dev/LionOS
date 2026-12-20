@@ -383,3 +383,72 @@ pub fn try_pop_key_event(decoder: &mut ScancodeDecoder) -> Option<KeyEvent> {
     }
     None
 }
+
+// --- PS/2 device command response handling ---------------------------------
+
+/// Result of classifying the first byte returned for a device command.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DeviceCommandResponse {
+    /// Device accepted the command byte.
+    Ack,
+    /// Device asks the host to resend the command byte.
+    Resend,
+    /// A non-protocol byte; caller must preserve it as device data.
+    Data(u8),
+}
+
+pub const fn classify_device_command_response(byte: u8) -> DeviceCommandResponse {
+    match byte {
+        0xFA => DeviceCommandResponse::Ack,
+        0xFE => DeviceCommandResponse::Resend,
+        value => DeviceCommandResponse::Data(value),
+    }
+}
+
+/// State of a single command-byte ACK exchange.
+///
+/// The tracker does not perform I/O. It bounds RESEND retries and leaves
+/// retransmission, timeout handling, and controller routing to the caller.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AckProgress {
+    Acknowledged,
+    Retry,
+    RetryLimitReached,
+    UnexpectedData(u8),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CommandAckTracker {
+    resend_count: u8,
+    max_resends: u8,
+    acknowledged: bool,
+}
+
+impl CommandAckTracker {
+    pub const fn new(max_resends: u8) -> Self {
+        Self { resend_count: 0, max_resends, acknowledged: false }
+    }
+
+    pub const fn resend_count(&self) -> u8 { self.resend_count }
+    pub const fn is_acknowledged(&self) -> bool { self.acknowledged }
+
+    /// Consume one response byte. A Retry result means the caller may resend
+    /// the exact command byte; RetryLimitReached is terminal.
+    pub fn observe(&mut self, byte: u8) -> AckProgress {
+        match classify_device_command_response(byte) {
+            DeviceCommandResponse::Ack => {
+                self.acknowledged = true;
+                AckProgress::Acknowledged
+            }
+            DeviceCommandResponse::Resend if self.acknowledged => {
+                AckProgress::RetryLimitReached
+            }
+            DeviceCommandResponse::Resend if self.resend_count < self.max_resends => {
+                self.resend_count += 1;
+                AckProgress::Retry
+            }
+            DeviceCommandResponse::Resend => AckProgress::RetryLimitReached,
+            DeviceCommandResponse::Data(value) => AckProgress::UnexpectedData(value),
+        }
+    }
+}
