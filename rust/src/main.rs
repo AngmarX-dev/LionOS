@@ -194,6 +194,12 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] Kernel task stack pool exceeded fixed capacity\n");
         halt_forever();
     }
+    // Poison both ends of a released stack and prove reuse clears old contents.
+    let first_stack = stack_allocations[0].unwrap();
+    unsafe {
+        core::ptr::write_volatile(first_stack.bottom as *mut u8, 0xA5);
+        core::ptr::write_volatile((first_stack.top - 1) as *mut u8, 0x5A);
+    }
     for allocation in stack_allocations.iter().flatten() {
         if !unsafe { task_stack::release_reaped_task_stack(allocation.handle) } {
             serial_write("[FAIL] Kernel task stack pool release failed\n");
@@ -207,13 +213,21 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             halt_forever();
         }
     };
-    if unsafe { task_stack::release_reaped_task_stack(stack_allocations[0].unwrap().handle) }
+    let reused_first_stack = reused_stack.bottom == first_stack.bottom
+        && reused_stack.top == first_stack.top
+        && reused_stack.handle != first_stack.handle;
+    let reused_stack_is_zeroed = unsafe {
+        core::ptr::read_volatile(reused_stack.bottom as *const u8) == 0
+            && core::ptr::read_volatile((reused_stack.top - 1) as *const u8) == 0
+    };
+    if !reused_first_stack || !reused_stack_is_zeroed
+        || unsafe { task_stack::release_reaped_task_stack(first_stack.handle) }
         || !unsafe { task_stack::release_reaped_task_stack(reused_stack.handle) }
     {
-        serial_write("[FAIL] Kernel task stack pool accepted a stale handle\n");
+        serial_write("[FAIL] Kernel task stack reuse, zeroing or stale-handle checks failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] Fixed-capacity kernel task stack pool alignment, bounds, exhaustion, reuse and stale-handle checks passed\n");
+    serial_write("[ OK ] Fixed-capacity kernel task stack pool alignment, bounds, exhaustion, reuse, zeroing and stale-handle checks passed\n");
 
     let stack = core::ptr::addr_of!(stack_top) as u32;
     // Keep early descriptor-table bring-up in the kernel entry function.
