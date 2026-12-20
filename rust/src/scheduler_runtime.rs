@@ -321,6 +321,10 @@ fn dispatch_task(
 }
 
 extern "C" fn task_a_entry() {
+    // A safe point with no pending work must be a strict no-op.
+    if reschedule_if_requested() {
+        halt_forever();
+    }
     crate::scheduler::request_reschedule();
     if !reschedule_if_requested() {
         halt_forever();
