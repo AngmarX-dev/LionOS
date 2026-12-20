@@ -241,6 +241,20 @@ fn wait_input_empty() -> bool {
     false
 }
 
+/// Consume the output byte when the controller reports OBF, including
+/// timeout/parity-error cases. Leaving an errored byte pending can block all
+/// subsequent controller transactions.
+#[inline]
+fn discard_output_byte_if_full(status: u8) {
+    if status & 0x01 != 0 {
+        let _discarded: u8;
+        unsafe {
+            asm!("in al, dx", in("dx") DATA_PORT, out("al") _discarded,
+                options(nomem, nostack, preserves_flags));
+        }
+    }
+}
+
 #[inline]
 fn wait_output_full() -> Result<u8, ControllerError> {
     for _ in 0..IO_POLL_LIMIT {
@@ -255,6 +269,7 @@ fn wait_output_full() -> Result<u8, ControllerError> {
             // otherwise OBF remains set and every later controller read is wedged.
             ControllerOutputStatus::Auxiliary => return Ok(status),
             ControllerOutputStatus::Error { .. } => {
+                discard_output_byte_if_full(status);
                 return Err(ControllerError::ControllerReportedError);
             }
             ControllerOutputStatus::Empty => {}
@@ -337,6 +352,7 @@ pub fn prepare_controller() -> Result<ControllerInfo, ControllerError> {
         }
         match classify_controller_output_status(status) {
             ControllerOutputStatus::Error { .. } => {
+                discard_output_byte_if_full(status);
                 return Err(ControllerError::ControllerReportedError);
             }
             ControllerOutputStatus::Empty => {
