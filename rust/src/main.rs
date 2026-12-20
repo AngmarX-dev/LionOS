@@ -1753,6 +1753,17 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || arch::idt::KernelIrqFrame::validate(valid_owned_irq_frame, 16).is_some()
         || forbidden_eflags_accepted
         || !malformed_owned_frames_rejected
+        // The complete 52-byte frame may end exactly at stack_top, but a
+        // frame starting four bytes later must be rejected as out of bounds.
+        || !irq_frame_scheduler.current_task_owns_interrupt_frame(
+            irq_test_top - arch::idt::INTERRUPT_CONTEXT_FRAME_BYTES as u32,
+        )
+        || irq_frame_scheduler.current_task_owns_interrupt_frame(
+            irq_test_top - arch::idt::INTERRUPT_CONTEXT_FRAME_BYTES as u32 + 4,
+        )
+        || irq_frame_scheduler.current_task_owns_interrupt_frame(
+            irq_test_bottom - 4,
+        )
         || irq_frame_scheduler.current_task_irq_frame(valid_owned_irq_frame, 0)
             .map(|validated| validated.irq()) != Some(0)
         || irq_frame_scheduler.current_task_irq_frame(valid_owned_irq_frame, 1).is_some()
