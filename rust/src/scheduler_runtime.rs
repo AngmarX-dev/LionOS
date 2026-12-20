@@ -62,10 +62,10 @@ pub fn self_test() -> bool {
         return false;
     }
     {
-        let scheduler = SCHEDULER.lock();
-        if scheduler.current().is_some()
+        let mut scheduler = SCHEDULER.lock();
+        if scheduler.current() != Some(task_b)
             || scheduler.state(task_a) != Some(crate::scheduler::TaskState::Ready)
-            || scheduler.state(task_b) != Some(crate::scheduler::TaskState::Ready)
+            || scheduler.yield_current_with_stack(unsafe { TASK_B_ESP }) != Ok(task_b)
             || crate::scheduler::reschedule_pending()
         {
             return false;
@@ -76,6 +76,14 @@ pub fn self_test() -> bool {
     }
     if unsafe { TASK_A_PHASE != 1 || TASK_B_PHASE != 0 } {
         return false;
+    }
+    {
+        let mut scheduler = SCHEDULER.lock();
+        if scheduler.current() != Some(task_a)
+            || scheduler.yield_current_with_stack(unsafe { TASK_A_ESP }) != Ok(task_a)
+        {
+            return false;
+        }
     }
     if !unsafe { dispatch_task(task_b, &mut BOOTSTRAP_ESP) } {
         return false;
