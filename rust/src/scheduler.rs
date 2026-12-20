@@ -382,6 +382,65 @@ impl Scheduler {
     pub fn context(&self, id: TaskId) -> Option<TaskContext> {
         self.index_of(id).ok().map(|index| self.slots[index].context)
     }
+    /// Check scheduler-wide lifecycle and stack-ownership invariants.
+    ///
+    /// This is intended for diagnostics and validation before enabling any
+    /// architecture dispatch path. It does not make the scheduler SMP-aware:
+    /// the current-task model still represents one logical CPU.
+    pub fn invariants_hold(&self) -> bool {
+        let mut running_count = 0usize;
+        let mut running_id = None;
+
+        for index in 0..MAX_TASKS {
+            let slot = &self.slots[index];
+            if slot.state == TaskState::Empty {
+                continue;
+            }
+
+            if slot.stack_bottom >= slot.stack_top
+                || (slot.stack_bottom | slot.stack_top) & 0xF != 0
+                || slot.stack_top - slot.stack_bottom < 256
+            {
+                return false;
+            }
+
+            if slot.context.esp != 0
+                && !Self::stack_frame_is_valid(slot, slot.context.esp)
+            {
+                return false;
+            }
+
+            if slot.state == TaskState::Running {
+                running_count += 1;
+                running_id = Some(TaskId {
+                    slot: index as u8,
+                    generation: slot.generation,
+                });
+            }
+
+            for other_index in (index + 1)..MAX_TASKS {
+                let other = &self.slots[other_index];
+                if other.state == TaskState::Empty {
+                    continue;
+                }
+                if slot.stack_bottom < other.stack_top
+                    && other.stack_bottom < slot.stack_top
+                {
+                    return false;
+                }
+            }
+        }
+
+        match self.current {
+            Some(id) => {
+                running_count == 1
+                    && running_id == Some(id)
+                    && self.index_of(id).is_ok()
+            }
+            None => running_count == 0,
+        }
+    }
+
     pub fn stack_bounds(&self, id: TaskId) -> Option<(u32, u32)> {
         self.index_of(id).ok().map(|index| {
             (self.slots[index].stack_bottom, self.slots[index].stack_top)

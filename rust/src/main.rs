@@ -792,6 +792,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[ OK ] Scheduler round-robin selection skips exited tasks\\n");
+    if !fairness_scheduler.invariants_hold() {
+        serial_write("[FAIL] Scheduler invariants failed after task retirement\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler lifecycle, current-task and stack-ownership invariants hold\\n");
     if !fairness_scheduler.exit_current() {
         serial_write("[FAIL] Scheduler round-robin task retirement failed\\n");
         halt_forever();
