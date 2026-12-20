@@ -251,9 +251,9 @@ fn wait_output_full() -> Result<u8, ControllerError> {
         }
         match classify_controller_output_status(status) {
             ControllerOutputStatus::Keyboard => return Ok(status),
-            ControllerOutputStatus::Auxiliary => {
-                return Err(ControllerError::UnexpectedAuxiliaryOutput);
-            }
+            // The caller must consume an auxiliary byte before reporting it;
+            // otherwise OBF remains set and every later controller read is wedged.
+            ControllerOutputStatus::Auxiliary => return Ok(status),
             ControllerOutputStatus::Error { .. } => {
                 return Err(ControllerError::ControllerReportedError);
             }
@@ -277,15 +277,32 @@ fn controller_command(command: u8) -> Result<(), ControllerError> {
 #[inline]
 fn read_controller_data() -> Result<u8, ControllerError> {
     let status = wait_output_full()?;
-    if classify_controller_output_status(status) != ControllerOutputStatus::Keyboard {
-        return Err(ControllerError::UnexpectedAuxiliaryOutput);
+    match classify_controller_output_status(status) {
+        ControllerOutputStatus::Keyboard => {
+            let value: u8;
+            unsafe {
+                asm!("in al, dx", in("dx") DATA_PORT, out("al") value,
+                    options(nomem, nostack, preserves_flags));
+            }
+            Ok(value)
+        }
+        ControllerOutputStatus::Auxiliary => {
+            // This stage owns only the keyboard/controller command channel.
+            // Consume but never reinterpret auxiliary-port data as a response.
+            let _discarded: u8;
+            unsafe {
+                asm!("in al, dx", in("dx") DATA_PORT, out("al") _discarded,
+                    options(nomem, nostack, preserves_flags));
+            }
+            Err(ControllerError::UnexpectedAuxiliaryOutput)
+        }
+        ControllerOutputStatus::Error { .. } => {
+            Err(ControllerError::ControllerReportedError)
+        }
+        ControllerOutputStatus::Empty => {
+            Err(ControllerError::StatusClassificationInvariantFailed)
+        }
     }
-    let value: u8;
-    unsafe {
-        asm!("in al, dx", in("dx") DATA_PORT, out("al") value,
-            options(nomem, nostack, preserves_flags));
-    }
-    Ok(value)
 }
 
 #[inline]
