@@ -1689,7 +1689,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     {
         Some(address) => address,
         None => {
-            serial_write("[FAIL] Scheduler upper-boundary IRQ-frame address overflowed\\n");
+            serial_write("[FAIL] Scheduler upper-boundary IRQ-frame address overflowed\n");
             halt_forever();
         }
     };
