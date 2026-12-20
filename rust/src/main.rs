@@ -1633,6 +1633,61 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] Scheduler validates complete aligned IRQ frames against current task stack ownership\n");
 
+    // Positive end-to-end scheduler check: place a correctly normalized IRQ
+    // frame inside a real, aligned test stack owned by the Running task.
+    #[repr(align(16))]
+    struct IrqFrameTestStack([u32; 128]);
+    let mut irq_test_stack = IrqFrameTestStack([0; 128]);
+    let irq_test_bottom = irq_test_stack.0.as_mut_ptr() as usize as u32;
+    let irq_test_top = irq_test_bottom + core::mem::size_of_val(&irq_test_stack) as u32;
+    let mut irq_frame_scheduler = scheduler::Scheduler::new();
+    let irq_frame_task = match irq_frame_scheduler.create_task(
+        0x0010_6820, irq_test_bottom, irq_test_top,
+    ) {
+        Ok(id) => id,
+        Err(_) => {
+            serial_write("[FAIL] Scheduler owned IRQ-frame test task setup failed\n");
+            halt_forever();
+        }
+    };
+    if irq_frame_scheduler.set_initial_stack(
+        irq_frame_task, irq_test_top - scheduler::INITIAL_CONTEXT_BYTES,
+    ).is_err() || irq_frame_scheduler.select_next_runnable() != Ok(irq_frame_task) {
+        serial_write("[FAIL] Scheduler owned IRQ-frame task dispatch failed\n");
+        halt_forever();
+    }
+    let irq_frame_ptr = irq_test_stack.0.as_mut_ptr() as *mut arch::idt::InterruptContextFrame;
+    let irq_frame_address = irq_frame_ptr as usize;
+    let irq_frame_saved_esp = match irq_frame_address
+        .checked_add(arch::idt::IRQ_FRAME_VECTOR_OFFSET)
+        .and_then(|address| u32::try_from(address).ok())
+    {
+        Some(address) => address,
+        None => {
+            serial_write("[FAIL] Scheduler owned IRQ-frame address overflowed\n");
+            halt_forever();
+        }
+    };
+    unsafe {
+        core::ptr::write(irq_frame_ptr, arch::idt::InterruptContextFrame {
+            edi: 0, esi: 0, ebp: 0, saved_esp: irq_frame_saved_esp,
+            ebx: 0, edx: 0, ecx: 0, eax: 0, vector: 32,
+            error_code: 0, eip: 0x0010_1000, cs: 0x08, eflags: 0x2,
+        });
+    }
+    let valid_owned_irq_frame = unsafe { &*irq_frame_ptr };
+    if irq_frame_scheduler.current_task_irq_frame(valid_owned_irq_frame, 0)
+            .map(|validated| validated.irq()) != Some(0)
+        || irq_frame_scheduler.current_task_irq_frame(valid_owned_irq_frame, 1).is_some()
+        || !irq_frame_scheduler.invariants_hold()
+        || !irq_frame_scheduler.exit_current()
+        || irq_frame_scheduler.current_task_irq_frame(valid_owned_irq_frame, 0).is_some()
+    {
+        serial_write("[FAIL] Scheduler valid owned IRQ-frame validation failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler accepts a valid IRQ frame only while its owning task is Running\n");
+
     // If an earlier round-robin slot becomes prepared after planning, the
     // old proposal must not bypass it. These synthetic frames are metadata
     // only: no stack memory is read or written by this test.
