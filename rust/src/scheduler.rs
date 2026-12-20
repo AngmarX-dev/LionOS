@@ -310,6 +310,12 @@ impl Scheduler {
         stack_bottom: u32,
         stack_top: u32,
     ) -> Result<TaskId, SchedulerError> {
+        // Do not publish another task on top of inconsistent scheduler state.
+        // This also validates existing pool-backed stack handles before any
+        // slot or generation metadata is changed.
+        if !self.invariants_hold() {
+            return Err(SchedulerError::InvalidTransition);
+        }
         if entry == 0 {
             return Err(SchedulerError::InvalidEntry);
         }
