@@ -1804,7 +1804,13 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] Architecture idle-stack invalid bounds are rejected without writes\n");
     // Build the dedicated idle frame in the same aligned test buffer.
-    // The frame is inspected but never dispatched in this boot self-test.
+    // Guard both the lower stack boundary and the word immediately before
+    // the frame to prove the writer touches exactly its six-word image.
+    let idle_frame_guard = (test_stack_top - arch::context::size_of_initial_frame() - 4) as *mut u32;
+    unsafe {
+        test_stack_words.write(0x6B6B_6B6B);
+        idle_frame_guard.write(0x7C7C_7C7C);
+    }
     let idle_saved_esp = match unsafe {
         arch::context::prepare_idle_stack(test_stack_bottom, test_stack_top)
     } {
@@ -1828,6 +1834,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || idle_frame.ebp != 0
         || idle_frame.eflags != 0x202
         || idle_frame.return_address != arch::context::idle_entry_trampoline()
+        || unsafe {
+            test_stack_words.read() != 0x6B6B_6B6B
+                || idle_frame_guard.read() != 0x7C7C_7C7C
+        }
         || unsafe {
             prepared_idle_scheduler.register_idle_context(
                 test_stack_bottom, test_stack_top, idle_saved_esp, idle_frame.eflags,
