@@ -64,13 +64,17 @@ BITS 32
 %define CONTEXT_SWITCH_CURRENT_ESP_ARG_OFFSET (4 + CONTEXT_SWITCH_PUSH_BYTES)
 %define CONTEXT_SWITCH_NEXT_ESP_ARG_OFFSET (8 + CONTEXT_SWITCH_PUSH_BYTES)
 
-; A new task's trampoline is entered by RET with ESP = aligned_stack_top - 4.
-; Reserve 12 bytes before CALL so the i686 SysV caller ESP is 16-byte aligned.
-%define TASK_TRAMPOLINE_RETURN_SLOT_BYTES 4
-%define TASK_ENTRY_STACK_ALIGNMENT_ADJUSTMENT 12
+; The switch restores five saved registers/flags and RET consumes the
+; sixth word (return address), leaving ESP exactly at the 16-byte-aligned
+; stack_top prepared by arch::context. That is the i686 SysV pre-CALL alignment.
+%define CONTEXT_SWITCH_RESTORE_WORDS (CONTEXT_SWITCH_PUSHED_WORDS + 1)
+%define CONTEXT_SWITCH_RESTORE_BYTES (CONTEXT_SWITCH_RESTORE_WORDS * CONTEXT_WORD_BYTES)
 
-%if ((16 - TASK_TRAMPOLINE_RETURN_SLOT_BYTES) + TASK_ENTRY_STACK_ALIGNMENT_ADJUSTMENT) % 16 != 0
-    %error "task trampoline must align the stack before calling Rust"
+%if CONTEXT_SWITCH_RESTORE_BYTES != INITIAL_CONTEXT_FRAME_BYTES
+    %error "context restore must consume the complete initial stack frame"
+%endif
+%if (INITIAL_CONTEXT_FRAME_BYTES - 20) != 4
+    %error "initial task return-address slot offset changed"
 %endif
 
 %if INITIAL_CONTEXT_FRAME_BYTES != 24
@@ -211,15 +215,10 @@ align 16
 global lionos_task_entry_trampoline
 global lionos_idle_entry_trampoline
 lionos_task_entry_trampoline:
-    ; A freshly restored frame returns with ESP = stack_top - 4 (12 mod 16).
-    ; Align the caller stack before entering Rust so the callee observes the
-    ; i686 SysV 16-byte entry alignment (ESP + 4 is 16-byte aligned).
-    sub esp, TASK_ENTRY_STACK_ALIGNMENT_ADJUSTMENT
+    ; Restoring the six-word frame leaves ESP at the 16-byte-aligned stack_top.
+    ; The CALL itself pushes the return slot, so Rust sees ESP + 4 aligned.
     call ebx
-    add esp, TASK_ENTRY_STACK_ALIGNMENT_ADJUSTMENT
     cli
-    ; The exit handler is Rust too; preserve the same ABI alignment.
-    sub esp, TASK_ENTRY_STACK_ALIGNMENT_ADJUSTMENT
     call lionos_task_returned
 .task_returned:
     cli

@@ -13,9 +13,11 @@ The i686 context-switch primitive saves EDI, ESI, EBX and EBP plus the
 task's pre-critical-section EFLAGS snapshot, then resumes via the saved return
 address. Initial stack construction writes a six-word (24-byte) frame with the
 task entry in EBX and an assembly trampoline as the return address. The
-trampoline aligns the stack to the i686 SysV ABI before calling Rust task and
-exit functions. The scheduler validates the complete frame within the task's
-registered stack before dispatch.
+trampoline inherits the 16-byte-aligned stack top after the context
+restore consumes all six frame words; its CALL instructions then provide the
+i686 SysV entry alignment for Rust task and exit functions. Assembly-time
+checks pin the restore byte count to the Rust initial-frame size. The scheduler
+validates the complete frame within the task's registered stack before dispatch.
 
 Pool-backed task stacks, cooperative switching, task exit/reaping, idle
 handoff, block/wake transitions and deferred timer rescheduling are exercised
