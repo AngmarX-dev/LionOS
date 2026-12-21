@@ -140,7 +140,11 @@ pub unsafe fn map_kernel_page(virtual_address: u32, physical_address: u64, flags
 pub unsafe fn unmap_kernel_page(virtual_address: u32) -> bool {
     let Some((table_index, pt_index)) = mmio_page_indices(virtual_address) else { return false; };
     let pt = core::ptr::addr_of_mut!(MMIO_PT).cast::<PageTable>().add(table_index);
-    write_entry(table_ptr(pt), pt_index, 0);
+    let entry = table_ptr(pt).add(pt_index);
+    // Treat an absent PTE as an invalid teardown request. This catches
+    // double-unmap bugs instead of reporting success for a no-op.
+    if entry.read_volatile() & PRESENT == 0 { return false; }
+    entry.write_volatile(0);
     asm!("invlpg [{0:e}]", in(reg) virtual_address, options(nostack, preserves_flags));
     true
 }
@@ -163,11 +167,12 @@ pub fn self_test() -> bool {
         let unaligned_virtual_rejected = !map_kernel_page(TEST_VIRTUAL + 1, frame as u64, WRITABLE as u32);
         let observed = (TEST_VIRTUAL as *const u32).read_volatile();
         let unmapped = unmap_kernel_page(TEST_VIRTUAL);
+        let duplicate_unmap_rejected = !unmap_kernel_page(TEST_VIRTUAL);
         let invalid_unmap_rejected = !unmap_kernel_page(MMIO_BASE - PAGE_SIZE);
         let freed = crate::memory::free_frame(frame);
         user_mapping_rejected && duplicate_mapping_rejected && unknown_flags_rejected
             && unaligned_frame_rejected && out_of_range_frame_rejected
-            && unaligned_virtual_rejected && invalid_unmap_rejected
-            && observed == PATTERN && unmapped && freed
+            && unaligned_virtual_rejected && duplicate_unmap_rejected
+            && invalid_unmap_rejected && observed == PATTERN && unmapped && freed
     }
 }
