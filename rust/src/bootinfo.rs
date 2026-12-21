@@ -53,12 +53,12 @@ const _: [(); 0] = [(); aligned_tag_end(8, 8, 15)];
 const _: [(); 0] = [(); aligned_tag_end(usize::MAX - 3, 8, usize::MAX)];
 
 /// Multiboot2 version-zero memory-map tags have fixed header length 16 bytes.
-const fn memory_map_layout_valid(size: usize, entry_size: usize, entry_version: u32) -> bool {
+pub(crate) const fn memory_map_layout_valid(size: usize, entry_size: usize, entry_version: u32) -> bool {
     size >= 16 && entry_size >= 24 && entry_version == 0
         && (size - 16) % entry_size == 0
 }
 
-const fn module_command_line_terminated(command_line: &[u8]) -> bool {
+pub(crate) const fn module_command_line_terminated(command_line: &[u8]) -> bool {
     let mut index = 0usize;
     while index < command_line.len() {
         if command_line[index] == 0 { return true; }
@@ -68,7 +68,7 @@ const fn module_command_line_terminated(command_line: &[u8]) -> bool {
 }
 
 /// A Multiboot2 module must describe a non-reversed physical range.
-const fn module_range_valid(start: u32, end: u32) -> bool {
+pub(crate) const fn module_range_valid(start: u32, end: u32) -> bool {
     end >= start
 }
 
