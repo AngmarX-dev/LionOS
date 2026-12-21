@@ -1135,6 +1135,16 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] Keyboard E1 loss test prefix setup failed\n");
         halt_forever();
     }
+    for _ in 0..arch::keyboard::SCANCODE_QUEUE_CAPACITY {
+        if !arch::keyboard::enqueue_scancode(0x1E) {
+            serial_write("[FAIL] Keyboard E1 loss test could not fill queue\\n");
+            halt_forever();
+        }
+    }
+    if arch::keyboard::enqueue_scancode(0xAA) {
+        serial_write("[FAIL] Keyboard E1 loss test did not trigger overflow\\n");
+        halt_forever();
+    }
     // E1 itself plus the next five bytes form the Pause sequence and do
     // not produce KeyEvents. The remaining queued bytes must all be emitted.
     for _ in 0..(arch::keyboard::SCANCODE_QUEUE_CAPACITY - 5) {
