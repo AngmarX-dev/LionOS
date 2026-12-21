@@ -1217,6 +1217,12 @@ impl Scheduler {
         let mut pooled_scheduler = Self::new();
         pooled_scheduler.next_generation = u64::MAX;
         let stacks_before = crate::task_stack::in_use_count();
+        // The caller fills the pool before running this test. If the pooled
+        // path allocates before checking generation exhaustion, it reports
+        // CapacityExhausted instead, making the ordering regression visible.
+        if stacks_before != crate::task_stack::STACK_CAPACITY {
+            return false;
+        }
         let pooled_result = unsafe {
             pooled_scheduler.create_task_with_pool_stack(0x1020)
         };
