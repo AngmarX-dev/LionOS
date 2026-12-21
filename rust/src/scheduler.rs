@@ -258,6 +258,9 @@ impl Scheduler {
 
     /// Plan idle fallback only when no prepared task is runnable.
     pub fn plan_idle_dispatch(&self) -> Result<IdleDispatchPlan, SchedulerError> {
+        if !self.invariants_hold() {
+            return Err(SchedulerError::InvalidTransition);
+        }
         if self.current.is_some() || self.idle_running {
             return Err(SchedulerError::CurrentTaskActive);
         }
@@ -273,6 +276,9 @@ impl Scheduler {
     /// Revalidate and commit idle fallback metadata. Call under SchedulerLock.
     /// This does not execute the architecture stack handoff.
     pub fn commit_idle_dispatch_plan(&mut self, plan: IdleDispatchPlan) -> Result<u32, SchedulerError> {
+        if !self.invariants_hold() {
+            return Err(SchedulerError::InvalidTransition);
+        }
         if self.current.is_some() || self.idle_running {
             return Err(SchedulerError::CurrentTaskActive);
         }
@@ -543,6 +549,9 @@ impl Scheduler {
     /// The update is rejected without changing scheduler state if the saved
     /// frame is misaligned or outside the task's registered stack.
     pub fn save_current_stack(&mut self, saved_esp: u32) -> Result<TaskId, SchedulerError> {
+        if !self.invariants_hold() {
+            return Err(SchedulerError::InvalidTransition);
+        }
         let id = self.current.ok_or(SchedulerError::InvalidTransition)?;
         let index = self.index_of(id)?;
         let slot = &mut self.slots[index];
@@ -581,6 +590,9 @@ impl Scheduler {
     /// remain Ready and are skipped. This is the only selector suitable for
     /// architecture context dispatch.
     pub fn select_next_runnable(&mut self) -> Result<TaskId, SchedulerError> {
+        if !self.invariants_hold() {
+            return Err(SchedulerError::InvalidTransition);
+        }
         if self.cursor >= MAX_TASKS {
             return Err(SchedulerError::InvalidTransition);
         }
@@ -611,6 +623,9 @@ impl Scheduler {
     /// The caller should hold SchedulerLock across planning and committing.
     /// The plan is still revalidated by commit so stale or replayed plans fail.
     pub fn plan_next_runnable(&self) -> Result<DispatchPlan, SchedulerError> {
+        if !self.invariants_hold() {
+            return Err(SchedulerError::InvalidTransition);
+        }
         if self.cursor >= MAX_TASKS {
             return Err(SchedulerError::InvalidTransition);
         }
@@ -647,7 +662,8 @@ impl Scheduler {
         &mut self,
         plan: DispatchPlan,
     ) -> Result<TaskId, SchedulerError> {
-        if self.cursor >= MAX_TASKS
+        if !self.invariants_hold()
+            || self.cursor >= MAX_TASKS
             || self as *const Self as usize != plan.expected_scheduler
             || self.current.is_some()
             || self.cursor != plan.expected_cursor
@@ -701,6 +717,11 @@ impl Scheduler {
     /// or resumed on the CPU unless its saved context has been independently
     /// prepared and validated.
     pub unsafe fn select_next_unchecked(&mut self) -> Result<TaskId, SchedulerError> {
+        // "Unchecked" skips saved-frame validation for metadata-only tests;
+        // it must not skip scheduler lifecycle/ownership validation.
+        if !self.invariants_hold() {
+            return Err(SchedulerError::InvalidTransition);
+        }
         if self.cursor >= MAX_TASKS {
             return Err(SchedulerError::InvalidTransition);
         }
@@ -763,6 +784,7 @@ impl Scheduler {
     pub fn exit_current(&mut self) -> bool { self.transition_current(TaskState::Exited) }
 
     fn transition_current(&mut self, next: TaskState) -> bool {
+        if !self.invariants_hold() { return false; }
         let Some(id) = self.current else { return false; };
         let Ok(index) = self.index_of(id) else { return false; };
         if self.slots[index].state != TaskState::Running { return false; }
