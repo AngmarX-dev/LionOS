@@ -107,6 +107,18 @@ pub const fn apply_topology_level(
     features
 }
 
+/// Validate the level number reported in CPUID leaf 0xB against the
+/// subleaf that was requested. A malformed or inconsistent sequence must
+/// not be allowed to overwrite the last trusted topology level.
+const fn topology_level_number_valid(subleaf: u32, reported_level_number: u8) -> bool {
+    subleaf <= u8::MAX as u32 && reported_level_number as u32 == subleaf
+}
+
+const _: [(); 1] = [(); topology_level_number_valid(0, 0) as usize];
+const _: [(); 1] = [(); topology_level_number_valid(1, 1) as usize];
+const _: [(); 0] = [(); topology_level_number_valid(1, 0) as usize];
+const _: [(); 0] = [(); topology_level_number_valid(32, 32) as usize];
+
 /// Read CPUID leaf 1 and, when available, enumerate topology leaf 0xB.
 pub fn features() -> CpuFeatures {
     #[cfg(target_arch = "x86")]
@@ -124,10 +136,15 @@ pub fn features() -> CpuFeatures {
             // valid level, not merely subleaf zero (which may be SMT-only).
             for subleaf in 0..32u32 {
                 let topology = core::arch::x86::__cpuid_count(0xB, subleaf);
+                let reported_level_number = (topology.ecx & 0xFF) as u8;
                 let level_type = ((topology.ecx >> 8) & 0xFF) as u8;
                 let logical_count = (topology.ebx & 0xFFFF) as u16;
                 // Either field marks the end of the architectural level list.
-                if level_type == 0 || logical_count == 0 {
+                // The level number must also match the requested subleaf;
+                // otherwise stop rather than accepting a malformed sequence.
+                if level_type == 0 || logical_count == 0
+                    || !topology_level_number_valid(subleaf, reported_level_number)
+                {
                     break;
                 }
                 result = apply_topology_level(
@@ -188,4 +205,9 @@ pub fn self_test() -> bool {
         && reserved_level.initial_apic_id == 0x2A
         && empty_level.logical_processors_per_package == 12
         && empty_level.initial_apic_id == 0x2A
+        && topology_level_number_valid(0, 0)
+        && topology_level_number_valid(1, 1)
+        && !topology_level_number_valid(1, 0)
+        && !topology_level_number_valid(2, 1)
+        && !topology_level_number_valid(32, 32)
 }
