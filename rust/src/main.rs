@@ -671,6 +671,19 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] PS/2 identification always attempts scan recovery and preserves dual failures\n");
 
+    // Exhaustively verify IRQ scancode acceptance is gated by device readiness.
+    for raw_status in 0u16..=255 {
+        let status = raw_status as u8;
+        let status_accepts = arch::keyboard::irq_status_accepts_scancode(status);
+        if arch::keyboard::irq_status_accepts_scancode_when_ready(status, false)
+            || arch::keyboard::irq_status_accepts_scancode_when_ready(status, true) != status_accepts
+        {
+            serial_write("[FAIL] PS/2 IRQ scancode readiness gate failed\\n");
+            halt_forever();
+        }
+    }
+    serial_write("[ OK ] PS/2 IRQ scancode readiness gate passed for all controller statuses\\n");
+
     let mut ack_tracker = arch::keyboard::CommandAckTracker::new(2);
     if arch::keyboard::classify_device_command_response(0xFA)
             != arch::keyboard::DeviceCommandResponse::Ack
