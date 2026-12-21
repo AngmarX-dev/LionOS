@@ -29,6 +29,38 @@ pub fn reschedule_pending() -> bool {
 pub const MAX_TASKS: usize = 16;
 pub const INITIAL_CONTEXT_BYTES: u32 = core::mem::size_of::<crate::arch::context::InitialStackFrame>() as u32;
 
+/// EFLAGS states unsupported by the current ring-0 cooperative switch ABI.
+/// Preserve arithmetic status and IF, but never restore debug/single-step,
+/// direction, privilege, nested-task, virtual-8086, or reserved states.
+const TASK_CONTEXT_EFLAGS_FORBIDDEN: u32 =
+    crate::arch::idt::EFLAGS_FORBIDDEN_KERNEL_RETURN
+        | (1 << 8)  // TF
+        | (1 << 10) // DF: Rust ABI requires forward string operations
+        | (1 << 16) // RF
+        | (1 << 18) // AC
+        | (1 << 19) // VIF
+        | (1 << 20); // VIP
+
+const fn task_context_eflags_valid(eflags: u32) -> bool {
+    eflags & 0x2 != 0 && eflags & TASK_CONTEXT_EFLAGS_FORBIDDEN == 0
+}
+
+const fn idle_context_eflags_valid(eflags: u32) -> bool {
+    task_context_eflags_valid(eflags) && eflags & 0x200 != 0
+}
+
+const _: [(); 1] = [(); task_context_eflags_valid(0x2) as usize];
+const _: [(); 1] = [(); task_context_eflags_valid(0x202) as usize];
+const _: [(); 1] = [(); task_context_eflags_valid(0x8D7) as usize];
+const _: [(); 0] = [(); task_context_eflags_valid(0) as usize];
+const _: [(); 0] = [(); task_context_eflags_valid(0x102) as usize];
+const _: [(); 0] = [(); task_context_eflags_valid(0x402) as usize];
+const _: [(); 0] = [(); task_context_eflags_valid(0x2002) as usize];
+const _: [(); 0] = [(); task_context_eflags_valid(0x4002) as usize];
+const _: [(); 0] = [(); task_context_eflags_valid(0x10002) as usize];
+const _: [(); 0] = [(); idle_context_eflags_valid(0x2) as usize];
+const _: [(); 1] = [(); idle_context_eflags_valid(0x202) as usize];
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct TaskId {
     slot: u8,
@@ -229,8 +261,7 @@ impl Scheduler {
             || saved_esp & 0x3 != 0
             || saved_esp.checked_add(INITIAL_CONTEXT_BYTES)
                 .map_or(true, |end| saved_esp < stack_bottom || end > stack_top)
-            || eflags & 0x202 != 0x202
-            || eflags & ((1 << 10) | (3 << 12) | (1 << 14) | (1 << 17)) != 0
+            || !idle_context_eflags_valid(eflags)
         {
             return Err(SchedulerError::InvalidStack);
         }
@@ -309,8 +340,7 @@ impl Scheduler {
         idle.saved_esp != 0 && idle.saved_esp & 0x3 == 0
             && idle.saved_esp.checked_add(INITIAL_CONTEXT_BYTES)
                 .map_or(false, |end| idle.saved_esp >= idle.stack_bottom && end <= idle.stack_top)
-            && idle.eflags & 0x202 == 0x202
-            && idle.eflags & ((1 << 10) | (3 << 12) | (1 << 14) | (1 << 17)) == 0
+            && idle_context_eflags_valid(idle.eflags)
     }
 
     /// Register a task with caller-owned, 16-byte-aligned stack bounds.
@@ -1066,6 +1096,7 @@ impl Scheduler {
             if slot.stack_bottom >= slot.stack_top
                 || (slot.stack_bottom | slot.stack_top) & 0xF != 0
                 || slot.stack_top - slot.stack_bottom < 256
+                || !task_context_eflags_valid(slot.context.eflags)
             {
                 return false;
             }
