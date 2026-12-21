@@ -231,23 +231,23 @@ pub fn self_test() -> bool {
     drop(scheduler);
 
     if !tasks_reaped {
-        crate::serial_write("[FAIL] Scheduler runtime base yield/resume/reap self-test failed\\n");
+        crate::serial_write("[FAIL] Scheduler runtime base yield/resume/reap self-test failed\n");
         return false;
     }
     if !single_task_reschedule_self_test() {
-        crate::serial_write("[FAIL] Scheduler runtime single-runnable safe-point self-test failed\\n");
+        crate::serial_write("[FAIL] Scheduler runtime single-runnable safe-point self-test failed\n");
         return false;
     }
     if !timer_reschedule_safe_point_self_test() {
-        crate::serial_write("[FAIL] Scheduler runtime PIT-deferred reschedule safe-point self-test failed\\n");
+        crate::serial_write("[FAIL] Scheduler runtime PIT-deferred reschedule safe-point self-test failed\n");
         return false;
     }
     if !idle_to_task_handoff_self_test() {
-        crate::serial_write("[FAIL] Scheduler runtime idle handoff self-test failed\\n");
+        crate::serial_write("[FAIL] Scheduler runtime idle handoff self-test failed\n");
         return false;
     }
     if !block_wake_handoff_self_test() {
-        crate::serial_write("[FAIL] Scheduler runtime block/wake handoff self-test failed\\n");
+        crate::serial_write("[FAIL] Scheduler runtime block/wake handoff self-test failed\n");
         return false;
     }
     true
@@ -274,7 +274,7 @@ fn single_task_reschedule_self_test() -> bool {
     };
 
     if !dispatch_task(task, unsafe { &mut BOOTSTRAP_ESP }) {
-        crate::serial_write("[FAIL] Single-task test could not dispatch its only runnable task\\n");
+        crate::serial_write("[FAIL] Single-task test could not dispatch its only runnable task\n");
         return false;
     }
     let mut scheduler = SCHEDULER.lock();
@@ -290,18 +290,18 @@ fn single_task_reschedule_self_test() -> bool {
         crate::serial_write("/");
         crate::serial_write(if exited_ok { "1" } else { "0" });
         crate::serial_write("/");
-        crate::serial_write(if invariants_ok { "1\\n" } else { "0\\n" });
+        crate::serial_write(if invariants_ok { "1\n" } else { "0\n" });
         return false;
     }
     if unsafe { scheduler.reap_exited(task) }.is_err() {
-        crate::serial_write("[FAIL] Single-task test could not reap the exited task\\n");
+        crate::serial_write("[FAIL] Single-task test could not reap the exited task\n");
         return false;
     }
     let cleaned = scheduler.state(task).is_none()
         && scheduler.invariants_hold()
         && crate::task_stack::in_use_count() == stacks_in_use_before;
     if !cleaned {
-        crate::serial_write("[FAIL] Single-task test failed post-reap cleanup invariants\\n");
+        crate::serial_write("[FAIL] Single-task test failed post-reap cleanup invariants\n");
     }
     cleaned
 }
@@ -808,23 +808,23 @@ fn dispatch_task(
 ) -> bool {
     let mut scheduler = SCHEDULER.lock();
     if !scheduler.invariants_hold() {
-        crate::serial_write("[FAIL] Runtime dispatch rejected invalid scheduler invariants\\n");
+        crate::serial_write("[FAIL] Runtime dispatch rejected invalid scheduler invariants\n");
         return false;
     }
     let plan = match scheduler.plan_next_runnable() {
         Ok(plan) if plan.task() == expected => plan,
         Ok(_) => {
-            crate::serial_write("[FAIL] Runtime dispatch selected a task other than the expected round-robin task\\n");
+            crate::serial_write("[FAIL] Runtime dispatch selected a task other than the expected round-robin task\n");
             return false;
         }
         Err(_) => {
-            crate::serial_write("[FAIL] Runtime dispatch could not plan the next runnable task\\n");
+            crate::serial_write("[FAIL] Runtime dispatch could not plan the next runnable task\n");
             return false;
         }
     };
     let next_saved_esp = plan.saved_esp();
     if scheduler.commit_dispatch_plan(plan) != Ok(expected) {
-        crate::serial_write("[FAIL] Runtime dispatch plan became invalid before commit\\n");
+        crate::serial_write("[FAIL] Runtime dispatch plan became invalid before commit\n");
         return false;
     }
     let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
