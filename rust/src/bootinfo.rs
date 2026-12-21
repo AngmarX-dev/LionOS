@@ -148,9 +148,14 @@ pub unsafe fn validate(address: u32) -> Result<BootInfoSummary, BootInfoError> {
             _ => {}
         }
 
+        // Multiboot2 tags are padded to an 8-byte boundary. The padding
+        // belongs to the information block too; never let the next tag start
+        // beyond its declared end even when the unpadded payload fits.
         let next = offset.checked_add(size).and_then(|v| v.checked_add(7))
             .map(|v| v & !7).ok_or(BootInfoError::InvalidTagSize)?;
-        if next <= offset { return Err(BootInfoError::InvalidTagSize); }
+        if next <= offset || next > limit {
+            return Err(BootInfoError::InvalidTagSize);
+        }
         offset = next;
     }
 
