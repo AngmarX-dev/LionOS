@@ -12,25 +12,39 @@ static mut GDT: [u64; 6] = [
 ];
 
 /// Encode a byte-granular, present 32-bit available-TSS descriptor.
-const fn encode_tss_descriptor(base: u32, limit: u32) -> u64 {
-    ((limit & 0xFFFF) as u64)
-        | (((base & 0xFFFF) as u64) << 16)
-        | ((((base >> 16) & 0xFF) as u64) << 32)
-        | (0x89u64 << 40)
-        | ((((limit >> 16) & 0x0F) as u64) << 48)
-        | ((((base >> 24) & 0xFF) as u64) << 56)
+///
+/// The 32-bit descriptor format has a 20-bit limit field. Reject larger
+/// limits instead of silently truncating them and describing a smaller TSS.
+const fn encode_tss_descriptor(base: u32, limit: u32) -> Option<u64> {
+    if limit > 0x000F_FFFF {
+        return None;
+    }
+    Some(
+        ((limit & 0xFFFF) as u64)
+            | (((base & 0xFFFF) as u64) << 16)
+            | ((((base >> 16) & 0xFF) as u64) << 32)
+            | (0x89u64 << 40)
+            | ((((limit >> 16) & 0x0F) as u64) << 48)
+            | ((((base >> 24) & 0xFF) as u64) << 56)
+    )
 }
 
-// Verify the base, 20-bit limit, and access-byte encoding independently of hardware.
-const _: [(); 1] = [(); (encode_tss_descriptor(0x1234_5678, 0x67) == 0x1200_8934_5678_0067) as usize];
-const _: [(); 1] = [(); (encode_tss_descriptor(0xFFFF_FFFF, 0xFFFFF) == 0xFF0F_89FF_FFFF_FFFF) as usize];
+// Verify base, 20-bit limit, and access-byte encoding independently of hardware.
+const _: [(); 1] = [(); (encode_tss_descriptor(0x1234_5678, 0x67) == Some(0x1200_8934_5678_0067)) as usize];
+const _: [(); 1] = [(); (encode_tss_descriptor(0xFFFF_FFFF, 0xFFFFF) == Some(0xFF0F_89FF_FFFF_FFFF)) as usize];
+const _: [(); 1] = [(); encode_tss_descriptor(0, 0x10_0000).is_none() as usize];
 
 /// Install a 32-bit available TSS descriptor in GDT slot 5.
-pub unsafe fn install_tss_descriptor(base: u32, limit: u32) {
-    core::ptr::write_volatile(
-        core::ptr::addr_of_mut!(GDT[5]),
-        encode_tss_descriptor(base, limit),
-    );
+///
+/// Returns false when the requested limit cannot be represented by the
+/// architectural 20-bit descriptor field.
+pub unsafe fn install_tss_descriptor(base: u32, limit: u32) -> bool {
+    let descriptor = match encode_tss_descriptor(base, limit) {
+        Some(descriptor) => descriptor,
+        None => return false,
+    };
+    core::ptr::write_volatile(core::ptr::addr_of_mut!(GDT[5]), descriptor);
+    true
 }
 
 extern "C" {
