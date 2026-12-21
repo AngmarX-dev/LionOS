@@ -58,7 +58,7 @@ const fn eligible_free_bits(word_index: usize, first_frame: usize, bitmap_word: 
 // Boundary assertions: the first eligible bit is retained, lower bits are
 // excluded, and subsequent words remain fully eligible.
 const _: [(); 1] = [(); (eligible_free_bits(0, 0, !0b1) == 1) as usize];
-const _: [(); 1] = [(); (eligible_free_bits(0, 1, !0b11) == 0) as usize];
+const _: [(); 1] = [(); (eligible_free_bits(0, 1, !0b11) == 0b10) as usize];
 const _: [(); 1] = [(); (eligible_free_bits(0, 1, !0b10) == 0b10) as usize];
 const _: [(); 1] = [(); (eligible_free_bits(0, 31, 0) == 0x8000_0000) as usize];
 const _: [(); 1] = [(); (eligible_free_bits(1, 32, 0) == u32::MAX) as usize];
