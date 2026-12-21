@@ -1164,16 +1164,12 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     if !arch::keyboard::enqueue_scancode(0x1E)
-        || repeated_loss_decoder.feed(0x1E)
+        || arch::keyboard::try_pop_key_event(&mut repeated_loss_decoder)
             .map(|event| (event.scancode, event.modifiers.contains(arch::keyboard::MOD_SHIFT)))
             != Some((0x1E, false))
+        || arch::keyboard::pending_scancodes() != 0
     {
         serial_write("[FAIL] Keyboard repeated-overflow recovery failed to decode fresh input\\n");
-        halt_forever();
-    }
-    // Consume the test byte through the normal queue path in the next check.
-    if arch::keyboard::try_pop_scancode().is_none() {
-        serial_write("[FAIL] Keyboard repeated-overflow test queue cleanup failed\\n");
         halt_forever();
     }
     serial_write("[ OK ] Keyboard repeated queue overflows cannot preserve stale modifier state\\n");
