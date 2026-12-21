@@ -123,17 +123,24 @@ pub fn self_test() -> bool {
     let mut bad_reserved = [0u64; 2];
     let mut bad_end_size = [0u64; 3];
     let mut missing_end = [0u64; 2];
-    let mut bad_memory_map = [0u64; 5];
+    let mut bad_memory_map = [0u64;  5];
+    let mut valid_memory_map = [0u64; 7];
     let mut unterminated_module = [0u64; 5];
+    let mut valid_module = [0u64; 5];
+    let mut reversed_module = [0u64; 5];
 
     let valid_address = valid.as_mut_ptr() as usize;
     let reserved_address = bad_reserved.as_mut_ptr() as usize;
     let end_size_address = bad_end_size.as_mut_ptr() as usize;
     let missing_end_address = missing_end.as_mut_ptr() as usize;
     let memory_map_address = bad_memory_map.as_mut_ptr() as usize;
+    let valid_memory_map_address = valid_memory_map.as_mut_ptr() as usize;
     let module_address = unterminated_module.as_mut_ptr() as usize;
+    let valid_module_address = valid_module.as_mut_ptr() as usize;
+    let reversed_module_address = reversed_module.as_mut_ptr() as usize;
     if [valid_address, reserved_address, end_size_address, missing_end_address,
-        memory_map_address, module_address]
+        memory_map_address, valid_memory_map_address, module_address,
+        valid_module_address, reversed_module_address]
         .iter().any(|address| *address > u32::MAX as usize || *address & 7 != 0)
     {
         return false;
@@ -172,6 +179,32 @@ pub fn self_test() -> bool {
         write_unaligned(map_base.add(32).cast::<u32>(), TAG_END);
         write_unaligned(map_base.add(36).cast::<u32>(), 8);
 
+        // A well-formed memory map contains one complete 24-byte entry.
+        let valid_map_base = valid_memory_map.as_mut_ptr().cast::<u8>();
+        write_unaligned(valid_map_base.cast::<u32>(), 56);
+        write_unaligned(valid_map_base.add(8).cast::<u32>(), TAG_MEMORY_MAP);
+        write_unaligned(valid_map_base.add(12).cast::<u32>(), 40);
+        write_unaligned(valid_map_base.add(16).cast::<u32>(), 24);
+        write_unaligned(valid_map_base.add(20).cast::<u32>(), 0);
+        write_unaligned(valid_map_base.add(48).cast::<u32>(), TAG_END);
+        write_unaligned(valid_map_base.add(52).cast::<u32>(), 8);
+
+        // A terminated module command line and a forward physical range pass.
+        for (block, start, end) in [
+            (&mut valid_module[..], 0x0010_0000u32, 0x0010_1000u32),
+            (&mut reversed_module[..], 0x0010_1000u32, 0x0010_0000u32),
+        ] {
+            let base = block.as_mut_ptr().cast::<u8>();
+            write_unaligned(base.cast::<u32>(), 40);
+            write_unaligned(base.add(8).cast::<u32>(), TAG_MODULE);
+            write_unaligned(base.add(12).cast::<u32>(), 17);
+            write_unaligned(base.add(16).cast::<u32>(), start);
+            write_unaligned(base.add(20).cast::<u32>(), end);
+            base.add(24).write_volatile(0);
+            write_unaligned(base.add(32).cast::<u32>(), TAG_END);
+            write_unaligned(base.add(36).cast::<u32>(), 8);
+        }
+
         // A module command line must contain a NUL inside its declared tag.
         let module_base = unterminated_module.as_mut_ptr().cast::<u8>();
         write_unaligned(module_base.cast::<u32>(), 40);
@@ -206,8 +239,20 @@ pub fn self_test() -> bool {
             Err(BootInfoError::InvalidMemoryMap)
         )
         && matches!(
+            validate(valid_memory_map_address as u32),
+            Ok(summary) if summary.memory_map_entries == 1
+        )
+        && matches!(
             validate(module_address as u32),
             Err(BootInfoError::InvalidTagSize)
+        )
+        && matches!(
+            validate(valid_module_address as u32),
+            Ok(summary) if summary.modules == 1
+        )
+        && matches!(
+            validate(reversed_module_address as u32),
+            Err(BootInfoError::InvalidModuleRange)
         )
     }
 }
