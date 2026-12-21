@@ -678,11 +678,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         if arch::keyboard::irq_status_accepts_scancode_when_ready(status, false)
             || arch::keyboard::irq_status_accepts_scancode_when_ready(status, true) != status_accepts
         {
-            serial_write("[FAIL] PS/2 IRQ scancode readiness gate failed\\n");
+            serial_write("[FAIL] PS/2 IRQ scancode readiness gate failed\n");
             halt_forever();
         }
     }
-    serial_write("[ OK ] PS/2 IRQ scancode readiness gate passed for all controller statuses\\n");
+    serial_write("[ OK ] PS/2 IRQ scancode readiness gate passed for all controller statuses\n");
 
     let mut ack_tracker = arch::keyboard::CommandAckTracker::new(2);
     if arch::keyboard::classify_device_command_response(0xFA)
@@ -1146,7 +1146,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] IrqSpinLock did not restore previously enabled IF\n");
         halt_forever();
     }
-    serial_write("[ OK ] IRQ-safe SpinLock restores IF=1 after guard release\\n");
+    serial_write("[ OK ] IRQ-safe SpinLock restores IF=1 after guard release\n");
 
     // Nested IRQ-safe locks must restore the inner caller's disabled state,
     // then restore the original enabled state only when the outer guard drops.
