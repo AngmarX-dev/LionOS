@@ -24,6 +24,34 @@ const TAG_MODULE: u32 = 3;
 const TAG_MEMORY_MAP: u32 = 6;
 const TAG_FRAMEBUFFER: u32 = 8;
 
+/// Return the next 8-byte-aligned tag offset, or zero when the tag or its
+/// required padding would extend beyond the declared information block.
+/// Offsets are always nonzero for tags because the block header is 8 bytes.
+pub(crate) const fn aligned_tag_end(offset: usize, size: usize, limit: usize) -> usize {
+    if size < 8 {
+        return 0;
+    }
+    let end = match offset.checked_add(size) {
+        Some(value) if value <= limit => value,
+        _ => return 0,
+    };
+    let padded = match end.checked_add(7) {
+        Some(value) => value & !7,
+        None => return 0,
+    };
+    if padded <= offset || padded > limit {
+        0
+    } else {
+        padded
+    }
+}
+
+const _: [(); 24] = [(); aligned_tag_end(8, 9, 24)];
+const _: [(); 16] = [(); aligned_tag_end(8, 8, 16)];
+const _: [(); 0] = [(); aligned_tag_end(8, 9, 17)];
+const _: [(); 0] = [(); aligned_tag_end(8, 8, 15)];
+const _: [(); 0] = [(); aligned_tag_end(usize::MAX - 3, 8, usize::MAX)];
+
 /// Multiboot2 version-zero memory-map tags have fixed header length 16 bytes.
 const fn memory_map_layout_valid(size: usize, entry_size: usize, entry_version: u32) -> bool {
     size >= 16 && entry_size >= 24 && entry_version == 0
@@ -151,9 +179,8 @@ pub unsafe fn validate(address: u32) -> Result<BootInfoSummary, BootInfoError> {
         // Multiboot2 tags are padded to an 8-byte boundary. The padding
         // belongs to the information block too; never let the next tag start
         // beyond its declared end even when the unpadded payload fits.
-        let next = offset.checked_add(size).and_then(|v| v.checked_add(7))
-            .map(|v| v & !7).ok_or(BootInfoError::InvalidTagSize)?;
-        if next <= offset || next > limit {
+        let next = aligned_tag_end(offset, size, limit);
+        if next == 0 {
             return Err(BootInfoError::InvalidTagSize);
         }
         offset = next;
