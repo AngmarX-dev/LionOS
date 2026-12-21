@@ -119,6 +119,17 @@ const _: [(); 1] = [(); topology_level_number_valid(1, 1) as usize];
 const _: [(); 0] = [(); topology_level_number_valid(1, 0) as usize];
 const _: [(); 0] = [(); topology_level_number_valid(32, 32) as usize];
 
+/// CPUID topology levels are reported from the least significant hierarchy
+/// level toward the package level. Reject a sequence that moves backward.
+const fn topology_level_order_valid(previous_level_type: u8, current_level_type: u8) -> bool {
+    current_level_type >= previous_level_type
+}
+
+const _: [(); 1] = [(); topology_level_order_valid(0, 1) as usize];
+const _: [(); 1] = [(); topology_level_order_valid(1, 2) as usize];
+const _: [(); 1] = [(); topology_level_order_valid(2, 2) as usize];
+const _: [(); 0] = [(); topology_level_order_valid(2, 1) as usize];
+
 /// Read CPUID leaf 1 and, when available, enumerate topology leaf 0xB.
 pub fn features() -> CpuFeatures {
     #[cfg(target_arch = "x86")]
@@ -134,19 +145,22 @@ pub fn features() -> CpuFeatures {
         if maximum >= 0xB {
             // Leaf 0xB reports SMT and package/core levels. Keep the highest
             // valid level, not merely subleaf zero (which may be SMT-only).
+            let mut previous_level_type = 0u8;
             for subleaf in 0..32u32 {
                 let topology = core::arch::x86::__cpuid_count(0xB, subleaf);
                 let reported_level_number = (topology.ecx & 0xFF) as u8;
                 let level_type = ((topology.ecx >> 8) & 0xFF) as u8;
                 let logical_count = (topology.ebx & 0xFFFF) as u16;
                 // Either field marks the end of the architectural level list.
-                // The level number must also match the requested subleaf;
-                // otherwise stop rather than accepting a malformed sequence.
+                // The level number must match the requested subleaf, and
+                // hierarchy levels must not move back toward a lower level.
                 if level_type == 0 || logical_count == 0
                     || !topology_level_number_valid(subleaf, reported_level_number)
+                    || !topology_level_order_valid(previous_level_type, level_type)
                 {
                     break;
                 }
+                previous_level_type = level_type;
                 result = apply_topology_level(
                     result,
                     level_type,
@@ -210,4 +224,8 @@ pub fn self_test() -> bool {
         && !topology_level_number_valid(1, 0)
         && !topology_level_number_valid(2, 1)
         && !topology_level_number_valid(32, 32)
+        && topology_level_order_valid(0, 1)
+        && topology_level_order_valid(1, 2)
+        && topology_level_order_valid(2, 2)
+        && !topology_level_order_valid(2, 1)
 }
