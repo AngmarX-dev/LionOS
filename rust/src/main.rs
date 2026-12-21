@@ -253,6 +253,15 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     // Exercise the scheduler-to-pool ownership transfer and the matching
     // release path. The test remains on the kernel stack throughout.
     let mut pool_scheduler = scheduler::Scheduler::new();
+    let pool_count_before_invalid_entry = task_stack::in_use_count();
+    if unsafe { pool_scheduler.create_task_with_pool_stack(0) }.is_ok()
+        || task_stack::in_use_count() != pool_count_before_invalid_entry
+        || !task_stack::invariants_hold()
+        || !pool_scheduler.invariants_hold()
+    {
+        serial_write("[FAIL] Invalid pool-backed task entry consumed or corrupted a stack allocation\\n");
+        halt_forever();
+    }
     let pool_task = match unsafe {
         pool_scheduler.create_task_with_pool_stack(0x0010_4000)
     } {
