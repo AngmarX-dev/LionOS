@@ -2709,6 +2709,21 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     let raw_invalid_saved_esp_rejected = unsafe {
         arch::idt::validate_stack_frame_ptr(&invalid_stack_layout_irq_frame, 0).is_none()
     };
+    let raw_wrong_vector_frame = arch::idt::InterruptContextFrame {
+        vector: 33, ..stack_layout_irq_frame
+    };
+    let raw_forbidden_flags_frame = arch::idt::InterruptContextFrame {
+        eflags: 0x2 | (1 << 5), ..stack_layout_irq_frame
+    };
+    let raw_wrong_vector_rejected = unsafe {
+        arch::idt::validate_stack_frame_ptr(&raw_wrong_vector_frame, 0).is_none()
+    };
+    let raw_wrong_irq_line_rejected = unsafe {
+        arch::idt::validate_stack_frame_ptr(&stack_layout_irq_frame, 1).is_none()
+    };
+    let raw_forbidden_flags_rejected = unsafe {
+        arch::idt::validate_stack_frame_ptr(&raw_forbidden_flags_frame, 0).is_none()
+    };
     // Exercise every forbidden EFLAGS bit, including both IOPL bits, NT and VM.
     let mut all_forbidden_eflags_bits_rejected = true;
     for bit in [3u8, 5, 12, 13, 14, 15, 17, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31] {
@@ -2771,6 +2786,9 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || !raw_wrapping_irq_frame_rejected
         || !raw_valid_irq_frame_accepted
         || !raw_invalid_saved_esp_rejected
+        || !raw_wrong_vector_rejected
+        || !raw_wrong_irq_line_rejected
+        || !raw_forbidden_flags_rejected
         || arch::idt::KernelIrqFrame::validate(&valid_irq_frame, 0).map(|frame| frame.irq()) != Some(0)
         || arch::idt::KernelIrqFrame::validate(&valid_irq_frame, 1).is_some()
         || arch::idt::KernelIrqFrame::validate(&valid_irq_frame, 16).is_some()
