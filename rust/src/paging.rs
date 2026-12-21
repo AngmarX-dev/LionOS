@@ -7,7 +7,7 @@ const MMIO_BASE: u32 = 0xF000_0000;
 const MMIO_FIRST_PDE: usize = 384;
 const PRESENT: u64 = 1;
 const WRITABLE: u64 = 2;
-const ADDRESS_MASK: u64 = 0x000F_FFFF_FFFF_F000;
+// Use the architectural PAE baseline (36 physical address bits) until CPUID\n// leaf 0x80000008 is wired into paging initialization. This deliberately\n// rejects higher MMIO addresses rather than emitting PTEs the CPU may not\n// support.\nconst ADDRESS_MASK: u64 = 0x0000_000F_FFFF_F000;
 // Supervisor-only PTE flags accepted by map_kernel_page. Bit 2 (U/S) is
 // deliberately excluded so this kernel mapping API cannot expose pages to ring 3.
 const FLAGS_MASK: u64 = 0x21B;
@@ -146,14 +146,14 @@ pub fn self_test() -> bool {
         // Rejected requests must not replace the live kernel mapping.
         let user_mapping_rejected = !map_kernel_page(TEST_VIRTUAL, frame as u64, 1 << 2);
         let unknown_flags_rejected = !map_kernel_page(TEST_VIRTUAL, frame as u64, 1 << 31);
-        let unaligned_frame_rejected = !map_kernel_page(TEST_VIRTUAL, frame as u64 + 1, WRITABLE as u32);
+        let unaligned_frame_rejected = !map_kernel_page(TEST_VIRTUAL, frame as u64 + 1, WRITABLE as u32);\n        let out_of_range_frame_rejected = !map_kernel_page(TEST_VIRTUAL, 1u64 << 36, WRITABLE as u32);
         let unaligned_virtual_rejected = !map_kernel_page(TEST_VIRTUAL + 1, frame as u64, WRITABLE as u32);
         let observed = (TEST_VIRTUAL as *const u32).read_volatile();
         let unmapped = unmap_kernel_page(TEST_VIRTUAL);
         let invalid_unmap_rejected = !unmap_kernel_page(MMIO_BASE - PAGE_SIZE);
         let freed = crate::memory::free_frame(frame);
         user_mapping_rejected && unknown_flags_rejected && unaligned_frame_rejected
-            && unaligned_virtual_rejected && invalid_unmap_rejected
+            && out_of_range_frame_rejected && unaligned_virtual_rejected && invalid_unmap_rejected
             && observed == PATTERN && unmapped && freed
     }
 }
