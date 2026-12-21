@@ -123,15 +123,20 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                             serial_write("\n");
                             let freed = memory::free_frame(frame);
                             let double_free_rejected = !memory::free_frame(frame);
+                            let reinitialization_rejected = matches!(
+                                unsafe { memory::init(boot_info, info.total_size) },
+                                Err(memory::MemoryError::AlreadyInitialized)
+                            );
                             if frame & (memory::PAGE_SIZE - 1) != 0
                                 || !freed
                                 || !double_free_rejected
+                                || !reinitialization_rejected
                                 || memory::free_frame_count() != before
                             {
                                 serial_write("[FAIL] Physical frame allocator self-test failed\n");
                                 halt_forever();
                             }
-                            serial_write("[ OK ] Physical frame allocate/free self-test passed\n");
+                            serial_write("[ OK ] Physical frame allocate/free/reinit self-test passed\n");
                         }
                         None => {
                             serial_write("[FAIL] No physical frame available for allocator self-test\n");
