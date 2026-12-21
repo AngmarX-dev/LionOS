@@ -3237,6 +3237,30 @@ fn idle_context_handoff_self_test(stack_bottom: u32, stack_limit: u32) -> bool {
     }
 
     let mut scheduler = scheduler::Scheduler::new();
+
+    // Reject each unsupported EFLAGS bit independently before accepting the
+    // valid idle frame. This exercises the public registration boundary, not
+    // only the compile-time helper assertions in scheduler.rs.
+    let invalid_idle_flags = [
+        0x2,             // IF must be enabled for the idle HLT loop.
+        0x202 | (1 << 8),  // TF
+        0x202 | (1 << 10), // DF
+        0x202 | (1 << 12), // IOPL
+        0x202 | (1 << 14), // NT
+        0x202 | (1 << 16), // RF
+        0x202 | (1 << 17), // VM
+        0x202 | (1 << 18), // AC
+        0x202 | (1 << 19), // VIF
+        0x202 | (1 << 20), // VIP
+    ];
+    for flags in invalid_idle_flags {
+        if unsafe {
+            scheduler.register_idle_context(stack_bottom, stack_limit, initial_esp, flags)
+        }.is_ok() {
+            return false;
+        }
+    }
+
     if unsafe {
         scheduler.register_idle_context(stack_bottom, stack_limit, initial_esp, 0x202)
     }.is_err() {
