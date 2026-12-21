@@ -17,6 +17,13 @@ struct TaskStateSegment {
     ldt_selector: u16, reserved10: u16, trap: u16, io_map_base: u16,
 }
 
+// The 32-bit architectural TSS layout is consumed directly by the CPU.
+// Pin the descriptor size and fields used during privilege transitions.
+const _: [(); 104] = [(); size_of::<TaskStateSegment>()];
+const _: [(); 4] = [(); core::mem::offset_of!(TaskStateSegment, esp0)];
+const _: [(); 8] = [(); core::mem::offset_of!(TaskStateSegment, ss0)];
+const _: [(); 102] = [(); core::mem::offset_of!(TaskStateSegment, io_map_base)];
+
 impl TaskStateSegment {
     const fn new() -> Self {
         Self {
