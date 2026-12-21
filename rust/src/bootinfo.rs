@@ -143,7 +143,7 @@ pub fn self_test_failure_code() -> u32 {
         valid_module_address, reversed_module_address]
         .iter().any(|address| *address > u32::MAX as usize || *address & 7 != 0)
     {
-        return false;
+        return 10;
     }
 
     unsafe {
