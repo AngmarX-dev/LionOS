@@ -120,7 +120,13 @@ pub unsafe fn map_kernel_page(virtual_address: u32, physical_address: u64, flags
         || (flags as u64) & !FLAGS_MASK != 0 { return false; }
     let Some((table_index, pt_index)) = mmio_page_indices(virtual_address) else { return false; };
     let pt = core::ptr::addr_of_mut!(MMIO_PT).cast::<PageTable>().add(table_index);
-    write_entry(table_ptr(pt), pt_index, (physical_address & ADDRESS_MASK) | ((flags as u64) & FLAGS_MASK) | PRESENT);
+    let entry = table_ptr(pt).add(pt_index);
+    // Do not silently replace a live mapping: the caller may still own and
+    // use its backing frame, and overwriting it would lose the only VA record.
+    if entry.read_volatile() & PRESENT != 0 { return false; }
+    entry.write_volatile(
+        (physical_address & ADDRESS_MASK) | ((flags as u64) & FLAGS_MASK) | PRESENT,
+    );
     asm!("invlpg [{0:e}]", in(reg) virtual_address, options(nostack, preserves_flags));
     true
 }
@@ -149,6 +155,8 @@ pub fn self_test() -> bool {
         (TEST_VIRTUAL as *mut u32).write_volatile(PATTERN);
         // Rejected requests must not replace the live kernel mapping.
         let user_mapping_rejected = !map_kernel_page(TEST_VIRTUAL, frame as u64, 1 << 2);
+        let duplicate_mapping_rejected =
+            !map_kernel_page(TEST_VIRTUAL, frame as u64, WRITABLE as u32);
         let unknown_flags_rejected = !map_kernel_page(TEST_VIRTUAL, frame as u64, 1 << 31);
         let unaligned_frame_rejected = !map_kernel_page(TEST_VIRTUAL, frame as u64 + 1, WRITABLE as u32);
         let out_of_range_frame_rejected = !map_kernel_page(TEST_VIRTUAL, 1u64 << 36, WRITABLE as u32);
@@ -157,8 +165,9 @@ pub fn self_test() -> bool {
         let unmapped = unmap_kernel_page(TEST_VIRTUAL);
         let invalid_unmap_rejected = !unmap_kernel_page(MMIO_BASE - PAGE_SIZE);
         let freed = crate::memory::free_frame(frame);
-        user_mapping_rejected && unknown_flags_rejected && unaligned_frame_rejected
-            && out_of_range_frame_rejected && unaligned_virtual_rejected && invalid_unmap_rejected
+        user_mapping_rejected && duplicate_mapping_rejected && unknown_flags_rejected
+            && unaligned_frame_rejected && out_of_range_frame_rejected
+            && unaligned_virtual_rejected && invalid_unmap_rejected
             && observed == PATTERN && unmapped && freed
     }
 }
