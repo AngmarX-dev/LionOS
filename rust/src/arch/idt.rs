@@ -469,18 +469,18 @@ pub extern "C" fn lionos_irq_handler(frame: *const InterruptContextFrame) {
         Some(irq) => irq,
         None => crate::halt_forever(),
     };
-    let validated = match unsafe { validate_stack_frame_ptr(frame, irq) } {
-        Some(frame) => frame,
+    let validated_irq = match unsafe { validate_stack_frame_ptr(frame, irq) } {
+        Some(validated_irq) => validated_irq,
         None => {
-            crate::serial_write("[IRQ] malformed normalized kernel interrupt frame\n");
+            crate::serial_write("[IRQ] malformed normalized kernel interrupt frame\\n");
             crate::halt_forever();
         }
     };
-    match unsafe { super::pic::acknowledge_irq(validated.irq()) } {
+    match unsafe { super::pic::acknowledge_irq(validated_irq) } {
         Some(true) => {
-            LEGACY_IRQ_COUNTS[irq as usize].fetch_add(1, Ordering::Relaxed);
-            super::pit::handle_irq(irq);
-            super::keyboard::handle_irq(irq);
+            LEGACY_IRQ_COUNTS[validated_irq as usize].fetch_add(1, Ordering::Relaxed);
+            super::pit::handle_irq(validated_irq);
+            super::keyboard::handle_irq(validated_irq);
         }
         Some(false) => return,
         None => crate::halt_forever(),
