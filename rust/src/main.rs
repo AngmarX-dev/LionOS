@@ -476,14 +476,15 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     // These calls are safe to exercise with all lines masked because the
     // range guards must return before touching the hardware ports.
     if unsafe { arch::pic::begin_irq(16) }.is_some()
-        || unsafe { arch::pic::finish_irq(16) }
         || unsafe { arch::pic::acknowledge_irq(16) }.is_some()
         || unsafe { arch::pic::send_eoi(16) }
     {
-        serial_write("[FAIL] PIC IRQ lifecycle API accepted an out-of-range line\n");
+        serial_write("[FAIL] PIC IRQ lifecycle API accepted an out-of-range line\\n");
         halt_forever();
     }
-    serial_write("[ OK ] PIC IRQ lifecycle APIs reject invalid lines before hardware access\n");
+    // finish_irq consumes an opaque token produced only by begin_irq;
+    // an invalid raw IRQ number cannot be passed to the completion API.
+    serial_write("[ OK ] PIC IRQ lifecycle APIs reject invalid lines and require a matching completion token\\n");
 
 
     if arch::pic::mask_transition(0xFF, 0xFF, 0, false) != Some((0xFE, 0xFF))
