@@ -162,6 +162,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                 bootinfo::BootInfoError::TruncatedTagHeader => "truncated tag header",
                 bootinfo::BootInfoError::InvalidTagSize => "invalid tag size",
                 bootinfo::BootInfoError::InvalidMemoryMap => "invalid memory map tag",
+                bootinfo::BootInfoError::InvalidModuleRange => "invalid module address range",
                 bootinfo::BootInfoError::MissingEndTag => "missing end tag",
             });
             serial_write("\n");
