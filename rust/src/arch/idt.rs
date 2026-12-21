@@ -50,28 +50,21 @@ const _: [(); 14] = [(); match legacy_irq_from_vector(46) { Some(value) => value
 const _: [(); 15] = [(); match legacy_irq_from_vector(47) { Some(value) => value, None => 255 } as usize];
 const _: [(); 0] = [(); legacy_irq_from_vector(48).is_some() as usize];
 
-/// A raw-pointer validator for the assembly IRQ entry boundary.
+/// Validate a raw IRQ frame without allowing its borrow to escape.
 ///
-/// It checks nullness, alignment, and the complete 32-bit frame range before
-/// constructing a reference. These numeric checks do not prove that the memory
+/// Numeric checks reject null, misaligned, wrapping, and non-32-bit frame
+/// addresses before a reference is created. They do not prove that the memory
 /// is mapped, initialized, or readable.
 ///
-/// The returned borrow's lifetime is not derived from the raw pointer. This
-/// crate-private boundary keeps that lifetime obligation at the assembly IRQ
-/// entry call site instead of exposing it as a general-purpose safe abstraction.
-///
 /// # Safety
-/// The caller must guarantee that, for the entire chosen lifetime `'a`, the
-/// pointer addresses a mapped, properly aligned, fully initialized
-/// `InterruptContextFrame`; that every byte is readable; and that no code
-/// mutates or otherwise aliases the frame incompatibly with the shared
-/// reference returned here. The IRQ entry path satisfies this by keeping the
-/// normalized frame on the interrupted stack and borrowing it only until the
-/// handler returns. Numeric validation alone cannot establish these guarantees.
-pub(crate) unsafe fn validate_stack_frame_ptr<'a>(
+/// The caller must guarantee that the complete frame is mapped, initialized,
+/// readable, and not mutably aliased for the duration of this call. The IRQ
+/// entry path satisfies this while the normalized frame remains on the
+/// interrupted stack. No reference or frame lifetime escapes this function.
+pub(crate) unsafe fn validate_stack_frame_ptr(
     frame: *const InterruptContextFrame,
     irq: u8,
-) -> Option<KernelIrqFrame<'a>> {
+) -> Option<u8> {
     if frame.is_null() {
         return None;
     }
@@ -80,7 +73,7 @@ pub(crate) unsafe fn validate_stack_frame_ptr<'a>(
     if frame_ref.saved_esp != expected_saved_esp {
         return None;
     }
-    KernelIrqFrame::validate(frame_ref, irq)
+    KernelIrqFrame::validate(frame_ref, irq).map(|validated| validated.irq())
 }
 
 #[repr(C, packed)]
