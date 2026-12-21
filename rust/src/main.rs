@@ -460,9 +460,13 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     let dropped_before = arch::keyboard::dropped_scancodes();
-    for cycle in 0..4u16 {
-        for index in 0..arch::keyboard::SCANCODE_QUEUE_CAPACITY as u16 {
-            let value = (cycle * 64 + index) as u8;
+    let queue_capacity = arch::keyboard::SCANCODE_QUEUE_CAPACITY as u16;
+    // Run enough full-queue cycles to cross the u8 producer/consumer counter
+    // boundary even if the configured ring capacity changes in the future.
+    let queue_wrap_cycles = 256u16 / queue_capacity + 1;
+    for cycle in 0..queue_wrap_cycles {
+        for index in 0..queue_capacity {
+            let value = (cycle * queue_capacity + index) as u8;
             if !arch::keyboard::enqueue_scancode(value) {
                 serial_write("[FAIL] Keyboard scancode queue rejected input before reaching capacity\n");
                 halt_forever();
@@ -479,8 +483,8 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             serial_write("[FAIL] Keyboard scancode queue occupancy accounting failed\n");
             halt_forever();
         }
-        for index in 0..arch::keyboard::SCANCODE_QUEUE_CAPACITY as u16 {
-            let expected = (cycle * 64 + index) as u8;
+        for index in 0..queue_capacity {
+            let expected = (cycle * queue_capacity + index) as u8;
             if arch::keyboard::try_pop_scancode() != Some(expected) {
                 serial_write("[FAIL] Keyboard scancode queue ordering/wraparound failed\n");
                 halt_forever();
