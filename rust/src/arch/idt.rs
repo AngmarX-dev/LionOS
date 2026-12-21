@@ -520,4 +520,4 @@ pub extern "C" fn lionos_irq_handler(frame: *const InterruptContextFrame) {
         crate::halt_forever();
     }
     LEGACY_IRQ_COUNTS[validated_irq as usize].fetch_add(1, Ordering::Relaxed);
-}}
+}
