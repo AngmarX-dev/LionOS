@@ -1104,7 +1104,37 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] IrqSpinLock did not restore previously enabled IF\n");
         halt_forever();
     }
-    serial_write("[ OK ] IRQ-safe SpinLock restores IF=1 after guard release\n");
+    serial_write("[ OK ] IRQ-safe SpinLock restores IF=1 after guard release\\n");
+
+    // Nested IRQ-safe locks must restore the inner caller's disabled state,
+    // then restore the original enabled state only when the outer guard drops.
+    static IRQ_LOCK_OUTER_TEST: sync::IrqSpinLock<u32> = sync::IrqSpinLock::new(0);
+    static IRQ_LOCK_INNER_TEST: sync::IrqSpinLock<u32> = sync::IrqSpinLock::new(0);
+    unsafe { asm!("sti", options(nomem, nostack)); }
+    let nested_flags_before = arch::context::capture_eflags();
+    let mut nested_lock_state_valid = true;
+    {
+        let _outer = IRQ_LOCK_OUTER_TEST.lock();
+        nested_lock_state_valid &= arch::context::capture_eflags() & (1 << 9) == 0;
+        {
+            let _inner = IRQ_LOCK_INNER_TEST.lock();
+            nested_lock_state_valid &= arch::context::capture_eflags() & (1 << 9) == 0;
+        }
+        nested_lock_state_valid &= !IRQ_LOCK_INNER_TEST.is_locked()
+            && arch::context::capture_eflags() & (1 << 9) == 0;
+    }
+    let nested_flags_after = arch::context::capture_eflags();
+    unsafe { asm!("cli", options(nomem, nostack)); }
+    if !nested_lock_state_valid
+        || IRQ_LOCK_OUTER_TEST.is_locked()
+        || IRQ_LOCK_INNER_TEST.is_locked()
+        || nested_flags_before & (1 << 9) == 0
+        || nested_flags_after & (1 << 9) == 0
+    {
+        serial_write("[FAIL] Nested IrqSpinLock did not preserve outer interrupt state\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Nested IrqSpinLock restores IF only after the outer guard drops\\n");
 
     let mut scheduler = scheduler::Scheduler::new();
     let task_a = match scheduler.create_task(0x0010_1000, 0x0020_0000, 0x0020_1000) {
