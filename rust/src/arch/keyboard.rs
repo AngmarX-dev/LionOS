@@ -262,6 +262,10 @@ const STATUS_COMMAND_PORT: u16 = 0x64;
 const IO_POLL_LIMIT: u32 = 100_000;
 const OUTPUT_DRAIN_LIMIT: u8 = 32;
 const CONFIGURATION_CONTROLLED_BITS: u8 = 0x43;
+// 8042 configuration bits 4/5 report the disabled state of ports 1/2.
+const KEYBOARD_PORT_DISABLED_BIT: u8 = 1 << 4;
+const AUXILIARY_PORT_DISABLED_BIT: u8 = 1 << 5;
+const PORT_DISABLED_BITS: u8 = KEYBOARD_PORT_DISABLED_BIT | AUXILIARY_PORT_DISABLED_BIT;
 
 /// Clear only the controller configuration bits owned by this initialization stage.
 /// IRQ1, IRQ12 and translation are disabled; all unrelated bits are preserved.
@@ -272,6 +276,16 @@ pub(crate) const fn normalized_configuration(configuration: u8) -> u8 {
 /// True only while keyboard IRQ, auxiliary IRQ and translation remain disabled.
 pub const fn keyboard_port_configuration_is_safe(configuration: u8) -> bool {
     configuration & CONFIGURATION_CONTROLLED_BITS == 0
+}
+
+/// Both 8042 ports report their clocks disabled (configuration bits 4 and 5).
+pub const fn controller_ports_are_disabled(configuration: u8) -> bool {
+    configuration & PORT_DISABLED_BITS == PORT_DISABLED_BITS
+}
+
+/// Port 1 is enabled while the auxiliary port remains disabled.
+pub const fn keyboard_enabled_auxiliary_disabled(configuration: u8) -> bool {
+    configuration & PORT_DISABLED_BITS == AUXILIARY_PORT_DISABLED_BIT
 }
 
 /// Classify the keyboard's post-reset Basic Assurance Test byte.
@@ -608,7 +622,9 @@ pub fn enable_keyboard_port() -> Result<(), KeyboardInitError> {
     }
     controller_command(0x20).map_err(KeyboardInitError::Controller)?;
     let before = read_controller_data().map_err(KeyboardInitError::Controller)?;
-    if !keyboard_port_configuration_is_safe(before) {
+    if !keyboard_port_configuration_is_safe(before)
+        || !controller_ports_are_disabled(before)
+    {
         return Err(KeyboardInitError::Controller(
             ControllerError::ConfigurationReadbackMismatch,
         ));
@@ -618,7 +634,9 @@ pub fn enable_keyboard_port() -> Result<(), KeyboardInitError> {
 
     controller_command(0x20).map_err(KeyboardInitError::Controller)?;
     let after = read_controller_data().map_err(KeyboardInitError::Controller)?;
-    if !keyboard_port_configuration_is_safe(after) {
+    if !keyboard_port_configuration_is_safe(after)
+        || !keyboard_enabled_auxiliary_disabled(after)
+    {
         return Err(KeyboardInitError::Controller(
             ControllerError::ConfigurationReadbackMismatch,
         ));
@@ -920,13 +938,18 @@ pub fn prepare_controller() -> Result<ControllerInfo, ControllerError> {
 
     controller_command(0x20)?;
     let initial_configuration = read_controller_data()?;
+    if !controller_ports_are_disabled(initial_configuration) {
+        return Err(ControllerError::ConfigurationReadbackMismatch);
+    }
     let safe_configuration = normalized_configuration(initial_configuration);
     controller_command(0x60)?;
     write_controller_data(safe_configuration)?;
 
     controller_command(0x20)?;
     let configuration = read_controller_data()?;
-    if configuration & CONFIGURATION_CONTROLLED_BITS != 0 {
+    if configuration & CONFIGURATION_CONTROLLED_BITS != 0
+        || !controller_ports_are_disabled(configuration)
+    {
         return Err(ControllerError::ConfigurationReadbackMismatch);
     }
     Ok(ControllerInfo { configuration })

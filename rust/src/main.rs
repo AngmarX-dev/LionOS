@@ -610,6 +610,25 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
 
     serial_write("[ OK ] PS/2 IRQ status filter rejects empty, auxiliary, timeout and parity-error bytes\n");
 
+    let mut controller_port_state_valid = true;
+    for raw in 0u16..=255 {
+        let configuration = raw as u8;
+        let expected_disabled = configuration & 0x30 == 0x30;
+        let expected_keyboard_only = configuration & 0x30 == 0x20;
+        if arch::keyboard::controller_ports_are_disabled(configuration) != expected_disabled
+            || arch::keyboard::keyboard_enabled_auxiliary_disabled(configuration)
+                != expected_keyboard_only
+        {
+            controller_port_state_valid = false;
+            break;
+        }
+    }
+    if !controller_port_state_valid {
+        serial_write("[FAIL] PS/2 controller port clock-state validation failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] PS/2 controller disabled/enabled port-state predicates validated for all 256 configurations\n");
+
     serial_write("[ OK ] PS/2 keyboard port safety and reset BAT response classification passed\n");
 
     if arch::keyboard::KEYBOARD_SET1_INITIALIZATION_SEQUENCE != [0xF5, 0xF0, 0x01, 0xF4] {
