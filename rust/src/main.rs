@@ -2691,22 +2691,22 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     // Raw IRQ pointers must be rejected on numeric grounds before the
     // validator constructs a reference or reads any frame field.
     let raw_null_irq_frame_rejected = unsafe {
-        arch::idt::validate_stack_frame_ptr(core::ptr::null(), 0).is_none()
+        arch::idt::validate_stack_frame_ptr(core::ptr::null()).is_none()
     };
     let raw_misaligned_irq_frame_rejected = unsafe {
-        arch::idt::validate_stack_frame_ptr(1usize as *const arch::idt::InterruptContextFrame, 0)
+        arch::idt::validate_stack_frame_ptr(1usize as *const arch::idt::InterruptContextFrame)
             .is_none()
     };
     let raw_wrapping_irq_frame_rejected = unsafe {
         arch::idt::validate_stack_frame_ptr(
-            0xFFFF_FFD0usize as *const arch::idt::InterruptContextFrame, 0,
+            0xFFFF_FFD0usize as *const arch::idt::InterruptContextFrame,
         ).is_none()
     };
     let raw_valid_irq_frame_accepted = unsafe {
-        arch::idt::validate_stack_frame_ptr(&stack_layout_irq_frame, 0) == Some(0)
+        arch::idt::validate_stack_frame_ptr(&stack_layout_irq_frame) == Some(0)
     };
     let raw_invalid_saved_esp_rejected = unsafe {
-        arch::idt::validate_stack_frame_ptr(&invalid_stack_layout_irq_frame, 0).is_none()
+        arch::idt::validate_stack_frame_ptr(&invalid_stack_layout_irq_frame).is_none()
     };
     let raw_wrong_vector_frame = arch::idt::InterruptContextFrame {
         vector: 33, ..stack_layout_irq_frame
@@ -2715,13 +2715,13 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         eflags: 0x2 | (1 << 5), ..stack_layout_irq_frame
     };
     let raw_wrong_vector_rejected = unsafe {
-        arch::idt::validate_stack_frame_ptr(&raw_wrong_vector_frame, 0).is_none()
+        arch::idt::validate_stack_frame_ptr(&raw_wrong_vector_frame).is_none()
     };
     let raw_wrong_irq_line_rejected = unsafe {
-        arch::idt::validate_stack_frame_ptr(&stack_layout_irq_frame, 1).is_none()
+        arch::idt::validate_stack_frame_ptr(&stack_layout_irq_frame).is_none()
     };
     let raw_forbidden_flags_rejected = unsafe {
-        arch::idt::validate_stack_frame_ptr(&raw_forbidden_flags_frame, 0).is_none()
+        arch::idt::validate_stack_frame_ptr(&raw_forbidden_flags_frame).is_none()
     };
     // Exercise every forbidden EFLAGS bit, including both IOPL bits, NT and VM.
     let mut all_forbidden_eflags_bits_rejected = true;
