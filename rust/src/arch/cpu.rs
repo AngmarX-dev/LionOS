@@ -173,6 +173,16 @@ const _: [(); 1] = [(); topology_shift_order_valid(0, 1) as usize];
 const _: [(); 1] = [(); topology_shift_order_valid(4, 4) as usize];
 const _: [(); 0] = [(); topology_shift_order_valid(4, 3) as usize];
 
+/// All subleaves of CPUID 0xB describe the same executing logical processor;
+/// the x2APIC ID must therefore remain identical across accepted levels.
+const fn topology_apic_id_consistent(first_id: u32, current_id: u32) -> bool {
+    first_id == current_id
+}
+
+const _: [(); 1] = [(); topology_apic_id_consistent(0, 0) as usize];
+const _: [(); 1] = [(); topology_apic_id_consistent(0x1234, 0x1234) as usize];
+const _: [(); 0] = [(); topology_apic_id_consistent(0x1234, 0x1235) as usize];
+
 /// Read CPUID leaf 1 and, when available, enumerate topology leaf 0xB.
 pub fn features() -> CpuFeatures {
     #[cfg(target_arch = "x86")]
@@ -191,6 +201,7 @@ pub fn features() -> CpuFeatures {
             let mut previous_level_type = 0u8;
             let mut previous_logical_count = 0u16;
             let mut previous_shift = 0u8;
+            let mut topology_apic_id = None;
             for subleaf in 0..32u32 {
                 let topology = core::arch::x86::__cpuid_count(0xB, subleaf);
                 let reported_level_number = (topology.ecx & 0xFF) as u8;
@@ -207,12 +218,17 @@ pub fn features() -> CpuFeatures {
                     || !topology_logical_count_valid(previous_logical_count, logical_count)
                     || !topology_shift_valid(shift, logical_count)
                     || !topology_shift_order_valid(previous_shift, shift)
+                    || topology_apic_id
+                        .map_or(false, |first_id| !topology_apic_id_consistent(first_id, topology.edx))
                 {
                     break;
                 }
                 previous_level_type = level_type;
                 previous_logical_count = logical_count;
                 previous_shift = shift;
+                if topology_apic_id.is_none() {
+                    topology_apic_id = Some(topology.edx);
+                }
                 result = apply_topology_level(
                     result,
                     level_type,
@@ -299,4 +315,7 @@ pub fn self_test() -> bool {
         && topology_shift_order_valid(0, 1)
         && topology_shift_order_valid(4, 4)
         && !topology_shift_order_valid(4, 3)
+        && topology_apic_id_consistent(0, 0)
+        && topology_apic_id_consistent(0x1234, 0x1234)
+        && !topology_apic_id_consistent(0x1234, 0x1235)
 }
