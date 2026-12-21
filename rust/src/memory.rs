@@ -2,6 +2,8 @@
 //! Frames are 4 KiB; physical addresses above the 32-bit address space are ignored.
 use core::ptr::read_unaligned;
 
+use crate::bootinfo::aligned_tag_end;
+
 pub const PAGE_SIZE: u32 = 4096;
 const MAX_FRAMES: usize = 65_536; // 256 MiB identity-mapped physical window / 4 KiB
 const BITMAP_WORDS: usize = MAX_FRAMES / 32;
@@ -284,10 +286,8 @@ unsafe fn validate_boot_info(boot_info: u32, total_size: u32) -> Result<(), Memo
             }
         }
 
-        let next = tag_end.checked_add(7)
-            .map(|value| value & !7)
-            .ok_or(MemoryError::InvalidMemoryMap)?;
-        if next <= offset || next > limit {
+        let next = aligned_tag_end(offset, size, limit);
+        if next == 0 {
             return Err(MemoryError::InvalidMemoryMap);
         }
         offset = next;
@@ -358,8 +358,10 @@ pub unsafe fn init(boot_info: u32, total_size: u32) -> Result<MemoryStats, Memor
         }
 
         if kind == 0 { break; }
-        offset = offset.checked_add(size).and_then(|value| value.checked_add(7))
-            .map(|value| value & !7).ok_or(MemoryError::InvalidMemoryMap)?;
+        offset = aligned_tag_end(offset, size, limit);
+        if offset == 0 {
+            return Err(MemoryError::InvalidMemoryMap);
+        }
     }
 
     if !found_map { return Err(MemoryError::MissingMemoryMap); }
@@ -398,8 +400,10 @@ pub unsafe fn init(boot_info: u32, total_size: u32) -> Result<MemoryStats, Memor
         }
 
         if kind == 0 { break; }
-        offset = offset.checked_add(size).and_then(|value| value.checked_add(7))
-            .map(|value| value & !7).ok_or(MemoryError::InvalidMemoryMap)?;
+        offset = aligned_tag_end(offset, size, limit);
+        if offset == 0 {
+            return Err(MemoryError::InvalidMemoryMap);
+        }
     }
 
     // Re-apply reservations after exposing usable regions.
