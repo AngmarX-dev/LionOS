@@ -4,6 +4,48 @@ BITS 32
 ; LEGACY_PIC_VECTOR_BASE and LEGACY_PIC_IRQ_COUNT in arch::idt.
 %define LEGACY_PIC_VECTOR_BASE 32
 %define LEGACY_PIC_IRQ_COUNT 16
+
+; Normalized ring-0 IRQ return-frame ABI mirrored by rust/src/arch/idt.rs.
+; PUSHAD contributes eight dwords, each IRQ stub contributes vector/error,
+; and the CPU contributes EIP/CS/EFLAGS for same-privilege interrupts.
+%define IRQ_FRAME_WORD_BYTES 4
+%define IRQ_REGISTER_SAVE_WORDS 8
+%define IRQ_STUB_METADATA_WORDS 2
+%define IRQ_CPU_RETURN_WORDS 3
+%define IRQ_FRAME_EDI_OFFSET 0
+%define IRQ_FRAME_ESI_OFFSET (1 * IRQ_FRAME_WORD_BYTES)
+%define IRQ_FRAME_EBP_OFFSET (2 * IRQ_FRAME_WORD_BYTES)
+%define IRQ_FRAME_SAVED_ESP_OFFSET (3 * IRQ_FRAME_WORD_BYTES)
+%define IRQ_FRAME_EBX_OFFSET (4 * IRQ_FRAME_WORD_BYTES)
+%define IRQ_FRAME_EDX_OFFSET (5 * IRQ_FRAME_WORD_BYTES)
+%define IRQ_FRAME_ECX_OFFSET (6 * IRQ_FRAME_WORD_BYTES)
+%define IRQ_FRAME_EAX_OFFSET (7 * IRQ_FRAME_WORD_BYTES)
+%define IRQ_FRAME_VECTOR_OFFSET (IRQ_REGISTER_SAVE_WORDS * IRQ_FRAME_WORD_BYTES)
+%define IRQ_FRAME_ERROR_CODE_OFFSET ((IRQ_REGISTER_SAVE_WORDS + 1) * IRQ_FRAME_WORD_BYTES)
+%define IRQ_FRAME_EIP_OFFSET ((IRQ_REGISTER_SAVE_WORDS + IRQ_STUB_METADATA_WORDS) * IRQ_FRAME_WORD_BYTES)
+%define IRQ_FRAME_CS_OFFSET (IRQ_FRAME_EIP_OFFSET + IRQ_FRAME_WORD_BYTES)
+%define IRQ_FRAME_EFLAGS_OFFSET (IRQ_FRAME_CS_OFFSET + IRQ_FRAME_WORD_BYTES)
+%define IRQ_FRAME_BYTES ((IRQ_REGISTER_SAVE_WORDS + IRQ_STUB_METADATA_WORDS + IRQ_CPU_RETURN_WORDS) * IRQ_FRAME_WORD_BYTES)
+
+%if IRQ_FRAME_EDI_OFFSET != 0 || IRQ_FRAME_ESI_OFFSET != 4 || IRQ_FRAME_EBP_OFFSET != 8
+    %error "IRQ PUSHAD leading register offsets changed"
+%endif
+%if IRQ_FRAME_SAVED_ESP_OFFSET != 12 || IRQ_FRAME_EBX_OFFSET != 16 || IRQ_FRAME_EDX_OFFSET != 20
+    %error "IRQ PUSHAD middle register offsets changed"
+%endif
+%if IRQ_FRAME_ECX_OFFSET != 24 || IRQ_FRAME_EAX_OFFSET != 28
+    %error "IRQ PUSHAD trailing register offsets changed"
+%endif
+%if IRQ_FRAME_VECTOR_OFFSET != 32 || IRQ_FRAME_ERROR_CODE_OFFSET != 36
+    %error "IRQ stub vector/error offsets changed"
+%endif
+%if IRQ_FRAME_EIP_OFFSET != 40 || IRQ_FRAME_CS_OFFSET != 44 || IRQ_FRAME_EFLAGS_OFFSET != 48
+    %error "IRQ CPU return-frame offsets changed"
+%endif
+%if IRQ_FRAME_BYTES != 52
+    %error "normalized ring-0 IRQ frame must remain thirteen dwords"
+%endif
+
 %if LEGACY_PIC_IRQ_COUNT <= 0
     %error "legacy PIC must expose at least one IRQ"
 %endif
