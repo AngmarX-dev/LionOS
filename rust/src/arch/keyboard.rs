@@ -942,7 +942,10 @@ pub fn prepare_controller() -> Result<ControllerInfo, ControllerError> {
     controller_command(0xA7)?;
 
     let mut drained = false;
-    for _ in 0..OUTPUT_DRAIN_LIMIT {
+    // Allow one final status sample after the maximum number of discarded
+    // bytes. Without this probe, exactly OUTPUT_DRAIN_LIMIT pending bytes
+    // would be drained successfully but misreported as a timeout.
+    for drain_count in 0..=OUTPUT_DRAIN_LIMIT {
         let status: u8;
         unsafe {
             asm!("in al, dx", in("dx") STATUS_COMMAND_PORT, out("al") status,
@@ -957,7 +960,13 @@ pub fn prepare_controller() -> Result<ControllerInfo, ControllerError> {
                 drained = true;
                 break;
             }
-            ControllerOutputStatus::Keyboard | ControllerOutputStatus::Auxiliary => {}
+            ControllerOutputStatus::Keyboard | ControllerOutputStatus::Auxiliary => {
+                // The final iteration is a probe only: never exceed the
+                // configured output-drain bound.
+                if drain_count == OUTPUT_DRAIN_LIMIT {
+                    break;
+                }
+            }
         }
         let _discarded: u8;
         unsafe {
