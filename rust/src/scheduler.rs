@@ -765,6 +765,12 @@ impl Scheduler {
     /// Calling this immediately after `exit_current` on the exiting stack is
     /// unsound; perform reaping only from a distinct scheduler/reaper stack.
     pub unsafe fn reap_exited(&mut self, id: TaskId) -> Result<(), SchedulerError> {
+        // Validate the complete ownership graph before releasing any stack.
+        // A locally valid handle is not enough if another slot aliases its
+        // range or the scheduler/pool metadata is otherwise inconsistent.
+        if !self.invariants_hold() {
+            return Err(SchedulerError::InvalidTransition);
+        }
         let index = self.index_of(id)?;
         if self.current == Some(id) {
             return Err(SchedulerError::CurrentTaskActive);
@@ -788,6 +794,11 @@ impl Scheduler {
     /// fails, that slot keeps its handle and remains Exited for a later retry;
     /// reclamation continues for the remaining independent Exited slots.
     pub unsafe fn reap_all_exited(&mut self) -> Result<usize, SchedulerError> {
+        // Preflight the entire scheduler before the first release. This keeps
+        // a corrupted unrelated slot from causing a partial reclamation batch.
+        if !self.invariants_hold() {
+            return Err(SchedulerError::InvalidTransition);
+        }
         let mut reaped = 0usize;
         let mut release_failed = false;
         for index in 0..MAX_TASKS {
