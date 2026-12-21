@@ -55,7 +55,7 @@ static mut MMIO_PT: [PageTable; MMIO_PT_COUNT] = [PageTable([0; 512]); MMIO_PT_C
 // intermediate state prevents concurrent callers from rebuilding live tables.
 static PAGING_STATE: AtomicU8 = AtomicU8::new(0);
 // Serialize MMIO PTE updates across CPUs and mask local IRQs while holding the lock.
-static MMIO_MAPPING_LOCK: IrqSpinLock<()> = IrqSpinLock::new();
+static MMIO_MAPPING_LOCK: IrqSpinLock<()> = IrqSpinLock::new(());
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PagingError { UnsupportedPae, MisalignedStructures, AlreadyInitialized }
 
