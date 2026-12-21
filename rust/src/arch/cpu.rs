@@ -120,15 +120,17 @@ const _: [(); 0] = [(); topology_level_number_valid(1, 0) as usize];
 const _: [(); 1] = [(); topology_level_number_valid(32, 32) as usize];
 const _: [(); 0] = [(); topology_level_number_valid(256, 0) as usize];
 
-/// CPUID topology levels are reported from the least significant hierarchy
-/// level toward the package level. Reject a sequence that moves backward.
+/// CPUID leaf 0xB has at most one level for each defined hierarchy type.
+/// Levels are reported from SMT toward core; duplicates and reversals are invalid.
 const fn topology_level_order_valid(previous_level_type: u8, current_level_type: u8) -> bool {
-    current_level_type >= previous_level_type
+    current_level_type > previous_level_type
 }
 
 const _: [(); 1] = [(); topology_level_order_valid(0, 1) as usize];
 const _: [(); 1] = [(); topology_level_order_valid(1, 2) as usize];
-const _: [(); 1] = [(); topology_level_order_valid(2, 2) as usize];
+const _: [(); 1] = [(); topology_level_order_valid(0, 2) as usize];
+const _: [(); 0] = [(); topology_level_order_valid(1, 1) as usize];
+const _: [(); 0] = [(); topology_level_order_valid(2, 2) as usize];
 const _: [(); 0] = [(); topology_level_order_valid(2, 1) as usize];
 
 /// CPUID leaf 0xB defines only SMT (1) and core (2) level types.
@@ -295,7 +297,9 @@ pub fn self_test() -> bool {
         && !topology_level_number_valid(256, 0)
         && topology_level_order_valid(0, 1)
         && topology_level_order_valid(1, 2)
-        && topology_level_order_valid(2, 2)
+        && topology_level_order_valid(0, 2)
+        && !topology_level_order_valid(1, 1)
+        && !topology_level_order_valid(2, 2)
         && !topology_level_order_valid(2, 1)
         && topology_level_type_valid(1)
         && topology_level_type_valid(2)
