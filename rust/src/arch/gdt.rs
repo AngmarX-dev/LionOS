@@ -11,15 +11,26 @@ static mut GDT: [u64; 6] = [
     0,                     // 32-bit TSS, selector 0x28
 ];
 
-/// Install a 32-bit available TSS descriptor in GDT slot 5.
-pub unsafe fn install_tss_descriptor(base: u32, limit: u32) {
-    let descriptor = ((limit & 0xFFFF) as u64)
+/// Encode a byte-granular, present 32-bit available-TSS descriptor.
+const fn encode_tss_descriptor(base: u32, limit: u32) -> u64 {
+    ((limit & 0xFFFF) as u64)
         | (((base & 0xFFFF) as u64) << 16)
         | ((((base >> 16) & 0xFF) as u64) << 32)
         | (0x89u64 << 40)
         | ((((limit >> 16) & 0x0F) as u64) << 48)
-        | ((((base >> 24) & 0xFF) as u64) << 56);
-    core::ptr::write_volatile(core::ptr::addr_of_mut!(GDT[5]), descriptor);
+        | ((((base >> 24) & 0xFF) as u64) << 56)
+}
+
+// Verify the base, 20-bit limit, and access-byte encoding independently of hardware.
+const _: [(); 1] = [(); (encode_tss_descriptor(0x1234_5678, 0x67) == 0x1200_8934_5678_0067) as usize];
+const _: [(); 1] = [(); (encode_tss_descriptor(0xFFFF_FFFF, 0xFFFFF) == 0xFFFF_89FF_FFFF_FFFF) as usize];
+
+/// Install a 32-bit available TSS descriptor in GDT slot 5.
+pub unsafe fn install_tss_descriptor(base: u32, limit: u32) {
+    core::ptr::write_volatile(
+        core::ptr::addr_of_mut!(GDT[5]),
+        encode_tss_descriptor(base, limit),
+    );
 }
 
 extern "C" {
