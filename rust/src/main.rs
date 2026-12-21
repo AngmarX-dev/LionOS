@@ -89,6 +89,10 @@ extern "C" { static stack_top: u8; }
 
 #[no_mangle]
 pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
+    // Establish the kernel entry invariant before any IRQ-safe lock can restore
+    // the caller's IF bit. Multiboot entry must not be trusted to leave IRQs
+    // disabled, and the IDT/PIC are not ready until later initialization.
+    unsafe { asm!("cli", options(nomem, nostack)); }
     serial_init();
     serial_write("\nLionOS Rust kernel: stage-2 architecture bring-up\n");
 
