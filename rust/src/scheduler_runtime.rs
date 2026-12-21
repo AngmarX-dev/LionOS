@@ -808,14 +808,23 @@ fn dispatch_task(
 ) -> bool {
     let mut scheduler = SCHEDULER.lock();
     if !scheduler.invariants_hold() {
+        crate::serial_write("[FAIL] Runtime dispatch rejected invalid scheduler invariants\\n");
         return false;
     }
     let plan = match scheduler.plan_next_runnable() {
         Ok(plan) if plan.task() == expected => plan,
-        _ => return false,
+        Ok(_) => {
+            crate::serial_write("[FAIL] Runtime dispatch selected a task other than the expected round-robin task\\n");
+            return false;
+        }
+        Err(_) => {
+            crate::serial_write("[FAIL] Runtime dispatch could not plan the next runnable task\\n");
+            return false;
+        }
     };
     let next_saved_esp = plan.saved_esp();
     if scheduler.commit_dispatch_plan(plan) != Ok(expected) {
+        crate::serial_write("[FAIL] Runtime dispatch plan became invalid before commit\\n");
         return false;
     }
     let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
