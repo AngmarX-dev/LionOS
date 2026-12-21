@@ -2703,8 +2703,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         ).is_none()
     };
     let raw_valid_irq_frame_accepted = unsafe {
-        arch::idt::validate_stack_frame_ptr(&stack_layout_irq_frame, 0)
-            .map(|frame| frame.irq()) == Some(0)
+        arch::idt::validate_stack_frame_ptr(&stack_layout_irq_frame, 0) == Some(0)
     };
     let raw_invalid_saved_esp_rejected = unsafe {
         arch::idt::validate_stack_frame_ptr(&invalid_stack_layout_irq_frame, 0).is_none()
