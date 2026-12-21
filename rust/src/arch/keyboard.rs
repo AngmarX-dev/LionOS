@@ -84,11 +84,12 @@ static SCANCODES: [AtomicU8; SCANCODE_QUEUE_CAPACITY as usize] = [
 static HEAD: AtomicU8 = AtomicU8::new(0);
 static TAIL: AtomicU8 = AtomicU8::new(0);
 static DROPPED: AtomicU32 = AtomicU32::new(0);
-// Set only after reset, identification and Set 1 setup all complete.
-static KEYBOARD_READY: AtomicBool = AtomicBool::new(false);
-// A successful controller preparation authorizes exactly one device-init attempt.
-// Any failed attempt requires the controller to be quiesced again first.
-static CONTROLLER_PREPARED: AtomicBool = AtomicBool::new(false);
+// One atomic lifecycle prevents contradictory "ready" and "prepared" flags.
+const CONTROLLER_UNPREPARED: u8 = 0;
+const CONTROLLER_PREPARED: u8 = 1;
+const KEYBOARD_INITIALIZING: u8 = 2;
+const KEYBOARD_READY: u8 = 3;
+static KEYBOARD_LIFECYCLE: AtomicU8 = AtomicU8::new(CONTROLLER_UNPREPARED);
 
 /// Enqueue one raw set-1-compatible scancode from the active input producer.
 ///
@@ -132,7 +133,7 @@ pub fn dropped_scancodes() -> u32 {
 
 /// Whether the PS/2 keyboard completed its bounded device initialization.
 pub fn keyboard_is_ready() -> bool {
-    KEYBOARD_READY.load(Ordering::Acquire)
+    KEYBOARD_LIFECYCLE.load(Ordering::Acquire) == KEYBOARD_READY
 }
 
 /// Accept only a ready, non-auxiliary byte with no controller timeout/parity error.
@@ -884,22 +885,40 @@ pub fn initialize_keyboard_device() -> Result<KeyboardId, KeyboardInitError> {
     if unsafe { super::pic::is_masked(1) } != Some(true) {
         return Err(KeyboardInitError::IrqNotMasked);
     }
-    KEYBOARD_READY.store(false, Ordering::Release);
-    // Consume the preparation authorization before touching hardware. If any
-    // later step fails, callers must run prepare_controller again rather than
-    // retrying against a controller whose state may now be partially changed.
-    if !CONTROLLER_PREPARED.swap(false, Ordering::AcqRel) {
+    // Atomically consume the prepared state. A second caller cannot start
+    // another device transaction using the same controller preparation.
+    if KEYBOARD_LIFECYCLE.compare_exchange(
+        CONTROLLER_PREPARED,
+        KEYBOARD_INITIALIZING,
+        Ordering::AcqRel,
+        Ordering::Acquire,
+    ).is_err() {
         return Err(KeyboardInitError::ControllerNotPrepared);
     }
-    enable_keyboard_port()?;
-    send_keyboard_command_byte(0xFF).map_err(KeyboardInitError::DeviceCommand)?;
-    wait_keyboard_bat()?;
 
-    let identification =
-        identify_keyboard().map_err(KeyboardInitError::Identification)?;
-    configure_keyboard_set1().map_err(KeyboardInitError::Set1Configuration)?;
-    KEYBOARD_READY.store(true, Ordering::Release);
-    Ok(identification)
+    let result = (|| {
+        enable_keyboard_port()?;
+        send_keyboard_command_byte(0xFF).map_err(KeyboardInitError::DeviceCommand)?;
+        wait_keyboard_bat()?;
+
+        let identification =
+            identify_keyboard().map_err(KeyboardInitError::Identification)?;
+        configure_keyboard_set1().map_err(KeyboardInitError::Set1Configuration)?;
+        Ok(identification)
+    })();
+
+    match result {
+        Ok(identifier) => {
+            KEYBOARD_LIFECYCLE.store(KEYBOARD_READY, Ordering::Release);
+            Ok(identifier)
+        }
+        Err(error) => {
+            // Hardware may be partially configured. Require a fresh controller
+            // preparation before any subsequent device-init attempt.
+            KEYBOARD_LIFECYCLE.store(CONTROLLER_UNPREPARED, Ordering::Release);
+            Err(error)
+        }
+    }
 }
 
 /// Put the legacy controller into a quiescent, inspectable state.
@@ -912,8 +931,7 @@ pub fn prepare_controller() -> Result<ControllerInfo, ControllerError> {
     if unsafe { super::pic::is_masked(1) } != Some(true) {
         return Err(ControllerError::IrqNotMasked);
     }
-    KEYBOARD_READY.store(false, Ordering::Release);
-    CONTROLLER_PREPARED.store(false, Ordering::Release);
+    KEYBOARD_LIFECYCLE.store(CONTROLLER_UNPREPARED, Ordering::Release);
     if !controller_status_classification_is_valid() {
         return Err(ControllerError::StatusClassificationInvariantFailed);
     }
@@ -963,7 +981,7 @@ pub fn prepare_controller() -> Result<ControllerInfo, ControllerError> {
     {
         return Err(ControllerError::ConfigurationReadbackMismatch);
     }
-    CONTROLLER_PREPARED.store(true, Ordering::Release);
+    KEYBOARD_LIFECYCLE.store(CONTROLLER_PREPARED, Ordering::Release);
     Ok(ControllerInfo { configuration })
 }
 
