@@ -1101,6 +1101,14 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] Keyboard queue produces ordered ASCII characters while filtering modifier and release events\n");
 
+    if !arch::keyboard::queue_loss_generation_matches(7, 7)
+        || arch::keyboard::queue_loss_generation_matches(7, 8)
+        || arch::keyboard::queue_loss_generation_matches(u32::MAX, 0)
+    {
+        serial_write("[FAIL] Keyboard queue-loss generation comparison failed\\n");
+        halt_forever();
+    }
+
     // Queue overflow can lose a modifier break or an E0/E1 continuation.
     // On observing loss, the consumer flushes the backlog and resets decoder
     // state before accepting any later byte.
