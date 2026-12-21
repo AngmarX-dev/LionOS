@@ -1131,10 +1131,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || nested_flags_before & (1 << 9) == 0
         || nested_flags_after & (1 << 9) == 0
     {
-        serial_write("[FAIL] Nested IrqSpinLock did not preserve outer interrupt state\\n");
+        serial_write("[FAIL] Nested IrqSpinLock did not preserve outer interrupt state\n");
         halt_forever();
     }
-    serial_write("[ OK ] Nested IrqSpinLock restores IF only after the outer guard drops\\n");
+    serial_write("[ OK ] Nested IrqSpinLock restores IF only after the outer guard drops\n");
 
     let mut scheduler = scheduler::Scheduler::new();
     let task_a = match scheduler.create_task(0x0010_1000, 0x0020_0000, 0x0020_1000) {
