@@ -117,7 +117,8 @@ const fn topology_level_number_valid(subleaf: u32, reported_level_number: u8) ->
 const _: [(); 1] = [(); topology_level_number_valid(0, 0) as usize];
 const _: [(); 1] = [(); topology_level_number_valid(1, 1) as usize];
 const _: [(); 0] = [(); topology_level_number_valid(1, 0) as usize];
-const _: [(); 0] = [(); topology_level_number_valid(32, 32) as usize];
+const _: [(); 1] = [(); topology_level_number_valid(32, 32) as usize];
+const _: [(); 0] = [(); topology_level_number_valid(256, 0) as usize];
 
 /// CPUID topology levels are reported from the least significant hierarchy
 /// level toward the package level. Reject a sequence that moves backward.
@@ -223,7 +224,8 @@ pub fn self_test() -> bool {
         && topology_level_number_valid(1, 1)
         && !topology_level_number_valid(1, 0)
         && !topology_level_number_valid(2, 1)
-        && !topology_level_number_valid(32, 32)
+        && topology_level_number_valid(32, 32)
+        && !topology_level_number_valid(256, 0)
         && topology_level_order_valid(0, 1)
         && topology_level_order_valid(1, 2)
         && topology_level_order_valid(2, 2)
