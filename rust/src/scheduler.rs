@@ -903,7 +903,14 @@ impl Scheduler {
         let Some(id) = self.current else { return false; };
         let Ok(index) = self.index_of(id) else { return false; };
         let slot = &self.slots[index];
-        if slot.state != TaskState::Running {
+        // Treat stack bounds as untrusted metadata at this boundary. This
+        // predicate is used before borrowing an IRQ frame, so reject malformed
+        // intervals locally rather than relying on a separate diagnostic pass.
+        if slot.state != TaskState::Running
+            || slot.stack_bottom >= slot.stack_top
+            || (slot.stack_bottom | slot.stack_top) & 0xF != 0
+            || slot.stack_top - slot.stack_bottom < 256
+        {
             return false;
         }
         let Some(end) = start.checked_add(length) else { return false; };
