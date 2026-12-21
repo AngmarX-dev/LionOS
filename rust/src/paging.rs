@@ -82,8 +82,14 @@ pub unsafe fn init(pae_supported: bool) -> Result<(), PagingError> {
         let pd = core::ptr::addr_of_mut!(KERNEL_PD).cast::<PageTable>();
         write_entry(table_ptr(pd), i, (pt as u32 as u64 & ADDRESS_MASK) | PRESENT | WRITABLE);
     }
+    // Explicitly reset every MMIO PTE before publishing the page-directory
+    // entries. This keeps initialization deterministic if paging is rebuilt
+    // before any subsystem starts using the MMIO window.
     for i in 0..MMIO_PT_COUNT {
         let pt = core::ptr::addr_of_mut!(MMIO_PT).cast::<PageTable>().add(i);
+        for page in 0..512 {
+            write_entry(table_ptr(pt), page, 0);
+        }
         let pd = core::ptr::addr_of_mut!(KERNEL_PD).cast::<PageTable>().add(3);
         write_entry(table_ptr(pd), MMIO_FIRST_PDE + i, (pt as u32 as u64 & ADDRESS_MASK) | PRESENT | WRITABLE);
     }
