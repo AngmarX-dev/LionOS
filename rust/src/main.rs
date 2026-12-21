@@ -910,6 +910,28 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] PS/2 command sequence lost unexpected device data or failed to resume\n");
         halt_forever();
     }
+    // Unexpected device data must neither consume nor replenish a retry
+    // budget that was already used for the current command.
+    let mut delayed_data_sequence = arch::keyboard::DeviceCommandSequence::new(&[0xF0], 1);
+    if delayed_data_sequence.observe(0xFE)
+            != (arch::keyboard::CommandSequenceProgress::Retry {
+                index: 0, command: 0xF0, attempt: 1
+            })
+        || delayed_data_sequence.observe(0xAB)
+            != (arch::keyboard::CommandSequenceProgress::UnexpectedData {
+                index: 0, byte: 0xAB
+            })
+        || delayed_data_sequence.resend_count() != 1
+        || delayed_data_sequence.current_command() != Some(0xF0)
+        || delayed_data_sequence.observe(0xFE)
+            != (arch::keyboard::CommandSequenceProgress::RetryLimitReached { index: 0 })
+        || !delayed_data_sequence.is_failed()
+        || delayed_data_sequence.resend_count() != 1
+        || delayed_data_sequence.current_command().is_some()
+    {
+        serial_write("[FAIL] PS/2 unexpected data changed an in-flight command retry budget\\n");
+        halt_forever();
+    }
     let empty_sequence = arch::keyboard::DeviceCommandSequence::new(&[], 0);
     if !empty_sequence.is_complete() || empty_sequence.current_command().is_some() {
         serial_write("[FAIL] Empty PS/2 command sequence completion failed\n");
