@@ -5,7 +5,7 @@
 //! invariant; the kernel remains the sole consumer. The queue does not decode
 //! keymaps or initialize the controller; those are separate layers.
 use core::arch::asm;
-use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
+use core::sync::atomic::{AtomicU32, AtomicU8, Ordering};
 
 pub const SCANCODE_QUEUE_CAPACITY: u8 = 64;
 // The ring uses a bit mask for indexing and wrapping u8 counters for distance.
