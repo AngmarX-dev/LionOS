@@ -166,7 +166,10 @@ unsafe fn mark_used(frame: usize) {
 /// Convert an available byte range into fully covered, allocatable frames.
 /// Partial pages at either edge remain unavailable.
 const fn usable_frame_range(base: u64, length: u64) -> (usize, usize) {
-    if length == 0 { return (0, 0); }
+    // This allocator only tracks the first 256 MiB of the 32-bit physical
+    // address space. Reject ranges starting above 4 GiB before converting
+    // their 64-bit page numbers to usize; on i686 that cast can wrap.
+    if length == 0 || base >= 0x1_0000_0000 { return (0, 0); }
     let end = base.saturating_add(length);
     let end = if end > 0x1_0000_0000 { 0x1_0000_0000 } else { end };
     let start_aligned = match base.checked_add(PAGE_SIZE as u64 - 1) {
@@ -184,7 +187,9 @@ const fn usable_frame_range(base: u64, length: u64) -> (usize, usize) {
 /// Convert a reserved byte range into every frame it touches. Partial pages
 /// are included so firmware and boot-owned bytes cannot share an allocatable page.
 const fn reserved_frame_range(base: u64, length: u64) -> (usize, usize) {
-    if length == 0 { return (0, 0); }
+    // Keep out-of-address-space regions out of the 32-bit frame index
+    // conversion as well; they cannot overlap this allocator's window.
+    if length == 0 || base >= 0x1_0000_0000 { return (0, 0); }
     let end = base.saturating_add(length);
     let end = if end > 0x1_0000_0000 { 0x1_0000_0000 } else { end };
     let first = (base / PAGE_SIZE as u64) as usize;
@@ -204,10 +209,14 @@ const _: [(); 1] = [(); frame_range_matches(usable_frame_range(0x10_0000, 0x1000
 const _: [(); 1] = [(); frame_range_matches(usable_frame_range(0x10_0001, 0x0FFF), 0, 0) as usize];
 const _: [(); 1] = [(); frame_range_matches(usable_frame_range(0x0FFF_F000, 0x2000), 65_535, 65_536) as usize];
 const _: [(); 1] = [(); frame_range_matches(usable_frame_range(u64::MAX - 2, 8), 0, 0) as usize];
+// A range above 4 GiB must not wrap its 64-bit frame index into the 256 MiB
+// allocator window on 32-bit targets.
+const _: [(); 1] = [(); frame_range_matches(usable_frame_range(0x0000_1000_0020_0000, 0x1000), 0, 0) as usize];
 const _: [(); 1] = [(); frame_range_matches(reserved_frame_range(0x1001, 1), 1, 2) as usize];
 const _: [(); 1] = [(); frame_range_matches(reserved_frame_range(0x2000, 0x1000), 2, 3) as usize];
 const _: [(); 1] = [(); frame_range_matches(reserved_frame_range(0x0FFF_FFFF, 1), 65_535, 65_536) as usize];
 const _: [(); 1] = [(); frame_range_matches(reserved_frame_range(0x1_0000_0000, 1), 0, 0) as usize];
+const _: [(); 1] = [(); frame_range_matches(reserved_frame_range(0x0000_1000_0020_0000, 0x1000), 0, 0) as usize];
 const _: [(); 1] = [(); frame_range_matches(reserved_frame_range(0, 0), 0, 0) as usize];
 
 unsafe fn release_usable_range(base: u64, length: u64) {
