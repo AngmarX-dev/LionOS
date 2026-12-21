@@ -3,8 +3,8 @@
 use core::ptr::read_unaligned;
 
 use crate::bootinfo::{
-    aligned_tag_end, memory_map_layout_valid, module_command_line_terminated,
-    module_range_valid,
+    aligned_tag_end, boot_info_range_valid, memory_map_layout_valid,
+    module_command_line_terminated, module_range_valid,
 };
 
 pub const PAGE_SIZE: u32 = 4096;
@@ -12,27 +12,7 @@ const MAX_FRAMES: usize = 65_536; // 256 MiB identity-mapped physical window / 4
 const BITMAP_WORDS: usize = MAX_FRAMES / 32;
 const FIRST_ALLOCATABLE_FRAME: usize = 256; // Keep the first MiB reserved.
 static mut FIRST_RUNTIME_FRAME: usize = FIRST_ALLOCATABLE_FRAME;
-const MAX_BOOT_INFO_SIZE: u32 = 16 * 1024 * 1024;
 const TAG_MEMORY_MAP: u32 = 6;
-
-/// Bound the complete Multiboot2 block before walking any of its tags.
-const fn boot_info_range_valid(boot_info: u32, total_size: u32) -> bool {
-    boot_info != 0
-        && boot_info & 7 == 0
-        && total_size >= 16
-        && total_size <= MAX_BOOT_INFO_SIZE
-        && total_size & 7 == 0
-        && boot_info as u64 + total_size as u64 <= 0x1_0000_0000
-}
-
-const _: [(); 1] = [(); boot_info_range_valid(0x0010_0000, 16) as usize];
-const _: [(); 1] = [(); boot_info_range_valid(0xFF00_0000, MAX_BOOT_INFO_SIZE) as usize];
-const _: [(); 0] = [(); boot_info_range_valid(0, 16) as usize];
-const _: [(); 0] = [(); boot_info_range_valid(0x0010_0001, 16) as usize];
-const _: [(); 0] = [(); boot_info_range_valid(0x0010_0000, 0) as usize];
-const _: [(); 0] = [(); boot_info_range_valid(0x0010_0000, 17) as usize];
-const _: [(); 0] = [(); boot_info_range_valid(0x0010_0000, MAX_BOOT_INFO_SIZE + 8) as usize];
-const _: [(); 0] = [(); boot_info_range_valid(0xFFFF_FFF8, 16) as usize];
 
 static mut FRAME_BITMAP: [u32; BITMAP_WORDS] = [u32::MAX; BITMAP_WORDS];
 // Tracks frames returned by allocate_frame separately from the free/reserved

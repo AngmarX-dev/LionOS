@@ -5,13 +5,18 @@ const MAX_BOOT_INFO_SIZE: u32 = 16 * 1024 * 1024;
 
 /// Validate the declared block size and ensure the complete block remains
 /// representable in the 32-bit physical address space.
-const fn boot_info_range_valid(address: u32, total_size: u32) -> bool {
-    total_size >= 16
+pub(crate) const fn boot_info_range_valid(address: u32, total_size: u32) -> bool {
+    address != 0
+        && address & 7 == 0
+        && total_size >= 16
         && total_size <= MAX_BOOT_INFO_SIZE
         && total_size & 7 == 0
         && address as u64 + total_size as u64 <= 0x1_0000_0000
 }
 
+const _: [(); 1] = [(); boot_info_range_valid(0x0010_0000, 16) as usize];
+const _: [(); 0] = [(); boot_info_range_valid(0, 16) as usize];
+const _: [(); 0] = [(); boot_info_range_valid(0x0010_0001, 16) as usize];
 const _: [(); 1] = [(); boot_info_range_valid(0xFFFF_FFF0, 16) as usize];
 const _: [(); 0] = [(); boot_info_range_valid(0xFFFF_FFF8, 16) as usize];
 const _: [(); 1] = [(); boot_info_range_valid(0x0000_1000, 16) as usize];
