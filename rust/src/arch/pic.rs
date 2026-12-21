@@ -36,13 +36,21 @@ unsafe fn io_wait() {
 #[inline]
 unsafe fn irq_save_disable() -> u32 {
     let flags: u32;
-    asm!("pushfd", "pop {0:e}", "cli", out(reg) flags, options(nomem));
+    // CLI is an asynchronous-execution boundary: do not let ordinary memory
+    // operations move across the point where local interrupt delivery stops.
+    asm!("pushfd", "pop {0:e}", "cli", out(reg) flags);
     flags
 }
 
 #[inline]
 unsafe fn irq_restore(flags: u32) {
-    asm!("push {0:e}", "popfd", in(reg) flags, options(nomem));
+    // This helper owns only IF. Restoring the complete EFLAGS snapshot with
+    // POPFD could also restore unrelated status/control flags such as DF.
+    // Keep interrupt delivery disabled unless it was enabled on entry.
+    if flags & (1 << 9) != 0 {
+        // Preserve the compiler ordering boundary while resuming IRQ delivery.
+        asm!("sti");
+    }
 }
 
 /// Remap both 8259 PICs and mask all 16 IRQ lines.
