@@ -130,22 +130,36 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                             serial_write("[INFO] Frame allocation test address=");
                             serial_hex(frame);
                             serial_write("\n");
+                            let allocated_count = memory::free_frame_count();
+                            let allocation_decremented_count =
+                                before != 0 && allocated_count == before - 1;
+                            // Neither an unallocated frame nor a frame inside
+                            // the linked kernel image may be returned as free.
+                            let unowned_frame_rejected =
+                                !memory::free_frame(frame + memory::PAGE_SIZE);
+                            let reserved_kernel_frame_rejected =
+                                !memory::free_frame(0x0010_0000);
                             let freed = memory::free_frame(frame);
+                            let free_restored_count = memory::free_frame_count() == before;
                             let double_free_rejected = !memory::free_frame(frame);
                             let reinitialization_rejected = matches!(
                                 unsafe { memory::init(boot_info, info.total_size) },
                                 Err(memory::MemoryError::AlreadyInitialized)
                             );
                             if frame & (memory::PAGE_SIZE - 1) != 0
+                                || stats.usable_frames != before
+                                || !allocation_decremented_count
+                                || !unowned_frame_rejected
+                                || !reserved_kernel_frame_rejected
                                 || !freed
+                                || !free_restored_count
                                 || !double_free_rejected
                                 || !reinitialization_rejected
-                                || memory::free_frame_count() != before
                             {
                                 serial_write("[FAIL] Physical frame allocator self-test failed\n");
                                 halt_forever();
                             }
-                            serial_write("[ OK ] Physical frame allocate/free/reinit self-test passed\n");
+                            serial_write("[ OK ] Physical frame ownership, free-count, allocate/free/reinit self-test passed\n");
                         }
                         None => {
                             serial_write("[FAIL] No physical frame available for allocator self-test\n");
