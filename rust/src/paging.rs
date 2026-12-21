@@ -27,6 +27,17 @@ const fn kernel_pte_flags_supported(flags: u32) -> bool {
     (flags as u64 & !FLAGS_MASK) == 0
 }
 
+/// Validate that a physical address names one aligned page in the PAE address
+/// range supported by this kernel's conservative 36-bit baseline.
+const fn physical_page_address_valid(address: u64) -> bool {
+    address & (PAGE_SIZE as u64 - 1) == 0 && address & !ADDRESS_MASK == 0
+}
+
+const _: [(); 1] = [(); physical_page_address_valid(0) as usize];
+const _: [(); 1] = [(); physical_page_address_valid(0x0000_000F_FFFF_F000) as usize];
+const _: [(); 0] = [(); physical_page_address_valid(1) as usize];
+const _: [(); 0] = [(); physical_page_address_valid(0x0000_0010_0000_0000) as usize];
+
 const _: [(); 1] = [(); kernel_pte_flags_supported(WRITABLE as u32) as usize];
 const _: [(); 0] = [(); kernel_pte_flags_supported(PRESENT as u32) as usize];
 const _: [(); 0] = [(); kernel_pte_flags_supported(1 << 2) as usize];
@@ -155,8 +166,7 @@ pub unsafe fn map_kernel_page(virtual_address: u32, physical_address: u64, flags
     if PAGING_STATE.load(Ordering::Acquire) != 2 {
         return false;
     }
-    if physical_address & (PAGE_SIZE as u64 - 1) != 0
-        || physical_address & !ADDRESS_MASK != 0
+    if !physical_page_address_valid(physical_address)
         || !kernel_pte_flags_supported(flags) { return false; }
     let Some((table_index, pt_index)) = mmio_page_indices(virtual_address) else { return false; };
     let _mapping_guard = MMIO_MAPPING_LOCK.lock();
