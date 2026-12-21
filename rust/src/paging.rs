@@ -8,7 +8,10 @@ const MMIO_FIRST_PDE: usize = 384;
 const PRESENT: u64 = 1;
 const WRITABLE: u64 = 2;
 const ADDRESS_MASK: u64 = 0x000F_FFFF_FFFF_F000;
-const FLAGS_MASK: u64 = 0x21F;
+// Supervisor-only PTE flags accepted by map_kernel_page. Bit 2 (U/S) is
+// deliberately excluded so this kernel mapping API cannot expose pages to ring 3.
+const FLAGS_MASK: u64 = 0x21B;
+const _: [(); 1] = [(); ((FLAGS_MASK & (1 << 2)) == 0) as usize];
 #[repr(C, align(32))] struct Pdpt([u64; 4]);
 #[repr(C, align(4096))] #[derive(Clone, Copy)] struct PageTable([u64; 512]);
 static mut PAGE_ROOT: Pdpt = Pdpt([0; 4]);
@@ -60,9 +63,15 @@ pub unsafe fn init(pae_supported: bool) -> Result<(), PagingError> {
     asm!("jmp 2f; 2:", options(nostack));
     Ok(())
 }
+/// Map one page in the reserved MMIO window with supervisor-only permissions.
+///
+/// Unsupported PTE bits (including the user/supervisor bit) are rejected
+/// rather than silently discarded. The present bit is set by this routine.
 pub unsafe fn map_kernel_page(virtual_address: u32, physical_address: u64, flags: u32) -> bool {
     if virtual_address < MMIO_BASE || virtual_address & (PAGE_SIZE - 1) != 0
-        || physical_address & (PAGE_SIZE as u64 - 1) != 0 || physical_address & !ADDRESS_MASK != 0 { return false; }
+        || physical_address & (PAGE_SIZE as u64 - 1) != 0
+        || physical_address & !ADDRESS_MASK != 0
+        || (flags as u64) & !FLAGS_MASK != 0 { return false; }
     let pdpt_index = (virtual_address >> 30) as usize;
     let pd_index = ((virtual_address >> 21) & 0x1FF) as usize;
     let pt_index = ((virtual_address >> 12) & 0x1FF) as usize;
@@ -95,9 +104,14 @@ pub fn self_test() -> bool {
     }
     unsafe {
         (TEST_VIRTUAL as *mut u32).write_volatile(PATTERN);
+        // Neither user-accessible nor unknown permission bits may replace the
+        // live kernel mapping; rejection must leave the original page intact.
+        let user_mapping_rejected = !map_kernel_page(TEST_VIRTUAL, frame as u64, 1 << 2);
+        let unknown_flags_rejected = !map_kernel_page(TEST_VIRTUAL, frame as u64, 1 << 31);
         let observed = (TEST_VIRTUAL as *const u32).read_volatile();
         let unmapped = unmap_kernel_page(TEST_VIRTUAL);
         let freed = crate::memory::free_frame(frame);
-        observed == PATTERN && unmapped && freed
+        user_mapping_rejected && unknown_flags_rejected
+            && observed == PATTERN && unmapped && freed
     }
 }
