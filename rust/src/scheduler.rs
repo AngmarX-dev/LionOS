@@ -211,6 +211,11 @@ impl Scheduler {
         saved_esp: u32,
         eflags: u32,
     ) -> Result<(), SchedulerError> {
+        // Do not register an idle stack into a scheduler whose existing task
+        // or stack-pool ownership graph is already inconsistent.
+        if !self.invariants_hold() {
+            return Err(SchedulerError::InvalidTransition);
+        }
         if self.current.is_some() || self.idle_running {
             return Err(SchedulerError::CurrentTaskActive);
         }
