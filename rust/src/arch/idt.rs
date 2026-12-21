@@ -260,6 +260,24 @@ pub struct KernelIrqFrame<'a> {
     irq: u8,
 }
 
+/// Return the normalized PUSHAD saved-ESP value for a representable frame.
+///
+/// This validates numeric address properties only; it cannot prove that the
+/// address is mapped or readable.
+fn validated_irq_frame_saved_esp(frame_address: usize) -> Option<u32> {
+    let expected_saved_esp = frame_address.checked_add(IRQ_FRAME_VECTOR_OFFSET)?;
+    // Validate the entire half-open frame range before a raw pointer is
+    // converted into a Rust reference.
+    let frame_end = frame_address.checked_add(INTERRUPT_CONTEXT_FRAME_BYTES)?;
+    if frame_address > u32::MAX as usize
+        || expected_saved_esp > u32::MAX as usize
+        || frame_end > u32::MAX as usize
+        || frame_address & 0x3 != 0
+    {
+        return None;
+    }
+    Some(expected_saved_esp as u32)
+}
 impl<'a> KernelIrqFrame<'a> {
     /// Create a validated borrowed view for the expected legacy IRQ line.
     ///
@@ -283,21 +301,41 @@ impl<'a> KernelIrqFrame<'a> {
         frame: &'a InterruptContextFrame,
         irq: u8,
     ) -> Option<Self> {
-        let frame_address = frame as *const InterruptContextFrame as usize;
-        let expected_saved_esp = frame_address
-            .checked_add(IRQ_FRAME_VECTOR_OFFSET)?;
-        // Validate the entire half-open frame range, not just the PUSHAD
-        // saved-ESP field. The exclusive end must remain representable in the
-        // 32-bit kernel address space before any scheduler stack check.
-        let frame_end = frame_address.checked_add(INTERRUPT_CONTEXT_FRAME_BYTES)?;
-        if expected_saved_esp > u32::MAX as usize
-            || frame_end > u32::MAX as usize
-            || frame_address & 0x3 != 0
-            || frame.saved_esp != expected_saved_esp as u32
-        {
+        let expected_saved_esp = validated_irq_frame_saved_esp(
+            frame as *const InterruptContextFrame as usize,
+        )?;
+        if frame.saved_esp != expected_saved_esp {
             return None;
         }
         Self::validate(frame, irq)
+    }
+
+    /// Validate an IRQ frame received as a raw pointer from the assembly stub.
+    ///
+    /// Address alignment and the complete 32-bit frame range are checked
+    /// before constructing a Rust reference. The caller must still guarantee
+    /// that the complete frame is mapped, initialized, readable kernel memory
+    /// for the returned borrow's lifetime.
+    ///
+    /// # Safety
+    /// The pointer must refer to a complete initialized frame that remains
+    /// readable and unmodified for the returned lifetime, unless this method
+    /// rejects its address before dereferencing it.
+    pub unsafe fn validate_stack_frame_ptr(
+        frame: *const InterruptContextFrame,
+        irq: u8,
+    ) -> Option<Self> {
+        if frame.is_null() {
+            return None;
+        }
+        let expected_saved_esp = validated_irq_frame_saved_esp(frame as usize)?;
+        // Do not form a reference until null, alignment and address arithmetic
+        // have been checked. Mapping/readability remains the caller's obligation.
+        let frame_ref = unsafe { &*frame };
+        if frame_ref.saved_esp != expected_saved_esp {
+            return None;
+        }
+        Self::validate(frame_ref, irq)
     }
 
     /// Legacy PIC IRQ line represented by this frame.
@@ -420,15 +458,19 @@ pub extern "C" fn lionos_exception_handler(frame: *const InterruptContextFrame) 
 /// Acknowledge a remapped legacy IRQ. The PIC remains masked during this stage.
 #[no_mangle]
 pub extern "C" fn lionos_irq_handler(frame: *const InterruptContextFrame) {
-    if frame.is_null() {
+    // The assembly IRQ stub supplies a complete initialized frame on the
+    // interrupted kernel stack. Check numeric pointer properties before
+    // creating a Rust reference to any field in that frame.
+    if frame.is_null() || validated_irq_frame_saved_esp(frame as usize).is_none() {
         crate::halt_forever();
     }
-    let frame = unsafe { &*frame };
-    let irq = match legacy_irq_from_vector(frame.vector) {
+    let vector_ptr = unsafe { frame.cast::<u8>().add(IRQ_FRAME_VECTOR_OFFSET).cast::<u32>() };
+    let vector = unsafe { core::ptr::read(vector_ptr) };
+    let irq = match legacy_irq_from_vector(vector) {
         Some(irq) => irq,
         None => crate::halt_forever(),
     };
-    let validated = match KernelIrqFrame::validate_stack_frame(frame, irq) {
+    let validated = match unsafe { KernelIrqFrame::validate_stack_frame_ptr(frame, irq) } {
         Some(frame) => frame,
         None => {
             crate::serial_write("[IRQ] malformed normalized kernel interrupt frame\n");
