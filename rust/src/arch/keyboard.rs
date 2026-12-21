@@ -86,9 +86,7 @@ static SCANCODES: [AtomicU8; SCANCODE_QUEUE_CAPACITY as usize] = [
 static HEAD: AtomicU8 = AtomicU8::new(0);
 static TAIL: AtomicU8 = AtomicU8::new(0);
 static DROPPED: AtomicU32 = AtomicU32::new(0);
-// Queue position immediately after the last byte accepted before an overflow.
-// The consumer resets decoder state only after it has drained older queued data.
-static LOSS_BOUNDARY: AtomicU8 = AtomicU8::new(0);
+// The consumer flushes queued bytes and resets decoder state after observing loss.
 // One atomic lifecycle prevents contradictory "ready" and "prepared" flags.
 const CONTROLLER_UNPREPARED: u8 = 0;
 const CONTROLLER_PREPARED: u8 = 1;
@@ -106,7 +104,6 @@ pub(crate) fn enqueue_scancode(scancode: u8) -> bool {
     let head = HEAD.load(Ordering::Relaxed);
     let tail = TAIL.load(Ordering::Acquire);
     if head.wrapping_sub(tail) >= SCANCODE_QUEUE_CAPACITY {
-        LOSS_BOUNDARY.store(head, Ordering::Relaxed);
         DROPPED.fetch_add(1, Ordering::Release);
         return false;
     }
@@ -1095,17 +1092,19 @@ impl ScancodeDecoder {
         }
     }
 
-    /// Discard potentially stale modifier/prefix state after the consumer
-    /// reaches the boundary recorded by a producer-side queue overflow.
+    /// Flush queued input and discard stale modifier/prefix state after loss.
+    ///
+    /// A single boundary byte is insufficient: repeated overflows can occur
+    /// while the consumer is draining and move the boundary past bytes already
+    /// accepted after the first loss. Flushing to a sampled producer head is
+    /// conservative and ensures no post-loss byte is decoded with stale state.
     fn synchronize_after_queue_loss(&mut self) {
         let dropped = DROPPED.load(Ordering::Acquire);
         if dropped == self.observed_dropped {
             return;
         }
-        let boundary = LOSS_BOUNDARY.load(Ordering::Acquire);
-        if TAIL.load(Ordering::Acquire) != boundary {
-            return;
-        }
+        let head = HEAD.load(Ordering::Acquire);
+        TAIL.store(head, Ordering::Release);
         self.extended_pending = false;
         self.pause_bytes_remaining = 0;
         self.left_shift = false;
