@@ -42,12 +42,20 @@ fn allocation_is_set(frame: usize) -> bool {
 /// Return free bits in one bitmap word without exposing frames below the
 /// runtime allocation boundary. Keeping this arithmetic pure makes the
 /// boundary behavior testable without touching global allocator state.
-const fn eligible_free_bits(word_index: usize, first_frame: usize, bitmap_word: u32) -> u32 {
+const fn eligible_free_bits(
+    word_index: usize,
+    first_frame: usize,
+    bitmap_word: u32,
+    allocated_word: u32,
+) -> u32 {
     let first_word = first_frame / 32;
     if word_index < first_word {
         return 0;
     }
-    let available = !bitmap_word;
+    // A frame must be free in the ownership bitmap as well as in the
+    // allocation bitmap. If the two ever disagree, fail closed: do not hand
+    // out a frame that is still marked as owned by an earlier allocation.
+    let available = !bitmap_word & !allocated_word;
     if word_index == first_word {
         available & (u32::MAX << (first_frame % 32))
     } else {
@@ -55,15 +63,17 @@ const fn eligible_free_bits(word_index: usize, first_frame: usize, bitmap_word: 
     }
 }
 
-// Boundary assertions: the first eligible bit is retained, lower bits are
-// excluded, and subsequent words remain fully eligible.
-const _: [(); 1] = [(); (eligible_free_bits(0, 0, !0b1) == 1) as usize];
-const _: [(); 1] = [(); (eligible_free_bits(0, 1, !0b11) == 0b10) as usize];
-const _: [(); 1] = [(); (eligible_free_bits(0, 1, !0b10) == 0b10) as usize];
-const _: [(); 1] = [(); (eligible_free_bits(0, 31, 0) == 0x8000_0000) as usize];
-const _: [(); 1] = [(); (eligible_free_bits(1, 32, 0) == u32::MAX) as usize];
-const _: [(); 1] = [(); (eligible_free_bits(0, 33, 0) == 0) as usize];
-const _: [(); 1] = [(); (eligible_free_bits(1, 33, 0) == 0xFFFF_FFFE) as usize];
+// Boundary and ownership assertions: lower frames are excluded, valid free
+// bits remain eligible, and stale ownership bits are never reallocated.
+const _: [(); 1] = [(); (eligible_free_bits(0, 0, !0b1, 0) == 1) as usize];
+const _: [(); 1] = [(); (eligible_free_bits(0, 1, !0b11, 0) == 0b10) as usize];
+const _: [(); 1] = [(); (eligible_free_bits(0, 1, !0b10, 0) == 0b10) as usize];
+const _: [(); 1] = [(); (eligible_free_bits(0, 31, 0, 0) == 0x8000_0000) as usize];
+const _: [(); 1] = [(); (eligible_free_bits(1, 32, 0, 0) == u32::MAX) as usize];
+const _: [(); 1] = [(); (eligible_free_bits(0, 33, 0, 0) == 0) as usize];
+const _: [(); 1] = [(); (eligible_free_bits(1, 33, 0, 0) == 0xFFFF_FFFE) as usize];
+const _: [(); 1] = [(); (eligible_free_bits(1, 32, 0, 1) == 0xFFFF_FFFE) as usize];
+const _: [(); 1] = [(); (eligible_free_bits(1, 32, 0, u32::MAX) == 0) as usize];
 
 #[inline]
 unsafe fn mark_allocated(frame: usize) {
@@ -269,7 +279,13 @@ pub fn allocate_frame() -> Option<u32> {
         let first_word = first_runtime_frame / 32;
         for word_index in first_word..BITMAP_WORDS {
             let word = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[word_index]));
-            let available = eligible_free_bits(word_index, first_runtime_frame, word);
+            let allocated = core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[word_index]));
+            let available = eligible_free_bits(
+                word_index,
+                first_runtime_frame,
+                word,
+                allocated,
+            );
             if available != 0 {
                 let bit = available.trailing_zeros() as usize;
                 let frame = word_index * 32 + bit;
