@@ -67,3 +67,77 @@ pub unsafe extern "C" fn memset(
     }
     dest
 }
+
+/// Exercise the freestanding C-ABI memory primitives without relying on
+/// compiler-generated memory operations to initialize the test buffers.
+#[inline(never)]
+pub(crate) fn self_test() -> bool {
+    use core::mem::MaybeUninit;
+
+    let mut source = MaybeUninit::<[u8; 8]>::uninit();
+    let mut destination = MaybeUninit::<[u8; 12]>::uninit();
+    let source_ptr = source.as_mut_ptr().cast::<u8>();
+    let destination_ptr = destination.as_mut_ptr().cast::<u8>();
+
+    unsafe {
+        for index in 0..8 {
+            source_ptr.add(index).write_volatile(0x10 + index as u8);
+        }
+        for index in 0..12 {
+            destination_ptr.add(index).write_volatile(0xA5);
+        }
+
+        let copy_target = destination_ptr.add(2);
+        let copy_result = memcpy(
+            copy_target.cast::<c_void>(),
+            source_ptr.cast::<c_void>(),
+            8,
+        );
+        if copy_result != copy_target.cast::<c_void>() {
+            return false;
+        }
+
+        if destination_ptr.read_volatile() != 0xA5
+            || destination_ptr.add(1).read_volatile() != 0xA5
+            || destination_ptr.add(10).read_volatile() != 0xA5
+            || destination_ptr.add(11).read_volatile() != 0xA5
+        {
+            return false;
+        }
+        for index in 0..8 {
+            if destination_ptr.add(index + 2).read_volatile() != 0x10 + index as u8 {
+                return false;
+            }
+        }
+
+        let fill_target = destination_ptr.add(3);
+        let fill_result = memset(fill_target.cast::<c_void>(), 0x1234, 4);
+        if fill_result != fill_target.cast::<c_void>() {
+            return false;
+        }
+        for index in 0..12 {
+            let expected = match index {
+                0 | 1 | 10 | 11 => 0xA5,
+                2 => 0x10,
+                3..=6 => 0x34,
+                7..=9 => 0x15 + (index - 7) as u8,
+                _ => return false,
+            };
+            if destination_ptr.add(index).read_volatile() != expected {
+                return false;
+            }
+        }
+
+        // A zero-length operation must preserve the target and return it.
+        let empty_target = destination_ptr.add(1);
+        let copy_empty = memcpy(
+            empty_target.cast::<c_void>(),
+            source_ptr.cast::<c_void>(),
+            0,
+        );
+        let fill_empty = memset(empty_target.cast::<c_void>(), 0x55, 0);
+        copy_empty == empty_target.cast::<c_void>()
+            && fill_empty == empty_target.cast::<c_void>()
+            && destination_ptr.add(1).read_volatile() == 0xA5
+    }
+}
