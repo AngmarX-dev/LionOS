@@ -2524,6 +2524,12 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     };
     let blocked_esp = block_initial_esp - 4;
     if block_scheduler.select_next_runnable() != Ok(block_task)
+        || !block_scheduler.current_task_owns_stack_range(test_stack_bottom, 1)
+        || !block_scheduler.current_task_owns_stack_range(test_stack_top - 1, 1)
+        || block_scheduler.current_task_owns_stack_range(test_stack_bottom, 0)
+        || block_scheduler.current_task_owns_stack_range(test_stack_bottom - 1, 1)
+        || block_scheduler.current_task_owns_stack_range(test_stack_top - 1, 2)
+        || block_scheduler.current_task_owns_stack_range(u32::MAX - 3, 8)
         || block_scheduler.block_current_with_stack(0xFFFF_FFF0).is_ok()
         || block_scheduler.current() != Some(block_task)
         || block_scheduler.state(block_task) != Some(scheduler::TaskState::Running)
