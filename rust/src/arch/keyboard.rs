@@ -86,6 +86,9 @@ static TAIL: AtomicU8 = AtomicU8::new(0);
 static DROPPED: AtomicU32 = AtomicU32::new(0);
 // Set only after reset, identification and Set 1 setup all complete.
 static KEYBOARD_READY: AtomicBool = AtomicBool::new(false);
+// A successful controller preparation authorizes exactly one device-init attempt.
+// Any failed attempt requires the controller to be quiesced again first.
+static CONTROLLER_PREPARED: AtomicBool = AtomicBool::new(false);
 
 /// Enqueue one raw set-1-compatible scancode from the active input producer.
 ///
@@ -610,13 +613,14 @@ pub enum KeyboardInitError {
     BatTimeout,
     BatFailed(u8),
     ScancodeQueueFull,
+    ControllerNotPrepared,
 }
 
 /// Enable the first PS/2 interface for polled device communication.
 ///
 /// The controller's IRQ1, IRQ12 and translation configuration bits must stay
 /// clear. The PIC IRQ1 line is intentionally not unmasked by this function.
-pub fn enable_keyboard_port() -> Result<(), KeyboardInitError> {
+fn enable_keyboard_port() -> Result<(), KeyboardInitError> {
     if unsafe { super::pic::is_masked(1) } != Some(true) {
         return Err(KeyboardInitError::IrqNotMasked);
     }
@@ -881,6 +885,12 @@ pub fn initialize_keyboard_device() -> Result<KeyboardId, KeyboardInitError> {
         return Err(KeyboardInitError::IrqNotMasked);
     }
     KEYBOARD_READY.store(false, Ordering::Release);
+    // Consume the preparation authorization before touching hardware. If any
+    // later step fails, callers must run prepare_controller again rather than
+    // retrying against a controller whose state may now be partially changed.
+    if !CONTROLLER_PREPARED.swap(false, Ordering::AcqRel) {
+        return Err(KeyboardInitError::ControllerNotPrepared);
+    }
     enable_keyboard_port()?;
     send_keyboard_command_byte(0xFF).map_err(KeyboardInitError::DeviceCommand)?;
     wait_keyboard_bat()?;
@@ -903,6 +913,7 @@ pub fn prepare_controller() -> Result<ControllerInfo, ControllerError> {
         return Err(ControllerError::IrqNotMasked);
     }
     KEYBOARD_READY.store(false, Ordering::Release);
+    CONTROLLER_PREPARED.store(false, Ordering::Release);
     if !controller_status_classification_is_valid() {
         return Err(ControllerError::StatusClassificationInvariantFailed);
     }
@@ -952,6 +963,7 @@ pub fn prepare_controller() -> Result<ControllerInfo, ControllerError> {
     {
         return Err(ControllerError::ConfigurationReadbackMismatch);
     }
+    CONTROLLER_PREPARED.store(true, Ordering::Release);
     Ok(ControllerInfo { configuration })
 }
 
