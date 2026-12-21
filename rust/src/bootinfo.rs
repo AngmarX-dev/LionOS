@@ -119,25 +119,30 @@ pub enum BootInfoError {
 /// The fixtures live on the current kernel stack, so this also exercises the
 /// same 32-bit pointer conversion and unaligned field reads used at boot.
 pub fn self_test_failure_code() -> u32 {
-    let mut valid = [0u64; 2];
-    let mut bad_reserved = [0u64; 2];
-    let mut bad_end_size = [0u64; 3];
-    let mut missing_end = [0u64; 2];
-    let mut bad_memory_map = [0u64;  5];
-    let mut valid_memory_map = [0u64; 7];
-    let mut unterminated_module = [0u64; 5];
-    let mut valid_module = [0u64; 5];
-    let mut reversed_module = [0u64; 5];
+    // i686 SysV stack locals may be only 4-byte aligned. Multiboot2 requires
+    // the information block to be 8-byte aligned, so enforce it explicitly.
+    #[repr(align(8))]
+    struct AlignedFixture<const WORDS: usize>([u64; WORDS]);
 
-    let valid_address = valid.as_mut_ptr() as usize;
-    let reserved_address = bad_reserved.as_mut_ptr() as usize;
-    let end_size_address = bad_end_size.as_mut_ptr() as usize;
-    let missing_end_address = missing_end.as_mut_ptr() as usize;
-    let memory_map_address = bad_memory_map.as_mut_ptr() as usize;
-    let valid_memory_map_address = valid_memory_map.as_mut_ptr() as usize;
-    let module_address = unterminated_module.as_mut_ptr() as usize;
-    let valid_module_address = valid_module.as_mut_ptr() as usize;
-    let reversed_module_address = reversed_module.as_mut_ptr() as usize;
+    let mut valid = AlignedFixture([0u64; 2]);
+    let mut bad_reserved = AlignedFixture([0u64; 2]);
+    let mut bad_end_size = AlignedFixture([0u64; 3]);
+    let mut missing_end = AlignedFixture([0u64; 2]);
+    let mut bad_memory_map = AlignedFixture([0u64; 5]);
+    let mut valid_memory_map = AlignedFixture([0u64; 7]);
+    let mut unterminated_module = AlignedFixture([0u64; 5]);
+    let mut valid_module = AlignedFixture([0u64; 5]);
+    let mut reversed_module = AlignedFixture([0u64; 5]);
+
+    let valid_address = valid.0.as_mut_ptr() as usize;
+    let reserved_address = bad_reserved.0.as_mut_ptr() as usize;
+    let end_size_address = bad_end_size.0.as_mut_ptr() as usize;
+    let missing_end_address = missing_end.0.as_mut_ptr() as usize;
+    let memory_map_address = bad_memory_map.0.as_mut_ptr() as usize;
+    let valid_memory_map_address = valid_memory_map.0.as_mut_ptr() as usize;
+    let module_address = unterminated_module.0.as_mut_ptr() as usize;
+    let valid_module_address = valid_module.0.as_mut_ptr() as usize;
+    let reversed_module_address = reversed_module.0.as_mut_ptr() as usize;
     if [valid_address, reserved_address, end_size_address, missing_end_address,
         memory_map_address, valid_memory_map_address, module_address,
         valid_module_address, reversed_module_address]
@@ -148,29 +153,29 @@ pub fn self_test_failure_code() -> u32 {
 
     unsafe {
         // Minimal valid block: fixed header followed by an 8-byte end tag.
-        for block in [&mut valid[..], &mut bad_reserved[..]] {
+        for block in [&mut valid.0[..], &mut bad_reserved.0[..]] {
             let base = block.as_mut_ptr().cast::<u8>();
             write_unaligned(base.cast::<u32>(), 16);
             write_unaligned(base.add(4).cast::<u32>(), 0);
             write_unaligned(base.add(8).cast::<u32>(), TAG_END);
             write_unaligned(base.add(12).cast::<u32>(), 8);
         }
-        write_unaligned(bad_reserved.as_mut_ptr().cast::<u8>().add(4).cast::<u32>(), 1);
+        write_unaligned(bad_reserved.0.as_mut_ptr().cast::<u8>().add(4).cast::<u32>(), 1);
 
         // A terminal tag must be exactly eight bytes and end at total_size.
-        let end_base = bad_end_size.as_mut_ptr().cast::<u8>();
+        let end_base = bad_end_size.0.as_mut_ptr().cast::<u8>();
         write_unaligned(end_base.cast::<u32>(), 24);
         write_unaligned(end_base.add(8).cast::<u32>(), TAG_END);
         write_unaligned(end_base.add(12).cast::<u32>(), 9);
 
         // A structurally bounded stream without TAG_END is still invalid.
-        let missing_base = missing_end.as_mut_ptr().cast::<u8>();
+        let missing_base = missing_end.0.as_mut_ptr().cast::<u8>();
         write_unaligned(missing_base.cast::<u32>(), 16);
         write_unaligned(missing_base.add(8).cast::<u32>(), 0xFFFF);
         write_unaligned(missing_base.add(12).cast::<u32>(), 8);
 
         // Reject undersized memory-map entries before iterating their payload.
-        let map_base = bad_memory_map.as_mut_ptr().cast::<u8>();
+        let map_base = bad_memory_map.0.as_mut_ptr().cast::<u8>();
         write_unaligned(map_base.cast::<u32>(), 40);
         write_unaligned(map_base.add(8).cast::<u32>(), TAG_MEMORY_MAP);
         write_unaligned(map_base.add(12).cast::<u32>(), 24);
@@ -180,7 +185,7 @@ pub fn self_test_failure_code() -> u32 {
         write_unaligned(map_base.add(36).cast::<u32>(), 8);
 
         // A well-formed memory map contains one complete 24-byte entry.
-        let valid_map_base = valid_memory_map.as_mut_ptr().cast::<u8>();
+        let valid_map_base = valid_memory_map.0.as_mut_ptr().cast::<u8>();
         write_unaligned(valid_map_base.cast::<u32>(), 56);
         write_unaligned(valid_map_base.add(8).cast::<u32>(), TAG_MEMORY_MAP);
         write_unaligned(valid_map_base.add(12).cast::<u32>(), 40);
@@ -191,8 +196,8 @@ pub fn self_test_failure_code() -> u32 {
 
         // A terminated module command line and a forward physical range pass.
         for (block, start, end) in [
-            (&mut valid_module[..], 0x0010_0000u32, 0x0010_1000u32),
-            (&mut reversed_module[..], 0x0010_1000u32, 0x0010_0000u32),
+            (&mut valid_module.0[..], 0x0010_0000u32, 0x0010_1000u32),
+            (&mut reversed_module.0[..], 0x0010_1000u32, 0x0010_0000u32),
         ] {
             let base = block.as_mut_ptr().cast::<u8>();
             write_unaligned(base.cast::<u32>(), 40);
@@ -206,7 +211,7 @@ pub fn self_test_failure_code() -> u32 {
         }
 
         // A module command line must contain a NUL inside its declared tag.
-        let module_base = unterminated_module.as_mut_ptr().cast::<u8>();
+        let module_base = unterminated_module.0.as_mut_ptr().cast::<u8>();
         write_unaligned(module_base.cast::<u32>(), 40);
         write_unaligned(module_base.add(8).cast::<u32>(), TAG_MODULE);
         write_unaligned(module_base.add(12).cast::<u32>(), 17);
