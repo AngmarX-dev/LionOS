@@ -172,10 +172,85 @@ unsafe fn reserve_range(base: u64, length: u64) {
     for frame in first..last { mark_used(frame); }
 }
 
+/// Validate the complete Multiboot2 block before changing allocator state.
+/// The end tag must be present, exactly eight bytes, and terminate total_size;
+/// this prevents accepting a truncated tag stream or partially initializing
+/// the global frame bitmap from malformed boot metadata.
+unsafe fn validate_boot_info(boot_info: u32, total_size: u32) -> Result<(), MemoryError> {
+    if boot_info == 0 || boot_info & 7 != 0 || total_size < 16 || total_size & 7 != 0 {
+        return Err(MemoryError::InvalidBootInfo);
+    }
+    let block_end = boot_info as u64 + total_size as u64;
+    if block_end > 0x1_0000_0000 {
+        return Err(MemoryError::InvalidBootInfo);
+    }
+
+    let base = boot_info as *const u8;
+    let limit = total_size as usize;
+    let mut offset = 8usize;
+    let mut found_map = false;
+
+    loop {
+        if offset.checked_add(8).map_or(true, |end| end > limit) {
+            return Err(MemoryError::InvalidMemoryMap);
+        }
+        let tag = base.add(offset);
+        let kind = read_unaligned(tag.cast::<u32>());
+        let size = read_unaligned(tag.add(4).cast::<u32>()) as usize;
+        let tag_end = offset.checked_add(size).ok_or(MemoryError::InvalidMemoryMap)?;
+        if size < 8 || tag_end > limit {
+            return Err(MemoryError::InvalidMemoryMap);
+        }
+
+        if kind == 0 {
+            if size != 8 || tag_end != limit {
+                return Err(MemoryError::InvalidMemoryMap);
+            }
+            return if found_map {
+                Ok(())
+            } else {
+                Err(MemoryError::MissingMemoryMap)
+            };
+        }
+
+        if kind == TAG_MEMORY_MAP {
+            if size < 16 {
+                return Err(MemoryError::InvalidMemoryMap);
+            }
+            let entry_size = read_unaligned(tag.add(8).cast::<u32>()) as usize;
+            if entry_size < 24 || (size - 16) % entry_size != 0 {
+                return Err(MemoryError::InvalidMemoryMap);
+            }
+            found_map = true;
+        }
+
+        if kind == 3 {
+            if size < 16 {
+                return Err(MemoryError::InvalidModuleRange);
+            }
+            let module_start = read_unaligned(tag.add(8).cast::<u32>());
+            let module_end = read_unaligned(tag.add(12).cast::<u32>());
+            if module_end < module_start {
+                return Err(MemoryError::InvalidModuleRange);
+            }
+        }
+
+        let next = tag_end.checked_add(7)
+            .map(|value| value & !7)
+            .ok_or(MemoryError::InvalidMemoryMap)?;
+        if next <= offset || next > limit {
+            return Err(MemoryError::InvalidMemoryMap);
+        }
+        offset = next;
+    }
+}
+
 /// Initialize from the already-validated Multiboot2 information block.
 /// All non-available memory, low memory, the kernel image, and boot metadata stay reserved.
 pub unsafe fn init(boot_info: u32, total_size: u32) -> Result<MemoryStats, MemoryError> {
-    if boot_info == 0 || total_size < 16 { return Err(MemoryError::InvalidBootInfo); }
+    // Reject malformed or truncated metadata before clearing or publishing any
+    // allocator state, so a failed initialization cannot leave a partial bitmap.
+    validate_boot_info(boot_info, total_size)?;
 
     for word in 0..BITMAP_WORDS {
         core::ptr::write_volatile(core::ptr::addr_of_mut!(FRAME_BITMAP[word]), u32::MAX);
