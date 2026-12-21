@@ -35,6 +35,20 @@ struct RuntimeIdleStack([u32; 256]);
 
 static mut RUNTIME_IDLE_STACK: RuntimeIdleStack = RuntimeIdleStack([0; 256]);
 
+/// A request raised while no task owns the CPU must remain pending until
+/// a task safe point can consume it; the idle/bootstrap path must not drop it.
+fn reschedule_request_survives_without_current_task_self_test() -> bool {
+    if SCHEDULER.lock().current().is_some() || crate::scheduler::reschedule_pending() {
+        return false;
+    }
+
+    crate::scheduler::request_reschedule();
+    let switched = reschedule_if_requested();
+    let preserved = !switched && crate::scheduler::reschedule_pending();
+    let consumed = crate::scheduler::take_reschedule_request();
+    preserved && consumed && !crate::scheduler::reschedule_pending()
+}
+
 /// Verify that asynchronous reschedule requests coalesce into one pending bit.
 /// Multiple timer ticks before a safe point must not create a queue of switches.
 fn reschedule_request_coalescing_self_test() -> bool {
@@ -59,6 +73,10 @@ fn reschedule_request_coalescing_self_test() -> bool {
 
 #[inline(never)]
 pub fn self_test() -> bool {
+    if !reschedule_request_survives_without_current_task_self_test() {
+        crate::serial_write("[FAIL] Scheduler preserves deferred requests without a current task\\n");
+        return false;
+    }
     if !reschedule_request_coalescing_self_test() {
         crate::serial_write("[FAIL] Scheduler deferred-reschedule request coalescing test failed\n");
         return false;
