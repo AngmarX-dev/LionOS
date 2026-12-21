@@ -27,6 +27,41 @@ static ALLOCATOR_LOCK: IrqSpinLock<()> = IrqSpinLock::new(());
 // Reinitializing the bitmap would invalidate every outstanding frame handle.
 static mut ALLOCATOR_INITIALIZED: bool = false;
 
+// If any defensive validation fails after bitmap mutation begins, restore the
+// allocator to its pristine pre-init state before releasing ALLOCATOR_LOCK.
+struct AllocatorInitRollback {
+    committed: bool,
+}
+
+impl Drop for AllocatorInitRollback {
+    fn drop(&mut self) {
+        if self.committed {
+            return;
+        }
+        unsafe {
+            for word in 0..BITMAP_WORDS {
+                core::ptr::write_volatile(
+                    core::ptr::addr_of_mut!(FRAME_BITMAP[word]),
+                    u32::MAX,
+                );
+                core::ptr::write_volatile(
+                    core::ptr::addr_of_mut!(ALLOCATED_BITMAP[word]),
+                    0,
+                );
+            }
+            core::ptr::write_volatile(core::ptr::addr_of_mut!(FREE_FRAMES), 0);
+            core::ptr::write_volatile(
+                core::ptr::addr_of_mut!(FIRST_RUNTIME_FRAME),
+                FIRST_ALLOCATABLE_FRAME,
+            );
+            core::ptr::write_volatile(
+                core::ptr::addr_of_mut!(ALLOCATOR_INITIALIZED),
+                false,
+            );
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MemoryError {
     InvalidBootInfo,
@@ -286,6 +321,9 @@ pub unsafe fn init(boot_info: u32, total_size: u32) -> Result<MemoryStats, Memor
     if core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATOR_INITIALIZED)) {
         return Err(MemoryError::AlreadyInitialized);
     }
+    // Declared after the lock guard so rollback runs while the allocator is
+    // still locked on every early-return path.
+    let mut init_rollback = AllocatorInitRollback { committed: false };
     for word in 0..BITMAP_WORDS {
         core::ptr::write_volatile(core::ptr::addr_of_mut!(FRAME_BITMAP[word]), u32::MAX);
         core::ptr::write_volatile(core::ptr::addr_of_mut!(ALLOCATED_BITMAP[word]), 0);
@@ -379,7 +417,6 @@ pub unsafe fn init(boot_info: u32, total_size: u32) -> Result<MemoryStats, Memor
     reserve_range(0, 1024 * 1024);
     // Never hand out any page below the end of the linked kernel image, even if
     // a malformed or overlapping firmware map reported that page as available.
-    FIRST_RUNTIME_FRAME = first_runtime_frame;
     reserve_range(kernel_start as u64, (kernel_end - kernel_start) as u64);
     reserve_range(boot_info as u64, total_size as u64);
 
@@ -418,7 +455,12 @@ pub unsafe fn init(boot_info: u32, total_size: u32) -> Result<MemoryStats, Memor
 
     // Publish initialization only after every map scan and reservation has
     // completed. Subsequent init calls must not invalidate live frame handles.
+    core::ptr::write_volatile(
+        core::ptr::addr_of_mut!(FIRST_RUNTIME_FRAME),
+        first_runtime_frame,
+    );
     core::ptr::write_volatile(core::ptr::addr_of_mut!(ALLOCATOR_INITIALIZED), true);
+    init_rollback.committed = true;
     Ok(MemoryStats {
         usable_frames: FREE_FRAMES,
         bitmap_bytes: (BITMAP_WORDS * core::mem::size_of::<u32>()) as u32,
