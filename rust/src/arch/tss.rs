@@ -35,14 +35,28 @@ impl TaskStateSegment {
 static mut TSS: TaskStateSegment = TaskStateSegment::new();
 pub const TSS_SELECTOR: u16 = 0x28;
 
+/// ESP0 must be a non-null, naturally aligned kernel stack pointer.
+const fn kernel_stack_pointer_valid(stack_top: u32) -> bool {
+    stack_top != 0 && stack_top & 0x3 == 0
+}
+
+const _: [(); 1] = [(); kernel_stack_pointer_valid(0x0010_0000) as usize];
+const _: [(); 0] = [(); kernel_stack_pointer_valid(0) as usize];
+const _: [(); 0] = [(); kernel_stack_pointer_valid(0x0010_0001) as usize];
+
 /// Install the TSS descriptor and load TR. The initial ESP0 is the bootstrap stack.
-pub unsafe fn init(kernel_stack_top: u32) {
+/// Returns false without modifying the TSS when the supplied stack pointer is invalid.
+pub unsafe fn init(kernel_stack_top: u32) -> bool {
+    if !kernel_stack_pointer_valid(kernel_stack_top) {
+        return false;
+    }
     let tss_ptr = core::ptr::addr_of_mut!(TSS);
     core::ptr::write_volatile(core::ptr::addr_of_mut!((*tss_ptr).esp0), kernel_stack_top);
     core::ptr::write_volatile(core::ptr::addr_of_mut!((*tss_ptr).ss0), 0x10);
     core::ptr::write_volatile(core::ptr::addr_of_mut!((*tss_ptr).io_map_base), size_of::<TaskStateSegment>() as u16);
     crate::arch::gdt::install_tss_descriptor(tss_ptr as u32, (size_of::<TaskStateSegment>() - 1) as u32);
     asm!("ltr ax", in("ax") TSS_SELECTOR, options(nostack, preserves_flags));
+    true
 }
 
 pub fn kernel_stack() -> u32 {

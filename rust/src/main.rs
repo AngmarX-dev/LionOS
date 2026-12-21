@@ -307,7 +307,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     serial_write("[TRACE] kernel: entering GDT setup\n");
     unsafe { arch::gdt::init(); }
     serial_write("[TRACE] kernel: GDT setup returned\n");
-    unsafe { arch::tss::init(stack); }
+    if !unsafe { arch::tss::init(stack) } {
+        serial_write("[FAIL] TSS rejected the bootstrap kernel stack pointer\n");
+        halt_forever();
+    }
     serial_write("[TRACE] kernel: TSS setup returned\n");
     unsafe { arch::idt::init(); }
     serial_write("[TRACE] kernel: IDT setup returned\n");
