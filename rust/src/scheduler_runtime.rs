@@ -22,6 +22,7 @@ static mut BLOCK_WAKE_TASK_B_ID: Option<crate::scheduler::TaskId> = None;
 static mut BLOCK_WAKE_TASK_A_PHASE: u32 = 0;
 static mut BLOCK_WAKE_TASK_B_PHASE: u32 = 0;
 static mut SINGLE_TASK_PHASE: u32 = 0;
+static mut NO_CURRENT_RESCHEDULE_PHASE: u32 = 0;
 static mut TIMER_TASK_A_ID: Option<crate::scheduler::TaskId> = None;
 static mut TIMER_TASK_B_ID: Option<crate::scheduler::TaskId> = None;
 static mut TIMER_TASK_B_ESP: u32 = 0;
@@ -36,17 +37,63 @@ struct RuntimeIdleStack([u32; 256]);
 static mut RUNTIME_IDLE_STACK: RuntimeIdleStack = RuntimeIdleStack([0; 256]);
 
 /// A request raised while no task owns the CPU must remain pending until
-/// a task safe point can consume it; the idle/bootstrap path must not drop it.
+/// the first dispatched task reaches a safe point and consumes it.
 fn reschedule_request_survives_without_current_task_self_test() -> bool {
     if SCHEDULER.lock().current().is_some() || crate::scheduler::reschedule_pending() {
         return false;
     }
 
+    unsafe { NO_CURRENT_RESCHEDULE_PHASE = 0; }
     crate::scheduler::request_reschedule();
-    let switched = reschedule_if_requested();
-    let preserved = !switched && crate::scheduler::reschedule_pending();
-    let consumed = crate::scheduler::take_reschedule_request();
-    preserved && consumed && !crate::scheduler::reschedule_pending()
+    if reschedule_if_requested() || !crate::scheduler::reschedule_pending() {
+        return false;
+    }
+
+    let stacks_in_use_before = crate::task_stack::in_use_count();
+    let task = match unsafe {
+        SCHEDULER.lock().create_task_with_pool_stack(
+            no_current_reschedule_task_entry as usize as u32
+        )
+    } {
+        Ok(id) => id,
+        Err(_) => return false,
+    };
+    if !dispatch_task(task, unsafe { &mut BOOTSTRAP_ESP }) {
+        return false;
+    }
+
+    let mut scheduler = SCHEDULER.lock();
+    let valid = unsafe { NO_CURRENT_RESCHEDULE_PHASE == 1 }
+        && !crate::scheduler::reschedule_pending()
+        && scheduler.current().is_none()
+        && scheduler.state(task) == Some(crate::scheduler::TaskState::Exited)
+        && scheduler.invariants_hold();
+    if !valid || unsafe { scheduler.reap_exited(task) }.is_err() {
+        return false;
+    }
+    scheduler.state(task).is_none()
+        && scheduler.invariants_hold()
+        && crate::task_stack::in_use_count() == stacks_in_use_before
+}
+
+/// First task safe point after a request was raised while bootstrap owned CPU.
+extern "C" fn no_current_reschedule_task_entry() {
+    if !crate::scheduler::reschedule_pending()
+        || reschedule_if_requested()
+        || crate::scheduler::reschedule_pending()
+    {
+        halt_forever();
+    }
+    let scheduler = SCHEDULER.lock();
+    let current = scheduler.current();
+    if current.is_none()
+        || scheduler.state(current.unwrap()) != Some(crate::scheduler::TaskState::Running)
+        || !scheduler.invariants_hold()
+    {
+        halt_forever();
+    }
+    drop(scheduler);
+    unsafe { NO_CURRENT_RESCHEDULE_PHASE = 1; }
 }
 
 /// Verify that asynchronous reschedule requests coalesce into one pending bit.
@@ -74,7 +121,7 @@ fn reschedule_request_coalescing_self_test() -> bool {
 #[inline(never)]
 pub fn self_test() -> bool {
     if !reschedule_request_survives_without_current_task_self_test() {
-        crate::serial_write("[FAIL] Scheduler preserves deferred requests without a current task\\n");
+        crate::serial_write("[FAIL] Scheduler preserves deferred requests until the first task safe point\n");
         return false;
     }
     if !reschedule_request_coalescing_self_test() {
