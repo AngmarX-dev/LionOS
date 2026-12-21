@@ -113,6 +113,105 @@ pub enum BootInfoError {
 
 /// Validate tag bounds and known tag minimum sizes before any subsystem consumes them.
 /// The bootloader-provided block must remain identity-mapped during this early call.
+
+/// Run bounded parser checks against aligned synthetic Multiboot2 blocks.
+///
+/// The fixtures live on the current kernel stack, so this also exercises the
+/// same 32-bit pointer conversion and unaligned field reads used at boot.
+pub fn self_test() -> bool {
+    let mut valid = [0u64; 2];
+    let mut bad_reserved = [0u64; 2];
+    let mut bad_end_size = [0u64; 3];
+    let mut missing_end = [0u64; 2];
+    let mut bad_memory_map = [0u64; 5];
+    let mut unterminated_module = [0u64; 5];
+
+    let valid_address = valid.as_mut_ptr() as usize;
+    let reserved_address = bad_reserved.as_mut_ptr() as usize;
+    let end_size_address = bad_end_size.as_mut_ptr() as usize;
+    let missing_end_address = missing_end.as_mut_ptr() as usize;
+    let memory_map_address = bad_memory_map.as_mut_ptr() as usize;
+    let module_address = unterminated_module.as_mut_ptr() as usize;
+    if [valid_address, reserved_address, end_size_address, missing_end_address,
+        memory_map_address, module_address]
+        .iter().any(|address| *address > u32::MAX as usize || *address & 7 != 0)
+    {
+        return false;
+    }
+
+    unsafe {
+        // Minimal valid block: fixed header followed by an 8-byte end tag.
+        for block in [&mut valid[..], &mut bad_reserved[..]] {
+            let base = block.as_mut_ptr().cast::<u8>();
+            write_unaligned(base.cast::<u32>(), 16);
+            write_unaligned(base.add(4).cast::<u32>(), 0);
+            write_unaligned(base.add(8).cast::<u32>(), TAG_END);
+            write_unaligned(base.add(12).cast::<u32>(), 8);
+        }
+        write_unaligned(bad_reserved.as_mut_ptr().cast::<u8>().add(4).cast::<u32>(), 1);
+
+        // A terminal tag must be exactly eight bytes and end at total_size.
+        let end_base = bad_end_size.as_mut_ptr().cast::<u8>();
+        write_unaligned(end_base.cast::<u32>(), 24);
+        write_unaligned(end_base.add(8).cast::<u32>(), TAG_END);
+        write_unaligned(end_base.add(12).cast::<u32>(), 9);
+
+        // A structurally bounded stream without TAG_END is still invalid.
+        let missing_base = missing_end.as_mut_ptr().cast::<u8>();
+        write_unaligned(missing_base.cast::<u32>(), 16);
+        write_unaligned(missing_base.add(8).cast::<u32>(), 0xFFFF);
+        write_unaligned(missing_base.add(12).cast::<u32>(), 8);
+
+        // Reject undersized memory-map entries before iterating their payload.
+        let map_base = bad_memory_map.as_mut_ptr().cast::<u8>();
+        write_unaligned(map_base.cast::<u32>(), 40);
+        write_unaligned(map_base.add(8).cast::<u32>(), TAG_MEMORY_MAP);
+        write_unaligned(map_base.add(12).cast::<u32>(), 24);
+        write_unaligned(map_base.add(16).cast::<u32>(), 8);
+        write_unaligned(map_base.add(20).cast::<u32>(), 0);
+        write_unaligned(map_base.add(32).cast::<u32>(), TAG_END);
+        write_unaligned(map_base.add(36).cast::<u32>(), 8);
+
+        // A module command line must contain a NUL inside its declared tag.
+        let module_base = unterminated_module.as_mut_ptr().cast::<u8>();
+        write_unaligned(module_base.cast::<u32>(), 40);
+        write_unaligned(module_base.add(8).cast::<u32>(), TAG_MODULE);
+        write_unaligned(module_base.add(12).cast::<u32>(), 17);
+        write_unaligned(module_base.add(16).cast::<u32>(), 0x0010_0000);
+        write_unaligned(module_base.add(20).cast::<u32>(), 0x0010_1000);
+        module_base.add(24).write_volatile(b'x');
+        write_unaligned(module_base.add(32).cast::<u32>(), TAG_END);
+        write_unaligned(module_base.add(36).cast::<u32>(), 8);
+
+        matches!(
+            validate(valid_address as u32),
+            Ok(summary) if summary.total_size == 16 && summary.tag_count == 1
+                && summary.memory_map_entries == 0 && summary.modules == 0
+                && !summary.has_framebuffer
+        )
+        && matches!(
+            validate(reserved_address as u32),
+            Err(BootInfoError::InvalidReservedField)
+        )
+        && matches!(
+            validate(end_size_address as u32),
+            Err(BootInfoError::InvalidTagSize)
+        )
+        && matches!(
+            validate(missing_end_address as u32),
+            Err(BootInfoError::MissingEndTag)
+        )
+        && matches!(
+            validate(memory_map_address as u32),
+            Err(BootInfoError::InvalidMemoryMap)
+        )
+        && matches!(
+            validate(module_address as u32),
+            Err(BootInfoError::InvalidTagSize)
+        )
+    }
+}
+
 pub unsafe fn validate(address: u32) -> Result<BootInfoSummary, BootInfoError> {
     if address == 0 { return Err(BootInfoError::NullPointer); }
     if address & 7 != 0 { return Err(BootInfoError::MisalignedPointer); }
