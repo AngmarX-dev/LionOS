@@ -74,6 +74,12 @@ const _: [(); 1] = [(); (eligible_free_bits(0, 33, 0, 0) == 0) as usize];
 const _: [(); 1] = [(); (eligible_free_bits(1, 33, 0, 0) == 0xFFFF_FFFE) as usize];
 const _: [(); 1] = [(); (eligible_free_bits(1, 32, 0, 1) == 0xFFFF_FFFE) as usize];
 const _: [(); 1] = [(); (eligible_free_bits(1, 32, 0, u32::MAX) == 0) as usize];
+// Exercise the allocator's configured 1 MiB boundary (frame 256), not only
+// synthetic boundaries: words before it are unavailable and its first word
+// starts with every bit eligible unless ownership metadata blocks a frame.
+const _: [(); 1] = [(); (eligible_free_bits(7, FIRST_ALLOCATABLE_FRAME, 0, 0) == u32::MAX) as usize];
+const _: [(); 1] = [(); (eligible_free_bits(6, FIRST_ALLOCATABLE_FRAME, 0, 0) == 0) as usize];
+const _: [(); 1] = [(); (eligible_free_bits(7, FIRST_ALLOCATABLE_FRAME, 0, 1) == 0xFFFF_FFFE) as usize];
 
 #[inline]
 unsafe fn mark_allocated(frame: usize) {
