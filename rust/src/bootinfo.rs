@@ -56,10 +56,16 @@ pub unsafe fn validate(address: u32) -> Result<BootInfoSummary, BootInfoError> {
     if address & 7 != 0 { return Err(BootInfoError::MisalignedPointer); }
     let base = address as *const u8;
     let total_size = read_unaligned(base.cast::<u32>());
-    let reserved = read_unaligned(base.add(4).cast::<u32>());
     if total_size < 16 || total_size > MAX_BOOT_INFO_SIZE || total_size & 7 != 0 {
         return Err(BootInfoError::InvalidTotalSize);
     }
+    // Keep every later tag read inside the 32-bit physical address space.
+    // The aligned header itself is readable even when address is near 4 GiB;
+    // the complete declared block must also fit before walking any tags.
+    if address as u64 + total_size as u64 > 0x1_0000_0000 {
+        return Err(BootInfoError::InvalidTotalSize);
+    }
+    let reserved = read_unaligned(base.add(4).cast::<u32>());
     if reserved != 0 { return Err(BootInfoError::InvalidReservedField); }
 
     let mut offset = 8usize;
