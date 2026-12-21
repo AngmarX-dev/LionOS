@@ -282,6 +282,22 @@ pub unsafe fn init(boot_info: u32, total_size: u32) -> Result<MemoryStats, Memor
     // allocator state, so a failed initialization cannot leave a partial bitmap.
     validate_boot_info(boot_info, total_size)?;
 
+    // Validate linker-provided kernel bounds before mutating global allocator
+    // state. A bad image layout must not leave a partially initialized bitmap.
+    extern "C" {
+        static _kernel_start: u8;
+        static _kernel_end: u8;
+    }
+    let kernel_start = core::ptr::addr_of!(_kernel_start) as u32;
+    let kernel_end = core::ptr::addr_of!(_kernel_end) as u32;
+    let physical_limit = (MAX_FRAMES as u64) * (PAGE_SIZE as u64);
+    if kernel_start < 0x0010_0000 || kernel_end <= kernel_start
+        || kernel_end as u64 > physical_limit {
+        return Err(MemoryError::InvalidBootInfo);
+    }
+    let first_runtime_frame = ((kernel_end as usize + PAGE_SIZE as usize - 1)
+        / PAGE_SIZE as usize).max(FIRST_ALLOCATABLE_FRAME);
+
     for word in 0..BITMAP_WORDS {
         core::ptr::write_volatile(core::ptr::addr_of_mut!(FRAME_BITMAP[word]), u32::MAX);
         core::ptr::write_volatile(core::ptr::addr_of_mut!(ALLOCATED_BITMAP[word]), 0);
@@ -369,21 +385,9 @@ pub unsafe fn init(boot_info: u32, total_size: u32) -> Result<MemoryStats, Memor
 
     // Re-apply reservations after exposing usable regions.
     reserve_range(0, 1024 * 1024);
-    extern "C" {
-        static _kernel_start: u8;
-        static _kernel_end: u8;
-    }
-    let kernel_start = core::ptr::addr_of!(_kernel_start) as u32;
-    let kernel_end = core::ptr::addr_of!(_kernel_end) as u32;
-    let physical_limit = (MAX_FRAMES as u64) * (PAGE_SIZE as u64);
-    if kernel_start < 0x0010_0000 || kernel_end <= kernel_start
-        || kernel_end as u64 > physical_limit {
-        return Err(MemoryError::InvalidBootInfo);
-    }
     // Never hand out any page below the end of the linked kernel image, even if
     // a malformed or overlapping firmware map reported that page as available.
-    FIRST_RUNTIME_FRAME = ((kernel_end as usize + PAGE_SIZE as usize - 1)
-        / PAGE_SIZE as usize).max(FIRST_ALLOCATABLE_FRAME);
+    FIRST_RUNTIME_FRAME = first_runtime_frame;
     reserve_range(kernel_start as u64, (kernel_end - kernel_start) as u64);
     reserve_range(boot_info as u64, total_size as u64);
 
