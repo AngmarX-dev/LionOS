@@ -159,7 +159,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                                 serial_write("[FAIL] Physical frame allocator self-test failed\n");
                                 halt_forever();
                             }
-                            serial_write("[ OK ] Physical frame ownership, free-count, allocate/free/reinit self-test passed\n");
+                            serial_write("[ OK ] Physical frame allocate/free/reinit self-test passed; ownership and free-count invariants verified\n");
                         }
                         None => {
                             serial_write("[FAIL] No physical frame available for allocator self-test\n");
