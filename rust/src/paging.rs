@@ -50,6 +50,15 @@ const _: [(); 0] = [(); mmio_page_indices(0xEFFF_FFFF).is_some() as usize];
 
 #[inline] unsafe fn table_ptr(table: *mut PageTable) -> *mut u64 { core::ptr::addr_of_mut!((*table).0).cast::<u64>() }
 #[inline] unsafe fn write_entry(table: *mut u64, index: usize, value: u64) { table.add(index).write_volatile(value); }
+/// Build and activate the kernel's initial PAE page tables.
+///
+/// # Safety
+/// The caller must pass `true` only after confirming CPU PAE support, must
+/// invoke initialization before relying on these mappings, and must ensure
+/// the page-table structures and currently executing kernel image are
+/// identity-addressable while CR3 and CR0 are updated. This routine replaces
+/// the active address space and is not safe to call again after paging users
+/// have started relying on the existing mappings.
 pub unsafe fn init(pae_supported: bool) -> Result<(), PagingError> {
     if !pae_supported { return Err(PagingError::UnsupportedPae); }
     let root_address = core::ptr::addr_of!(PAGE_ROOT) as u32;
@@ -95,6 +104,12 @@ pub unsafe fn init(pae_supported: bool) -> Result<(), PagingError> {
 ///
 /// Unsupported PTE bits (including the user/supervisor bit) are rejected
 /// rather than silently discarded. The present bit is set by this routine.
+/// # Safety
+/// Paging must have been initialized by `init`. The caller must own or
+/// otherwise reserve the physical page for the full lifetime of this mapping,
+/// ensure no conflicting alias violates the kernel's memory/cache policy, and
+/// avoid freeing or repurposing the page until it has been unmapped. The
+/// reserved MMIO virtual window must not be used for unrelated allocations.
 pub unsafe fn map_kernel_page(virtual_address: u32, physical_address: u64, flags: u32) -> bool {
     if physical_address & (PAGE_SIZE as u64 - 1) != 0
         || physical_address & !ADDRESS_MASK != 0
@@ -105,6 +120,13 @@ pub unsafe fn map_kernel_page(virtual_address: u32, physical_address: u64, flags
     asm!("invlpg [{0:e}]", in(reg) virtual_address, options(nostack, preserves_flags));
     true
 }
+/// Remove a mapping from the reserved MMIO virtual window.
+///
+/// # Safety
+/// Paging must have been initialized by `init`. The caller must ensure the
+/// virtual page is not currently required by executing code, an active stack,
+/// or another subsystem, and must coordinate teardown with every user of the
+/// mapping before the backing physical page is released.
 pub unsafe fn unmap_kernel_page(virtual_address: u32) -> bool {
     let Some((table_index, pt_index)) = mmio_page_indices(virtual_address) else { return false; };
     let pt = core::ptr::addr_of_mut!(MMIO_PT).cast::<PageTable>().add(table_index);
