@@ -61,7 +61,9 @@ pub unsafe fn init(kernel_stack_top: u32) -> bool {
     core::ptr::write_volatile(core::ptr::addr_of_mut!((*tss_ptr).esp0), kernel_stack_top);
     core::ptr::write_volatile(core::ptr::addr_of_mut!((*tss_ptr).ss0), 0x10);
     core::ptr::write_volatile(core::ptr::addr_of_mut!((*tss_ptr).io_map_base), size_of::<TaskStateSegment>() as u16);
-    crate::arch::gdt::install_tss_descriptor(tss_ptr as u32, (size_of::<TaskStateSegment>() - 1) as u32);
+    if !crate::arch::gdt::install_tss_descriptor(tss_ptr as u32, (size_of::<TaskStateSegment>() - 1) as u32) {
+        return false;
+    }
     asm!("ltr ax", in("ax") TSS_SELECTOR, options(nostack, preserves_flags));
     true
 }
