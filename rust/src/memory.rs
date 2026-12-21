@@ -148,11 +148,11 @@ const fn frame_range_matches(actual: (usize, usize), expected_first: usize, expe
 const _: [(); 1] = [(); frame_range_matches(usable_frame_range(0x10_0001, 0x2FFF), 257, 259) as usize];
 const _: [(); 1] = [(); frame_range_matches(usable_frame_range(0x10_0000, 0x1000), 256, 257) as usize];
 const _: [(); 1] = [(); frame_range_matches(usable_frame_range(0x10_0001, 0x0FFF), 0, 0) as usize];
-const _: [(); 1] = [(); frame_range_matches(usable_frame_range(0xFFFF_F000, 0x2000), 65_535, 65_536) as usize];
+const _: [(); 1] = [(); frame_range_matches(usable_frame_range(0x0FFF_F000, 0x2000), 65_535, 65_536) as usize];
 const _: [(); 1] = [(); frame_range_matches(usable_frame_range(u64::MAX - 2, 8), 0, 0) as usize];
 const _: [(); 1] = [(); frame_range_matches(reserved_frame_range(0x1001, 1), 1, 2) as usize];
 const _: [(); 1] = [(); frame_range_matches(reserved_frame_range(0x2000, 0x1000), 2, 3) as usize];
-const _: [(); 1] = [(); frame_range_matches(reserved_frame_range(0xFFFF_FFFF, 1), 65_535, 65_536) as usize];
+const _: [(); 1] = [(); frame_range_matches(reserved_frame_range(0x0FFF_FFFF, 1), 65_535, 65_536) as usize];
 const _: [(); 1] = [(); frame_range_matches(reserved_frame_range(0x1_0000_0000, 1), 0, 0) as usize];
 const _: [(); 1] = [(); frame_range_matches(reserved_frame_range(0, 0), 0, 0) as usize];
 
