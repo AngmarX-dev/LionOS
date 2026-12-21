@@ -7,7 +7,27 @@ const MAX_FRAMES: usize = 65_536; // 256 MiB identity-mapped physical window / 4
 const BITMAP_WORDS: usize = MAX_FRAMES / 32;
 const FIRST_ALLOCATABLE_FRAME: usize = 256; // Keep the first MiB reserved.
 static mut FIRST_RUNTIME_FRAME: usize = FIRST_ALLOCATABLE_FRAME;
+const MAX_BOOT_INFO_SIZE: u32 = 16 * 1024 * 1024;
 const TAG_MEMORY_MAP: u32 = 6;
+
+/// Bound the complete Multiboot2 block before walking any of its tags.
+const fn boot_info_range_valid(boot_info: u32, total_size: u32) -> bool {
+    boot_info != 0
+        && boot_info & 7 == 0
+        && total_size >= 16
+        && total_size <= MAX_BOOT_INFO_SIZE
+        && total_size & 7 == 0
+        && boot_info as u64 + total_size as u64 <= 0x1_0000_0000
+}
+
+const _: [(); 1] = [(); boot_info_range_valid(0x0010_0000, 16) as usize];
+const _: [(); 1] = [(); boot_info_range_valid(0xFF00_0000, MAX_BOOT_INFO_SIZE) as usize];
+const _: [(); 0] = [(); boot_info_range_valid(0, 16) as usize];
+const _: [(); 0] = [(); boot_info_range_valid(0x0010_0001, 16) as usize];
+const _: [(); 0] = [(); boot_info_range_valid(0x0010_0000, 0) as usize];
+const _: [(); 0] = [(); boot_info_range_valid(0x0010_0000, 17) as usize];
+const _: [(); 0] = [(); boot_info_range_valid(0x0010_0000, MAX_BOOT_INFO_SIZE + 8) as usize];
+const _: [(); 0] = [(); boot_info_range_valid(0xFFFF_FFF8, 16) as usize];
 
 /// Multiboot2 currently defines memory-map entry version zero. Reject layouts
 /// whose entry payload cannot be walked exactly or whose version is unknown.
@@ -206,15 +226,14 @@ unsafe fn reserve_range(base: u64, length: u64) {
 /// this prevents accepting a truncated tag stream or partially initializing
 /// the global frame bitmap from malformed boot metadata.
 unsafe fn validate_boot_info(boot_info: u32, total_size: u32) -> Result<(), MemoryError> {
-    if boot_info == 0 || boot_info & 7 != 0 || total_size < 16 || total_size & 7 != 0 {
-        return Err(MemoryError::InvalidBootInfo);
-    }
-    let block_end = boot_info as u64 + total_size as u64;
-    if block_end > 0x1_0000_0000 {
+    if !boot_info_range_valid(boot_info, total_size) {
         return Err(MemoryError::InvalidBootInfo);
     }
 
     let base = boot_info as *const u8;
+    if read_unaligned(base.add(4).cast::<u32>()) != 0 {
+        return Err(MemoryError::InvalidBootInfo);
+    }
     let limit = total_size as usize;
     let mut offset = 8usize;
     let mut found_map = false;
