@@ -109,29 +109,56 @@ unsafe fn mark_used(frame: usize) {
     }
 }
 
-unsafe fn release_usable_range(base: u64, length: u64) {
-    if length == 0 { return; }
-    let end = base.saturating_add(length).min(0x1_0000_0000);
-    let start_aligned = match base.checked_add((PAGE_SIZE as u64) - 1) {
+/// Convert an available byte range into fully covered, allocatable frames.
+/// Partial pages at either edge remain unavailable.
+const fn usable_frame_range(base: u64, length: u64) -> (usize, usize) {
+    if length == 0 { return (0, 0); }
+    let end = base.saturating_add(length);
+    let end = if end > 0x1_0000_0000 { 0x1_0000_0000 } else { end };
+    let start_aligned = match base.checked_add(PAGE_SIZE as u64 - 1) {
         Some(value) => value & !((PAGE_SIZE as u64) - 1),
-        None => return,
+        None => return (0, 0),
     };
     let first = (start_aligned / PAGE_SIZE as u64) as usize;
     let last = (end / PAGE_SIZE as u64) as usize;
-    let first = first.max(FIRST_ALLOCATABLE_FRAME).min(MAX_FRAMES);
-    let last = last.min(MAX_FRAMES);
-    if first >= last { return; }
+    let first = if first < FIRST_ALLOCATABLE_FRAME { FIRST_ALLOCATABLE_FRAME } else { first };
+    let first = if first > MAX_FRAMES { MAX_FRAMES } else { first };
+    let last = if last > MAX_FRAMES { MAX_FRAMES } else { last };
+    if first >= last { (0, 0) } else { (first, last) }
+}
+
+/// Convert a reserved byte range into every frame it touches. Partial pages
+/// are included so firmware and boot-owned bytes cannot share an allocatable page.
+const fn reserved_frame_range(base: u64, length: u64) -> (usize, usize) {
+    if length == 0 { return (0, 0); }
+    let end = base.saturating_add(length);
+    let end = if end > 0x1_0000_0000 { 0x1_0000_0000 } else { end };
+    let first = (base / PAGE_SIZE as u64) as usize;
+    let rounded_end = end.saturating_add(PAGE_SIZE as u64 - 1);
+    let last = (rounded_end / PAGE_SIZE as u64) as usize;
+    let first = if first > MAX_FRAMES { MAX_FRAMES } else { first };
+    let last = if last > MAX_FRAMES { MAX_FRAMES } else { last };
+    if first >= last { (0, 0) } else { (first, last) }
+}
+
+const _: [(); 1] = [(); (usable_frame_range(0x1001, 0x2FFF) == (257, 259)) as usize];
+const _: [(); 1] = [(); (usable_frame_range(0x1000, 0x1000) == (256, 257)) as usize];
+const _: [(); 1] = [(); (usable_frame_range(0x1001, 0x0FFF) == (0, 0)) as usize];
+const _: [(); 1] = [(); (usable_frame_range(0xFFFF_F000, 0x2000) == (65_535, 65_536)) as usize];
+const _: [(); 1] = [(); (usable_frame_range(u64::MAX - 2, 8) == (0, 0)) as usize];
+const _: [(); 1] = [(); (reserved_frame_range(0x1001, 1) == (256, 257)) as usize];
+const _: [(); 1] = [(); (reserved_frame_range(0x2000, 0x1000) == (2, 3)) as usize];
+const _: [(); 1] = [(); (reserved_frame_range(0xFFFF_FFFF, 1) == (65_535, 65_536)) as usize];
+const _: [(); 1] = [(); (reserved_frame_range(0x1_0000_0000, 1) == (0, 0)) as usize];
+const _: [(); 1] = [(); (reserved_frame_range(0, 0) == (0, 0)) as usize];
+
+unsafe fn release_usable_range(base: u64, length: u64) {
+    let (first, last) = usable_frame_range(base, length);
     for frame in first..last { mark_free(frame); }
 }
 
 unsafe fn reserve_range(base: u64, length: u64) {
-    if length == 0 { return; }
-    let end = base.saturating_add(length).min(0x1_0000_0000);
-    let first = (base / PAGE_SIZE as u64) as usize;
-    let last = (end.saturating_add(PAGE_SIZE as u64 - 1) / PAGE_SIZE as u64) as usize;
-    let first = first.min(MAX_FRAMES);
-    let last = last.min(MAX_FRAMES);
-    if first >= last { return; }
+    let (first, last) = reserved_frame_range(base, length);
     for frame in first..last { mark_used(frame); }
 }
 
