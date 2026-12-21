@@ -131,6 +131,16 @@ const _: [(); 1] = [(); topology_level_order_valid(1, 2) as usize];
 const _: [(); 1] = [(); topology_level_order_valid(2, 2) as usize];
 const _: [(); 0] = [(); topology_level_order_valid(2, 1) as usize];
 
+/// CPUID leaf 0xB defines only SMT (1) and core (2) level types.
+const fn topology_level_type_valid(level_type: u8) -> bool {
+    level_type == 1 || level_type == 2
+}
+
+const _: [(); 1] = [(); topology_level_type_valid(1) as usize];
+const _: [(); 1] = [(); topology_level_type_valid(2) as usize];
+const _: [(); 0] = [(); topology_level_type_valid(0) as usize];
+const _: [(); 0] = [(); topology_level_type_valid(3) as usize];
+
 /// Read CPUID leaf 1 and, when available, enumerate topology leaf 0xB.
 pub fn features() -> CpuFeatures {
     #[cfg(target_arch = "x86")]
@@ -155,7 +165,8 @@ pub fn features() -> CpuFeatures {
                 // Either field marks the end of the architectural level list.
                 // The level number must match the requested subleaf, and
                 // hierarchy levels must not move back toward a lower level.
-                if level_type == 0 || logical_count == 0
+                if logical_count == 0
+                    || !topology_level_type_valid(level_type)
                     || !topology_level_number_valid(subleaf, reported_level_number)
                     || !topology_level_order_valid(previous_level_type, level_type)
                 {
@@ -230,4 +241,8 @@ pub fn self_test() -> bool {
         && topology_level_order_valid(1, 2)
         && topology_level_order_valid(2, 2)
         && !topology_level_order_valid(2, 1)
+        && topology_level_type_valid(1)
+        && topology_level_type_valid(2)
+        && !topology_level_type_valid(0)
+        && !topology_level_type_valid(3)
 }
