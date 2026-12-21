@@ -1056,8 +1056,7 @@ impl Scheduler {
                 || idle.saved_esp & 0x3 != 0
                 || idle.saved_esp.checked_add(INITIAL_CONTEXT_BYTES)
                     .map_or(true, |end| idle.saved_esp < idle.stack_bottom || end > idle.stack_top)
-                || idle.eflags & 0x202 != 0x202
-                || idle.eflags & ((1 << 10) | (3 << 12) | (1 << 14) | (1 << 17)) != 0
+                || !idle_context_eflags_valid(idle.eflags)
             {
                 return false;
             }
