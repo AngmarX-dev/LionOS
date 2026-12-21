@@ -2,7 +2,10 @@
 //! Frames are 4 KiB; physical addresses above the 32-bit address space are ignored.
 use core::ptr::read_unaligned;
 
-use crate::bootinfo::aligned_tag_end;
+use crate::bootinfo::{
+    aligned_tag_end, memory_map_layout_valid, module_command_line_terminated,
+    module_range_valid,
+};
 
 pub const PAGE_SIZE: u32 = 4096;
 const MAX_FRAMES: usize = 65_536; // 256 MiB identity-mapped physical window / 4 KiB
@@ -30,35 +33,6 @@ const _: [(); 0] = [(); boot_info_range_valid(0x0010_0000, 0) as usize];
 const _: [(); 0] = [(); boot_info_range_valid(0x0010_0000, 17) as usize];
 const _: [(); 0] = [(); boot_info_range_valid(0x0010_0000, MAX_BOOT_INFO_SIZE + 8) as usize];
 const _: [(); 0] = [(); boot_info_range_valid(0xFFFF_FFF8, 16) as usize];
-
-/// Multiboot2 currently defines memory-map entry version zero. Reject layouts
-/// whose entry payload cannot be walked exactly or whose version is unknown.
-const fn memory_map_layout_valid(size: usize, entry_size: usize, entry_version: u32) -> bool {
-    size >= 16 && entry_size >= 24 && entry_version == 0
-        && (size - 16) % entry_size == 0
-}
-
-const _: [(); 1] = [(); memory_map_layout_valid(40, 24, 0) as usize];
-const _: [(); 1] = [(); memory_map_layout_valid(80, 32, 0) as usize];
-const _: [(); 1] = [(); (!memory_map_layout_valid(40, 24, 1)) as usize];
-const _: [(); 1] = [(); (!memory_map_layout_valid(39, 24, 0)) as usize];
-const _: [(); 1] = [(); (!memory_map_layout_valid(40, 0, 0)) as usize];
-
-/// Validate the module command-line payload independently of boot memory.
-/// Multiboot2 requires a NUL terminator within the tag's remaining bytes.
-const fn module_command_line_terminated(command_line: &[u8]) -> bool {
-    let mut index = 0usize;
-    while index < command_line.len() {
-        if command_line[index] == 0 { return true; }
-        index += 1;
-    }
-    false
-}
-
-const _: [(); 1] = [(); module_command_line_terminated(&[0]) as usize];
-const _: [(); 1] = [(); module_command_line_terminated(&[b'm', b'o', b'd', 0]) as usize];
-const _: [(); 0] = [(); module_command_line_terminated(&[b'm', b'o', b'd']) as usize];
-const _: [(); 0] = [(); module_command_line_terminated(&[]) as usize];
 
 static mut FRAME_BITMAP: [u32; BITMAP_WORDS] = [u32::MAX; BITMAP_WORDS];
 // Tracks frames returned by allocate_frame separately from the free/reserved
@@ -276,12 +250,14 @@ unsafe fn validate_boot_info(boot_info: u32, total_size: u32) -> Result<(), Memo
         }
 
         if kind == 3 {
-            if size < 16 || !module_command_line_terminated(core::slice::from_raw_parts(tag.add(16), size - 16)) {
+            if size < 17
+                || !module_command_line_terminated(core::slice::from_raw_parts(tag.add(16), size - 16))
+            {
                 return Err(MemoryError::InvalidModuleRange);
             }
             let module_start = read_unaligned(tag.add(8).cast::<u32>());
             let module_end = read_unaligned(tag.add(12).cast::<u32>());
-            if module_end < module_start {
+            if !module_range_valid(module_start, module_end) {
                 return Err(MemoryError::InvalidModuleRange);
             }
         }
@@ -424,10 +400,18 @@ pub unsafe fn init(boot_info: u32, total_size: u32) -> Result<MemoryStats, Memor
             return Err(MemoryError::InvalidMemoryMap);
         }
         if kind == 3 {
-            if size < 16 { return Err(MemoryError::InvalidModuleRange); }
-            let module_start = read_unaligned(tag.add(8).cast::<u32>()) as u64;
-            let module_end = read_unaligned(tag.add(12).cast::<u32>()) as u64;
-            if module_end < module_start { return Err(MemoryError::InvalidModuleRange); }
+            if size < 17
+                || !module_command_line_terminated(core::slice::from_raw_parts(tag.add(16), size - 16))
+            {
+                return Err(MemoryError::InvalidModuleRange);
+            }
+            let module_start = read_unaligned(tag.add(8).cast::<u32>());
+            let module_end = read_unaligned(tag.add(12).cast::<u32>());
+            if !module_range_valid(module_start, module_end) {
+                return Err(MemoryError::InvalidModuleRange);
+            }
+            let module_start = module_start as u64;
+            let module_end = module_end as u64;
             reserve_range(module_start, module_end - module_start);
         }
         if kind == 0 { break; }
