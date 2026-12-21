@@ -383,6 +383,12 @@ impl Scheduler {
         if entry == 0 {
             return Err(SchedulerError::InvalidEntry);
         }
+        // Validate existing task and stack ownership metadata before acquiring
+        // another pool stack. This avoids allocating into a scheduler whose
+        // rollback bookkeeping may already be inconsistent.
+        if !self.invariants_hold() {
+            return Err(SchedulerError::InvalidTransition);
+        }
         // Reserve the exact rollback record before allocating. If task
         // registration unexpectedly fails and pool release also fails, this
         // slot and generation are guaranteed to remain available because
@@ -447,6 +453,9 @@ impl Scheduler {
         id: TaskId,
         saved_esp: u32,
     ) -> Result<(), SchedulerError> {
+        if !self.invariants_hold() {
+            return Err(SchedulerError::InvalidTransition);
+        }
         let index = self.index_of(id)?;
         let slot = &mut self.slots[index];
         if slot.state != TaskState::Ready || saved_esp & 0x3 != 0 {
@@ -472,6 +481,12 @@ impl Scheduler {
         &mut self,
         id: TaskId,
     ) -> Result<u32, SchedulerError> {
+        // Check the scheduler/stack ownership graph before writing the initial
+        // frame into task memory. A failed preflight must leave stack contents
+        // and task metadata untouched.
+        if !self.invariants_hold() {
+            return Err(SchedulerError::InvalidTransition);
+        }
         let index = self.index_of(id)?;
         let slot = self.slots[index];
         if slot.state != TaskState::Ready {
