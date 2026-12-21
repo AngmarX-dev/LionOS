@@ -1164,6 +1164,13 @@ impl ScancodeDecoder {
     }
 }
 
+/// Compare the loss generation sampled before decoding with the generation
+/// observed after decoding. A mismatch invalidates the event because an
+/// overflow may have happened between the pre-decode synchronization and pop.
+pub(crate) const fn queue_loss_generation_matches(observed: u32, current: u32) -> bool {
+    observed == current
+}
+
 /// Pop and decode the next available key event from the keyboard input queue.
 ///
 /// Prefix bytes and the Pause sequence are consumed internally; this returns
@@ -1172,15 +1179,25 @@ impl ScancodeDecoder {
 pub fn try_pop_key_event(decoder: &mut ScancodeDecoder) -> Option<KeyEvent> {
     loop {
         decoder.synchronize_after_queue_loss();
+        let observed_dropped = decoder.observed_dropped;
         let byte = match try_pop_scancode() {
             Some(byte) => byte,
             None => return None,
         };
-        if let Some(event) = decoder.feed(byte) {
-            return Some(event);
+        let event = decoder.feed(byte);
+
+        // A producer can overflow after the initial synchronization but
+        // before this byte is decoded. Recheck the loss generation before
+        // exposing an event; if it changed, discard the event and reset state.
+        let current_dropped = DROPPED.load(Ordering::Acquire);
+        if !queue_loss_generation_matches(observed_dropped, current_dropped) {
+            decoder.synchronize_after_queue_loss();
+            continue;
+        }
+        if event.is_some() {
+            return event;
         }
     }
-    None
 }
 
 /// Pop the next printable US-ASCII character from the shared keyboard queue.
