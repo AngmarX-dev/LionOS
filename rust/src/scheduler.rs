@@ -58,6 +58,14 @@ const _: [(); 0] = [(); task_context_eflags_valid(0x402) as usize];
 const _: [(); 0] = [(); task_context_eflags_valid(0x2002) as usize];
 const _: [(); 0] = [(); task_context_eflags_valid(0x4002) as usize];
 const _: [(); 0] = [(); task_context_eflags_valid(0x10002) as usize];
+// Pin every ABI-forbidden EFLAGS bit independently so mask regressions fail
+// during compilation rather than only when a malformed context is exercised.
+const _: [(); 0] = [(); task_context_eflags_valid(0x102) as usize]; // TF
+const _: [(); 0] = [(); task_context_eflags_valid(0x402) as usize]; // DF
+const _: [(); 0] = [(); task_context_eflags_valid(0x10002) as usize]; // RF
+const _: [(); 0] = [(); task_context_eflags_valid(0x40002) as usize]; // AC
+const _: [(); 0] = [(); task_context_eflags_valid(0x80002) as usize]; // VIF
+const _: [(); 0] = [(); task_context_eflags_valid(0x100002) as usize]; // VIP
 const _: [(); 0] = [(); idle_context_eflags_valid(0x2) as usize];
 const _: [(); 1] = [(); idle_context_eflags_valid(0x202) as usize];
 
