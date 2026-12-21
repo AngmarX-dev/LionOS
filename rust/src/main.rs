@@ -1046,7 +1046,55 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] Keyboard scancode-to-ASCII consumer pipeline failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] Keyboard queue produces ordered ASCII characters while filtering modifier and release events\n");
+    serial_write("[ OK ] Keyboard queue produces ordered ASCII characters while filtering modifier and release events\\n");
+
+    // A dropped scancode can be a modifier break or an E0/E1 continuation.
+    // Drain every byte accepted before the overflow boundary, then reset
+    // decoder state before consuming any later accepted byte.
+    let mut loss_decoder = arch::keyboard::ScancodeDecoder::new();
+    if loss_decoder.feed(0x2A).map(|event| event.modifiers.contains(arch::keyboard::MOD_SHIFT)) != Some(true)
+        || arch::keyboard::pending_scancodes() != 0
+    {
+        serial_write("[FAIL] Keyboard queue-loss test precondition failed\\n");
+        halt_forever();
+    }
+    for _ in 0..arch::keyboard::SCANCODE_QUEUE_CAPACITY {
+        if !arch::keyboard::enqueue_scancode(0x1E) {
+            serial_write("[FAIL] Keyboard queue-loss test could not fill queue\\n");
+            halt_forever();
+        }
+    }
+    let dropped_before = arch::keyboard::dropped_scancodes();
+    if arch::keyboard::enqueue_scancode(0xAA)
+        || arch::keyboard::dropped_scancodes() != dropped_before.wrapping_add(1)
+    {
+        serial_write("[FAIL] Keyboard queue-loss test did not record overflow\\n");
+        halt_forever();
+    }
+    let first_before_boundary = arch::keyboard::try_pop_key_event(&mut loss_decoder);
+    if first_before_boundary.map(|event| event.modifiers.contains(arch::keyboard::MOD_SHIFT)) != Some(true)
+        || !arch::keyboard::enqueue_scancode(0x1E)
+    {
+        serial_write("[FAIL] Keyboard queue-loss test corrupted pre-overflow ordering\\n");
+        halt_forever();
+    }
+    for _ in 1..arch::keyboard::SCANCODE_QUEUE_CAPACITY {
+        if arch::keyboard::try_pop_key_event(&mut loss_decoder)
+            .map(|event| event.modifiers.contains(arch::keyboard::MOD_SHIFT)) != Some(true)
+        {
+            serial_write("[FAIL] Keyboard decoder reset before draining pre-overflow bytes\\n");
+            halt_forever();
+        }
+    }
+    if arch::keyboard::try_pop_key_event(&mut loss_decoder)
+        .map(|event| (event.scancode, event.modifiers.contains(arch::keyboard::MOD_SHIFT)))
+        != Some((0x1E, false))
+        || arch::keyboard::pending_scancodes() != 0
+    {
+        serial_write("[FAIL] Keyboard decoder did not resynchronize at queue-loss boundary\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Keyboard decoder clears stale modifiers and prefixes after draining queue-loss boundary\\n");
 
     // Polling is unavailable until reset, identification and Set 1 setup all
     // complete. Exercise both readiness states without making boot depend on
