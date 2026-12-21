@@ -1230,6 +1230,34 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] Keyboard E0 and E1 prefix state is cleared after scancode queue overflow\n");
 
+    // A lost Caps Lock transition makes the decoder's lock state unknowable.
+    // Recovery must clear both the lock bit and its key-down latch so a fresh
+    // press can establish a new, deterministic state.
+    let mut caps_loss_decoder = arch::keyboard::ScancodeDecoder::new();
+    if caps_loss_decoder.feed(0x3A).map(|event| event.modifiers.contains(arch::keyboard::MOD_CAPS_LOCK)) != Some(true) {
+        serial_write("[FAIL] Keyboard Caps Lock loss test setup failed\n");
+        halt_forever();
+    }
+    for _ in 0..arch::keyboard::SCANCODE_QUEUE_CAPACITY {
+        if !arch::keyboard::enqueue_scancode(0x1E) {
+            serial_write("[FAIL] Keyboard Caps Lock loss test could not fill queue\n");
+            halt_forever();
+        }
+    }
+    if arch::keyboard::enqueue_scancode(0xAA)
+        || arch::keyboard::try_pop_key_event(&mut caps_loss_decoder).is_some()
+        || caps_loss_decoder.modifiers().contains(arch::keyboard::MOD_CAPS_LOCK)
+        || arch::keyboard::pending_scancodes() != 0
+        || !arch::keyboard::enqueue_scancode(0x3A)
+        || arch::keyboard::try_pop_key_event(&mut caps_loss_decoder)
+            .map(|event| event.modifiers.contains(arch::keyboard::MOD_CAPS_LOCK))
+            != Some(true)
+    {
+        serial_write("[FAIL] Keyboard Caps Lock state did not recover after queue overflow\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Keyboard Caps Lock state resets and recovers after queue overflow\n");
+
     // Polling is unavailable until reset, identification and Set 1 setup all
     // complete. Exercise both readiness states without making boot depend on
     // a physically present PS/2 keyboard.
