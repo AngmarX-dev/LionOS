@@ -10,6 +10,9 @@ static mut FIRST_RUNTIME_FRAME: usize = FIRST_ALLOCATABLE_FRAME;
 const TAG_MEMORY_MAP: u32 = 6;
 
 static mut FRAME_BITMAP: [u32; BITMAP_WORDS] = [u32::MAX; BITMAP_WORDS];
+// Tracks frames returned by allocate_frame separately from the free/reserved
+// bitmap, so free_frame cannot release firmware, kernel, or module pages.
+static mut ALLOCATED_BITMAP: [u32; BITMAP_WORDS] = [0; BITMAP_WORDS];
 static mut FREE_FRAMES: u32 = 0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,6 +32,25 @@ pub struct MemoryStats {
 #[inline]
 fn bit_is_set(frame: usize) -> bool {
     unsafe { (FRAME_BITMAP[frame / 32] & (1u32 << (frame % 32))) != 0 }
+}
+
+#[inline]
+fn allocation_is_set(frame: usize) -> bool {
+    unsafe { (ALLOCATED_BITMAP[frame / 32] & (1u32 << (frame % 32))) != 0 }
+}
+
+#[inline]
+unsafe fn mark_allocated(frame: usize) {
+    let mask = 1u32 << (frame % 32);
+    let word = &mut *core::ptr::addr_of_mut!(ALLOCATED_BITMAP[frame / 32]);
+    *word |= mask;
+}
+
+#[inline]
+unsafe fn clear_allocated(frame: usize) {
+    let mask = 1u32 << (frame % 32);
+    let word = &mut *core::ptr::addr_of_mut!(ALLOCATED_BITMAP[frame / 32]);
+    *word &= !mask;
 }
 
 #[inline]
@@ -84,6 +106,7 @@ pub unsafe fn init(boot_info: u32, total_size: u32) -> Result<MemoryStats, Memor
 
     for word in 0..BITMAP_WORDS {
         core::ptr::write_volatile(core::ptr::addr_of_mut!(FRAME_BITMAP[word]), u32::MAX);
+        core::ptr::write_volatile(core::ptr::addr_of_mut!(ALLOCATED_BITMAP[word]), 0);
     }
     FREE_FRAMES = 0;
 
@@ -223,6 +246,7 @@ pub fn allocate_frame() -> Option<u32> {
                 let frame = word_index * 32 + bit;
                 if frame < MAX_FRAMES {
                     mark_used(frame);
+                    mark_allocated(frame);
                     return Some((frame as u32) * PAGE_SIZE);
                 }
             }
@@ -237,7 +261,10 @@ pub fn free_frame(address: u32) -> bool {
     let frame = (address / PAGE_SIZE) as usize;
     if frame < unsafe { core::ptr::read_volatile(core::ptr::addr_of!(FIRST_RUNTIME_FRAME)) } || frame >= MAX_FRAMES { return false; }
     unsafe {
-        if !bit_is_set(frame) { return false; }
+        // A set free/reserved bit alone does not prove allocation ownership:
+        // only frames handed out by allocate_frame may be returned.
+        if !bit_is_set(frame) || !allocation_is_set(frame) { return false; }
+        clear_allocated(frame);
         mark_free(frame);
     }
     true
