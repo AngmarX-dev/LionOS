@@ -8,9 +8,14 @@ use core::arch::asm;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 
 pub const SCANCODE_QUEUE_CAPACITY: u8 = 64;
+// The ring uses a bit mask for indexing and wrapping u8 counters for distance.
+// Keep the capacity power-of-two and below half the counter range so occupancy
+// remains unambiguous across counter wraparound.
+const _: () = assert!(SCANCODE_QUEUE_CAPACITY.is_power_of_two());
+const _: () = assert!(SCANCODE_QUEUE_CAPACITY < 128);
 const QUEUE_MASK: u8 = SCANCODE_QUEUE_CAPACITY - 1;
 
-static SCANCODES: [AtomicU8; 64] = [
+static SCANCODES: [AtomicU8; SCANCODE_QUEUE_CAPACITY as usize] = [
     AtomicU8::new(0),
     AtomicU8::new(0),
     AtomicU8::new(0),
