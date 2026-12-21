@@ -470,6 +470,58 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] PIC all-line mask round-trips and invalid cascade rejection passed\n");
 
+    // Exhaustively check every master/slave mask pair and both transitions
+    // for every legacy IRQ. Successful transitions may only touch the target
+    // line and (for slave IRQs) the cascade bit, and may never mask the
+    // cascade while a slave line remains enabled.
+    let mut pic_mask_state_valid = true;
+    'states: for master in 0u16..=255 {
+        for slave in 0u16..=255 {
+            for irq in 0u8..16 {
+                for masked in [false, true] {
+                    let master = master as u8;
+                    let slave = slave as u8;
+                    let result = arch::pic::mask_transition(master, slave, irq, masked);
+                    let invalid_input = master & (1 << 2) != 0 && slave != 0xFF;
+                    if invalid_input || (irq == 2 && masked && slave != 0xFF) {
+                        if result.is_some() {
+                            pic_mask_state_valid = false;
+                            break 'states;
+                        }
+                        continue;
+                    }
+                    let Some((next_master, next_slave)) = result else {
+                        pic_mask_state_valid = false;
+                        break 'states;
+                    };
+                    let allowed_master_changes = if irq < 8 {
+                        1u8 << irq
+                    } else {
+                        1u8 << 2
+                    };
+                    let allowed_slave_changes = if irq >= 8 {
+                        1u8 << (irq - 8)
+                    } else {
+                        0
+                    };
+                    if (master ^ next_master) & !allowed_master_changes != 0
+                        || (slave ^ next_slave) & !allowed_slave_changes != 0
+                        || (next_master & (1 << 2) != 0 && next_slave != 0xFF)
+                    {
+                        pic_mask_state_valid = false;
+                        break 'states;
+                    }
+                }
+            }
+        }
+    }
+    if !pic_mask_state_valid {
+        serial_write("[FAIL] PIC exhaustive mask-state transition invariant failed\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] PIC mask transitions preserve all unrelated bits and cascade invariants across all mask states\\n");
+
+
     if arch::idt::legacy_irq_count(16).is_some()
         || (0..16u8).any(|irq| arch::idt::legacy_irq_count(irq) != Some(0))
     {
