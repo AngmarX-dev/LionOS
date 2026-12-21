@@ -24,6 +24,8 @@ static mut FREE_FRAMES: u32 = 0;
 // Serialize allocator metadata across CPUs and prevent a local IRQ from
 // interrupting an allocator critical section and deadlocking on the same lock.
 static ALLOCATOR_LOCK: IrqSpinLock<()> = IrqSpinLock::new(());
+// Reinitializing the bitmap would invalidate every outstanding frame handle.
+static mut ALLOCATOR_INITIALIZED: bool = false;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MemoryError {
@@ -31,6 +33,7 @@ pub enum MemoryError {
     MissingMemoryMap,
     InvalidMemoryMap,
     InvalidModuleRange,
+    AlreadyInitialized,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -280,6 +283,9 @@ pub unsafe fn init(boot_info: u32, total_size: u32) -> Result<MemoryStats, Memor
 
     // Keep initialization atomic with respect to frame allocation and release.
     let _allocator_guard = ALLOCATOR_LOCK.lock();
+    if core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATOR_INITIALIZED)) {
+        return Err(MemoryError::AlreadyInitialized);
+    }
     for word in 0..BITMAP_WORDS {
         core::ptr::write_volatile(core::ptr::addr_of_mut!(FRAME_BITMAP[word]), u32::MAX);
         core::ptr::write_volatile(core::ptr::addr_of_mut!(ALLOCATED_BITMAP[word]), 0);
@@ -410,6 +416,9 @@ pub unsafe fn init(boot_info: u32, total_size: u32) -> Result<MemoryStats, Memor
         }
     }
 
+    // Publish initialization only after every map scan and reservation has
+    // completed. Subsequent init calls must not invalidate live frame handles.
+    core::ptr::write_volatile(core::ptr::addr_of_mut!(ALLOCATOR_INITIALIZED), true);
     Ok(MemoryStats {
         usable_frames: FREE_FRAMES,
         bitmap_bytes: (BITMAP_WORDS * core::mem::size_of::<u32>()) as u32,

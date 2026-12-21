@@ -146,6 +146,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                         memory::MemoryError::MissingMemoryMap => "memory map missing",
                         memory::MemoryError::InvalidMemoryMap => "memory map malformed",
                         memory::MemoryError::InvalidModuleRange => "module range malformed",
+                        memory::MemoryError::AlreadyInitialized => "memory allocator already initialized",
                     });
                     serial_write("\n");
                     halt_forever();
