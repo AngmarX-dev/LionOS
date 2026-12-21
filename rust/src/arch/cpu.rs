@@ -149,6 +149,16 @@ const _: [(); 0] = [(); topology_terminator_valid(2, 0, 1, 2) as usize];
 const _: [(); 0] = [(); topology_terminator_valid(2, 0, 0, 0x0102) as usize];
 const _: [(); 0] = [(); topology_terminator_valid(2, 0, 0, 3) as usize];
 
+/// Accept topology only after both mandatory levels and a valid terminator.
+const fn topology_enumeration_complete(accepted_levels: u8, terminated: bool) -> bool {
+    accepted_levels >= 2 && terminated
+}
+
+const _: [(); 1] = [(); topology_enumeration_complete(2, true) as usize];
+const _: [(); 1] = [(); topology_enumeration_complete(32, true) as usize];
+const _: [(); 0] = [(); topology_enumeration_complete(1, true) as usize];
+const _: [(); 0] = [(); topology_enumeration_complete(2, false) as usize];
+
 /// Map defined CPUID topology domain identifiers to their architectural order.
 /// Keep this mapping explicit: the identifier is not itself a hierarchy rank.
 const fn topology_domain_rank(level_type: u8) -> u8 {
@@ -281,6 +291,7 @@ fn enumerate_topology_leaf(
 ) -> CpuFeatures {
     let fallback_features = features;
     let mut accepted_levels = 0u8;
+    let mut terminated = false;
     let mut previous_level_type = 0u8;
     let mut previous_shift = 0u8;
     let mut topology_apic_id = None;
@@ -304,6 +315,7 @@ fn enumerate_topology_leaf(
             {
                 return fallback_features;
             }
+            terminated = true;
             break;
         }
 
@@ -334,7 +346,9 @@ fn enumerate_topology_leaf(
             || topology_apic_id
                 .map_or(false, |first_id| !topology_apic_id_consistent(first_id, topology.edx))
         {
-            break;
+            // A malformed level invalidates the entire leaf. Do not retain
+            // the previously accepted prefix as if it were a complete tree.
+            return fallback_features;
         }
 
         previous_level_type = level_type;
@@ -351,12 +365,12 @@ fn enumerate_topology_leaf(
         };
     }
 
-    // Do not publish a partial hierarchy: both mandatory SMT/logical-processor
-    // and core levels must be valid before replacing the leaf-1 fallback ID.
-    if accepted_levels < 2 {
-        fallback_features
-    } else {
+    // Do not publish a partial or unterminated hierarchy. Both mandatory
+    // levels and the architectural type-zero terminator must be observed.
+    if topology_enumeration_complete(accepted_levels, terminated) {
         features
+    } else {
+        fallback_features
     }
 }
 
@@ -458,6 +472,10 @@ pub fn self_test() -> bool {
         && !topology_terminator_valid(2, 0, 1, 2)
         && !topology_terminator_valid(2, 0, 0, 0x0102)
         && !topology_terminator_valid(2, 0, 0, 3)
+        && topology_enumeration_complete(2, true)
+        && topology_enumeration_complete(32, true)
+        && !topology_enumeration_complete(1, true)
+        && !topology_enumeration_complete(2, false)
         && topology_level_order_valid(0, 1)
         && topology_level_order_valid(1, 2)
         && topology_level_order_valid(0, 2)
