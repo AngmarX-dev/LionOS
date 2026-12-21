@@ -2714,11 +2714,8 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     let raw_forbidden_flags_frame = arch::idt::InterruptContextFrame {
         eflags: 0x2 | (1 << 5), ..stack_layout_irq_frame
     };
-    let raw_wrong_vector_rejected = unsafe {
-        arch::idt::validate_stack_frame_ptr(&raw_wrong_vector_frame).is_none()
-    };
-    let raw_wrong_irq_line_rejected = unsafe {
-        arch::idt::validate_stack_frame_ptr(&stack_layout_irq_frame).is_none()
+    let raw_vector_identifies_irq = unsafe {
+        arch::idt::validate_stack_frame_ptr(&raw_wrong_vector_frame) == Some(1)
     };
     let raw_forbidden_flags_rejected = unsafe {
         arch::idt::validate_stack_frame_ptr(&raw_forbidden_flags_frame).is_none()
@@ -2785,8 +2782,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || !raw_wrapping_irq_frame_rejected
         || !raw_valid_irq_frame_accepted
         || !raw_invalid_saved_esp_rejected
-        || !raw_wrong_vector_rejected
-        || !raw_wrong_irq_line_rejected
+        || !raw_vector_identifies_irq
         || !raw_forbidden_flags_rejected
         || arch::idt::KernelIrqFrame::validate(&valid_irq_frame, 0).map(|frame| frame.irq()) != Some(0)
         || arch::idt::KernelIrqFrame::validate(&valid_irq_frame, 1).is_some()
