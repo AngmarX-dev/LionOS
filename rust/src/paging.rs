@@ -1,6 +1,7 @@
 //! Early 32-bit PAE paging: identity map RAM and reserve a high MMIO window.
 use core::arch::asm;
 use core::sync::atomic::{AtomicU8, Ordering};
+use crate::sync::IrqSpinLock;
 const PAGE_SIZE: u32 = 4096;
 const IDENTITY_PT_COUNT: usize = 128;
 const MMIO_PT_COUNT: usize = 128;
@@ -42,6 +43,8 @@ static mut MMIO_PT: [PageTable; MMIO_PT_COUNT] = [PageTable([0; 512]); MMIO_PT_C
 // 0 = uninitialized, 1 = initialization in progress, 2 = active. The
 // intermediate state prevents concurrent callers from rebuilding live tables.
 static PAGING_STATE: AtomicU8 = AtomicU8::new(0);
+// Serialize MMIO PTE updates across CPUs and mask local IRQs while holding the lock.
+static MMIO_MAPPING_LOCK: IrqSpinLock<()> = IrqSpinLock::new();
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PagingError { UnsupportedPae, MisalignedStructures, AlreadyInitialized }
 
@@ -149,10 +152,19 @@ pub unsafe fn init(pae_supported: bool) -> Result<(), PagingError> {
 /// avoid freeing or repurposing the page until it has been unmapped. The
 /// reserved MMIO virtual window must not be used for unrelated allocations.
 pub unsafe fn map_kernel_page(virtual_address: u32, physical_address: u64, flags: u32) -> bool {
+    if PAGING_STATE.load(Ordering::Acquire) != 2 {
+        return false;
+    }
     if physical_address & (PAGE_SIZE as u64 - 1) != 0
         || physical_address & !ADDRESS_MASK != 0
         || !kernel_pte_flags_supported(flags) { return false; }
     let Some((table_index, pt_index)) = mmio_page_indices(virtual_address) else { return false; };
+    let _mapping_guard = MMIO_MAPPING_LOCK.lock();
+    // Recheck after acquiring the lock so initialization cannot race a mapping
+    // request that observed an earlier state.
+    if PAGING_STATE.load(Ordering::Acquire) != 2 {
+        return false;
+    }
     let pt = core::ptr::addr_of_mut!(MMIO_PT).cast::<PageTable>().add(table_index);
     let entry = table_ptr(pt).add(pt_index);
     // Do not silently replace a live mapping: the caller may still own and
@@ -172,7 +184,14 @@ pub unsafe fn map_kernel_page(virtual_address: u32, physical_address: u64, flags
 /// or another subsystem, and must coordinate teardown with every user of the
 /// mapping before the backing physical page is released.
 pub unsafe fn unmap_kernel_page(virtual_address: u32) -> bool {
+    if PAGING_STATE.load(Ordering::Acquire) != 2 {
+        return false;
+    }
     let Some((table_index, pt_index)) = mmio_page_indices(virtual_address) else { return false; };
+    let _mapping_guard = MMIO_MAPPING_LOCK.lock();
+    if PAGING_STATE.load(Ordering::Acquire) != 2 {
+        return false;
+    }
     let pt = core::ptr::addr_of_mut!(MMIO_PT).cast::<PageTable>().add(table_index);
     let entry = table_ptr(pt).add(pt_index);
     // Treat an absent PTE as an invalid teardown request. This catches
