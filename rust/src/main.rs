@@ -259,7 +259,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || !task_stack::invariants_hold()
         || !pool_scheduler.invariants_hold()
     {
-        serial_write("[FAIL] Invalid pool-backed task entry consumed or corrupted a stack allocation\\n");
+        serial_write("[FAIL] Invalid pool-backed task entry consumed or corrupted a stack allocation\n");
         halt_forever();
     }
     let pool_task = match unsafe {
