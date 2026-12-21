@@ -118,7 +118,7 @@ pub enum BootInfoError {
 ///
 /// The fixtures live on the current kernel stack, so this also exercises the
 /// same 32-bit pointer conversion and unaligned field reads used at boot.
-pub fn self_test() -> bool {
+pub fn self_test_failure_code() -> u32 {
     let mut valid = [0u64; 2];
     let mut bad_reserved = [0u64; 2];
     let mut bad_end_size = [0u64; 3];
@@ -216,45 +216,43 @@ pub fn self_test() -> bool {
         write_unaligned(module_base.add(32).cast::<u32>(), TAG_END);
         write_unaligned(module_base.add(36).cast::<u32>(), 8);
 
-        matches!(
+        if !matches!(
             validate(valid_address as u32),
             Ok(summary) if summary.total_size == 16 && summary.tag_count == 1
                 && summary.memory_map_entries == 0 && summary.modules == 0
                 && !summary.has_framebuffer
-        )
-        && matches!(
-            validate(reserved_address as u32),
-            Err(BootInfoError::InvalidReservedField)
-        )
-        && matches!(
-            validate(end_size_address as u32),
-            Err(BootInfoError::InvalidTagSize)
-        )
-        && matches!(
-            validate(missing_end_address as u32),
-            Err(BootInfoError::MissingEndTag)
-        )
-        && matches!(
-            validate(memory_map_address as u32),
-            Err(BootInfoError::InvalidMemoryMap)
-        )
-        && matches!(
-            validate(valid_memory_map_address as u32),
-            Ok(summary) if summary.memory_map_entries == 1
-        )
-        && matches!(
-            validate(module_address as u32),
-            Err(BootInfoError::InvalidTagSize)
-        )
-        && matches!(
-            validate(valid_module_address as u32),
-            Ok(summary) if summary.modules == 1
-        )
-        && matches!(
-            validate(reversed_module_address as u32),
-            Err(BootInfoError::InvalidModuleRange)
-        )
+        ) { return 1; }
+        if !matches!(validate(reserved_address as u32), Err(BootInfoError::InvalidReservedField)) {
+            return 2;
+        }
+        if !matches!(validate(end_size_address as u32), Err(BootInfoError::InvalidTagSize)) {
+            return 3;
+        }
+        if !matches!(validate(missing_end_address as u32), Err(BootInfoError::MissingEndTag)) {
+            return 4;
+        }
+        if !matches!(validate(memory_map_address as u32), Err(BootInfoError::InvalidMemoryMap)) {
+            return 5;
+        }
+        if !matches!(validate(valid_memory_map_address as u32), Ok(summary) if summary.memory_map_entries == 1) {
+            return 6;
+        }
+        if !matches!(validate(module_address as u32), Err(BootInfoError::InvalidTagSize)) {
+            return 7;
+        }
+        if !matches!(validate(valid_module_address as u32), Ok(summary) if summary.modules == 1) {
+            return 8;
+        }
+        if !matches!(validate(reversed_module_address as u32), Err(BootInfoError::InvalidModuleRange)) {
+            return 9;
+        }
+        0
     }
+}
+
+
+pub fn self_test() -> bool {
+    self_test_failure_code() == 0
 }
 
 pub unsafe fn validate(address: u32) -> Result<BootInfoSummary, BootInfoError> {

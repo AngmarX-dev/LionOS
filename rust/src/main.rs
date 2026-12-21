@@ -107,8 +107,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
 
     serial_write("[ OK ] Multiboot2 boot magic verified\n");
-    if !bootinfo::self_test() {
-        serial_write("[FAIL] Multiboot2 parser bounds self-test failed\n");
+    let bootinfo_test = bootinfo::self_test_failure_code();
+    if bootinfo_test != 0 {
+        serial_write("[FAIL] Multiboot2 parser self-test stage: ");
+        serial_hex(bootinfo_test);
+        serial_write("\n");
         halt_forever();
     }
     serial_write("[ OK ] Multiboot2 parser valid, malformed-tag and metadata self-tests passed\n");
