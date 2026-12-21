@@ -472,6 +472,18 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         }
     }
     serial_write("[ OK ] PIC real/spurious EOI plans validated for all IRQ values\n");
+    // Invalid IRQ inputs must be rejected before any PIC command/data I/O.
+    // These calls are safe to exercise with all lines masked because the
+    // range guards must return before touching the hardware ports.
+    if unsafe { arch::pic::begin_irq(16) }.is_some()
+        || unsafe { arch::pic::finish_irq(16) }
+        || unsafe { arch::pic::acknowledge_irq(16) }.is_some()
+        || unsafe { arch::pic::send_eoi(16) }
+    {
+        serial_write("[FAIL] PIC IRQ lifecycle API accepted an out-of-range line\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] PIC IRQ lifecycle APIs reject invalid lines before hardware access\n");
 
 
     if arch::pic::mask_transition(0xFF, 0xFF, 0, false) != Some((0xFE, 0xFF))
