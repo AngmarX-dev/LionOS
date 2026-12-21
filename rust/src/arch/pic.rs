@@ -10,22 +10,26 @@ const SLAVE_VECTOR_OFFSET: u8 = 0x28;
 const CASCADE_IRQ: u8 = 2;
 const CASCADE_MASK: u8 = 1 << CASCADE_IRQ;
 
+// Port I/O is externally observable and must stay ordered with surrounding
+// memory operations. In particular, device-handler state publication must not
+// move past the PIC EOI that completes the interrupt. Deliberately omit
+// options(nomem): the default asm memory effect is the compiler ordering fence.
 #[inline]
 unsafe fn outb(port: u16, value: u8) {
-    asm!("out dx, al", in("dx") port, in("al") value, options(nomem, nostack, preserves_flags));
+    asm!("out dx, al", in("dx") port, in("al") value, options(nostack, preserves_flags));
 }
 
 #[inline]
 unsafe fn inb(port: u16) -> u8 {
     let value: u8;
-    asm!("in al, dx", in("dx") port, out("al") value, options(nomem, nostack, preserves_flags));
+    asm!("in al, dx", in("dx") port, out("al") value, options(nostack, preserves_flags));
     value
 }
 
 #[inline]
 unsafe fn io_wait() {
     // Port 0x80 is the conventional legacy ISA delay port.
-    asm!("out 0x80, al", in("al") 0u8, options(nomem, nostack, preserves_flags));
+    asm!("out 0x80, al", in("al") 0u8, options(nostack, preserves_flags));
 }
 
 /// Disable local maskable interrupts and return the previous EFLAGS value.
