@@ -35,8 +35,34 @@ struct RuntimeIdleStack([u32; 256]);
 
 static mut RUNTIME_IDLE_STACK: RuntimeIdleStack = RuntimeIdleStack([0; 256]);
 
+/// Verify that asynchronous reschedule requests coalesce into one pending bit.
+/// Multiple timer ticks before a safe point must not create a queue of switches.
+fn reschedule_request_coalescing_self_test() -> bool {
+    if crate::scheduler::reschedule_pending() {
+        return false;
+    }
+
+    crate::scheduler::request_reschedule();
+    crate::scheduler::request_reschedule();
+    if !crate::scheduler::reschedule_pending()
+        || !crate::scheduler::take_reschedule_request()
+        || crate::scheduler::reschedule_pending()
+        || crate::scheduler::take_reschedule_request()
+    {
+        return false;
+    }
+
+    crate::scheduler::request_reschedule();
+    crate::scheduler::take_reschedule_request()
+        && !crate::scheduler::reschedule_pending()
+}
+
 #[inline(never)]
 pub fn self_test() -> bool {
+    if !reschedule_request_coalescing_self_test() {
+        crate::serial_write("[FAIL] Scheduler deferred-reschedule request coalescing test failed\n");
+        return false;
+    }
     unsafe {
         BOOTSTRAP_ESP = 0;
         TASK_A_ESP = 0;
