@@ -7,6 +7,27 @@ const TAG_MODULE: u32 = 3;
 const TAG_MEMORY_MAP: u32 = 6;
 const TAG_FRAMEBUFFER: u32 = 8;
 
+/// Multiboot2 version-zero memory-map tags have fixed header length 16 bytes.
+const fn memory_map_layout_valid(size: usize, entry_size: usize, entry_version: u32) -> bool {
+    size >= 16 && entry_size >= 24 && entry_version == 0
+        && (size - 16) % entry_size == 0
+}
+
+const fn module_command_line_terminated(command_line: &[u8]) -> bool {
+    let mut index = 0usize;
+    while index < command_line.len() {
+        if command_line[index] == 0 { return true; }
+        index += 1;
+    }
+    false
+}
+
+const _: [(); 1] = [(); memory_map_layout_valid(40, 24, 0) as usize];
+const _: [(); 0] = [(); memory_map_layout_valid(40, 24, 1) as usize];
+const _: [(); 0] = [(); memory_map_layout_valid(39, 24, 0) as usize];
+const _: [(); 1] = [(); module_command_line_terminated(&[0]) as usize];
+const _: [(); 0] = [(); module_command_line_terminated(&[b'm', b'o', b'd']) as usize];
+
 #[derive(Clone, Copy, Debug)]
 pub struct BootInfoSummary {
     pub total_size: u32,
@@ -63,18 +84,25 @@ pub unsafe fn validate(address: u32) -> Result<BootInfoSummary, BootInfoError> {
 
         match kind {
             TAG_END => {
-                if size != 8 { return Err(BootInfoError::InvalidTagSize); }
+                if size != 8 || offset.checked_add(8) != Some(limit) {
+                    return Err(BootInfoError::InvalidTagSize);
+                }
                 end_seen = true;
                 break;
             }
             TAG_MODULE => {
-                if size < 16 { return Err(BootInfoError::InvalidTagSize); }
+                if size < 17
+                    || !module_command_line_terminated(core::slice::from_raw_parts(tag.add(16), size - 16))
+                {
+                    return Err(BootInfoError::InvalidTagSize);
+                }
                 modules = modules.saturating_add(1);
             }
             TAG_MEMORY_MAP => {
                 if size < 16 { return Err(BootInfoError::InvalidMemoryMap); }
                 let entry_size = read_unaligned(tag.add(8).cast::<u32>()) as usize;
-                if entry_size < 24 || (size - 16) % entry_size != 0 {
+                let entry_version = read_unaligned(tag.add(12).cast::<u32>());
+                if !memory_map_layout_valid(size, entry_size, entry_version) {
                     return Err(BootInfoError::InvalidMemoryMap);
                 }
                 memory_map_entries = memory_map_entries.saturating_add(((size - 16) / entry_size) as u32);
