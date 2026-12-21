@@ -502,19 +502,22 @@ pub extern "C" fn lionos_irq_handler(frame: *const InterruptContextFrame) {
             crate::halt_forever();
         }
     };
-    match unsafe { super::pic::begin_irq(validated_irq) } {
-        Some(true) => {
-            // Service the device while the PIC still marks this IRQ in
-            // service. The EOI is sent only after the handler has completed.
-            super::pit::handle_irq(validated_irq);
-            super::keyboard::handle_irq(validated_irq);
-            if !unsafe { super::pic::finish_irq(validated_irq) } {
-                crate::serial_write("[IRQ] failed to complete PIC acknowledgement\n");
-                crate::halt_forever();
-            }
-            LEGACY_IRQ_COUNTS[validated_irq as usize].fetch_add(1, Ordering::Relaxed);
-        }
-        Some(false) => return,
+    let completion = match unsafe { super::pic::begin_irq(validated_irq) } {
+        Some(completion) => completion,
         None => crate::halt_forever(),
+    };
+    if !completion.requires_eoi() {
+        // Spurious IRQ7/15 was already handled according to the 8259 rules.
+        return;
     }
-}
+
+    // Service the device while the PIC still marks this IRQ in service. The
+    // opaque, single-use token binds the eventual EOI to this exact IRQ line.
+    super::pit::handle_irq(validated_irq);
+    super::keyboard::handle_irq(validated_irq);
+    if !unsafe { super::pic::finish_irq(completion) } {
+        crate::serial_write("[IRQ] failed to complete PIC acknowledgement\\n");
+        crate::halt_forever();
+    }
+    LEGACY_IRQ_COUNTS[validated_irq as usize].fetch_add(1, Ordering::Relaxed);
+}}
