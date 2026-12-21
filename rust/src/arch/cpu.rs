@@ -1,6 +1,6 @@
 //! CPUID feature and bootstrap topology discovery for the 32-bit x86 kernel.
 
-/// Features reported by CPUID leaves 1 and 0xB.
+/// Features reported by CPUID leaves 1, 0xB and 0x1F.
 ///
 /// `avx_osxsave` means the processor advertises XSAVE, OSXSAVE and AVX
 /// together. It does not mean AVX state has been enabled in XCR0.
@@ -88,8 +88,8 @@ pub const fn decode_features(
 
 /// Apply one valid CPUID 0xB topology level.
 ///
-/// Callers should enumerate all subleaves and apply each non-zero level;
-/// the last valid level normally describes the package-wide logical count.
+/// Callers should validate the complete mandatory SMT/core hierarchy before
+/// accepting the discovered x2APIC ID. EBX counts are diagnostic only.
 pub const fn apply_topology_level(
     mut features: CpuFeatures,
     level_type: u8,
@@ -132,11 +132,53 @@ const _: [(); 0] = [(); topology_level_number_valid(1, 0) as usize];
 const _: [(); 1] = [(); topology_level_number_valid(32, 32) as usize];
 const _: [(); 0] = [(); topology_level_number_valid(256, 0) as usize];
 
-/// CPUID leaf 0xB has at most one level for each defined hierarchy type.
-/// Levels are reported from SMT toward core; duplicates and reversals are invalid.
-const fn topology_level_order_valid(previous_level_type: u8, current_level_type: u8) -> bool {
-    current_level_type > previous_level_type
+/// Map defined CPUID topology domain identifiers to their architectural order.
+/// Keep this mapping explicit: the identifier is not itself a hierarchy rank.
+const fn topology_domain_rank(level_type: u8) -> u8 {
+    match level_type {
+        1 => 1, // Logical processor / SMT
+        2 => 2, // Core
+        3 => 3, // Module
+        4 => 4, // Tile
+        5 => 5, // Die
+        6 => 6, // Die group
+        _ => 0,
+    }
 }
+
+/// Valid domains must progress strictly from the narrower to wider hierarchy.
+const fn topology_level_order_valid(previous_level_type: u8, current_level_type: u8) -> bool {
+    let previous_rank = topology_domain_rank(previous_level_type);
+    let current_rank = topology_domain_rank(current_level_type);
+    current_rank != 0 && (previous_level_type == 0 || previous_rank < current_rank)
+}
+
+/// Intel requires the logical-processor and core domains at subleaves 0 and 1.
+/// Extended topology may then add higher domains in architectural order.
+const fn topology_hierarchy_level_valid(
+    subleaf: u32,
+    previous_level_type: u8,
+    current_level_type: u8,
+    extended_domains: bool,
+) -> bool {
+    if subleaf == 0 {
+        return current_level_type == 1;
+    }
+    if subleaf == 1 {
+        return previous_level_type == 1 && current_level_type == 2;
+    }
+    extended_domains
+        && topology_v2_level_type_valid(current_level_type)
+        && topology_level_order_valid(previous_level_type, current_level_type)
+}
+
+const _: [(); 1] = [(); topology_hierarchy_level_valid(0, 0, 1, true) as usize];
+const _: [(); 1] = [(); topology_hierarchy_level_valid(1, 1, 2, true) as usize];
+const _: [(); 0] = [(); topology_hierarchy_level_valid(0, 0, 2, true) as usize];
+const _: [(); 0] = [(); topology_hierarchy_level_valid(1, 1, 3, true) as usize];
+const _: [(); 1] = [(); topology_hierarchy_level_valid(2, 2, 5, true) as usize];
+const _: [(); 0] = [(); topology_hierarchy_level_valid(2, 2, 3, false) as usize];
+const _: [(); 0] = [(); topology_hierarchy_level_valid(2, 5, 4, true) as usize];
 
 const _: [(); 1] = [(); topology_level_order_valid(0, 1) as usize];
 const _: [(); 1] = [(); topology_level_order_valid(1, 2) as usize];
@@ -150,9 +192,10 @@ const fn topology_level_type_valid(level_type: u8) -> bool {
     level_type == 1 || level_type == 2
 }
 
-/// CPUID leaf 0x1F extends topology domains through module, tile and die.
+/// CPUID leaf 0x1F supports logical-processor, core, module, tile, die and
+/// die-group domains. Unknown future identifiers are rejected conservatively.
 const fn topology_v2_level_type_valid(level_type: u8) -> bool {
-    level_type >= 1 && level_type <= 5
+    level_type >= 1 && level_type <= 6
 }
 
 const _: [(); 1] = [(); topology_v2_level_type_valid(1) as usize];
@@ -160,16 +203,16 @@ const _: [(); 1] = [(); topology_v2_level_type_valid(2) as usize];
 const _: [(); 1] = [(); topology_v2_level_type_valid(3) as usize];
 const _: [(); 1] = [(); topology_v2_level_type_valid(4) as usize];
 const _: [(); 1] = [(); topology_v2_level_type_valid(5) as usize];
+const _: [(); 1] = [(); topology_v2_level_type_valid(6) as usize];
 const _: [(); 0] = [(); topology_v2_level_type_valid(0) as usize];
-const _: [(); 0] = [(); topology_v2_level_type_valid(6) as usize];
+const _: [(); 0] = [(); topology_v2_level_type_valid(7) as usize];
 
 const _: [(); 1] = [(); topology_level_type_valid(1) as usize];
 const _: [(); 1] = [(); topology_level_type_valid(2) as usize];
 const _: [(); 0] = [(); topology_level_type_valid(0) as usize];
 const _: [(); 0] = [(); topology_level_type_valid(3) as usize];
 
-/// Validate the CPUID 0xB/0x1F x2APIC-ID shift and its relationship to the
-/// logical-processor count reported for this hierarchy level.
+/// Validate the CPUID 0xB/0x1F x2APIC-ID shift field.
 const fn topology_shift_valid(shift: u8) -> bool {
     // EAX[4:0] is the complete architectural shift field.
     shift < 32
@@ -219,6 +262,8 @@ fn enumerate_topology_leaf(
     leaf: u32,
     extended_domains: bool,
 ) -> CpuFeatures {
+    let fallback_features = features;
+    let mut accepted_levels = 0u8;
     let mut previous_level_type = 0u8;
     let mut previous_shift = 0u8;
     let mut topology_apic_id = None;
@@ -234,8 +279,12 @@ fn enumerate_topology_leaf(
         } else {
             topology_level_type_valid(level_type)
         };
-        let valid_order = extended_domains
-            || topology_level_order_valid(previous_level_type, level_type);
+        let valid_order = topology_hierarchy_level_valid(
+            subleaf,
+            previous_level_type,
+            level_type,
+            extended_domains,
+        );
 
         if !topology_reserved_bits_valid(topology.eax, topology.ebx, topology.ecx)
             || !valid_type
@@ -251,6 +300,7 @@ fn enumerate_topology_leaf(
 
         previous_level_type = level_type;
         previous_shift = shift;
+        accepted_levels += 1;
         if topology_apic_id.is_none() {
             topology_apic_id = Some(topology.edx);
         }
@@ -262,7 +312,13 @@ fn enumerate_topology_leaf(
         };
     }
 
-    features
+    // Do not publish a partial hierarchy: both mandatory SMT/logical-processor
+    // and core levels must be valid before replacing the leaf-1 fallback ID.
+    if accepted_levels < 2 {
+        fallback_features
+    } else {
+        features
+    }
 }
 
 /// Read CPUID leaf 1 and prefer V2 extended topology (0x1F) over leaf 0xB.
@@ -314,7 +370,8 @@ pub fn self_test() -> bool {
     let v2_module = apply_topology_v2_level(v2_core, 3, 0x1234);
     let v2_tile = apply_topology_v2_level(v2_module, 4, 0x1234);
     let v2_die = apply_topology_v2_level(v2_tile, 5, 0x1234);
-    let v2_reserved = apply_topology_v2_level(v2_die, 6, 0xFFFF);
+    let v2_die_group = apply_topology_v2_level(v2_die, 6, 0x1234);
+    let v2_reserved = apply_topology_v2_level(v2_die_group, 7, 0xFFFF);
     let invalid_level = apply_topology_level(all, 0, 0xFFFF);
     let reserved_level = apply_topology_level(all, 3, 0xFFFF);
 
@@ -343,6 +400,7 @@ pub fn self_test() -> bool {
         && v2_tile.logical_processors_per_package == 12
         && v2_die.logical_processors_per_package == 12
         && v2_die.initial_apic_id == 0x1234
+        && v2_die_group.initial_apic_id == 0x1234
         && v2_reserved.logical_processors_per_package == 12
         && v2_reserved.initial_apic_id == 0x1234
         && invalid_level.logical_processors_per_package == 12
@@ -361,6 +419,15 @@ pub fn self_test() -> bool {
         && !topology_level_order_valid(1, 1)
         && !topology_level_order_valid(2, 2)
         && !topology_level_order_valid(2, 1)
+        && topology_domain_rank(6) == 6
+        && topology_domain_rank(7) == 0
+        && topology_hierarchy_level_valid(0, 0, 1, true)
+        && topology_hierarchy_level_valid(1, 1, 2, true)
+        && !topology_hierarchy_level_valid(0, 0, 2, true)
+        && !topology_hierarchy_level_valid(1, 1, 3, true)
+        && topology_hierarchy_level_valid(2, 2, 5, true)
+        && !topology_hierarchy_level_valid(2, 5, 4, true)
+        && !topology_hierarchy_level_valid(2, 2, 3, false)
         && topology_level_type_valid(1)
         && topology_level_type_valid(2)
         && !topology_level_type_valid(0)
