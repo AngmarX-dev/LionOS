@@ -231,12 +231,30 @@ const _: [(); 1] = [(); eoi_plan_matches(6, true, None, None, false) as usize];
 const _: [(); 1] = [(); eoi_plan_matches(14, true, None, None, false) as usize];
 const _: [(); 1] = [(); eoi_plan_matches(16, false, None, None, false) as usize];
 
+/// A single-use capability for completing the exact IRQ accepted by begin_irq.
+///
+/// Its private fields prevent callers from acknowledging a different IRQ line
+/// or issuing a normal EOI for a spurious IRQ. It is intentionally not Copy or
+/// Clone: completion consumes the capability exactly once.
+#[must_use = "a real IRQ must be completed after its device handler returns"]
+pub struct IrqCompletion {
+    irq: u8,
+    needs_eoi: bool,
+}
+
+impl IrqCompletion {
+    /// Whether this token represents a real interrupt requiring a normal EOI.
+    pub const fn requires_eoi(&self) -> bool {
+        self.needs_eoi
+    }
+}
+
 /// Classify a pending legacy IRQ before running its device handler.
 ///
-/// Real IRQs remain in service until finish_irq is called after the device
-/// handler completes. Spurious IRQ7 receives no EOI; spurious IRQ15 receives
-/// the required master-only EOI immediately.
-pub unsafe fn begin_irq(irq: u8) -> Option<bool> {
+/// Real IRQs remain in service until the returned token is consumed by
+/// finish_irq after the device handler completes. Spurious IRQ7 receives no
+/// EOI; spurious IRQ15 receives the required master-only EOI immediately.
+pub unsafe fn begin_irq(irq: u8) -> Option<IrqCompletion> {
     if irq >= 16 { return None; }
 
     // Selecting and reading the PIC ISR is a two-I/O transaction. Keep a
@@ -261,12 +279,15 @@ pub unsafe fn begin_irq(irq: u8) -> Option<bool> {
         }
     }
     irq_restore(flags);
-    Some(!spurious)
+    Some(IrqCompletion { irq, needs_eoi: !spurious })
 }
 
-/// Send the normal EOI sequence after a real IRQ's device handler completes.
-pub unsafe fn finish_irq(irq: u8) -> bool {
-    let (first, second) = match eoi_plan(irq, false) {
+/// Consume the completion token and send the normal EOI sequence, if needed.
+pub unsafe fn finish_irq(completion: IrqCompletion) -> bool {
+    if !completion.needs_eoi {
+        return true;
+    }
+    let (first, second) = match eoi_plan(completion.irq, false) {
         Some(plan) => plan,
         None => return false,
     };
@@ -279,11 +300,9 @@ pub unsafe fn finish_irq(irq: u8) -> bool {
 
 /// Complete an IRQ immediately for callers without a separate handler phase.
 pub unsafe fn acknowledge_irq(irq: u8) -> Option<bool> {
-    match begin_irq(irq) {
-        Some(true) => if finish_irq(irq) { Some(true) } else { None },
-        Some(false) => Some(false),
-        None => None,
-    }
+    let completion = begin_irq(irq)?;
+    let was_real = completion.requires_eoi();
+    if finish_irq(completion) { Some(was_real) } else { None }
 }
 
 /// Acknowledge a known legacy IRQ using the same spurious-IRQ checks.
