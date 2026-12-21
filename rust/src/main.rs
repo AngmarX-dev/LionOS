@@ -343,6 +343,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         Err(error) => {
             serial_write("[WARN] PS/2 controller unavailable or not ready: ");
             serial_write(match error {
+                arch::keyboard::ControllerError::IrqNotMasked => "keyboard IRQ1 must remain masked during controller setup",
                 arch::keyboard::ControllerError::InputBufferTimeout => "input buffer timeout",
                 arch::keyboard::ControllerError::OutputBufferTimeout => "output buffer timeout",
                 arch::keyboard::ControllerError::ControllerReportedError => "controller status error",

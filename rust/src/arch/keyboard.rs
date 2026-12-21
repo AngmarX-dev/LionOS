@@ -282,6 +282,7 @@ pub const fn classify_keyboard_bat_response(response: u8) -> KeyboardBatResponse
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ControllerError {
+    IrqNotMasked,
     InputBufferTimeout,
     OutputBufferTimeout,
     ControllerReportedError,
@@ -485,6 +486,7 @@ fn write_controller_data(value: u8) -> Result<(), ControllerError> {
 /// Failure while exchanging one command byte with the keyboard device.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DeviceCommandIoError {
+    IrqNotMasked,
     Controller(ControllerError),
     ResponseTimeout,
     RetryLimitReached,
@@ -501,6 +503,12 @@ const DEVICE_COMMAND_MAX_RESENDS: u8 = 3;
 /// queue instead of being mistaken for command responses. Auxiliary-port
 /// bytes are consumed and reported because this stage has no mouse queue yet.
 pub fn send_keyboard_command_byte(command: u8) -> Result<(), DeviceCommandIoError> {
+    // This routine is a queue producer during command exchanges. Refuse to
+    // run unless IRQ1 is masked, so the IRQ handler cannot become a second
+    // producer and violate the queue's SPSC contract.
+    if unsafe { super::pic::is_masked(1) } != Some(true) {
+        return Err(DeviceCommandIoError::IrqNotMasked);
+    }
     let mut ack = CommandAckTracker::new(DEVICE_COMMAND_MAX_RESENDS);
 
     loop {
@@ -570,6 +578,7 @@ pub fn send_keyboard_command_byte(command: u8) -> Result<(), DeviceCommandIoErro
 /// Failure while bringing the first PS/2 port and keyboard device online.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum KeyboardInitError {
+    IrqNotMasked,
     Controller(ControllerError),
     DeviceCommand(DeviceCommandIoError),
     Identification(KeyboardIdentifyError),
@@ -584,6 +593,9 @@ pub enum KeyboardInitError {
 /// The controller's IRQ1, IRQ12 and translation configuration bits must stay
 /// clear. The PIC IRQ1 line is intentionally not unmasked by this function.
 pub fn enable_keyboard_port() -> Result<(), KeyboardInitError> {
+    if unsafe { super::pic::is_masked(1) } != Some(true) {
+        return Err(KeyboardInitError::IrqNotMasked);
+    }
     controller_command(0x20).map_err(KeyboardInitError::Controller)?;
     let before = read_controller_data().map_err(KeyboardInitError::Controller)?;
     if !keyboard_port_configuration_is_safe(before) {
@@ -837,6 +849,9 @@ pub fn identify_keyboard() -> Result<KeyboardId, KeyboardIdentifyError> {
 /// returned identifier lets callers distinguish supported keyboard classes
 /// before a later, separately controlled IRQ activation stage.
 pub fn initialize_keyboard_device() -> Result<KeyboardId, KeyboardInitError> {
+    if unsafe { super::pic::is_masked(1) } != Some(true) {
+        return Err(KeyboardInitError::IrqNotMasked);
+    }
     KEYBOARD_READY.store(false, Ordering::Release);
     enable_keyboard_port()?;
     send_keyboard_command_byte(0xFF).map_err(KeyboardInitError::DeviceCommand)?;
@@ -856,6 +871,9 @@ pub fn initialize_keyboard_device() -> Result<KeyboardId, KeyboardInitError> {
 /// stays masked and keyboard scanning stays untouched until a later stage
 /// explicitly validates device presence and command/response handling.
 pub fn prepare_controller() -> Result<ControllerInfo, ControllerError> {
+    if unsafe { super::pic::is_masked(1) } != Some(true) {
+        return Err(ControllerError::IrqNotMasked);
+    }
     KEYBOARD_READY.store(false, Ordering::Release);
     if !controller_status_classification_is_valid() {
         return Err(ControllerError::StatusClassificationInvariantFailed);
