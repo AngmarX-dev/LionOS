@@ -1105,7 +1105,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || arch::keyboard::queue_loss_generation_matches(7, 8)
         || arch::keyboard::queue_loss_generation_matches(u32::MAX, 0)
     {
-        serial_write("[FAIL] Keyboard queue-loss generation comparison failed\\n");
+        serial_write("[FAIL] Keyboard queue-loss generation comparison failed\n");
         halt_forever();
     }
 
