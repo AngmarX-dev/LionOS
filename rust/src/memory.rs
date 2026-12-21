@@ -141,16 +141,20 @@ const fn reserved_frame_range(base: u64, length: u64) -> (usize, usize) {
     if first >= last { (0, 0) } else { (first, last) }
 }
 
-const _: [(); 1] = [(); (usable_frame_range(0x10_0001, 0x2FFF) == (257, 259)) as usize];
-const _: [(); 1] = [(); (usable_frame_range(0x10_0000, 0x1000) == (256, 257)) as usize];
-const _: [(); 1] = [(); (usable_frame_range(0x10_0001, 0x0FFF) == (0, 0)) as usize];
-const _: [(); 1] = [(); (usable_frame_range(0xFFFF_F000, 0x2000) == (65_535, 65_536)) as usize];
-const _: [(); 1] = [(); (usable_frame_range(u64::MAX - 2, 8) == (0, 0)) as usize];
-const _: [(); 1] = [(); (reserved_frame_range(0x1001, 1) == (256, 257)) as usize];
-const _: [(); 1] = [(); (reserved_frame_range(0x2000, 0x1000) == (2, 3)) as usize];
-const _: [(); 1] = [(); (reserved_frame_range(0xFFFF_FFFF, 1) == (65_535, 65_536)) as usize];
-const _: [(); 1] = [(); (reserved_frame_range(0x1_0000_0000, 1) == (0, 0)) as usize];
-const _: [(); 1] = [(); (reserved_frame_range(0, 0) == (0, 0)) as usize];
+const fn frame_range_matches(actual: (usize, usize), expected_first: usize, expected_last: usize) -> bool {
+    actual.0 == expected_first && actual.1 == expected_last
+}
+
+const _: [(); 1] = [(); frame_range_matches(usable_frame_range(0x10_0001, 0x2FFF), 257, 259) as usize];
+const _: [(); 1] = [(); frame_range_matches(usable_frame_range(0x10_0000, 0x1000), 256, 257) as usize];
+const _: [(); 1] = [(); frame_range_matches(usable_frame_range(0x10_0001, 0x0FFF), 0, 0) as usize];
+const _: [(); 1] = [(); frame_range_matches(usable_frame_range(0xFFFF_F000, 0x2000), 65_535, 65_536) as usize];
+const _: [(); 1] = [(); frame_range_matches(usable_frame_range(u64::MAX - 2, 8), 0, 0) as usize];
+const _: [(); 1] = [(); frame_range_matches(reserved_frame_range(0x1001, 1), 1, 2) as usize];
+const _: [(); 1] = [(); frame_range_matches(reserved_frame_range(0x2000, 0x1000), 2, 3) as usize];
+const _: [(); 1] = [(); frame_range_matches(reserved_frame_range(0xFFFF_FFFF, 1), 65_535, 65_536) as usize];
+const _: [(); 1] = [(); frame_range_matches(reserved_frame_range(0x1_0000_0000, 1), 0, 0) as usize];
+const _: [(); 1] = [(); frame_range_matches(reserved_frame_range(0, 0), 0, 0) as usize];
 
 unsafe fn release_usable_range(base: u64, length: u64) {
     let (first, last) = usable_frame_range(base, length);
