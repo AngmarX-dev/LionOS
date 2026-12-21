@@ -2723,6 +2723,34 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     let raw_vector_identifies_irq = unsafe {
         arch::idt::validate_stack_frame_ptr(&raw_wrong_vector_frame) == Some(1)
     };
+    // Exercise vector-to-IRQ derivation through the raw-pointer entry point
+    // for the complete remapped PIC range, plus values immediately outside it.
+    let mut raw_vector_sweep_frame = arch::idt::InterruptContextFrame {
+        vector: 32, ..stack_layout_irq_frame
+    };
+    raw_vector_sweep_frame.saved_esp = (&raw_vector_sweep_frame as *const _
+        as u32).checked_add(arch::idt::IRQ_FRAME_VECTOR_OFFSET as u32).unwrap_or(0);
+    let mut all_raw_irq_vectors_validated = true;
+    for irq in 0..16u8 {
+        raw_vector_sweep_frame.vector = 32 + irq as u32;
+        if unsafe {
+            arch::idt::validate_stack_frame_ptr(&raw_vector_sweep_frame) != Some(irq)
+        } {
+            all_raw_irq_vectors_validated = false;
+            break;
+        }
+    }
+    if all_raw_irq_vectors_validated {
+        for vector in [31u32, 48, 255] {
+            raw_vector_sweep_frame.vector = vector;
+            if unsafe {
+                arch::idt::validate_stack_frame_ptr(&raw_vector_sweep_frame).is_some()
+            } {
+                all_raw_irq_vectors_validated = false;
+                break;
+            }
+        }
+    }
     let raw_forbidden_flags_rejected = unsafe {
         arch::idt::validate_stack_frame_ptr(&raw_forbidden_flags_frame).is_none()
     };
@@ -2789,6 +2817,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || !raw_valid_irq_frame_accepted
         || !raw_invalid_saved_esp_rejected
         || !raw_vector_identifies_irq
+        || !all_raw_irq_vectors_validated
         || !raw_forbidden_flags_rejected
         || arch::idt::KernelIrqFrame::validate(&valid_irq_frame, 0).map(|frame| frame.irq()) != Some(0)
         || arch::idt::KernelIrqFrame::validate(&valid_irq_frame, 1).is_some()
