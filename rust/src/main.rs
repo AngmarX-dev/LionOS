@@ -417,11 +417,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         if arch::pic::eoi_plan(irq, false) != real_expected
             || arch::pic::eoi_plan(irq, true) != spurious_expected
         {
-            serial_write("[FAIL] PIC exhaustive EOI plan validation failed\\n");
+            serial_write("[FAIL] PIC exhaustive EOI plan validation failed\n");
             halt_forever();
         }
     }
-    serial_write("[ OK ] PIC real/spurious EOI plans validated for all IRQ values\\n");
+    serial_write("[ OK ] PIC real/spurious EOI plans validated for all IRQ values\n");
 
 
     if arch::pic::mask_transition(0xFF, 0xFF, 0, false) != Some((0xFE, 0xFF))
