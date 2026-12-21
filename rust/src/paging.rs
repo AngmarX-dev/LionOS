@@ -30,10 +30,12 @@ const fn kernel_pte_flags_supported(flags: u32) -> bool {
 /// Validate that a physical address names one aligned page in the PAE address
 /// range supported by this kernel's conservative 36-bit baseline.
 const fn physical_page_address_valid(address: u64) -> bool {
-    address & (PAGE_SIZE as u64 - 1) == 0 && address & !ADDRESS_MASK == 0
+    address != 0
+        && address & (PAGE_SIZE as u64 - 1) == 0
+        && address & !ADDRESS_MASK == 0
 }
 
-const _: [(); 1] = [(); physical_page_address_valid(0) as usize];
+const _: [(); 0] = [(); physical_page_address_valid(0) as usize];
 const _: [(); 1] = [(); physical_page_address_valid(0x0000_000F_FFFF_F000) as usize];
 const _: [(); 0] = [(); physical_page_address_valid(1) as usize];
 const _: [(); 0] = [(); physical_page_address_valid(0x0000_0010_0000_0000) as usize];
@@ -231,6 +233,7 @@ pub fn self_test() -> bool {
         let dirty_flag_rejected = !map_kernel_page(TEST_VIRTUAL, frame as u64, 1 << 6);
         let pat_flag_rejected = !map_kernel_page(TEST_VIRTUAL, frame as u64, 1 << 7);
         let unaligned_frame_rejected = !map_kernel_page(TEST_VIRTUAL, frame as u64 + 1, WRITABLE as u32);
+        let null_physical_page_rejected = !map_kernel_page(TEST_VIRTUAL, 0, WRITABLE as u32);
         let out_of_range_frame_rejected = !map_kernel_page(TEST_VIRTUAL, 1u64 << 36, WRITABLE as u32);
         let unaligned_virtual_rejected = !map_kernel_page(TEST_VIRTUAL + 1, frame as u64, WRITABLE as u32);
         let observed = (TEST_VIRTUAL as *const u32).read_volatile();
@@ -240,7 +243,8 @@ pub fn self_test() -> bool {
         let freed = crate::memory::free_frame(frame);
         user_mapping_rejected && duplicate_mapping_rejected && unknown_flags_rejected
             && caller_present_rejected && global_flag_rejected && accessed_flag_rejected
-            && dirty_flag_rejected && pat_flag_rejected && unaligned_frame_rejected && out_of_range_frame_rejected
+            && dirty_flag_rejected && pat_flag_rejected && unaligned_frame_rejected
+            && null_physical_page_rejected && out_of_range_frame_rejected
             && unaligned_virtual_rejected && duplicate_unmap_rejected
             && invalid_unmap_rejected && observed == PATTERN && unmapped && freed
     }
