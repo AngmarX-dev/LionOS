@@ -23,7 +23,7 @@ const fn encode_tss_descriptor(base: u32, limit: u32) -> u64 {
 
 // Verify the base, 20-bit limit, and access-byte encoding independently of hardware.
 const _: [(); 1] = [(); (encode_tss_descriptor(0x1234_5678, 0x67) == 0x1200_8934_5678_0067) as usize];
-const _: [(); 1] = [(); (encode_tss_descriptor(0xFFFF_FFFF, 0xFFFFF) == 0xFFFF_89FF_FFFF_FFFF) as usize];
+const _: [(); 1] = [(); (encode_tss_descriptor(0xFFFF_FFFF, 0xFFFFF) == 0xFF0F_89FF_FFFF_FFFF) as usize];
 
 /// Install a 32-bit available TSS descriptor in GDT slot 5.
 pub unsafe fn install_tss_descriptor(base: u32, limit: u32) {
