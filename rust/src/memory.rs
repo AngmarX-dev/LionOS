@@ -422,11 +422,13 @@ pub unsafe fn init(boot_info: u32, total_size: u32) -> Result<MemoryStats, Memor
         }
     }
 
-    // Re-apply reservations after exposing usable regions.
-    reserve_range(0, 1024 * 1024);
-    // Never hand out any page below the end of the linked kernel image, even if
-    // a malformed or overlapping firmware map reported that page as available.
-    reserve_range(kernel_start as u64, (kernel_end - kernel_start) as u64);
+    // Re-apply reservations after exposing usable regions. The allocator's
+    // runtime boundary is the first page after the linked kernel image, so
+    // every frame below kernel_end must also be marked unavailable here.
+    // Reserving only the kernel image would leave any available-map pages in
+    // the gap between 1 MiB and kernel_start counted as free even though
+    // allocate_frame() intentionally refuses to return them.
+    reserve_range(0, kernel_end as u64);
     reserve_range(boot_info as u64, total_size as u64);
 
     // Multiboot2 modules are outside the information block and must remain reserved.
