@@ -9,6 +9,31 @@ const FIRST_ALLOCATABLE_FRAME: usize = 256; // Keep the first MiB reserved.
 static mut FIRST_RUNTIME_FRAME: usize = FIRST_ALLOCATABLE_FRAME;
 const TAG_MEMORY_MAP: u32 = 6;
 
+/// Multiboot2 currently defines memory-map entry version zero. Reject layouts
+/// whose entry payload cannot be walked exactly or whose version is unknown.
+const fn memory_map_layout_valid(size: usize, entry_size: usize, entry_version: u32) -> bool {
+    size >= 16 && entry_size >= 24 && entry_version == 0
+        && (size - 16) % entry_size == 0
+}
+
+const _: [(); 1] = [(); memory_map_layout_valid(40, 24, 0) as usize];
+const _: [(); 1] = [(); memory_map_layout_valid(64, 32, 0) as usize];
+const _: [(); 1] = [(); (!memory_map_layout_valid(40, 24, 1)) as usize];
+const _: [(); 1] = [(); (!memory_map_layout_valid(39, 24, 0)) as usize];
+const _: [(); 1] = [(); (!memory_map_layout_valid(40, 0, 0)) as usize];
+
+/// A Multiboot2 module tag must contain a NUL-terminated command line after
+/// its fixed start/end fields. The caller has already checked the tag bounds.
+unsafe fn module_command_line_terminated(tag: *const u8, size: usize) -> bool {
+    if size < 17 { return false; }
+    let mut offset = 16usize;
+    while offset < size {
+        if *tag.add(offset) == 0 { return true; }
+        offset += 1;
+    }
+    false
+}
+
 static mut FRAME_BITMAP: [u32; BITMAP_WORDS] = [u32::MAX; BITMAP_WORDS];
 // Tracks frames returned by allocate_frame separately from the free/reserved
 // bitmap, so free_frame cannot release firmware, kernel, or module pages.
@@ -218,14 +243,15 @@ unsafe fn validate_boot_info(boot_info: u32, total_size: u32) -> Result<(), Memo
                 return Err(MemoryError::InvalidMemoryMap);
             }
             let entry_size = read_unaligned(tag.add(8).cast::<u32>()) as usize;
-            if entry_size < 24 || (size - 16) % entry_size != 0 {
+            let entry_version = read_unaligned(tag.add(12).cast::<u32>());
+            if !memory_map_layout_valid(size, entry_size, entry_version) {
                 return Err(MemoryError::InvalidMemoryMap);
             }
             found_map = true;
         }
 
         if kind == 3 {
-            if size < 16 {
+            if !module_command_line_terminated(tag, size) {
                 return Err(MemoryError::InvalidModuleRange);
             }
             let module_start = read_unaligned(tag.add(8).cast::<u32>());
@@ -274,7 +300,8 @@ pub unsafe fn init(boot_info: u32, total_size: u32) -> Result<MemoryStats, Memor
         if kind == TAG_MEMORY_MAP {
             if size < 16 { return Err(MemoryError::InvalidMemoryMap); }
             let entry_size = read_unaligned(tag.add(8).cast::<u32>()) as usize;
-            if entry_size < 24 || (size - 16) % entry_size != 0 {
+            let entry_version = read_unaligned(tag.add(12).cast::<u32>());
+            if !memory_map_layout_valid(size, entry_size, entry_version) {
                 return Err(MemoryError::InvalidMemoryMap);
             }
             found_map = true;
@@ -314,7 +341,8 @@ pub unsafe fn init(boot_info: u32, total_size: u32) -> Result<MemoryStats, Memor
         if kind == TAG_MEMORY_MAP {
             if size < 16 { return Err(MemoryError::InvalidMemoryMap); }
             let entry_size = read_unaligned(tag.add(8).cast::<u32>()) as usize;
-            if entry_size < 24 || (size - 16) % entry_size != 0 {
+            let entry_version = read_unaligned(tag.add(12).cast::<u32>());
+            if !memory_map_layout_valid(size, entry_size, entry_version) {
                 return Err(MemoryError::InvalidMemoryMap);
             }
             let mut entry_offset = 16usize;
