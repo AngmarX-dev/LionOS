@@ -2688,6 +2688,27 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     let stack_layout_irq_frame_invalid =
         arch::idt::KernelIrqFrame::validate_stack_frame(&invalid_stack_layout_irq_frame, 0)
             .is_none();
+    // Raw IRQ pointers must be rejected on numeric grounds before the
+    // validator constructs a reference or reads any frame field.
+    let raw_null_irq_frame_rejected = unsafe {
+        arch::idt::validate_stack_frame_ptr(core::ptr::null(), 0).is_none()
+    };
+    let raw_misaligned_irq_frame_rejected = unsafe {
+        arch::idt::validate_stack_frame_ptr(1usize as *const arch::idt::InterruptContextFrame, 0)
+            .is_none()
+    };
+    let raw_wrapping_irq_frame_rejected = unsafe {
+        arch::idt::validate_stack_frame_ptr(
+            0xFFFF_FFD0usize as *const arch::idt::InterruptContextFrame, 0,
+        ).is_none()
+    };
+    let raw_valid_irq_frame_accepted = unsafe {
+        arch::idt::validate_stack_frame_ptr(&stack_layout_irq_frame, 0)
+            .map(|frame| frame.irq()) == Some(0)
+    };
+    let raw_invalid_saved_esp_rejected = unsafe {
+        arch::idt::validate_stack_frame_ptr(&invalid_stack_layout_irq_frame, 0).is_none()
+    };
     // Exercise every forbidden EFLAGS bit, including both IOPL bits, NT and VM.
     let mut all_forbidden_eflags_bits_rejected = true;
     for bit in [3u8, 5, 12, 13, 14, 15, 17, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31] {
@@ -2745,6 +2766,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || !all_forbidden_eflags_bits_rejected
         || !stack_layout_irq_frame_valid
         || !stack_layout_irq_frame_invalid
+        || !raw_null_irq_frame_rejected
+        || !raw_misaligned_irq_frame_rejected
+        || !raw_wrapping_irq_frame_rejected
+        || !raw_valid_irq_frame_accepted
+        || !raw_invalid_saved_esp_rejected
         || arch::idt::KernelIrqFrame::validate(&valid_irq_frame, 0).map(|frame| frame.irq()) != Some(0)
         || arch::idt::KernelIrqFrame::validate(&valid_irq_frame, 1).is_some()
         || arch::idt::KernelIrqFrame::validate(&valid_irq_frame, 16).is_some()
