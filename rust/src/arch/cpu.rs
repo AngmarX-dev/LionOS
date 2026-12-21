@@ -115,8 +115,10 @@ const fn apply_topology_v2_level(
     x2apic_id: u32,
 ) -> CpuFeatures {
     if topology_v2_level_type_valid(level_type) && logical_count != 0 {
+        // Leaf 0x1F's last valid domain can be a die rather than the package.
+        // Keep the package-wide count decoded from leaf 1 instead of
+        // misreporting a die-local EBX count as a package-wide processor count.
         features.topology_leaf_supported = true;
-        features.logical_processors_per_package = logical_count;
         features.initial_apic_id = x2apic_id;
     }
     features
@@ -359,8 +361,8 @@ pub fn self_test() -> bool {
         && smt.logical_processors_per_package == 2
         && package.logical_processors_per_package == 12
         && package.initial_apic_id == 0x1234
-        && v2_smt.logical_processors_per_package == 2
-        && v2_core.logical_processors_per_package == 8
+        && v2_smt.logical_processors_per_package == 12
+        && v2_core.logical_processors_per_package == 12
         && v2_module.logical_processors_per_package == 12
         && v2_tile.logical_processors_per_package == 12
         && v2_die.logical_processors_per_package == 12
