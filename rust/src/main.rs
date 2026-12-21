@@ -929,7 +929,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || delayed_data_sequence.resend_count() != 1
         || delayed_data_sequence.current_command().is_some()
     {
-        serial_write("[FAIL] PS/2 unexpected data changed an in-flight command retry budget\\n");
+        serial_write("[FAIL] PS/2 unexpected data changed an in-flight command retry budget\n");
         halt_forever();
     }
     let empty_sequence = arch::keyboard::DeviceCommandSequence::new(&[], 0);
