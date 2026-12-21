@@ -17,7 +17,7 @@ const fn memory_map_layout_valid(size: usize, entry_size: usize, entry_version: 
 }
 
 const _: [(); 1] = [(); memory_map_layout_valid(40, 24, 0) as usize];
-const _: [(); 1] = [(); memory_map_layout_valid(64, 32, 0) as usize];
+const _: [(); 1] = [(); memory_map_layout_valid(80, 32, 0) as usize];
 const _: [(); 1] = [(); (!memory_map_layout_valid(40, 24, 1)) as usize];
 const _: [(); 1] = [(); (!memory_map_layout_valid(39, 24, 0)) as usize];
 const _: [(); 1] = [(); (!memory_map_layout_valid(40, 0, 0)) as usize];
