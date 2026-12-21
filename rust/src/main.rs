@@ -214,11 +214,6 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] Kernel task stack pool initial invariants failed\n");
         halt_forever();
     }
-    if !scheduler::Scheduler::generation_exhaustion_self_test() {
-        serial_write("[FAIL] Scheduler task generation exhaustion guard failed\n");
-        halt_forever();
-    }
-    serial_write("[ OK ] Scheduler task generation exhaustion rejects wraparound without publishing a task\n");
     if !task_stack::generation_exhaustion_self_test() {
         serial_write("[FAIL] Kernel task stack generation exhaustion guard failed\n");
         halt_forever();
@@ -255,6 +250,14 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] Kernel task stack pool exceeded fixed capacity\n");
         halt_forever();
     }
+
+    // Run the scheduler generation preflight while the backing stack pool is
+    // completely full. This proves exhaustion is detected before allocation.
+    if !scheduler::Scheduler::generation_exhaustion_self_test() {
+        serial_write("[FAIL] Scheduler task generation exhaustion guard failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler task generation exhaustion is rejected before touching a full stack pool\n");
     // Poison both ends of a released stack and prove reuse clears old contents.
     let first_stack = stack_allocations[0].unwrap();
     unsafe {
