@@ -107,6 +107,21 @@ pub const fn apply_topology_level(
     features
 }
 
+/// Apply a valid CPUID 0x1F topology level, including extended domains.
+const fn apply_topology_v2_level(
+    mut features: CpuFeatures,
+    level_type: u8,
+    logical_count: u16,
+    x2apic_id: u32,
+) -> CpuFeatures {
+    if topology_v2_level_type_valid(level_type) && logical_count != 0 {
+        features.topology_leaf_supported = true;
+        features.logical_processors_per_package = logical_count;
+        features.initial_apic_id = x2apic_id;
+    }
+    features
+}
+
 /// Validate the level number reported in CPUID leaf 0xB against the
 /// subleaf that was requested. A malformed or inconsistent sequence must
 /// not be allowed to overwrite the last trusted topology level.
@@ -209,7 +224,69 @@ const _: [(); 1] = [(); topology_apic_id_consistent(0, 0) as usize];
 const _: [(); 1] = [(); topology_apic_id_consistent(0x1234, 0x1234) as usize];
 const _: [(); 0] = [(); topology_apic_id_consistent(0x1234, 0x1235) as usize];
 
-/// Read CPUID leaf 1 and, when available, enumerate topology leaf 0xB.
+/// Enumerate one Intel extended-topology CPUID leaf.
+///
+/// Leaf 0x1F is the preferred superset and has additional domain types. Its
+/// level types are descriptive identifiers, not a numeric hierarchy ordering;
+/// subleaf numbering supplies the hierarchy order. Leaf 0xB retains its
+/// stricter SMT-then-core type ordering.
+#[cfg(target_arch = "x86")]
+fn enumerate_topology_leaf(
+    mut features: CpuFeatures,
+    leaf: u32,
+    extended_domains: bool,
+) -> CpuFeatures {
+    let mut previous_level_type = 0u8;
+    let mut previous_logical_count = 0u16;
+    let mut previous_shift = 0u8;
+    let mut topology_apic_id = None;
+
+    for subleaf in 0..32u32 {
+        let topology = core::arch::x86::__cpuid_count(leaf, subleaf);
+        let reported_level_number = (topology.ecx & 0xFF) as u8;
+        let level_type = ((topology.ecx >> 8) & 0xFF) as u8;
+        let logical_count = (topology.ebx & 0xFFFF) as u16;
+        let shift = (topology.eax & 0x1F) as u8;
+        let valid_type = if extended_domains {
+            topology_v2_level_type_valid(level_type)
+        } else {
+            topology_level_type_valid(level_type)
+        };
+        let valid_order = extended_domains
+            || topology_level_order_valid(previous_level_type, level_type);
+
+        if logical_count == 0
+            || !topology_reserved_bits_valid(topology.eax, topology.ebx, topology.ecx)
+            || !valid_type
+            || !topology_level_number_valid(subleaf, reported_level_number)
+            || !valid_order
+            || !topology_logical_count_valid(previous_logical_count, logical_count)
+            || !topology_shift_valid(shift, logical_count)
+            || !topology_shift_order_valid(previous_shift, shift)
+            || topology_apic_id
+                .map_or(false, |first_id| !topology_apic_id_consistent(first_id, topology.edx))
+        {
+            break;
+        }
+
+        previous_level_type = level_type;
+        previous_logical_count = logical_count;
+        previous_shift = shift;
+        if topology_apic_id.is_none() {
+            topology_apic_id = Some(topology.edx);
+        }
+
+        features = if extended_domains {
+            apply_topology_v2_level(features, level_type, logical_count, topology.edx)
+        } else {
+            apply_topology_level(features, level_type, logical_count, topology.edx)
+        };
+    }
+
+    features
+}
+
+/// Read CPUID leaf 1 and prefer V2 extended topology (0x1F) over leaf 0xB.
 pub fn features() -> CpuFeatures {
     #[cfg(target_arch = "x86")]
     {
@@ -219,51 +296,19 @@ pub fn features() -> CpuFeatures {
         }
 
         let leaf = core::arch::x86::__cpuid(1);
-        let mut result = decode_features(maximum, leaf.ebx, leaf.ecx, leaf.edx);
+        let result = decode_features(maximum, leaf.ebx, leaf.ecx, leaf.edx);
 
-        if maximum >= 0xB {
-            // Leaf 0xB reports SMT and package/core levels. Keep the highest
-            // valid level, not merely subleaf zero (which may be SMT-only).
-            let mut previous_level_type = 0u8;
-            let mut previous_logical_count = 0u16;
-            let mut previous_shift = 0u8;
-            let mut topology_apic_id = None;
-            for subleaf in 0..32u32 {
-                let topology = core::arch::x86::__cpuid_count(0xB, subleaf);
-                let reported_level_number = (topology.ecx & 0xFF) as u8;
-                let level_type = ((topology.ecx >> 8) & 0xFF) as u8;
-                let logical_count = (topology.ebx & 0xFFFF) as u16;
-                let shift = (topology.eax & 0x1F) as u8;
-                // Either field marks the end of the architectural level list.
-                // Validate level numbering, hierarchy order, processor counts,
-                // and the x2APIC-ID shift before accepting this level.
-                if logical_count == 0
-                    || !topology_reserved_bits_valid(topology.eax, topology.ebx, topology.ecx)
-                    || !topology_level_type_valid(level_type)
-                    || !topology_level_number_valid(subleaf, reported_level_number)
-                    || !topology_level_order_valid(previous_level_type, level_type)
-                    || !topology_logical_count_valid(previous_logical_count, logical_count)
-                    || !topology_shift_valid(shift, logical_count)
-                    || !topology_shift_order_valid(previous_shift, shift)
-                    || topology_apic_id
-                        .map_or(false, |first_id| !topology_apic_id_consistent(first_id, topology.edx))
-                {
-                    break;
-                }
-                previous_level_type = level_type;
-                previous_logical_count = logical_count;
-                previous_shift = shift;
-                if topology_apic_id.is_none() {
-                    topology_apic_id = Some(topology.edx);
-                }
-                result = apply_topology_level(
-                    result,
-                    level_type,
-                    logical_count,
-                    topology.edx,
-                );
+        if maximum >= 0x1F {
+            let extended = enumerate_topology_leaf(result, 0x1F, true);
+            if extended.topology_leaf_supported {
+                return extended;
             }
         }
+
+        if maximum >= 0xB {
+            return enumerate_topology_leaf(result, 0xB, false);
+        }
+
         return result;
     }
 
@@ -285,6 +330,12 @@ pub fn self_test() -> bool {
     let missing_topology = decode_features(1, 0, ecx, edx);
     let smt = apply_topology_level(all, 1, 2, 0x1234);
     let package = apply_topology_level(smt, 2, 12, 0x1234);
+    let v2_smt = apply_topology_v2_level(all, 1, 2, 0x1234);
+    let v2_core = apply_topology_v2_level(v2_smt, 2, 8, 0x1234);
+    let v2_module = apply_topology_v2_level(v2_core, 3, 12, 0x1234);
+    let v2_tile = apply_topology_v2_level(v2_module, 4, 12, 0x1234);
+    let v2_die = apply_topology_v2_level(v2_tile, 5, 12, 0x1234);
+    let v2_reserved = apply_topology_v2_level(v2_die, 6, 64, 0xFFFF);
     let invalid_level = apply_topology_level(all, 0, 64, 0xFFFF);
     let reserved_level = apply_topology_level(all, 3, 64, 0xFFFF);
     let empty_level = apply_topology_level(all, 2, 0, 0xFFFF);
@@ -308,6 +359,14 @@ pub fn self_test() -> bool {
         && smt.logical_processors_per_package == 2
         && package.logical_processors_per_package == 12
         && package.initial_apic_id == 0x1234
+        && v2_smt.logical_processors_per_package == 2
+        && v2_core.logical_processors_per_package == 8
+        && v2_module.logical_processors_per_package == 12
+        && v2_tile.logical_processors_per_package == 12
+        && v2_die.logical_processors_per_package == 12
+        && v2_die.initial_apic_id == 0x1234
+        && v2_reserved.logical_processors_per_package == 12
+        && v2_reserved.initial_apic_id == 0x1234
         && invalid_level.logical_processors_per_package == 12
         && invalid_level.initial_apic_id == 0x2A
         && reserved_level.logical_processors_per_package == 12
