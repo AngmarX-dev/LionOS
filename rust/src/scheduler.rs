@@ -1164,6 +1164,31 @@ impl Scheduler {
         }
     }
 
+    /// Verify that TaskId generation exhaustion fails without publishing a task.
+    /// This protects stale task identities from becoming valid after u64 wraparound.
+    pub fn generation_exhaustion_self_test() -> bool {
+        let mut scheduler = Self::new();
+        scheduler.next_generation = u64::MAX;
+
+        let result = scheduler.create_task(0x1000, 0x2000, 0x3000);
+        result == Err(SchedulerError::GenerationExhausted)
+            && scheduler.next_generation == u64::MAX
+            && scheduler.cursor == 0
+            && scheduler.current.is_none()
+            && scheduler.idle_context.is_none()
+            && !scheduler.idle_running
+            && scheduler.slots.iter().all(|slot| {
+                slot.state == TaskState::Empty
+                    && slot.generation == 0
+                    && slot.context.esp == 0
+                    && slot.context.eip == 0
+                    && slot.stack_bottom == 0
+                    && slot.stack_top == 0
+                    && slot.stack_handle.is_none()
+            })
+            && scheduler.invariants_hold()
+    }
+
     pub fn stack_bounds(&self, id: TaskId) -> Option<(u32, u32)> {
         self.index_of(id).ok().map(|index| {
             (self.slots[index].stack_bottom, self.slots[index].stack_top)

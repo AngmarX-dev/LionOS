@@ -214,6 +214,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] Kernel task stack pool initial invariants failed\n");
         halt_forever();
     }
+    if !scheduler::Scheduler::generation_exhaustion_self_test() {
+        serial_write("[FAIL] Scheduler task generation exhaustion guard failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler task generation exhaustion rejects wraparound without publishing a task\n");
     if !task_stack::generation_exhaustion_self_test() {
         serial_write("[FAIL] Kernel task stack generation exhaustion guard failed\n");
         halt_forever();
