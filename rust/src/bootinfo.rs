@@ -1,5 +1,5 @@
 //! Bounded structural validation of the Multiboot2 information block.
-use core::ptr::read_unaligned;
+use core::ptr::{read_unaligned, write_unaligned};
 
 const MAX_BOOT_INFO_SIZE: u32 = 16 * 1024 * 1024;
 
