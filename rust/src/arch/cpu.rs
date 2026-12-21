@@ -138,6 +138,19 @@ const fn topology_level_type_valid(level_type: u8) -> bool {
     level_type == 1 || level_type == 2
 }
 
+/// CPUID leaf 0x1F extends topology domains through module, tile and die.
+const fn topology_v2_level_type_valid(level_type: u8) -> bool {
+    level_type >= 1 && level_type <= 5
+}
+
+const _: [(); 1] = [(); topology_v2_level_type_valid(1) as usize];
+const _: [(); 1] = [(); topology_v2_level_type_valid(2) as usize];
+const _: [(); 1] = [(); topology_v2_level_type_valid(3) as usize];
+const _: [(); 1] = [(); topology_v2_level_type_valid(4) as usize];
+const _: [(); 1] = [(); topology_v2_level_type_valid(5) as usize];
+const _: [(); 0] = [(); topology_v2_level_type_valid(0) as usize];
+const _: [(); 0] = [(); topology_v2_level_type_valid(6) as usize];
+
 const _: [(); 1] = [(); topology_level_type_valid(1) as usize];
 const _: [(); 1] = [(); topology_level_type_valid(2) as usize];
 const _: [(); 0] = [(); topology_level_type_valid(0) as usize];
