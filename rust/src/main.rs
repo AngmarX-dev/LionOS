@@ -95,10 +95,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     unsafe { asm!("cli", options(nomem, nostack)); }
     serial_init();
     if !memops::self_test() {
-        serial_write("[FAIL] Freestanding memcpy/memset ABI self-test failed\\n");
+        serial_write("[FAIL] Freestanding memcpy/memset ABI self-test failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] Freestanding memcpy/memset ABI self-test passed\\n");
+    serial_write("[ OK ] Freestanding memcpy/memset ABI self-test passed\n");
     serial_write("\nLionOS Rust kernel: stage-2 architecture bring-up\n");
 
     if boot_magic != MULTIBOOT2_BOOT_MAGIC {
