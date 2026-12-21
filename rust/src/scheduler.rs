@@ -1164,15 +1164,13 @@ impl Scheduler {
         }
     }
 
-    /// Verify that the final representable TaskId generation is issued once,
-    /// then exhaustion rejects another task without mutating scheduler state.
+    /// Verify generation exhaustion for both direct and stack-pool task creation.
+    /// The pooled path must reject before allocating or publishing any stack.
     pub fn generation_exhaustion_self_test() -> bool {
         let mut scheduler = Self::new();
         scheduler.next_generation = u64::MAX - 1;
 
-        let final_id = match scheduler.create_task(
-            0x1000, 0x2000, 0x3000,
-        ) {
+        let final_id = match scheduler.create_task(0x1000, 0x2000, 0x3000) {
             Ok(id) => id,
             Err(_) => return false,
         };
@@ -1184,33 +1182,61 @@ impl Scheduler {
             return false;
         }
 
-        let exhausted = scheduler.create_task(
-            0x1010, 0x4000, 0x5000,
-        );
-        exhausted == Err(SchedulerError::GenerationExhausted)
-            && scheduler.next_generation == u64::MAX
-            && scheduler.state(final_id) == Some(TaskState::Ready)
-            && scheduler.slots.iter().filter(|slot| slot.state != TaskState::Empty).count() == 1
-            && scheduler.slots.iter().enumerate().all(|(index, slot)| {
-                if index == final_id.slot as usize {
-                    slot.generation == u64::MAX - 1
-                        && slot.context.eip == 0x1000
-                        && slot.stack_bottom == 0x2000
-                        && slot.stack_top == 0x3000
-                } else {
-                    slot.state == TaskState::Empty
-                        && slot.generation == 0
-                        && slot.context.esp == 0
-                        && slot.context.eip == 0
-                        && slot.stack_bottom == 0
-                        && slot.stack_top == 0
-                        && slot.stack_handle.is_none()
-                }
+        let exhausted = scheduler.create_task(0x1010, 0x4000, 0x5000);
+        let direct_rejection_preserved_state =
+            exhausted == Err(SchedulerError::GenerationExhausted)
+                && scheduler.next_generation == u64::MAX
+                && scheduler.state(final_id) == Some(TaskState::Ready)
+                && scheduler.slots.iter().filter(|slot| slot.state != TaskState::Empty).count() == 1
+                && scheduler.slots.iter().enumerate().all(|(index, slot)| {
+                    if index == final_id.slot as usize {
+                        slot.generation == u64::MAX - 1
+                            && slot.context.eip == 0x1000
+                            && slot.stack_bottom == 0x2000
+                            && slot.stack_top == 0x3000
+                    } else {
+                        slot.state == TaskState::Empty
+                            && slot.generation == 0
+                            && slot.context.esp == 0
+                            && slot.context.eip == 0
+                            && slot.stack_bottom == 0
+                            && slot.stack_top == 0
+                            && slot.stack_handle.is_none()
+                    }
+                })
+                && scheduler.current.is_none()
+                && scheduler.idle_context.is_none()
+                && !scheduler.idle_running
+                && scheduler.invariants_hold();
+        if !direct_rejection_preserved_state {
+            return false;
+        }
+
+        // This path must fail its generation preflight before asking the
+        // global pool for a stack, leaving both ownership domains unchanged.
+        let mut pooled_scheduler = Self::new();
+        pooled_scheduler.next_generation = u64::MAX;
+        let stacks_before = crate::task_stack::in_use_count();
+        let pooled_result = unsafe {
+            pooled_scheduler.create_task_with_pool_stack(0x1020)
+        };
+        matches!(pooled_result, Err(SchedulerError::GenerationExhausted))
+            && pooled_scheduler.next_generation == u64::MAX
+            && pooled_scheduler.slots.iter().all(|slot| {
+                slot.state == TaskState::Empty
+                    && slot.generation == 0
+                    && slot.context.esp == 0
+                    && slot.context.eip == 0
+                    && slot.stack_bottom == 0
+                    && slot.stack_top == 0
+                    && slot.stack_handle.is_none()
             })
-            && scheduler.current.is_none()
-            && scheduler.idle_context.is_none()
-            && !scheduler.idle_running
-            && scheduler.invariants_hold()
+            && pooled_scheduler.current.is_none()
+            && pooled_scheduler.idle_context.is_none()
+            && !pooled_scheduler.idle_running
+            && pooled_scheduler.invariants_hold()
+            && crate::task_stack::in_use_count() == stacks_before
+            && crate::task_stack::invariants_hold()
     }
 
     pub fn stack_bounds(&self, id: TaskId) -> Option<(u32, u32)> {
