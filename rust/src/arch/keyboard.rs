@@ -1,4 +1,6 @@
 //! Bounded single-producer/single-consumer queue for legacy PS/2 keyboard scancodes.
+//! Port I/O assembly intentionally retains its default memory effects so
+//! controller transactions stay ordered with queue/lifecycle memory state.
 //!
 //! The queue has one active producer at a time: either the IRQ1 handler or the
 //! bounded polling path while IRQ1 is masked. Switching modes must preserve that
@@ -161,14 +163,14 @@ pub fn handle_irq(irq: u8) {
     let status: u8;
     unsafe {
         asm!("in al, dx", in("dx") STATUS_COMMAND_PORT, out("al") status,
-            options(nomem, nostack, preserves_flags));
+            options(nostack, preserves_flags));
         if !irq_status_accepts_scancode_when_ready(status, keyboard_is_ready()) {
             // Drain any reported byte even when it is auxiliary or corrupt;
             // otherwise the controller may keep the output buffer asserted.
             if status & 0x01 != 0 {
                 let _discarded: u8;
                 asm!("in al, dx", in("dx") DATA_PORT, out("al") _discarded,
-                    options(nomem, nostack, preserves_flags));
+                    options(nostack, preserves_flags));
             }
             return;
         }
@@ -177,7 +179,7 @@ pub fn handle_irq(irq: u8) {
     let scancode: u8;
     unsafe {
         asm!("in al, dx", in("dx") DATA_PORT, out("al") scancode,
-            options(nomem, nostack, preserves_flags));
+            options(nostack, preserves_flags));
     }
     let _ = enqueue_scancode(scancode);
 }
@@ -220,7 +222,7 @@ pub fn poll_keyboard() -> KeyboardPollResult {
     let status: u8;
     unsafe {
         asm!("in al, dx", in("dx") STATUS_COMMAND_PORT, out("al") status,
-            options(nomem, nostack, preserves_flags));
+            options(nostack, preserves_flags));
     }
 
     match classify_keyboard_poll_status(status) {
@@ -229,7 +231,7 @@ pub fn poll_keyboard() -> KeyboardPollResult {
             let scancode: u8;
             unsafe {
                 asm!("in al, dx", in("dx") DATA_PORT, out("al") scancode,
-                    options(nomem, nostack, preserves_flags));
+                    options(nostack, preserves_flags));
             }
             if enqueue_scancode(scancode) {
                 KeyboardPollResult::ScancodeQueued
@@ -241,7 +243,7 @@ pub fn poll_keyboard() -> KeyboardPollResult {
             let _discarded: u8;
             unsafe {
                 asm!("in al, dx", in("dx") DATA_PORT, out("al") _discarded,
-                    options(nomem, nostack, preserves_flags));
+                    options(nostack, preserves_flags));
             }
             KeyboardPollResult::AuxiliaryDiscarded
         }
@@ -250,7 +252,7 @@ pub fn poll_keyboard() -> KeyboardPollResult {
                 let _discarded: u8;
                 unsafe {
                     asm!("in al, dx", in("dx") DATA_PORT, out("al") _discarded,
-                        options(nomem, nostack, preserves_flags));
+                        options(nostack, preserves_flags));
                 }
             }
             KeyboardPollResult::ControllerError
@@ -418,7 +420,7 @@ fn wait_input_empty() -> bool {
         let status: u8;
         unsafe {
             asm!("in al, dx", in("dx") STATUS_COMMAND_PORT, out("al") status,
-                options(nomem, nostack, preserves_flags));
+                options(nostack, preserves_flags));
         }
         if status & 0x02 == 0 { return true; }
         core::hint::spin_loop();
@@ -435,7 +437,7 @@ fn discard_output_byte_if_full(status: u8) {
         let _discarded: u8;
         unsafe {
             asm!("in al, dx", in("dx") DATA_PORT, out("al") _discarded,
-                options(nomem, nostack, preserves_flags));
+                options(nostack, preserves_flags));
         }
     }
 }
@@ -446,7 +448,7 @@ fn wait_output_full() -> Result<u8, ControllerError> {
         let status: u8;
         unsafe {
             asm!("in al, dx", in("dx") STATUS_COMMAND_PORT, out("al") status,
-                options(nomem, nostack, preserves_flags));
+                options(nostack, preserves_flags));
         }
         match classify_controller_output_status(status) {
             ControllerOutputStatus::Keyboard => return Ok(status),
@@ -469,7 +471,7 @@ fn controller_command(command: u8) -> Result<(), ControllerError> {
     if !wait_input_empty() { return Err(ControllerError::InputBufferTimeout); }
     unsafe {
         asm!("out dx, al", in("dx") STATUS_COMMAND_PORT, in("al") command,
-            options(nomem, nostack, preserves_flags));
+            options(nostack, preserves_flags));
     }
     Ok(())
 }
@@ -482,7 +484,7 @@ fn read_controller_data() -> Result<u8, ControllerError> {
             let value: u8;
             unsafe {
                 asm!("in al, dx", in("dx") DATA_PORT, out("al") value,
-                    options(nomem, nostack, preserves_flags));
+                    options(nostack, preserves_flags));
             }
             Ok(value)
         }
@@ -492,7 +494,7 @@ fn read_controller_data() -> Result<u8, ControllerError> {
             let _discarded: u8;
             unsafe {
                 asm!("in al, dx", in("dx") DATA_PORT, out("al") _discarded,
-                    options(nomem, nostack, preserves_flags));
+                    options(nostack, preserves_flags));
             }
             Err(ControllerError::UnexpectedAuxiliaryOutput)
         }
@@ -510,7 +512,7 @@ fn write_controller_data(value: u8) -> Result<(), ControllerError> {
     if !wait_input_empty() { return Err(ControllerError::InputBufferTimeout); }
     unsafe {
         asm!("out dx, al", in("dx") DATA_PORT, in("al") value,
-            options(nomem, nostack, preserves_flags));
+            options(nostack, preserves_flags));
     }
     Ok(())
 }
@@ -551,7 +553,7 @@ pub fn send_keyboard_command_byte(command: u8) -> Result<(), DeviceCommandIoErro
             let status: u8;
             unsafe {
                 asm!("in al, dx", in("dx") STATUS_COMMAND_PORT, out("al") status,
-                    options(nomem, nostack, preserves_flags));
+                    options(nostack, preserves_flags));
             }
 
             match classify_controller_output_status(status) {
@@ -568,7 +570,7 @@ pub fn send_keyboard_command_byte(command: u8) -> Result<(), DeviceCommandIoErro
                     let _discarded: u8;
                     unsafe {
                         asm!("in al, dx", in("dx") DATA_PORT, out("al") _discarded,
-                            options(nomem, nostack, preserves_flags));
+                            options(nostack, preserves_flags));
                     }
                     return Err(DeviceCommandIoError::Controller(
                         ControllerError::UnexpectedAuxiliaryOutput,
@@ -578,7 +580,7 @@ pub fn send_keyboard_command_byte(command: u8) -> Result<(), DeviceCommandIoErro
                     let response: u8;
                     unsafe {
                         asm!("in al, dx", in("dx") DATA_PORT, out("al") response,
-                            options(nomem, nostack, preserves_flags));
+                            options(nostack, preserves_flags));
                     }
 
                     match ack.observe(response) {
@@ -660,7 +662,7 @@ fn wait_keyboard_bat() -> Result<(), KeyboardInitError> {
         let status: u8;
         unsafe {
             asm!("in al, dx", in("dx") STATUS_COMMAND_PORT, out("al") status,
-                options(nomem, nostack, preserves_flags));
+                options(nostack, preserves_flags));
         }
         match classify_controller_output_status(status) {
             ControllerOutputStatus::Empty => core::hint::spin_loop(),
@@ -674,7 +676,7 @@ fn wait_keyboard_bat() -> Result<(), KeyboardInitError> {
                 let _discarded: u8;
                 unsafe {
                     asm!("in al, dx", in("dx") DATA_PORT, out("al") _discarded,
-                        options(nomem, nostack, preserves_flags));
+                        options(nostack, preserves_flags));
                 }
                 return Err(KeyboardInitError::Controller(
                     ControllerError::UnexpectedAuxiliaryOutput,
@@ -684,7 +686,7 @@ fn wait_keyboard_bat() -> Result<(), KeyboardInitError> {
                 let response: u8;
                 unsafe {
                     asm!("in al, dx", in("dx") DATA_PORT, out("al") response,
-                        options(nomem, nostack, preserves_flags));
+                        options(nostack, preserves_flags));
                 }
                 match classify_keyboard_bat_response(response) {
                     KeyboardBatResponse::Passed => return Ok(()),
@@ -821,7 +823,7 @@ fn read_keyboard_id_byte() -> Result<u8, KeyboardIdentifyFailure> {
         let status: u8;
         unsafe {
             asm!("in al, dx", in("dx") STATUS_COMMAND_PORT, out("al") status,
-                options(nomem, nostack, preserves_flags));
+                options(nostack, preserves_flags));
         }
         match classify_controller_output_status(status) {
             ControllerOutputStatus::Empty => core::hint::spin_loop(),
@@ -835,7 +837,7 @@ fn read_keyboard_id_byte() -> Result<u8, KeyboardIdentifyFailure> {
                 let _discarded: u8;
                 unsafe {
                     asm!("in al, dx", in("dx") DATA_PORT, out("al") _discarded,
-                        options(nomem, nostack, preserves_flags));
+                        options(nostack, preserves_flags));
                 }
                 return Err(KeyboardIdentifyFailure::Controller(
                     ControllerError::UnexpectedAuxiliaryOutput,
@@ -845,7 +847,7 @@ fn read_keyboard_id_byte() -> Result<u8, KeyboardIdentifyFailure> {
                 let response: u8;
                 unsafe {
                     asm!("in al, dx", in("dx") DATA_PORT, out("al") response,
-                        options(nomem, nostack, preserves_flags));
+                        options(nostack, preserves_flags));
                 }
                 return Ok(response);
             }
@@ -947,7 +949,7 @@ pub fn prepare_controller() -> Result<ControllerInfo, ControllerError> {
         let status: u8;
         unsafe {
             asm!("in al, dx", in("dx") STATUS_COMMAND_PORT, out("al") status,
-                options(nomem, nostack, preserves_flags));
+                options(nostack, preserves_flags));
         }
         match classify_controller_output_status(status) {
             ControllerOutputStatus::Error { .. } => {
@@ -963,7 +965,7 @@ pub fn prepare_controller() -> Result<ControllerInfo, ControllerError> {
         let _discarded: u8;
         unsafe {
             asm!("in al, dx", in("dx") DATA_PORT, out("al") _discarded,
-                options(nomem, nostack, preserves_flags));
+                options(nostack, preserves_flags));
         }
     }
 
