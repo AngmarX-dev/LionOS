@@ -101,7 +101,7 @@ jobs:
           grep -F "[ OK ] Fixed-capacity scheduler lifecycle, capacity and stale-ID tests passed" build/rust-serial.log
           grep -F "[ OK ] Scheduler reaper rejects live tasks and permits reuse only after exit" build/rust-serial.log
           grep -F "[ OK ] Scheduler prepared-stack bounds, alignment, overflow and state tests passed" build/rust-serial.log
-          grep -F "[ OK ] Architecture initial-frame bounds, alignment and size tests passed" build/rust-serial.log
+          grep -F "[ OK ] Architecture initial-frame bounds, alignment, exact-fit and high-address tests passed" build/rust-serial.log
           grep -F "[ OK ] Architecture initial-stack writer, entry/trampoline and canary tests passed" build/rust-serial.log
           grep -F "[ OK ] Architecture idle stack builder creates IF-enabled HLT trampoline frame and registers it" build/rust-serial.log
           grep -F "[ OK ] Scheduler architecture-stack preparation integration test passed" build/rust-serial.log
