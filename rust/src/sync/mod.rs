@@ -4,6 +4,7 @@
 //! IrqSpinLock for such shared state, while still following a bounded lock policy.
 use core::cell::UnsafeCell;
 use core::hint::spin_loop;
+use core::marker::PhantomData;
 use core::ops::{Deref, DerefMut};
 use core::sync::atomic::{AtomicBool, Ordering};
 
@@ -93,14 +94,14 @@ impl<T: ?Sized> IrqSpinLock<T> {
         while self.held.compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() {
             while self.held.load(Ordering::Relaxed) { spin_loop(); }
         }
-        IrqSpinLockGuard { lock: self, interrupt_flags, released: false }
+        IrqSpinLockGuard { lock: self, interrupt_flags, released: false, _not_send: PhantomData }
     }
 
     /// Try to acquire the lock; restore the caller's interrupt state on failure.
     pub fn try_lock(&self) -> Option<IrqSpinLockGuard<'_, T>> {
         let interrupt_flags = unsafe { irq_save_disable() };
         match self.held.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed) {
-            Ok(_) => Some(IrqSpinLockGuard { lock: self, interrupt_flags, released: false }),
+            Ok(_) => Some(IrqSpinLockGuard { lock: self, interrupt_flags, released: false, _not_send: PhantomData }),
             Err(_) => {
                 unsafe { irq_restore(interrupt_flags); }
                 None
@@ -142,6 +143,9 @@ pub struct IrqSpinLockGuard<'a, T: ?Sized> {
     lock: &'a IrqSpinLock<T>,
     interrupt_flags: u32,
     released: bool,
+    // The saved IF state belongs to the CPU that acquired this guard.
+    // Prevent moving the guard to another CPU before Drop restores that state.
+    _not_send: PhantomData<*mut ()>,
 }
 
 impl<T: ?Sized> IrqSpinLockGuard<'_, T> {
