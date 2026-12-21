@@ -119,10 +119,19 @@ unsafe fn irq_save_disable() -> u32 {
     flags
 }
 
-/// Restore the exact EFLAGS snapshot captured by irq_save_disable.
+/// Restore only the caller's interrupt-enable state.
+///
+/// The lock guard must not roll back arithmetic/status flags or restore DF
+/// from an earlier snapshot. Rust code relies on the ABI's clear-DF contract,
+/// and condition flags are not part of this lock's preservation guarantee.
+/// IF is the only processor flag this helper owns.
 #[inline]
 unsafe fn irq_restore(flags: u32) {
-    core::arch::asm!("push {0:e}", "popfd", in(reg) flags, options(nomem));
+    if flags & (1 << 9) != 0 {
+        // The lock has already been released with a Release store. Enabling
+        // interrupts last prevents a local handler from observing it held.
+        core::arch::asm!("sti", options(nomem, nostack));
+    }
 }
 
 pub struct IrqSpinLockGuard<'a, T: ?Sized> {
