@@ -873,6 +873,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         })
         || command_sequence.current_command() != Some(0x02)
         || command_sequence.resend_count() != 0
+        || command_sequence.observe(0xFE)
+            != (arch::keyboard::CommandSequenceProgress::Retry {
+                index: 1, command: 0x02, attempt: 1
+            })
+        || command_sequence.resend_count() != 1
         || command_sequence.observe(0xFA) != arch::keyboard::CommandSequenceProgress::Complete
         || !command_sequence.is_complete()
         || command_sequence.current_command().is_some()
