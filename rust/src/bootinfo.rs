@@ -33,7 +33,9 @@ const TAG_FRAMEBUFFER: u32 = 8;
 /// required padding would extend beyond the declared information block.
 /// Offsets are always nonzero for tags because the block header is 8 bytes.
 pub(crate) const fn aligned_tag_end(offset: usize, size: usize, limit: usize) -> usize {
-    if size < 8 {
+    // Every Multiboot2 tag begins on an 8-byte boundary. Reject a corrupt
+    // cursor instead of rounding it forward and potentially skipping bytes.
+    if offset & 7 != 0 || size < 8 {
         return 0;
     }
     let end = match offset.checked_add(size) {
@@ -55,6 +57,7 @@ const _: [(); 24] = [(); aligned_tag_end(8, 9, 24)];
 const _: [(); 16] = [(); aligned_tag_end(8, 8, 16)];
 const _: [(); 0] = [(); aligned_tag_end(8, 9, 17)];
 const _: [(); 0] = [(); aligned_tag_end(8, 8, 15)];
+const _: [(); 0] = [(); aligned_tag_end(9, 8, 24)];
 const _: [(); 0] = [(); aligned_tag_end(usize::MAX - 3, 8, usize::MAX)];
 
 /// Multiboot2 version-zero memory-map tags have fixed header length 16 bytes.
