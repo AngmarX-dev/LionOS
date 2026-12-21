@@ -175,6 +175,17 @@ const _: [(); 1] = [(); topology_shift_order_valid(0, 1) as usize];
 const _: [(); 1] = [(); topology_shift_order_valid(4, 4) as usize];
 const _: [(); 0] = [(); topology_shift_order_valid(4, 3) as usize];
 
+/// Reject nonzero reserved bits in CPUID leaf 0xB's EAX, EBX and ECX fields.
+/// Only EAX[4:0], EBX[15:0], and ECX[15:0] carry defined level data.
+const fn topology_reserved_bits_valid(eax: u32, ebx: u32, ecx: u32) -> bool {
+    eax & !0x1F == 0 && ebx & 0xFFFF_0000 == 0 && ecx & 0xFFFF_0000 == 0
+}
+
+const _: [(); 1] = [(); topology_reserved_bits_valid(0x1F, 0xFFFF, 0x0201) as usize];
+const _: [(); 0] = [(); topology_reserved_bits_valid(0x20, 1, 0x0100) as usize];
+const _: [(); 0] = [(); topology_reserved_bits_valid(0, 0x0001_0000, 0x0100) as usize];
+const _: [(); 0] = [(); topology_reserved_bits_valid(0, 1, 0x0001_0100) as usize];
+
 /// All subleaves of CPUID 0xB describe the same executing logical processor;
 /// the x2APIC ID must therefore remain identical across accepted levels.
 const fn topology_apic_id_consistent(first_id: u32, current_id: u32) -> bool {
@@ -214,6 +225,7 @@ pub fn features() -> CpuFeatures {
                 // Validate level numbering, hierarchy order, processor counts,
                 // and the x2APIC-ID shift before accepting this level.
                 if logical_count == 0
+                    || !topology_reserved_bits_valid(topology.eax, topology.ebx, topology.ecx)
                     || !topology_level_type_valid(level_type)
                     || !topology_level_number_valid(subleaf, reported_level_number)
                     || !topology_level_order_valid(previous_level_type, level_type)
@@ -319,6 +331,10 @@ pub fn self_test() -> bool {
         && topology_shift_order_valid(0, 1)
         && topology_shift_order_valid(4, 4)
         && !topology_shift_order_valid(4, 3)
+        && topology_reserved_bits_valid(0x1F, 0xFFFF, 0x0201)
+        && !topology_reserved_bits_valid(0x20, 1, 0x0100)
+        && !topology_reserved_bits_valid(0, 0x0001_0000, 0x0100)
+        && !topology_reserved_bits_valid(0, 1, 0x0001_0100)
         && topology_apic_id_consistent(0, 0)
         && topology_apic_id_consistent(0x1234, 0x1234)
         && !topology_apic_id_consistent(0x1234, 0x1235)
