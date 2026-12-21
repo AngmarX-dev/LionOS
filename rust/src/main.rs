@@ -214,6 +214,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] Kernel task stack pool initial invariants failed\n");
         halt_forever();
     }
+    if !task_stack::generation_exhaustion_self_test() {
+        serial_write("[FAIL] Kernel task stack generation exhaustion guard failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Kernel task stack generation exhaustion rejects wraparound without mutating pool state\n");
     for index in 0..task_stack::STACK_CAPACITY {
         let allocation = match task_stack::allocate_task_stack() {
             Some(value) => value,

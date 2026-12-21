@@ -231,3 +231,25 @@ pub fn invariants_hold() -> bool {
     TASK_STACK_POOL.lock().invariants_hold()
 }
 
+/// Exercise the allocator's terminal generation guard without consuming a
+/// generation or changing the live pool state. This must run before task stacks
+/// are allocated, while every slot is still empty.
+pub fn generation_exhaustion_self_test() -> bool {
+    let mut pool = TASK_STACK_POOL.lock();
+    if pool.in_use_count() != 0
+        || !pool.invariants_hold()
+        || pool.slots.iter().any(|slot| slot.generation != 0)
+    {
+        return false;
+    }
+
+    let original_generation = pool.next_generation;
+    pool.next_generation = u64::MAX;
+    let rejected_without_mutation = pool.allocate().is_none()
+        && pool.next_generation == u64::MAX
+        && pool.in_use_count() == 0
+        && pool.invariants_hold();
+    pool.next_generation = original_generation;
+
+    rejected_without_mutation && pool.invariants_hold()
+}
