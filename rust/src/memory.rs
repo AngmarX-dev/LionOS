@@ -127,6 +127,43 @@ pub unsafe fn init(boot_info: u32, total_size: u32) -> Result<MemoryStats, Memor
 
     if !found_map { return Err(MemoryError::MissingMemoryMap); }
 
+    // Reserved firmware regions must win even if a malformed or overlapping
+    // memory map lists an available region over the same physical pages.
+    // Re-scan the map after exposing usable RAM so non-available entries
+    // always take precedence independent of entry ordering.
+    offset = 8;
+    while offset.checked_add(8).map_or(false, |end| end <= limit) {
+        let tag = base.add(offset);
+        let kind = read_unaligned(tag.cast::<u32>());
+        let size = read_unaligned(tag.add(4).cast::<u32>()) as usize;
+        if size < 8 || offset.checked_add(size).map_or(true, |end| end > limit) {
+            return Err(MemoryError::InvalidMemoryMap);
+        }
+
+        if kind == TAG_MEMORY_MAP {
+            if size < 16 { return Err(MemoryError::InvalidMemoryMap); }
+            let entry_size = read_unaligned(tag.add(8).cast::<u32>()) as usize;
+            if entry_size < 24 || (size - 16) % entry_size != 0 {
+                return Err(MemoryError::InvalidMemoryMap);
+            }
+            let mut entry_offset = 16usize;
+            while entry_offset < size {
+                let entry = tag.add(entry_offset);
+                let region_base = read_unaligned(entry.cast::<u64>());
+                let region_length = read_unaligned(entry.add(8).cast::<u64>());
+                let region_type = read_unaligned(entry.add(16).cast::<u32>());
+                if region_type != 1 {
+                    reserve_range(region_base, region_length);
+                }
+                entry_offset += entry_size;
+            }
+        }
+
+        if kind == 0 { break; }
+        offset = offset.checked_add(size).and_then(|value| value.checked_add(7))
+            .map(|value| value & !7).ok_or(MemoryError::InvalidMemoryMap)?;
+    }
+
     // Re-apply reservations after exposing usable regions.
     reserve_range(0, 1024 * 1024);
     extern "C" {
