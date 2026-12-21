@@ -153,6 +153,26 @@ const _: [(); 1] = [(); topology_logical_count_valid(2, 12) as usize];
 const _: [(); 0] = [(); topology_logical_count_valid(12, 2) as usize];
 const _: [(); 0] = [(); topology_logical_count_valid(2, 0) as usize];
 
+/// Validate the CPUID 0xB x2APIC-ID shift and its relationship to the
+/// logical-processor count reported for this hierarchy level.
+const fn topology_shift_valid(shift: u8, logical_count: u16) -> bool {
+    shift < 32 && logical_count != 0 && (logical_count as u32) <= (1u32 << shift)
+}
+
+const fn topology_shift_order_valid(previous_shift: u8, current_shift: u8) -> bool {
+    current_shift >= previous_shift
+}
+
+const _: [(); 1] = [(); topology_shift_valid(0, 1) as usize];
+const _: [(); 1] = [(); topology_shift_valid(1, 2) as usize];
+const _: [(); 1] = [(); topology_shift_valid(4, 12) as usize];
+const _: [(); 0] = [(); topology_shift_valid(0, 2) as usize];
+const _: [(); 0] = [(); topology_shift_valid(3, 9) as usize];
+const _: [(); 0] = [(); topology_shift_valid(0, 0) as usize];
+const _: [(); 1] = [(); topology_shift_order_valid(0, 1) as usize];
+const _: [(); 1] = [(); topology_shift_order_valid(4, 4) as usize];
+const _: [(); 0] = [(); topology_shift_order_valid(4, 3) as usize];
+
 /// Read CPUID leaf 1 and, when available, enumerate topology leaf 0xB.
 pub fn features() -> CpuFeatures {
     #[cfg(target_arch = "x86")]
@@ -170,24 +190,29 @@ pub fn features() -> CpuFeatures {
             // valid level, not merely subleaf zero (which may be SMT-only).
             let mut previous_level_type = 0u8;
             let mut previous_logical_count = 0u16;
+            let mut previous_shift = 0u8;
             for subleaf in 0..32u32 {
                 let topology = core::arch::x86::__cpuid_count(0xB, subleaf);
                 let reported_level_number = (topology.ecx & 0xFF) as u8;
                 let level_type = ((topology.ecx >> 8) & 0xFF) as u8;
                 let logical_count = (topology.ebx & 0xFFFF) as u16;
+                let shift = (topology.eax & 0x1F) as u8;
                 // Either field marks the end of the architectural level list.
-                // The level number must match the requested subleaf, and
-                // hierarchy levels must not move back toward a lower level.
+                // Validate level numbering, hierarchy order, processor counts,
+                // and the x2APIC-ID shift before accepting this level.
                 if logical_count == 0
                     || !topology_level_type_valid(level_type)
                     || !topology_level_number_valid(subleaf, reported_level_number)
                     || !topology_level_order_valid(previous_level_type, level_type)
                     || !topology_logical_count_valid(previous_logical_count, logical_count)
+                    || !topology_shift_valid(shift, logical_count)
+                    || !topology_shift_order_valid(previous_shift, shift)
                 {
                     break;
                 }
                 previous_level_type = level_type;
                 previous_logical_count = logical_count;
+                previous_shift = shift;
                 result = apply_topology_level(
                     result,
                     level_type,
@@ -265,4 +290,13 @@ pub fn self_test() -> bool {
         && topology_logical_count_valid(2, 12)
         && !topology_logical_count_valid(12, 2)
         && !topology_logical_count_valid(2, 0)
+        && topology_shift_valid(0, 1)
+        && topology_shift_valid(1, 2)
+        && topology_shift_valid(4, 12)
+        && !topology_shift_valid(0, 2)
+        && !topology_shift_valid(3, 9)
+        && !topology_shift_valid(0, 0)
+        && topology_shift_order_valid(0, 1)
+        && topology_shift_order_valid(4, 4)
+        && !topology_shift_order_valid(4, 3)
 }
