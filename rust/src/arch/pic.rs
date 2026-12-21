@@ -231,35 +231,62 @@ const _: [(); 1] = [(); eoi_plan_matches(6, true, None, None, false) as usize];
 const _: [(); 1] = [(); eoi_plan_matches(14, true, None, None, false) as usize];
 const _: [(); 1] = [(); eoi_plan_matches(16, false, None, None, false) as usize];
 
-/// Detect spurious IRQ7/IRQ15 via the PIC In-Service Register and acknowledge correctly.
-pub unsafe fn acknowledge_irq(irq: u8) -> Option<bool> {
+/// Classify a pending legacy IRQ before running its device handler.
+///
+/// Real IRQs remain in service until finish_irq is called after the device
+/// handler completes. Spurious IRQ7 receives no EOI; spurious IRQ15 receives
+/// the required master-only EOI immediately.
+pub unsafe fn begin_irq(irq: u8) -> Option<bool> {
     if irq >= 16 { return None; }
 
     // Selecting and reading the PIC ISR is a two-I/O transaction. Keep a
     // second local IRQ from changing the command-register selection between
-    // OCW3 and the read, and keep the EOI sequence paired with that result.
+    // OCW3 and the read. Preserve the caller's IF state.
     let flags = irq_save_disable();
     let spurious = if irq == 7 || irq == 15 {
         let command = if irq == 7 { MASTER_COMMAND } else { SLAVE_COMMAND };
         outb(command, 0x0B);
         inb(command) & 0x80 == 0
     } else { false };
-    let (first, second) = match eoi_plan(irq, spurious) {
-        Some(plan) => plan,
-        None => {
-            irq_restore(flags);
-            return None;
+
+    if spurious {
+        // Spurious IRQ15 requires a master-only EOI; IRQ7 requires none.
+        match eoi_plan(irq, true) {
+            Some((Some(port), second)) => {
+                outb(port, 0x20);
+                if let Some(port) = second { outb(port, 0x20); }
+            }
+            Some((None, None)) => {},
+            _ => { irq_restore(flags); return None; }
         }
-    };
-    if let Some(port) = first { outb(port, 0x20); }
-    if let Some(port) = second { outb(port, 0x20); }
+    }
     irq_restore(flags);
     Some(!spurious)
 }
 
-/// Acknowledge a known legacy IRQ using the same spurious-IRQ checks as
-/// the main dispatcher. In particular, IRQ7 and IRQ15 must be inspected
-/// through the PIC In-Service Register before an EOI is sent.
+/// Send the normal EOI sequence after a real IRQ's device handler completes.
+pub unsafe fn finish_irq(irq: u8) -> bool {
+    let (first, second) = match eoi_plan(irq, false) {
+        Some(plan) => plan,
+        None => return false,
+    };
+    let flags = irq_save_disable();
+    if let Some(port) = first { outb(port, 0x20); }
+    if let Some(port) = second { outb(port, 0x20); }
+    irq_restore(flags);
+    true
+}
+
+/// Complete an IRQ immediately for callers without a separate handler phase.
+pub unsafe fn acknowledge_irq(irq: u8) -> Option<bool> {
+    match begin_irq(irq) {
+        Some(true) => if finish_irq(irq) { Some(true) } else { None },
+        Some(false) => Some(false),
+        None => None,
+    }
+}
+
+/// Acknowledge a known legacy IRQ using the same spurious-IRQ checks.
 pub unsafe fn send_eoi(irq: u8) -> bool {
     matches!(acknowledge_irq(irq), Some(true))
 }
