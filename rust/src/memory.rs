@@ -395,8 +395,12 @@ pub unsafe fn init(boot_info: u32, total_size: u32) -> Result<MemoryStats, Memor
             reserve_range(module_start, module_end - module_start);
         }
         if kind == 0 { break; }
-        tag_offset = tag_offset.checked_add(size).and_then(|value| value.checked_add(7))
-            .map(|value| value & !7).ok_or(MemoryError::InvalidMemoryMap)?;
+        // Keep module reservation traversal on the same bounded alignment
+        // path used by the other allocator scans and the boot-info validator.
+        tag_offset = aligned_tag_end(tag_offset, size, limit);
+        if tag_offset == 0 {
+            return Err(MemoryError::InvalidMemoryMap);
+        }
     }
 
     Ok(MemoryStats {
