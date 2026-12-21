@@ -2,6 +2,8 @@
 //!
 //! The PIT is configured at boot, but IRQ0 stays masked in the PIC and CPU
 //! interrupts remain disabled. This module deliberately does not execute STI.
+// PIT programming is ordered with kernel state and interrupt setup; keep the
+// default inline-assembly memory effects rather than declaring port I/O memory-free.
 use core::arch::asm;
 use core::sync::atomic::{AtomicU32, Ordering};
 
@@ -14,7 +16,7 @@ static TICKS: AtomicU32 = AtomicU32::new(0);
 
 #[inline]
 unsafe fn outb(port: u16, value: u8) {
-    asm!("out dx, al", in("dx") port, in("al") value, options(nomem, nostack, preserves_flags));
+    asm!("out dx, al", in("dx") port, in("al") value, options(nostack, preserves_flags));
 }
 
 /// Convert a requested frequency into the 16-bit PIT reload divisor.
