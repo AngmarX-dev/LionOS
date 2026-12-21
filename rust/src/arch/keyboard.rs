@@ -84,6 +84,9 @@ static SCANCODES: [AtomicU8; SCANCODE_QUEUE_CAPACITY as usize] = [
 static HEAD: AtomicU8 = AtomicU8::new(0);
 static TAIL: AtomicU8 = AtomicU8::new(0);
 static DROPPED: AtomicU32 = AtomicU32::new(0);
+// Queue position immediately after the last byte accepted before an overflow.
+// The consumer resets decoder state only after it has drained older queued data.
+static LOSS_BOUNDARY: AtomicU8 = AtomicU8::new(0);
 // One atomic lifecycle prevents contradictory "ready" and "prepared" flags.
 const CONTROLLER_UNPREPARED: u8 = 0;
 const CONTROLLER_PREPARED: u8 = 1;
@@ -101,7 +104,8 @@ pub(crate) fn enqueue_scancode(scancode: u8) -> bool {
     let head = HEAD.load(Ordering::Relaxed);
     let tail = TAIL.load(Ordering::Acquire);
     if head.wrapping_sub(tail) >= SCANCODE_QUEUE_CAPACITY {
-        DROPPED.fetch_add(1, Ordering::Relaxed);
+        LOSS_BOUNDARY.store(head, Ordering::Relaxed);
+        DROPPED.fetch_add(1, Ordering::Release);
         return false;
     }
     SCANCODES[(head & QUEUE_MASK) as usize].store(scancode, Ordering::Relaxed);
@@ -1058,7 +1062,7 @@ pub fn key_event_to_ascii(event: KeyEvent) -> Option<u8> {
     Some(if shift { pair.1 } else { pair.0 })
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 pub struct ScancodeDecoder {
     extended_pending: bool,
     pause_bytes_remaining: u8,
@@ -1070,17 +1074,47 @@ pub struct ScancodeDecoder {
     right_alt: bool,
     caps_down: bool,
     caps_lock: bool,
+    observed_dropped: u32,
+}
+
+impl Default for ScancodeDecoder {
+    fn default() -> Self { Self::new() }
 }
 
 impl ScancodeDecoder {
-    pub const fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             extended_pending: false, pause_bytes_remaining: 0,
             left_shift: false, right_shift: false,
             left_ctrl: false, right_ctrl: false,
             left_alt: false, right_alt: false,
             caps_down: false, caps_lock: false,
+            observed_dropped: DROPPED.load(Ordering::Acquire),
         }
+    }
+
+    /// Discard potentially stale modifier/prefix state after the consumer
+    /// reaches the boundary recorded by a producer-side queue overflow.
+    fn synchronize_after_queue_loss(&mut self) {
+        let dropped = DROPPED.load(Ordering::Acquire);
+        if dropped == self.observed_dropped {
+            return;
+        }
+        let boundary = LOSS_BOUNDARY.load(Ordering::Acquire);
+        if TAIL.load(Ordering::Acquire) != boundary {
+            return;
+        }
+        self.extended_pending = false;
+        self.pause_bytes_remaining = 0;
+        self.left_shift = false;
+        self.right_shift = false;
+        self.left_ctrl = false;
+        self.right_ctrl = false;
+        self.left_alt = false;
+        self.right_alt = false;
+        self.caps_down = false;
+        self.caps_lock = false;
+        self.observed_dropped = dropped;
     }
 
     pub const fn modifiers(&self) -> KeyModifiers {
@@ -1135,7 +1169,12 @@ impl ScancodeDecoder {
 /// None when the queue has no complete key transition. The caller owns the
 /// decoder state, so this API has an explicit single-consumer state lifetime.
 pub fn try_pop_key_event(decoder: &mut ScancodeDecoder) -> Option<KeyEvent> {
-    while let Some(byte) = try_pop_scancode() {
+    loop {
+        decoder.synchronize_after_queue_loss();
+        let byte = match try_pop_scancode() {
+            Some(byte) => byte,
+            None => return None,
+        };
         if let Some(event) = decoder.feed(byte) {
             return Some(event);
         }
