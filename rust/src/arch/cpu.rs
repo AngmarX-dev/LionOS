@@ -141,6 +141,18 @@ const _: [(); 1] = [(); topology_level_type_valid(2) as usize];
 const _: [(); 0] = [(); topology_level_type_valid(0) as usize];
 const _: [(); 0] = [(); topology_level_type_valid(3) as usize];
 
+/// Logical processor counts must not shrink as topology enumeration moves
+/// from a lower level (SMT) toward a higher level (package/core).
+const fn topology_logical_count_valid(previous_count: u16, current_count: u16) -> bool {
+    current_count >= previous_count && current_count != 0
+}
+
+const _: [(); 1] = [(); topology_logical_count_valid(0, 1) as usize];
+const _: [(); 1] = [(); topology_logical_count_valid(2, 2) as usize];
+const _: [(); 1] = [(); topology_logical_count_valid(2, 12) as usize];
+const _: [(); 0] = [(); topology_logical_count_valid(12, 2) as usize];
+const _: [(); 0] = [(); topology_logical_count_valid(2, 0) as usize];
+
 /// Read CPUID leaf 1 and, when available, enumerate topology leaf 0xB.
 pub fn features() -> CpuFeatures {
     #[cfg(target_arch = "x86")]
@@ -157,6 +169,7 @@ pub fn features() -> CpuFeatures {
             // Leaf 0xB reports SMT and package/core levels. Keep the highest
             // valid level, not merely subleaf zero (which may be SMT-only).
             let mut previous_level_type = 0u8;
+            let mut previous_logical_count = 0u16;
             for subleaf in 0..32u32 {
                 let topology = core::arch::x86::__cpuid_count(0xB, subleaf);
                 let reported_level_number = (topology.ecx & 0xFF) as u8;
@@ -169,10 +182,12 @@ pub fn features() -> CpuFeatures {
                     || !topology_level_type_valid(level_type)
                     || !topology_level_number_valid(subleaf, reported_level_number)
                     || !topology_level_order_valid(previous_level_type, level_type)
+                    || !topology_logical_count_valid(previous_logical_count, logical_count)
                 {
                     break;
                 }
                 previous_level_type = level_type;
+                previous_logical_count = logical_count;
                 result = apply_topology_level(
                     result,
                     level_type,
@@ -245,4 +260,9 @@ pub fn self_test() -> bool {
         && topology_level_type_valid(2)
         && !topology_level_type_valid(0)
         && !topology_level_type_valid(3)
+        && topology_logical_count_valid(0, 1)
+        && topology_logical_count_valid(2, 2)
+        && topology_logical_count_valid(2, 12)
+        && !topology_logical_count_valid(12, 2)
+        && !topology_logical_count_valid(2, 0)
 }
