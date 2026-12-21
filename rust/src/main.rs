@@ -541,7 +541,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     for raw in 0u16..=255 {
         let status = raw as u8;
         let expected_keyboard_byte = status & 0xE1 == 0x01;
-        if arch::keyboard::irq_status_accepts_scancode(status) != expected_keyboard_byte {
+        if arch::keyboard::irq_status_accepts_scancode(status) != expected_keyboard_byte
+            || arch::keyboard::irq_status_accepts_scancode_when_ready(status, false)
+            || arch::keyboard::irq_status_accepts_scancode_when_ready(status, true)
+                != expected_keyboard_byte
+        {
             irq_status_filter_valid = false;
             break;
         }

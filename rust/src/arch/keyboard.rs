@@ -132,6 +132,11 @@ pub const fn irq_status_accepts_scancode(status: u8) -> bool {
     matches!(classify_controller_output_status(status), ControllerOutputStatus::Keyboard)
 }
 
+/// Accept an IRQ byte only after the keyboard device completed initialization.
+pub const fn irq_status_accepts_scancode_when_ready(status: u8, ready: bool) -> bool {
+    ready && irq_status_accepts_scancode(status)
+}
+
 /// Capture one byte from the PS/2 data port when IRQ1 reports output data.
 ///
 /// The controller is not enabled here; callers must initialize it and unmask
@@ -144,7 +149,7 @@ pub fn handle_irq(irq: u8) {
     unsafe {
         asm!("in al, dx", in("dx") STATUS_COMMAND_PORT, out("al") status,
             options(nomem, nostack, preserves_flags));
-        if !irq_status_accepts_scancode(status) {
+        if !irq_status_accepts_scancode_when_ready(status, keyboard_is_ready()) {
             // Drain any reported byte even when it is auxiliary or corrupt;
             // otherwise the controller may keep the output buffer asserted.
             if status & 0x01 != 0 {
