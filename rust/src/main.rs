@@ -398,6 +398,31 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[ OK ] PIC spurious IRQ7/IRQ15 EOI policy validated\n");
+    // Exhaustively validate real and spurious EOI plans for every IRQ value.
+    for irq in 0u8..=u8::MAX {
+        let real_expected = if irq < 8 {
+            Some((Some(0x20), None))
+        } else if irq < 16 {
+            Some((Some(0xA0), Some(0x20)))
+        } else {
+            None
+        };
+        let spurious_expected = if irq == 7 {
+            Some((None, None))
+        } else if irq == 15 {
+            Some((Some(0x20), None))
+        } else {
+            None
+        };
+        if arch::pic::eoi_plan(irq, false) != real_expected
+            || arch::pic::eoi_plan(irq, true) != spurious_expected
+        {
+            serial_write("[FAIL] PIC exhaustive EOI plan validation failed\\n");
+            halt_forever();
+        }
+    }
+    serial_write("[ OK ] PIC real/spurious EOI plans validated for all IRQ values\\n");
+
 
     if arch::pic::mask_transition(0xFF, 0xFF, 0, false) != Some((0xFE, 0xFF))
         || arch::pic::mask_transition(0xFF, 0xFF, 8, false) != Some((0xFB, 0xFE))
