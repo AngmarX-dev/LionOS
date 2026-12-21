@@ -293,19 +293,49 @@ pub struct KernelIrqFrame<'a> {
 ///
 /// This validates numeric address properties only; it cannot prove that the
 /// address is mapped or readable.
+fn interrupt_frame_pointer_is_representable(frame_address: usize) -> bool {
+    // The complete half-open frame must fit in the 32-bit linear address
+    // space before a raw pointer is converted into a Rust reference.
+    let Some(frame_end) = frame_address.checked_add(INTERRUPT_CONTEXT_FRAME_BYTES) else {
+        return false;
+    };
+    frame_address <= u32::MAX as usize
+        && frame_end <= u32::MAX as usize
+        && frame_address & 0x3 == 0
+}
+
 fn validated_irq_frame_saved_esp(frame_address: usize) -> Option<u32> {
     let expected_saved_esp = frame_address.checked_add(IRQ_FRAME_VECTOR_OFFSET)?;
-    // Validate the entire half-open frame range before a raw pointer is
-    // converted into a Rust reference.
-    let frame_end = frame_address.checked_add(INTERRUPT_CONTEXT_FRAME_BYTES)?;
-    if frame_address > u32::MAX as usize
+    if !interrupt_frame_pointer_is_representable(frame_address)
         || expected_saved_esp > u32::MAX as usize
-        || frame_end > u32::MAX as usize
-        || frame_address & 0x3 != 0
     {
         return None;
     }
     Some(expected_saved_esp as u32)
+}
+
+/// Validate the numeric shape of a raw exception frame before borrowing it.
+///
+/// This rejects null, misaligned, wrapping, and out-of-range addresses, then
+/// verifies that the vector is one of the architecturally installed exception
+/// vectors. It cannot prove that the stack memory is mapped or readable.
+///
+/// # Safety
+/// The caller must guarantee that the complete frame is mapped, initialized,
+/// readable, and not mutably aliased for the returned borrow's lifetime. The
+/// exception assembly entry path supplies the frame on the interrupted stack.
+pub(crate) unsafe fn validate_exception_frame_ptr<'a>(
+    frame: *const InterruptContextFrame,
+) -> Option<&'a InterruptContextFrame> {
+    if frame.is_null() || !interrupt_frame_pointer_is_representable(frame as usize) {
+        return None;
+    }
+    // The safety contract guarantees readability after numeric validation.
+    let frame_ref = unsafe { &*frame };
+    if frame_ref.vector as usize >= EXCEPTION_VECTOR_COUNT {
+        return None;
+    }
+    Some(frame_ref)
 }
 impl<'a> KernelIrqFrame<'a> {
     /// Create a validated borrowed view for the expected legacy IRQ line.
@@ -422,11 +452,13 @@ pub unsafe fn init() {
 /// CPU exceptions are diagnostic and fatal.
 #[no_mangle]
 pub extern "C" fn lionos_exception_handler(frame: *const InterruptContextFrame) -> ! {
-    if frame.is_null() {
-        crate::serial_write("[EXCEPTION] invalid exception-frame pointer\n");
-        crate::halt_forever();
-    }
-    let frame = unsafe { &*frame };
+    let frame = match unsafe { validate_exception_frame_ptr(frame) } {
+        Some(frame) => frame,
+        None => {
+            crate::serial_write("[EXCEPTION] malformed exception-frame pointer or vector\n");
+            crate::halt_forever();
+        }
+    };
     crate::serial_write("[EXCEPTION] vector=");
     crate::serial_hex(frame.vector);
     crate::serial_write(" error=");

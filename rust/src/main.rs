@@ -2850,6 +2850,42 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     let raw_null_irq_frame_rejected = unsafe {
         arch::idt::validate_stack_frame_ptr(core::ptr::null()).is_none()
     };
+    // Exception frames share the same 52-byte normalized prefix, but have
+    // their own vector validation and do not carry the IRQ PUSHAD ESP check.
+    let mut valid_exception_frame = arch::idt::InterruptContextFrame {
+        vector: 14, ..valid_irq_frame
+    };
+    let raw_null_exception_frame_rejected = unsafe {
+        arch::idt::validate_exception_frame_ptr(core::ptr::null()).is_none()
+    };
+    let raw_misaligned_exception_frame_rejected = unsafe {
+        arch::idt::validate_exception_frame_ptr(
+            1usize as *const arch::idt::InterruptContextFrame,
+        ).is_none()
+    };
+    let raw_wrapping_exception_frame_rejected = unsafe {
+        arch::idt::validate_exception_frame_ptr(
+            0xFFFF_FFD0usize as *const arch::idt::InterruptContextFrame,
+        ).is_none()
+    };
+    let raw_valid_exception_frame_accepted = unsafe {
+        arch::idt::validate_exception_frame_ptr(&valid_exception_frame)
+            .map(|frame| frame.vector) == Some(14)
+    };
+    valid_exception_frame.vector = 32;
+    let raw_out_of_range_exception_vector_rejected = unsafe {
+        arch::idt::validate_exception_frame_ptr(&valid_exception_frame).is_none()
+    };
+    if !raw_null_exception_frame_rejected
+        || !raw_misaligned_exception_frame_rejected
+        || !raw_wrapping_exception_frame_rejected
+        || !raw_valid_exception_frame_accepted
+        || !raw_out_of_range_exception_vector_rejected
+    {
+        serial_write("[FAIL] Raw exception-frame pointer and vector validation failed\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Raw exception-frame address and vector validation passed\\n");
     let raw_misaligned_irq_frame_rejected = unsafe {
         arch::idt::validate_stack_frame_ptr(1usize as *const arch::idt::InterruptContextFrame)
             .is_none()
