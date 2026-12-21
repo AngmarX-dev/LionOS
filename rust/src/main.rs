@@ -901,8 +901,13 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                 index: 0, byte: 0xAB
             })
         || unexpected_sequence.current_command() != Some(0xF2)
+        || unexpected_sequence.resend_count() != 0
+        || unexpected_sequence.observe(0xFA)
+            != arch::keyboard::CommandSequenceProgress::Complete
+        || !unexpected_sequence.is_complete()
+        || unexpected_sequence.current_command().is_some()
     {
-        serial_write("[FAIL] PS/2 command sequence lost unexpected device data\n");
+        serial_write("[FAIL] PS/2 command sequence lost unexpected device data or failed to resume\n");
         halt_forever();
     }
     let empty_sequence = arch::keyboard::DeviceCommandSequence::new(&[], 0);
