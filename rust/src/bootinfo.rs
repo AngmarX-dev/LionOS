@@ -2,6 +2,23 @@
 use core::ptr::read_unaligned;
 
 const MAX_BOOT_INFO_SIZE: u32 = 16 * 1024 * 1024;
+
+/// Validate the declared block size and ensure the complete block remains
+/// representable in the 32-bit physical address space.
+const fn boot_info_range_valid(address: u32, total_size: u32) -> bool {
+    total_size >= 16
+        && total_size <= MAX_BOOT_INFO_SIZE
+        && total_size & 7 == 0
+        && address as u64 + total_size as u64 <= 0x1_0000_0000
+}
+
+const _: [(); 1] = [(); boot_info_range_valid(0xFFFF_FFF0, 16) as usize];
+const _: [(); 0] = [(); boot_info_range_valid(0xFFFF_FFF8, 16) as usize];
+const _: [(); 1] = [(); boot_info_range_valid(0x0000_1000, 16) as usize];
+const _: [(); 0] = [(); boot_info_range_valid(0x0000_1000, 0) as usize];
+const _: [(); 0] = [(); boot_info_range_valid(0x0000_1000, 17) as usize];
+const _: [(); 0] = [(); boot_info_range_valid(0x0000_1000, MAX_BOOT_INFO_SIZE + 8) as usize];
+
 const TAG_END: u32 = 0;
 const TAG_MODULE: u32 = 3;
 const TAG_MEMORY_MAP: u32 = 6;
@@ -65,13 +82,10 @@ pub unsafe fn validate(address: u32) -> Result<BootInfoSummary, BootInfoError> {
     if address & 7 != 0 { return Err(BootInfoError::MisalignedPointer); }
     let base = address as *const u8;
     let total_size = read_unaligned(base.cast::<u32>());
-    if total_size < 16 || total_size > MAX_BOOT_INFO_SIZE || total_size & 7 != 0 {
-        return Err(BootInfoError::InvalidTotalSize);
-    }
-    // Keep every later tag read inside the 32-bit physical address space.
-    // The aligned header itself is readable even when address is near 4 GiB;
-    // the complete declared block must also fit before walking any tags.
-    if address as u64 + total_size as u64 > 0x1_0000_0000 {
+    // Keep every tag read inside the 32-bit physical address space. The
+    // initial size word is readable because the aligned u32 address cannot
+    // place that four-byte header across the 4 GiB boundary.
+    if !boot_info_range_valid(address, total_size) {
         return Err(BootInfoError::InvalidTotalSize);
     }
     let reserved = read_unaligned(base.add(4).cast::<u32>());
