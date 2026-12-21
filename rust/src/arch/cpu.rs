@@ -124,7 +124,7 @@ const fn apply_topology_v2_level(
     features
 }
 
-/// Validate the level number reported in CPUID leaf 0xB against the
+/// Validate the level number reported in CPUID leaves 0xB and 0x1F against the
 /// subleaf that was requested. A malformed or inconsistent sequence must
 /// not be allowed to overwrite the last trusted topology level.
 const fn topology_level_number_valid(subleaf: u32, reported_level_number: u8) -> bool {
@@ -185,7 +185,7 @@ const _: [(); 1] = [(); topology_logical_count_valid(2, 12) as usize];
 const _: [(); 0] = [(); topology_logical_count_valid(12, 2) as usize];
 const _: [(); 0] = [(); topology_logical_count_valid(2, 0) as usize];
 
-/// Validate the CPUID 0xB x2APIC-ID shift and its relationship to the
+/// Validate the CPUID 0xB/0x1F x2APIC-ID shift and its relationship to the
 /// logical-processor count reported for this hierarchy level.
 const fn topology_shift_valid(shift: u8, logical_count: u16) -> bool {
     shift < 32 && logical_count != 0 && (logical_count as u32) <= (1u32 << shift)
@@ -205,7 +205,7 @@ const _: [(); 1] = [(); topology_shift_order_valid(0, 1) as usize];
 const _: [(); 1] = [(); topology_shift_order_valid(4, 4) as usize];
 const _: [(); 0] = [(); topology_shift_order_valid(4, 3) as usize];
 
-/// Reject nonzero reserved bits in CPUID leaf 0xB's EAX, EBX and ECX fields.
+/// Reject nonzero reserved bits in CPUID leaves 0xB and 0x1F EAX, EBX and ECX fields.
 /// Only EAX[4:0], EBX[15:0], and ECX[15:0] carry defined level data.
 const fn topology_reserved_bits_valid(eax: u32, ebx: u32, ecx: u32) -> bool {
     eax & !0x1F == 0 && ebx & 0xFFFF_0000 == 0 && ecx & 0xFFFF_0000 == 0
@@ -216,7 +216,7 @@ const _: [(); 0] = [(); topology_reserved_bits_valid(0x20, 1, 0x0100) as usize];
 const _: [(); 0] = [(); topology_reserved_bits_valid(0, 0x0001_0000, 0x0100) as usize];
 const _: [(); 0] = [(); topology_reserved_bits_valid(0, 1, 0x0001_0100) as usize];
 
-/// All subleaves of CPUID 0xB describe the same executing logical processor;
+/// All subleaves of CPUID 0xB/0x1F describe the same executing logical processor;
 /// the x2APIC ID must therefore remain identical across accepted levels.
 const fn topology_apic_id_consistent(first_id: u32, current_id: u32) -> bool {
     first_id == current_id
