@@ -19,6 +19,19 @@ const FLAGS_MASK: u64 = 0x01A;
 const _: [(); 1] = [(); ((FLAGS_MASK & (1 << 0)) == 0) as usize];
 const _: [(); 1] = [(); ((FLAGS_MASK & (1 << 2)) == 0) as usize];
 const _: [(); 1] = [(); ((FLAGS_MASK & (1 << 8)) == 0) as usize];
+
+/// Validate caller-controlled flags without touching page-table memory.
+const fn kernel_pte_flags_supported(flags: u32) -> bool {
+    (flags as u64 & !FLAGS_MASK) == 0
+}
+
+const _: [(); 1] = [(); kernel_pte_flags_supported(WRITABLE as u32) as usize];
+const _: [(); 0] = [(); kernel_pte_flags_supported(PRESENT as u32) as usize];
+const _: [(); 0] = [(); kernel_pte_flags_supported(1 << 2) as usize];
+const _: [(); 0] = [(); kernel_pte_flags_supported(1 << 5) as usize];
+const _: [(); 0] = [(); kernel_pte_flags_supported(1 << 6) as usize];
+const _: [(); 0] = [(); kernel_pte_flags_supported(1 << 7) as usize];
+const _: [(); 0] = [(); kernel_pte_flags_supported(1 << 8) as usize];
 #[repr(C, align(32))] struct Pdpt([u64; 4]);
 #[repr(C, align(4096))] #[derive(Clone, Copy)] struct PageTable([u64; 512]);
 static mut PAGE_ROOT: Pdpt = Pdpt([0; 4]);
@@ -127,7 +140,7 @@ pub unsafe fn init(pae_supported: bool) -> Result<(), PagingError> {
 pub unsafe fn map_kernel_page(virtual_address: u32, physical_address: u64, flags: u32) -> bool {
     if physical_address & (PAGE_SIZE as u64 - 1) != 0
         || physical_address & !ADDRESS_MASK != 0
-        || (flags as u64) & !FLAGS_MASK != 0 { return false; }
+        || !kernel_pte_flags_supported(flags) { return false; }
     let Some((table_index, pt_index)) = mmio_page_indices(virtual_address) else { return false; };
     let pt = core::ptr::addr_of_mut!(MMIO_PT).cast::<PageTable>().add(table_index);
     let entry = table_ptr(pt).add(pt_index);
@@ -174,6 +187,9 @@ pub fn self_test() -> bool {
         let unknown_flags_rejected = !map_kernel_page(TEST_VIRTUAL, frame as u64, 1 << 31);
         let caller_present_rejected = !map_kernel_page(TEST_VIRTUAL, frame as u64, PRESENT as u32);
         let global_flag_rejected = !map_kernel_page(TEST_VIRTUAL, frame as u64, 1 << 8);
+        let accessed_flag_rejected = !map_kernel_page(TEST_VIRTUAL, frame as u64, 1 << 5);
+        let dirty_flag_rejected = !map_kernel_page(TEST_VIRTUAL, frame as u64, 1 << 6);
+        let pat_flag_rejected = !map_kernel_page(TEST_VIRTUAL, frame as u64, 1 << 7);
         let unaligned_frame_rejected = !map_kernel_page(TEST_VIRTUAL, frame as u64 + 1, WRITABLE as u32);
         let out_of_range_frame_rejected = !map_kernel_page(TEST_VIRTUAL, 1u64 << 36, WRITABLE as u32);
         let unaligned_virtual_rejected = !map_kernel_page(TEST_VIRTUAL + 1, frame as u64, WRITABLE as u32);
@@ -183,7 +199,8 @@ pub fn self_test() -> bool {
         let invalid_unmap_rejected = !unmap_kernel_page(MMIO_BASE - PAGE_SIZE);
         let freed = crate::memory::free_frame(frame);
         user_mapping_rejected && duplicate_mapping_rejected && unknown_flags_rejected
-            && caller_present_rejected && global_flag_rejected && unaligned_frame_rejected && out_of_range_frame_rejected
+            && caller_present_rejected && global_flag_rejected && accessed_flag_rejected
+            && dirty_flag_rejected && pat_flag_rejected && unaligned_frame_rejected && out_of_range_frame_rejected
             && unaligned_virtual_rejected && duplicate_unmap_rejected
             && invalid_unmap_rejected && observed == PATTERN && unmapped && freed
     }
