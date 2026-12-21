@@ -20,6 +20,34 @@ static mut IDENTITY_PT: [PageTable; IDENTITY_PT_COUNT] = [PageTable([0; 512]); I
 static mut MMIO_PT: [PageTable; MMIO_PT_COUNT] = [PageTable([0; 512]); MMIO_PT_COUNT];
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PagingError { UnsupportedPae, MisalignedStructures }
+
+/// Resolve an aligned virtual address to its reserved MMIO page-table indices.
+/// This is pure validation: it does not dereference page-table memory.
+const fn mmio_page_indices(virtual_address: u32) -> Option<(usize, usize)> {
+    if virtual_address < MMIO_BASE || virtual_address & (PAGE_SIZE - 1) != 0 {
+        return None;
+    }
+    let pdpt_index = (virtual_address >> 30) as usize;
+    let pd_index = ((virtual_address >> 21) & 0x1FF) as usize;
+    let pt_index = ((virtual_address >> 12) & 0x1FF) as usize;
+    if pdpt_index != 3 || pd_index < MMIO_FIRST_PDE {
+        return None;
+    }
+    let table_index = pd_index - MMIO_FIRST_PDE;
+    if table_index >= MMIO_PT_COUNT {
+        return None;
+    }
+    Some((table_index, pt_index))
+}
+
+// Compile-time boundary checks cover the first/last reserved pages and reject
+// addresses outside the MMIO window or addresses that are not page-aligned.
+const _: [(); 1] = [(); mmio_page_indices(MMIO_BASE).is_some() as usize];
+const _: [(); 1] = [(); mmio_page_indices(0xFFFF_F000).is_some() as usize];
+const _: [(); 0] = [(); mmio_page_indices(MMIO_BASE - PAGE_SIZE).is_some() as usize];
+const _: [(); 0] = [(); mmio_page_indices(MMIO_BASE + 1).is_some() as usize];
+const _: [(); 0] = [(); mmio_page_indices(0xEFFF_FFFF).is_some() as usize];
+
 #[inline] unsafe fn table_ptr(table: *mut PageTable) -> *mut u64 { core::ptr::addr_of_mut!((*table).0).cast::<u64>() }
 #[inline] unsafe fn write_entry(table: *mut u64, index: usize, value: u64) { table.add(index).write_volatile(value); }
 pub unsafe fn init(pae_supported: bool) -> Result<(), PagingError> {
@@ -68,28 +96,17 @@ pub unsafe fn init(pae_supported: bool) -> Result<(), PagingError> {
 /// Unsupported PTE bits (including the user/supervisor bit) are rejected
 /// rather than silently discarded. The present bit is set by this routine.
 pub unsafe fn map_kernel_page(virtual_address: u32, physical_address: u64, flags: u32) -> bool {
-    if virtual_address < MMIO_BASE || virtual_address & (PAGE_SIZE - 1) != 0
-        || physical_address & (PAGE_SIZE as u64 - 1) != 0
+    if physical_address & (PAGE_SIZE as u64 - 1) != 0
         || physical_address & !ADDRESS_MASK != 0
         || (flags as u64) & !FLAGS_MASK != 0 { return false; }
-    let pdpt_index = (virtual_address >> 30) as usize;
-    let pd_index = ((virtual_address >> 21) & 0x1FF) as usize;
-    let pt_index = ((virtual_address >> 12) & 0x1FF) as usize;
-    if pdpt_index != 3 || pd_index < MMIO_FIRST_PDE { return false; }
-    let table_index = pd_index - MMIO_FIRST_PDE;
-    if table_index >= MMIO_PT_COUNT { return false; }
+    let Some((table_index, pt_index)) = mmio_page_indices(virtual_address) else { return false; };
     let pt = core::ptr::addr_of_mut!(MMIO_PT).cast::<PageTable>().add(table_index);
     write_entry(table_ptr(pt), pt_index, (physical_address & ADDRESS_MASK) | ((flags as u64) & FLAGS_MASK) | PRESENT);
     asm!("invlpg [{0:e}]", in(reg) virtual_address, options(nostack, preserves_flags));
     true
 }
 pub unsafe fn unmap_kernel_page(virtual_address: u32) -> bool {
-    if virtual_address < MMIO_BASE || virtual_address & (PAGE_SIZE - 1) != 0 { return false; }
-    let pd_index = ((virtual_address >> 21) & 0x1FF) as usize;
-    let pt_index = ((virtual_address >> 12) & 0x1FF) as usize;
-    if pd_index < MMIO_FIRST_PDE { return false; }
-    let table_index = pd_index - MMIO_FIRST_PDE;
-    if table_index >= MMIO_PT_COUNT { return false; }
+    let Some((table_index, pt_index)) = mmio_page_indices(virtual_address) else { return false; };
     let pt = core::ptr::addr_of_mut!(MMIO_PT).cast::<PageTable>().add(table_index);
     write_entry(table_ptr(pt), pt_index, 0);
     asm!("invlpg [{0:e}]", in(reg) virtual_address, options(nostack, preserves_flags));
@@ -104,14 +121,17 @@ pub fn self_test() -> bool {
     }
     unsafe {
         (TEST_VIRTUAL as *mut u32).write_volatile(PATTERN);
-        // Neither user-accessible nor unknown permission bits may replace the
-        // live kernel mapping; rejection must leave the original page intact.
+        // Rejected requests must not replace the live kernel mapping.
         let user_mapping_rejected = !map_kernel_page(TEST_VIRTUAL, frame as u64, 1 << 2);
         let unknown_flags_rejected = !map_kernel_page(TEST_VIRTUAL, frame as u64, 1 << 31);
+        let unaligned_frame_rejected = !map_kernel_page(TEST_VIRTUAL, frame as u64 + 1, WRITABLE as u32);
+        let unaligned_virtual_rejected = !map_kernel_page(TEST_VIRTUAL + 1, frame as u64, WRITABLE as u32);
         let observed = (TEST_VIRTUAL as *const u32).read_volatile();
         let unmapped = unmap_kernel_page(TEST_VIRTUAL);
+        let invalid_unmap_rejected = !unmap_kernel_page(MMIO_BASE - PAGE_SIZE);
         let freed = crate::memory::free_frame(frame);
-        user_mapping_rejected && unknown_flags_rejected
+        user_mapping_rejected && unknown_flags_rejected && unaligned_frame_rejected
+            && unaligned_virtual_rejected && invalid_unmap_rejected
             && observed == PATTERN && unmapped && freed
     }
 }
