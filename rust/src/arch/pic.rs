@@ -245,14 +245,10 @@ pub unsafe fn acknowledge_irq(irq: u8) -> Option<bool> {
     Some(!spurious)
 }
 
+/// Acknowledge a known legacy IRQ using the same spurious-IRQ checks as
+/// the main dispatcher. In particular, IRQ7 and IRQ15 must be inspected
+/// through the PIC In-Service Register before an EOI is sent.
 pub unsafe fn send_eoi(irq: u8) -> bool {
-    match eoi_ports(irq) {
-        Some((first, second)) => {
-            outb(first, 0x20);
-            if let Some(port) = second { outb(port, 0x20); }
-            true
-        }
-        None => false,
-    }
+    matches!(acknowledge_irq(irq), Some(true))
 }
 
