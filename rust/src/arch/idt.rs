@@ -63,16 +63,19 @@ const _: [(); 0] = [(); legacy_irq_from_vector(48).is_some() as usize];
 /// interrupted stack. No reference or frame lifetime escapes this function.
 pub(crate) unsafe fn validate_stack_frame_ptr(
     frame: *const InterruptContextFrame,
-    irq: u8,
 ) -> Option<u8> {
     if frame.is_null() {
         return None;
     }
     let expected_saved_esp = validated_irq_frame_saved_esp(frame as usize)?;
+    // The IRQ entry contract guarantees this complete frame is readable for
+    // the duration of this call. Read its vector only after the numeric range
+    // and alignment checks, then validate the entire frame through one borrow.
     let frame_ref = unsafe { &*frame };
     if frame_ref.saved_esp != expected_saved_esp {
         return None;
     }
+    let irq = legacy_irq_from_vector(frame_ref.vector)?;
     KernelIrqFrame::validate(frame_ref, irq).map(|validated| validated.irq())
 }
 
@@ -460,16 +463,7 @@ pub extern "C" fn lionos_irq_handler(frame: *const InterruptContextFrame) {
     // The assembly IRQ stub supplies a complete initialized frame on the
     // interrupted kernel stack. Check numeric pointer properties before
     // creating a Rust reference to any field in that frame.
-    if frame.is_null() || validated_irq_frame_saved_esp(frame as usize).is_none() {
-        crate::halt_forever();
-    }
-    let vector_ptr = unsafe { frame.cast::<u8>().add(IRQ_FRAME_VECTOR_OFFSET).cast::<u32>() };
-    let vector = unsafe { core::ptr::read(vector_ptr) };
-    let irq = match legacy_irq_from_vector(vector) {
-        Some(irq) => irq,
-        None => crate::halt_forever(),
-    };
-    let validated_irq = match unsafe { validate_stack_frame_ptr(frame, irq) } {
+    let validated_irq = match unsafe { validate_stack_frame_ptr(frame) } {
         Some(validated_irq) => validated_irq,
         None => {
             crate::serial_write("[IRQ] malformed normalized kernel interrupt frame\n");
