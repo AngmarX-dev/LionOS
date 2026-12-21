@@ -2,6 +2,8 @@
 //! Frames are 4 KiB; physical addresses above the 32-bit address space are ignored.
 use core::ptr::read_unaligned;
 
+use crate::sync::IrqSpinLock;
+
 use crate::bootinfo::{
     aligned_tag_end, boot_info_range_valid, memory_map_layout_valid,
     module_command_line_terminated, module_range_valid,
@@ -19,6 +21,9 @@ static mut FRAME_BITMAP: [u32; BITMAP_WORDS] = [u32::MAX; BITMAP_WORDS];
 // bitmap, so free_frame cannot release firmware, kernel, or module pages.
 static mut ALLOCATED_BITMAP: [u32; BITMAP_WORDS] = [0; BITMAP_WORDS];
 static mut FREE_FRAMES: u32 = 0;
+// Serialize allocator metadata across CPUs and prevent a local IRQ from
+// interrupting an allocator critical section and deadlocking on the same lock.
+static ALLOCATOR_LOCK: IrqSpinLock<()> = IrqSpinLock::new(());
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MemoryError {
@@ -273,6 +278,8 @@ pub unsafe fn init(boot_info: u32, total_size: u32) -> Result<MemoryStats, Memor
     let first_runtime_frame = ((kernel_end as usize + PAGE_SIZE as usize - 1)
         / PAGE_SIZE as usize).max(FIRST_ALLOCATABLE_FRAME);
 
+    // Keep initialization atomic with respect to frame allocation and release.
+    let _allocator_guard = ALLOCATOR_LOCK.lock();
     for word in 0..BITMAP_WORDS {
         core::ptr::write_volatile(core::ptr::addr_of_mut!(FRAME_BITMAP[word]), u32::MAX);
         core::ptr::write_volatile(core::ptr::addr_of_mut!(ALLOCATED_BITMAP[word]), 0);
@@ -411,6 +418,7 @@ pub unsafe fn init(boot_info: u32, total_size: u32) -> Result<MemoryStats, Memor
 
 /// Allocate one zeroed-state-independent physical frame. Returns its physical address.
 pub fn allocate_frame() -> Option<u32> {
+    let _allocator_guard = ALLOCATOR_LOCK.lock();
     unsafe {
         if FREE_FRAMES == 0 { return None; }
         let first_runtime_frame =
@@ -443,6 +451,7 @@ pub fn allocate_frame() -> Option<u32> {
 pub fn free_frame(address: u32) -> bool {
     if address == 0 || address & (PAGE_SIZE - 1) != 0 { return false; }
     let frame = (address / PAGE_SIZE) as usize;
+    let _allocator_guard = ALLOCATOR_LOCK.lock();
     if frame < unsafe { core::ptr::read_volatile(core::ptr::addr_of!(FIRST_RUNTIME_FRAME)) } || frame >= MAX_FRAMES { return false; }
     unsafe {
         // A set free/reserved bit alone does not prove allocation ownership:
@@ -455,5 +464,6 @@ pub fn free_frame(address: u32) -> bool {
 }
 
 pub fn free_frame_count() -> u32 {
+    let _allocator_guard = ALLOCATOR_LOCK.lock();
     unsafe { core::ptr::read_volatile(core::ptr::addr_of!(FREE_FRAMES)) }
 }
