@@ -535,10 +535,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         }
     }
     if !pic_mask_state_valid {
-        serial_write("[FAIL] PIC exhaustive mask-state transition invariant failed\\n");
+        serial_write("[FAIL] PIC exhaustive mask-state transition invariant failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] PIC mask transitions preserve all unrelated bits and cascade invariants across all mask states\\n");
+    serial_write("[ OK ] PIC mask transitions preserve all unrelated bits and cascade invariants across all mask states\n");
 
 
     if arch::idt::legacy_irq_count(16).is_some()
@@ -2882,10 +2882,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || !raw_valid_exception_frame_accepted
         || !raw_out_of_range_exception_vector_rejected
     {
-        serial_write("[FAIL] Raw exception-frame pointer and vector validation failed\\n");
+        serial_write("[FAIL] Raw exception-frame pointer and vector validation failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] Raw exception-frame address and vector validation passed\\n");
+    serial_write("[ OK ] Raw exception-frame address and vector validation passed\n");
     let raw_misaligned_irq_frame_rejected = unsafe {
         arch::idt::validate_stack_frame_ptr(1usize as *const arch::idt::InterruptContextFrame)
             .is_none()
