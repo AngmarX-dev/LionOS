@@ -132,6 +132,23 @@ const _: [(); 0] = [(); topology_level_number_valid(1, 0) as usize];
 const _: [(); 1] = [(); topology_level_number_valid(32, 32) as usize];
 const _: [(); 0] = [(); topology_level_number_valid(256, 0) as usize];
 
+/// Intel defines a type-zero topology subleaf as the end of enumeration.
+/// Its EAX and EBX outputs must be zero, while ECX echoes the requested index.
+const fn topology_terminator_valid(subleaf: u32, eax: u32, ebx: u32, ecx: u32) -> bool {
+    eax == 0
+        && ebx == 0
+        && ((ecx >> 8) & 0xFF) == 0
+        && topology_level_number_valid(subleaf, (ecx & 0xFF) as u8)
+        && topology_reserved_bits_valid(eax, ebx, ecx)
+}
+
+const _: [(); 1] = [(); topology_terminator_valid(2, 0, 0, 2) as usize];
+const _: [(); 1] = [(); topology_terminator_valid(31, 0, 0, 31) as usize];
+const _: [(); 0] = [(); topology_terminator_valid(2, 1, 0, 2) as usize];
+const _: [(); 0] = [(); topology_terminator_valid(2, 0, 1, 2) as usize];
+const _: [(); 0] = [(); topology_terminator_valid(2, 0, 0, 0x0102) as usize];
+const _: [(); 0] = [(); topology_terminator_valid(2, 0, 0, 3) as usize];
+
 /// Map defined CPUID topology domain identifiers to their architectural order.
 /// Keep this mapping explicit: the identifier is not itself a hierarchy rank.
 const fn topology_domain_rank(level_type: u8) -> u8 {
@@ -274,6 +291,22 @@ fn enumerate_topology_leaf(
         let level_type = ((topology.ecx >> 8) & 0xFF) as u8;
         // EBX[15:0] is informational; EAX[4:0] carries topology shifts.
         let shift = (topology.eax & 0x1F) as u8;
+        // A type-zero level is the architectural terminator, not an ordinary
+        // malformed level. Intel requires its EAX and EBX outputs to be zero.
+        if level_type == 0 {
+            if !topology_terminator_valid(
+                subleaf,
+                topology.eax,
+                topology.ebx,
+                topology.ecx,
+            ) || topology_apic_id
+                .map_or(false, |first_id| !topology_apic_id_consistent(first_id, topology.edx))
+            {
+                return fallback_features;
+            }
+            break;
+        }
+
         let valid_type = if extended_domains {
             topology_v2_level_type_valid(level_type)
         } else {
@@ -286,8 +319,14 @@ fn enumerate_topology_leaf(
             extended_domains,
         );
 
+        // A nonzero but reserved domain identifier is not a valid terminator.
+        // Reject the leaf rather than silently treating reserved output as the
+        // end of an otherwise accepted hierarchy.
+        if !valid_type {
+            return fallback_features;
+        }
+
         if !topology_reserved_bits_valid(topology.eax, topology.ebx, topology.ecx)
-            || !valid_type
             || !topology_level_number_valid(subleaf, reported_level_number)
             || !valid_order
             || !topology_shift_valid(shift)
@@ -413,6 +452,12 @@ pub fn self_test() -> bool {
         && !topology_level_number_valid(2, 1)
         && topology_level_number_valid(32, 32)
         && !topology_level_number_valid(256, 0)
+        && topology_terminator_valid(2, 0, 0, 2)
+        && topology_terminator_valid(31, 0, 0, 31)
+        && !topology_terminator_valid(2, 1, 0, 2)
+        && !topology_terminator_valid(2, 0, 1, 2)
+        && !topology_terminator_valid(2, 0, 0, 0x0102)
+        && !topology_terminator_valid(2, 0, 0, 3)
         && topology_level_order_valid(0, 1)
         && topology_level_order_valid(1, 2)
         && topology_level_order_valid(0, 2)
