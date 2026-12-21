@@ -516,7 +516,7 @@ pub extern "C" fn lionos_irq_handler(frame: *const InterruptContextFrame) {
     super::pit::handle_irq(validated_irq);
     super::keyboard::handle_irq(validated_irq);
     if !unsafe { super::pic::finish_irq(completion) } {
-        crate::serial_write("[IRQ] failed to complete PIC acknowledgement\\n");
+        crate::serial_write("[IRQ] failed to complete PIC acknowledgement\n");
         crate::halt_forever();
     }
     LEGACY_IRQ_COUNTS[validated_irq as usize].fetch_add(1, Ordering::Relaxed);
