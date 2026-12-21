@@ -238,13 +238,21 @@ pub unsafe fn init(boot_info: u32, total_size: u32) -> Result<MemoryStats, Memor
 pub fn allocate_frame() -> Option<u32> {
     unsafe {
         if FREE_FRAMES == 0 { return None; }
-        for word_index in (core::ptr::read_volatile(core::ptr::addr_of!(FIRST_RUNTIME_FRAME)) / 32)..BITMAP_WORDS {
+        let first_runtime_frame =
+            core::ptr::read_volatile(core::ptr::addr_of!(FIRST_RUNTIME_FRAME));
+        let first_word = first_runtime_frame / 32;
+        for word_index in first_word..BITMAP_WORDS {
             let word = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[word_index]));
-            let available = !word;
+            let mut available = !word;
+            // The first word can also contain free frames below the kernel end.
+            // Never return those pages merely because the scan starts in this word.
+            if word_index == first_word {
+                available &= u32::MAX << (first_runtime_frame % 32);
+            }
             if available != 0 {
                 let bit = available.trailing_zeros() as usize;
                 let frame = word_index * 32 + bit;
-                if frame < MAX_FRAMES {
+                if frame >= first_runtime_frame && frame < MAX_FRAMES {
                     mark_used(frame);
                     mark_allocated(frame);
                     return Some((frame as u32) * PAGE_SIZE);
