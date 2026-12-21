@@ -183,6 +183,18 @@ pub const fn eoi_plan(irq: u8, spurious: bool) -> Option<(Option<u16>, Option<u1
     }
 }
 
+// Compile-time regression checks for the 8259's asymmetric spurious IRQ rules:
+// spurious IRQ7 needs no EOI, while spurious IRQ15 acknowledges only the master.
+const _: [(); 1] = [(); (eoi_plan(0, false) == Some((Some(MASTER_COMMAND), None))) as usize];
+const _: [(); 1] = [(); (eoi_plan(7, false) == Some((Some(MASTER_COMMAND), None))) as usize];
+const _: [(); 1] = [(); (eoi_plan(8, false) == Some((Some(SLAVE_COMMAND), Some(MASTER_COMMAND)))) as usize];
+const _: [(); 1] = [(); (eoi_plan(15, false) == Some((Some(SLAVE_COMMAND), Some(MASTER_COMMAND)))) as usize];
+const _: [(); 1] = [(); (eoi_plan(7, true) == Some((None, None))) as usize];
+const _: [(); 1] = [(); (eoi_plan(15, true) == Some((Some(MASTER_COMMAND), None))) as usize];
+const _: [(); 0] = [(); eoi_plan(6, true).is_some() as usize];
+const _: [(); 0] = [(); eoi_plan(14, true).is_some() as usize];
+const _: [(); 0] = [(); eoi_plan(16, false).is_some() as usize];
+
 /// Detect spurious IRQ7/IRQ15 via the PIC In-Service Register and acknowledge correctly.
 pub unsafe fn acknowledge_irq(irq: u8) -> Option<bool> {
     if irq >= 16 { return None; }
