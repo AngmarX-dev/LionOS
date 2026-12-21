@@ -877,6 +877,12 @@ impl Scheduler {
     /// context switch here. The runtime consumes it after returning to a safe
     /// scheduling boundary.
     pub fn wake(&mut self, id: TaskId) -> bool {
+        // Waking a task changes the runnable set and publishes a deferred
+        // reschedule request. Refuse both effects if any unrelated task or
+        // stack-pool ownership metadata is already inconsistent.
+        if !self.invariants_hold() {
+            return false;
+        }
         let Ok(index) = self.index_of(id) else { return false; };
         if self.slots[index].state != TaskState::Blocked { return false; }
         self.slots[index].state = TaskState::Ready;
