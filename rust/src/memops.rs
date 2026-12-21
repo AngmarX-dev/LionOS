@@ -27,12 +27,8 @@ pub unsafe extern "C" fn memcpy(
             src = in(reg) src as usize,
             dest = in(reg) dest as usize,
             len = in(reg) len,
-            // These fixed registers are modified by the string operation.
-            // Declare them clobbered so LLVM cannot also allocate an input
-            // operand there and have an earlier MOV overwrite that operand.
-            out("esi") _,
-            out("edi") _,
-            out("ecx") _,
+            // ESI, EDI and ECX are saved and restored around the string
+            // instruction, so they are not clobbered from LLVM's perspective.
         );
     }
     dest
@@ -59,9 +55,7 @@ pub unsafe extern "C" fn memset(
             dest = in(reg) dest as usize,
             value = in(reg) value,
             len = in(reg) len,
-            // Keep the address/count inputs out of the fixed string registers.
-            out("edi") _,
-            out("ecx") _,
+            // EDI and ECX are saved and restored around the string operation.
             lateout("eax") _,
         );
     }
