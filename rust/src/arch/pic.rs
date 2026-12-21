@@ -183,17 +183,45 @@ pub const fn eoi_plan(irq: u8, spurious: bool) -> Option<(Option<u16>, Option<u1
     }
 }
 
+// Compare EOI plans with const-compatible scalar matches. Rust stable does not
+// yet allow PartialEq for Option tuples in const expressions.
+const fn eoi_plan_matches(
+    irq: u8,
+    spurious: bool,
+    expected_first: Option<u16>,
+    expected_second: Option<u16>,
+    expected_present: bool,
+) -> bool {
+    match eoi_plan(irq, spurious) {
+        Some((first, second)) => {
+            if !expected_present { return false; }
+            let first_matches = match (first, expected_first) {
+                (Some(actual), Some(expected)) => actual == expected,
+                (None, None) => true,
+                _ => false,
+            };
+            let second_matches = match (second, expected_second) {
+                (Some(actual), Some(expected)) => actual == expected,
+                (None, None) => true,
+                _ => false,
+            };
+            first_matches && second_matches
+        }
+        None => !expected_present,
+    }
+}
+
 // Compile-time regression checks for the 8259's asymmetric spurious IRQ rules:
 // spurious IRQ7 needs no EOI, while spurious IRQ15 acknowledges only the master.
-const _: [(); 1] = [(); (eoi_plan(0, false) == Some((Some(MASTER_COMMAND), None))) as usize];
-const _: [(); 1] = [(); (eoi_plan(7, false) == Some((Some(MASTER_COMMAND), None))) as usize];
-const _: [(); 1] = [(); (eoi_plan(8, false) == Some((Some(SLAVE_COMMAND), Some(MASTER_COMMAND)))) as usize];
-const _: [(); 1] = [(); (eoi_plan(15, false) == Some((Some(SLAVE_COMMAND), Some(MASTER_COMMAND)))) as usize];
-const _: [(); 1] = [(); (eoi_plan(7, true) == Some((None, None))) as usize];
-const _: [(); 1] = [(); (eoi_plan(15, true) == Some((Some(MASTER_COMMAND), None))) as usize];
-const _: [(); 0] = [(); eoi_plan(6, true).is_some() as usize];
-const _: [(); 0] = [(); eoi_plan(14, true).is_some() as usize];
-const _: [(); 0] = [(); eoi_plan(16, false).is_some() as usize];
+const _: [(); 1] = [(); eoi_plan_matches(0, false, Some(MASTER_COMMAND), None, true) as usize];
+const _: [(); 1] = [(); eoi_plan_matches(7, false, Some(MASTER_COMMAND), None, true) as usize];
+const _: [(); 1] = [(); eoi_plan_matches(8, false, Some(SLAVE_COMMAND), Some(MASTER_COMMAND), true) as usize];
+const _: [(); 1] = [(); eoi_plan_matches(15, false, Some(SLAVE_COMMAND), Some(MASTER_COMMAND), true) as usize];
+const _: [(); 1] = [(); eoi_plan_matches(7, true, None, None, true) as usize];
+const _: [(); 1] = [(); eoi_plan_matches(15, true, Some(MASTER_COMMAND), None, true) as usize];
+const _: [(); 1] = [(); eoi_plan_matches(6, true, None, None, false) as usize];
+const _: [(); 1] = [(); eoi_plan_matches(14, true, None, None, false) as usize];
+const _: [(); 1] = [(); eoi_plan_matches(16, false, None, None, false) as usize];
 
 /// Detect spurious IRQ7/IRQ15 via the PIC In-Service Register and acknowledge correctly.
 pub unsafe fn acknowledge_irq(irq: u8) -> Option<bool> {
