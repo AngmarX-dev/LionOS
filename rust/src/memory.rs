@@ -22,17 +22,21 @@ const _: [(); 1] = [(); (!memory_map_layout_valid(40, 24, 1)) as usize];
 const _: [(); 1] = [(); (!memory_map_layout_valid(39, 24, 0)) as usize];
 const _: [(); 1] = [(); (!memory_map_layout_valid(40, 0, 0)) as usize];
 
-/// A Multiboot2 module tag must contain a NUL-terminated command line after
-/// its fixed start/end fields. The caller has already checked the tag bounds.
-unsafe fn module_command_line_terminated(tag: *const u8, size: usize) -> bool {
-    if size < 17 { return false; }
-    let mut offset = 16usize;
-    while offset < size {
-        if *tag.add(offset) == 0 { return true; }
-        offset += 1;
+/// Validate the module command-line payload independently of boot memory.
+/// Multiboot2 requires a NUL terminator within the tag's remaining bytes.
+const fn module_command_line_terminated(command_line: &[u8]) -> bool {
+    let mut index = 0usize;
+    while index < command_line.len() {
+        if command_line[index] == 0 { return true; }
+        index += 1;
     }
     false
 }
+
+const _: [(); 1] = [(); module_command_line_terminated(&[0]) as usize];
+const _: [(); 1] = [(); module_command_line_terminated(&[b'm', b'o', b'd', 0]) as usize];
+const _: [(); 0] = [(); module_command_line_terminated(&[b'm', b'o', b'd']) as usize];
+const _: [(); 0] = [(); module_command_line_terminated(&[]) as usize];
 
 static mut FRAME_BITMAP: [u32; BITMAP_WORDS] = [u32::MAX; BITMAP_WORDS];
 // Tracks frames returned by allocate_frame separately from the free/reserved
@@ -251,7 +255,7 @@ unsafe fn validate_boot_info(boot_info: u32, total_size: u32) -> Result<(), Memo
         }
 
         if kind == 3 {
-            if !module_command_line_terminated(tag, size) {
+            if size < 16 || !module_command_line_terminated(core::slice::from_raw_parts(tag.add(16), size - 16)) {
                 return Err(MemoryError::InvalidModuleRange);
             }
             let module_start = read_unaligned(tag.add(8).cast::<u32>());
