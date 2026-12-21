@@ -316,6 +316,16 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || task_stack::in_use_count() != 1
         || !task_stack::invariants_hold()
         || pool_scheduler.select_next() != Ok(pool_task)
+        // The self-test remains on the bootstrap stack, so the task stack is
+        // not executing. Even so, the scheduler must refuse to reap a task
+        // whose metadata still marks it Running.
+        || unsafe {
+            pool_scheduler.reap_exited(pool_task)
+        } != Err(scheduler::SchedulerError::CurrentTaskActive)
+        || pool_scheduler.state(pool_task) != Some(scheduler::TaskState::Running)
+        || task_stack::in_use_count() != 1
+        || !task_stack::invariants_hold()
+        || !pool_scheduler.invariants_hold()
         || !pool_scheduler.exit_current()
         || unsafe { pool_scheduler.reap_exited(pool_task) }.is_err()
         || pool_scheduler.state(pool_task).is_some()
