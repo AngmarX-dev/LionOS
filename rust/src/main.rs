@@ -1788,6 +1788,21 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         }
     }
     serial_write("[ OK ] Architecture initial-stack writer, entry/trampoline and canary tests passed\n");
+    // The idle-stack constructor must reject invalid bounds before writing
+    // any part of the caller-owned stack, just like the task constructor.
+    unsafe {
+        test_stack_words.write(0x5A5A_A5A5);
+        if arch::context::prepare_idle_stack(test_stack_bottom + 1, test_stack_top)
+            != Err(arch::context::StackError::MisalignedBounds)
+            || arch::context::prepare_idle_stack(test_stack_bottom, test_stack_bottom + 16)
+                != Err(arch::context::StackError::TooSmall)
+            || test_stack_words.read() != 0x5A5A_A5A5
+        {
+            serial_write("[FAIL] Architecture idle-stack rejection/canary test failed\n");
+            halt_forever();
+        }
+    }
+    serial_write("[ OK ] Architecture idle-stack invalid bounds are rejected without writes\n");
     // Build the dedicated idle frame in the same aligned test buffer.
     // The frame is inspected but never dispatched in this boot self-test.
     let idle_saved_esp = match unsafe {
