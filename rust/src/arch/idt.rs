@@ -472,7 +472,7 @@ pub extern "C" fn lionos_irq_handler(frame: *const InterruptContextFrame) {
     let validated_irq = match unsafe { validate_stack_frame_ptr(frame, irq) } {
         Some(validated_irq) => validated_irq,
         None => {
-            crate::serial_write("[IRQ] malformed normalized kernel interrupt frame\\n");
+            crate::serial_write("[IRQ] malformed normalized kernel interrupt frame\n");
             crate::halt_forever();
         }
     };
