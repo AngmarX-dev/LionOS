@@ -1528,8 +1528,20 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     // independently covered from the scheduler's saved-ESP checks.
     let frame_bottom = 0x0030_0000;
     let frame_top = 0x0030_1000;
-    let expected_frame = frame_top - arch::context::size_of_initial_frame();
+    let frame_size = arch::context::size_of_initial_frame();
+    let expected_frame = frame_top - frame_size;
+    let exact_fit_bottom = frame_top - 32;
+    let high_frame_top = 0xFFFF_FFF0;
+    let high_frame_bottom = high_frame_top - 32;
+    let high_frame = high_frame_top - frame_size;
     if arch::context::initial_frame_address(frame_bottom, frame_top) != Ok(expected_frame)
+        || expected_frame < frame_bottom
+        || expected_frame.checked_add(frame_size) != Some(frame_top)
+        || arch::context::initial_frame_address(exact_fit_bottom, frame_top)
+            != Ok(exact_fit_bottom + 8)
+        || arch::context::initial_frame_address(high_frame_bottom, high_frame_top)
+            != Ok(high_frame)
+        || high_frame.checked_add(frame_size) != Some(high_frame_top)
         || arch::context::initial_frame_address(frame_bottom, frame_bottom)
             != Err(arch::context::StackError::InvalidBounds)
         || arch::context::initial_frame_address(frame_bottom + 1, frame_top)
@@ -1542,7 +1554,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] Architecture initial-frame address validation failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] Architecture initial-frame bounds, alignment and size tests passed\n");
+    serial_write("[ OK ] Architecture initial-frame bounds, alignment, exact-fit and high-address tests passed\n");
 
     // EFLAGS bit 1 is architecturally fixed; IF must still be clear during
     // early boot. The helper is observational and does not alter it.
