@@ -1164,28 +1164,52 @@ impl Scheduler {
         }
     }
 
-    /// Verify that TaskId generation exhaustion fails without publishing a task.
-    /// This protects stale task identities from becoming valid after u64 wraparound.
+    /// Verify that the final representable TaskId generation is issued once,
+    /// then exhaustion rejects another task without mutating scheduler state.
     pub fn generation_exhaustion_self_test() -> bool {
         let mut scheduler = Self::new();
-        scheduler.next_generation = u64::MAX;
+        scheduler.next_generation = u64::MAX - 1;
 
-        let result = scheduler.create_task(0x1000, 0x2000, 0x3000);
-        result == Err(SchedulerError::GenerationExhausted)
+        let final_id = match scheduler.create_task(
+            0x1000, 0x2000, 0x3000,
+        ) {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        if final_id.generation != u64::MAX - 1
+            || scheduler.next_generation != u64::MAX
+            || scheduler.state(final_id) != Some(TaskState::Ready)
+            || !scheduler.invariants_hold()
+        {
+            return false;
+        }
+
+        let exhausted = scheduler.create_task(
+            0x1010, 0x4000, 0x5000,
+        );
+        exhausted == Err(SchedulerError::GenerationExhausted)
             && scheduler.next_generation == u64::MAX
-            && scheduler.cursor == 0
+            && scheduler.state(final_id) == Some(TaskState::Ready)
+            && scheduler.slots.iter().filter(|slot| slot.state != TaskState::Empty).count() == 1
+            && scheduler.slots.iter().enumerate().all(|(index, slot)| {
+                if index == final_id.slot as usize {
+                    slot.generation == u64::MAX - 1
+                        && slot.context.eip == 0x1000
+                        && slot.stack_bottom == 0x2000
+                        && slot.stack_top == 0x3000
+                } else {
+                    slot.state == TaskState::Empty
+                        && slot.generation == 0
+                        && slot.context.esp == 0
+                        && slot.context.eip == 0
+                        && slot.stack_bottom == 0
+                        && slot.stack_top == 0
+                        && slot.stack_handle.is_none()
+                }
+            })
             && scheduler.current.is_none()
             && scheduler.idle_context.is_none()
             && !scheduler.idle_running
-            && scheduler.slots.iter().all(|slot| {
-                slot.state == TaskState::Empty
-                    && slot.generation == 0
-                    && slot.context.esp == 0
-                    && slot.context.eip == 0
-                    && slot.stack_bottom == 0
-                    && slot.stack_top == 0
-                    && slot.stack_handle.is_none()
-            })
             && scheduler.invariants_hold()
     }
 
