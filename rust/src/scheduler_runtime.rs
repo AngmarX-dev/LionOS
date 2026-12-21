@@ -140,16 +140,20 @@ pub fn self_test() -> bool {
     let stacks_in_use_before = crate::task_stack::in_use_count();
 
     let mut scheduler = SCHEDULER.lock();
-    let task_a = match unsafe {
-        scheduler.create_task_with_pool_stack(task_a_entry as usize as u32)
+    // The preceding no-current safe-point test intentionally advances the
+    // scheduler's round-robin cursor before reaping its task. Create B first
+    // so A occupies the cursor's next slot and remains the first dispatched
+    // task; the test must not assume a freshly-zeroed cursor after reaping.
+    let task_b = match unsafe {
+        scheduler.create_task_with_pool_stack(task_b_entry as usize as u32)
     } {
         Ok(id) => id,
         Err(_) => return false,
     };
-    let task_b = match unsafe {
-        scheduler.create_task_with_pool_stack(task_b_entry as usize as u32)
+    let task_a = match unsafe {
+        scheduler.create_task_with_pool_stack(task_a_entry as usize as u32)
     } {
-        Ok(id) if id != task_a => id,
+        Ok(id) if id != task_b => id,
         _ => return false,
     };
 
