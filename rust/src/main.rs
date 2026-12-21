@@ -2708,12 +2708,18 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     let raw_invalid_saved_esp_rejected = unsafe {
         arch::idt::validate_stack_frame_ptr(&invalid_stack_layout_irq_frame).is_none()
     };
-    let raw_wrong_vector_frame = arch::idt::InterruptContextFrame {
+    // Each copied frame has a different address, so rebuild its saved ESP
+    // to point at that copy's own vector slot before testing its other fields.
+    let mut raw_wrong_vector_frame = arch::idt::InterruptContextFrame {
         vector: 33, ..stack_layout_irq_frame
     };
-    let raw_forbidden_flags_frame = arch::idt::InterruptContextFrame {
+    raw_wrong_vector_frame.saved_esp = (&raw_wrong_vector_frame as *const _
+        as u32).checked_add(arch::idt::IRQ_FRAME_VECTOR_OFFSET as u32).unwrap_or(0);
+    let mut raw_forbidden_flags_frame = arch::idt::InterruptContextFrame {
         eflags: 0x2 | (1 << 5), ..stack_layout_irq_frame
     };
+    raw_forbidden_flags_frame.saved_esp = (&raw_forbidden_flags_frame as *const _
+        as u32).checked_add(arch::idt::IRQ_FRAME_VECTOR_OFFSET as u32).unwrap_or(0);
     let raw_vector_identifies_irq = unsafe {
         arch::idt::validate_stack_frame_ptr(&raw_wrong_vector_frame) == Some(1)
     };
