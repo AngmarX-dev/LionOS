@@ -1,5 +1,6 @@
 //! Early 32-bit PAE paging: identity map RAM and reserve a high MMIO window.
 use core::arch::asm;
+use core::sync::atomic::{AtomicU8, Ordering};
 const PAGE_SIZE: u32 = 4096;
 const IDENTITY_PT_COUNT: usize = 128;
 const MMIO_PT_COUNT: usize = 128;
@@ -38,8 +39,11 @@ static mut PAGE_ROOT: Pdpt = Pdpt([0; 4]);
 static mut KERNEL_PD: [PageTable; 4] = [PageTable([0; 512]); 4];
 static mut IDENTITY_PT: [PageTable; IDENTITY_PT_COUNT] = [PageTable([0; 512]); IDENTITY_PT_COUNT];
 static mut MMIO_PT: [PageTable; MMIO_PT_COUNT] = [PageTable([0; 512]); MMIO_PT_COUNT];
+// 0 = uninitialized, 1 = initialization in progress, 2 = active. The
+// intermediate state prevents concurrent callers from rebuilding live tables.
+static PAGING_STATE: AtomicU8 = AtomicU8::new(0);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PagingError { UnsupportedPae, MisalignedStructures }
+pub enum PagingError { UnsupportedPae, MisalignedStructures, AlreadyInitialized }
 
 /// Resolve an aligned virtual address to its reserved MMIO page-table indices.
 /// This is pure validation: it does not dereference page-table memory.
@@ -81,8 +85,14 @@ const _: [(); 0] = [(); mmio_page_indices(0xEFFF_FFFF).is_some() as usize];
 /// have started relying on the existing mappings.
 pub unsafe fn init(pae_supported: bool) -> Result<(), PagingError> {
     if !pae_supported { return Err(PagingError::UnsupportedPae); }
+    if PAGING_STATE.compare_exchange(0, 1, Ordering::Acquire, Ordering::Relaxed).is_err() {
+        return Err(PagingError::AlreadyInitialized);
+    }
     let root_address = core::ptr::addr_of!(PAGE_ROOT) as u32;
-    if root_address & 0x1F != 0 { return Err(PagingError::MisalignedStructures); }
+    if root_address & 0x1F != 0 {
+        PAGING_STATE.store(0, Ordering::Release);
+        return Err(PagingError::MisalignedStructures);
+    }
     let pdpt = core::ptr::addr_of_mut!(PAGE_ROOT.0).cast::<u64>();
     for i in 0..4 {
         write_entry(pdpt, i, 0);
@@ -124,6 +134,7 @@ pub unsafe fn init(pae_supported: bool) -> Result<(), PagingError> {
     cr0 |= (1 << 31) | (1 << 16);
     asm!("mov cr0, {0:e}", in(reg) cr0, options(nostack, preserves_flags));
     asm!("jmp 2f; 2:", options(nostack));
+    PAGING_STATE.store(2, Ordering::Release);
     Ok(())
 }
 /// Map one page in the reserved MMIO window with supervisor-only permissions.

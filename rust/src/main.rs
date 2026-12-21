@@ -992,12 +992,18 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                 serial_write("[FAIL] PAE mapping self-test failed\n");
                 halt_forever();
             }
+            if !matches!(unsafe { paging::init(cpu.pae) }, Err(paging::PagingError::AlreadyInitialized)) {
+                serial_write("[FAIL] PAE paging reinitialization was not rejected\n");
+                halt_forever();
+            }
+            serial_write("[ OK ] PAE paging reinitialization guard passed\n");
         }
         Err(error) => {
             serial_write("[FAIL] PAE paging initialization failed: ");
             serial_write(match error {
                 paging::PagingError::UnsupportedPae => "CPU does not support PAE",
                 paging::PagingError::MisalignedStructures => "page-table alignment invalid",
+                paging::PagingError::AlreadyInitialized => "paging already initialized or initialization in progress",
             });
             serial_write("\n");
             halt_forever();
