@@ -50,6 +50,29 @@ const _: [(); 14] = [(); match legacy_irq_from_vector(46) { Some(value) => value
 const _: [(); 15] = [(); match legacy_irq_from_vector(47) { Some(value) => value, None => 255 } as usize];
 const _: [(); 0] = [(); legacy_irq_from_vector(48).is_some() as usize];
 
+/// A raw-pointer validator for the assembly IRQ entry boundary.
+///
+/// It checks nullness, alignment, and the complete 32-bit frame range before
+/// constructing a reference. It cannot prove that the memory is mapped.
+///
+/// # Safety
+/// The pointer must refer to a complete initialized frame that remains readable
+/// and unmodified for the returned lifetime, unless rejected before dereference.
+pub unsafe fn validate_stack_frame_ptr<'a>(
+    frame: *const InterruptContextFrame,
+    irq: u8,
+) -> Option<KernelIrqFrame<'a>> {
+    if frame.is_null() {
+        return None;
+    }
+    let expected_saved_esp = validated_irq_frame_saved_esp(frame as usize)?;
+    let frame_ref = unsafe { &*frame };
+    if frame_ref.saved_esp != expected_saved_esp {
+        return None;
+    }
+    KernelIrqFrame::validate(frame_ref, irq)
+}
+
 #[repr(C, packed)]
 #[derive(Clone, Copy)]
 struct IdtEntry {
@@ -310,33 +333,6 @@ impl<'a> KernelIrqFrame<'a> {
         Self::validate(frame, irq)
     }
 
-    /// Validate an IRQ frame received as a raw pointer from the assembly stub.
-    ///
-    /// Address alignment and the complete 32-bit frame range are checked
-    /// before constructing a Rust reference. The caller must still guarantee
-    /// that the complete frame is mapped, initialized, readable kernel memory
-    /// for the returned borrow's lifetime.
-    ///
-    /// # Safety
-    /// The pointer must refer to a complete initialized frame that remains
-    /// readable and unmodified for the returned lifetime, unless this method
-    /// rejects its address before dereferencing it.
-    pub unsafe fn validate_stack_frame_ptr(
-        frame: *const InterruptContextFrame,
-        irq: u8,
-    ) -> Option<Self> {
-        if frame.is_null() {
-            return None;
-        }
-        let expected_saved_esp = validated_irq_frame_saved_esp(frame as usize)?;
-        // Do not form a reference until null, alignment and address arithmetic
-        // have been checked. Mapping/readability remains the caller's obligation.
-        let frame_ref = unsafe { &*frame };
-        if frame_ref.saved_esp != expected_saved_esp {
-            return None;
-        }
-        Self::validate(frame_ref, irq)
-    }
 
     /// Legacy PIC IRQ line represented by this frame.
     pub fn irq(&self) -> u8 {
@@ -470,7 +466,7 @@ pub extern "C" fn lionos_irq_handler(frame: *const InterruptContextFrame) {
         Some(irq) => irq,
         None => crate::halt_forever(),
     };
-    let validated = match unsafe { KernelIrqFrame::validate_stack_frame_ptr(frame, irq) } {
+    let validated = match unsafe { validate_stack_frame_ptr(frame, irq) } {
         Some(frame) => frame,
         None => {
             crate::serial_write("[IRQ] malformed normalized kernel interrupt frame\n");
