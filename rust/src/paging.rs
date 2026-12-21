@@ -12,10 +12,13 @@ const WRITABLE: u64 = 2;
 // rejects higher MMIO addresses rather than emitting PTEs the CPU may not
 // support.
 const ADDRESS_MASK: u64 = 0x0000_000F_FFFF_F000;
-// Supervisor-only PTE flags accepted by map_kernel_page. Bit 2 (U/S) is
-// deliberately excluded so this kernel mapping API cannot expose pages to ring 3.
-const FLAGS_MASK: u64 = 0x21B;
+// Caller-controlled PTE flags: writable, write-through and cache-disable.
+// Present is set internally; U/S is forbidden; global is excluded because
+// CR4.PGE is not enabled by init and accepting it would imply unsupported semantics.
+const FLAGS_MASK: u64 = 0x01A;
+const _: [(); 1] = [(); ((FLAGS_MASK & (1 << 0)) == 0) as usize];
 const _: [(); 1] = [(); ((FLAGS_MASK & (1 << 2)) == 0) as usize];
+const _: [(); 1] = [(); ((FLAGS_MASK & (1 << 8)) == 0) as usize];
 #[repr(C, align(32))] struct Pdpt([u64; 4]);
 #[repr(C, align(4096))] #[derive(Clone, Copy)] struct PageTable([u64; 512]);
 static mut PAGE_ROOT: Pdpt = Pdpt([0; 4]);
@@ -112,8 +115,9 @@ pub unsafe fn init(pae_supported: bool) -> Result<(), PagingError> {
 }
 /// Map one page in the reserved MMIO window with supervisor-only permissions.
 ///
-/// Unsupported PTE bits (including the user/supervisor bit) are rejected
-/// rather than silently discarded. The present bit is set by this routine.
+/// Unsupported PTE bits (including present, user/supervisor and global) are
+/// rejected rather than silently discarded. Present is set by this routine;
+/// global mappings are unavailable because initialization does not enable PGE.
 /// # Safety
 /// Paging must have been initialized by `init`. The caller must own or
 /// otherwise reserve the physical page for the full lifetime of this mapping,
@@ -168,6 +172,8 @@ pub fn self_test() -> bool {
         let duplicate_mapping_rejected =
             !map_kernel_page(TEST_VIRTUAL, frame as u64, WRITABLE as u32);
         let unknown_flags_rejected = !map_kernel_page(TEST_VIRTUAL, frame as u64, 1 << 31);
+        let caller_present_rejected = !map_kernel_page(TEST_VIRTUAL, frame as u64, PRESENT as u32);
+        let global_flag_rejected = !map_kernel_page(TEST_VIRTUAL, frame as u64, 1 << 8);
         let unaligned_frame_rejected = !map_kernel_page(TEST_VIRTUAL, frame as u64 + 1, WRITABLE as u32);
         let out_of_range_frame_rejected = !map_kernel_page(TEST_VIRTUAL, 1u64 << 36, WRITABLE as u32);
         let unaligned_virtual_rejected = !map_kernel_page(TEST_VIRTUAL + 1, frame as u64, WRITABLE as u32);
@@ -177,7 +183,7 @@ pub fn self_test() -> bool {
         let invalid_unmap_rejected = !unmap_kernel_page(MMIO_BASE - PAGE_SIZE);
         let freed = crate::memory::free_frame(frame);
         user_mapping_rejected && duplicate_mapping_rejected && unknown_flags_rejected
-            && unaligned_frame_rejected && out_of_range_frame_rejected
+            && caller_present_rejected && global_flag_rejected && unaligned_frame_rejected && out_of_range_frame_rejected
             && unaligned_virtual_rejected && duplicate_unmap_rejected
             && invalid_unmap_rejected && observed == PATTERN && unmapped && freed
     }
