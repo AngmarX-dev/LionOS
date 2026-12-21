@@ -115,7 +115,9 @@ impl<T: ?Sized> IrqSpinLock<T> {
 #[inline]
 unsafe fn irq_save_disable() -> u32 {
     let flags: u32;
-    core::arch::asm!("pushfd", "pop {0:e}", "cli", out(reg) flags, options(nomem));
+    // Do not mark this asm as memory-free: CLI is an asynchronous-execution
+    // boundary, so ordinary memory operations must not move across it.
+    core::arch::asm!("pushfd", "pop {0:e}", "cli", out(reg) flags);
     flags
 }
 
@@ -130,7 +132,9 @@ unsafe fn irq_restore(flags: u32) {
     if flags & (1 << 9) != 0 {
         // The lock has already been released with a Release store. Enabling
         // interrupts last prevents a local handler from observing it held.
-        core::arch::asm!("sti", options(nomem, nostack));
+        // Keep this a compiler memory barrier as well as a CPU instruction:
+        // protected accesses must remain before interrupt delivery resumes.
+        core::arch::asm!("sti");
     }
 }
 
