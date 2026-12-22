@@ -242,9 +242,13 @@ fn mmio_page_table_boundary_self_test() -> bool {
         map_kernel_page(RIGHT_VIRTUAL, right_frame as u64, WRITABLE as u32)
     };
     if !right_mapped {
-        unsafe { unmap_kernel_page(LEFT_VIRTUAL); }
+        // Never return a frame to the allocator while a live PTE may still
+        // reference it. A failed teardown is a safe leak, not use-after-free.
+        let left_unmapped = unsafe { unmap_kernel_page(LEFT_VIRTUAL) };
         crate::memory::free_frame(right_frame);
-        crate::memory::free_frame(left_frame);
+        if left_unmapped {
+            crate::memory::free_frame(left_frame);
+        }
         return false;
     }
 
@@ -258,8 +262,9 @@ fn mmio_page_table_boundary_self_test() -> bool {
         (left, right, left_removed, right_removed)
     };
 
-    let right_freed = crate::memory::free_frame(right_frame);
-    let left_freed = crate::memory::free_frame(left_frame);
+    // A frame is reusable only after its virtual mapping is confirmed absent.
+    let right_freed = right_unmapped && crate::memory::free_frame(right_frame);
+    let left_freed = left_unmapped && crate::memory::free_frame(left_frame);
     left_observed == LEFT_PATTERN
         && right_observed == RIGHT_PATTERN
         && left_unmapped
