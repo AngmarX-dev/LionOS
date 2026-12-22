@@ -2,7 +2,7 @@
 //! Preserve all callee-saved registers while using x86 string instructions.
 
 use core::arch::asm;
-use core::ffi::{c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 
 /// C ABI memcpy symbol used by LLVM in the freestanding kernel.
 #[no_mangle]
@@ -166,6 +166,19 @@ pub unsafe extern "C" fn memchr(
     core::ptr::null_mut()
 }
 
+/// C ABI strlen symbol for freestanding NUL-terminated string operations.
+///
+/// Volatile reads keep LLVM from lowering this implementation into a call
+/// to the same strlen symbol.
+#[no_mangle]
+pub unsafe extern "C" fn strlen(ptr: *const c_char) -> usize {
+    let mut length = 0usize;
+    while ptr.cast::<u8>().add(length).read_volatile() != 0 {
+        length += 1;
+    }
+    length
+}
+
 /// Exercise the freestanding C-ABI memory primitives without relying on
 /// compiler-generated memory operations to initialize the test buffers.
 #[inline(never)]
@@ -241,6 +254,20 @@ pub(crate) fn self_test() -> bool {
             || memcmp(left_ptr.cast::<c_void>(), right_ptr.cast::<c_void>(), 1) != 0
             || memcmp(left_ptr.cast::<c_void>(), right_ptr.cast::<c_void>(), 0) != 0
         {
+            return false;
+        }
+
+        // strlen counts bytes up to (but not including) the first NUL.
+        let mut string_bytes = MaybeUninit::<[u8; 6]>::uninit();
+        let string_ptr = string_bytes.as_mut_ptr().cast::<u8>();
+        for (index, byte) in [b'L', b'i', b'o', b'n', 0, b'X'].iter().enumerate() {
+            string_ptr.add(index).write_volatile(*byte);
+        }
+        if strlen(string_ptr.cast::<c_char>()) != 4 {
+            return false;
+        }
+        string_ptr.write_volatile(0);
+        if strlen(string_ptr.cast::<c_char>()) != 0 {
             return false;
         }
 
