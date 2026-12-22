@@ -379,6 +379,45 @@ pub fn self_test() -> bool {
         return false;
     }
 
+    // Audit every directory entry, not only the edge samples above. The
+    // kernel currently exposes exactly 128 identity PDEs in PD0 and 128 MMIO
+    // PDEs in PD3; every other PDE must remain absent.
+    let hierarchy_valid = unsafe {
+        let directories = core::ptr::addr_of_mut!(KERNEL_PD).cast::<PageTable>();
+        let identity_tables = core::ptr::addr_of_mut!(IDENTITY_PT).cast::<PageTable>();
+        let mmio_tables = core::ptr::addr_of_mut!(MMIO_PT).cast::<PageTable>();
+        let mut valid = true;
+        for directory_index in 0..4 {
+            let directory = directories.add(directory_index);
+            for entry_index in 0..512 {
+                let actual = table_ptr(directory).add(entry_index).read_volatile();
+                let expected = if directory_index == 0 && entry_index < IDENTITY_PT_COUNT {
+                    let table = identity_tables.add(entry_index);
+                    (table as u32 as u64 & ADDRESS_MASK) | PRESENT | WRITABLE
+                } else if directory_index == 3
+                    && (MMIO_FIRST_PDE..MMIO_FIRST_PDE + MMIO_PT_COUNT)
+                        .contains(&entry_index)
+                {
+                    let table = mmio_tables.add(entry_index - MMIO_FIRST_PDE);
+                    (table as u32 as u64 & ADDRESS_MASK) | PRESENT | WRITABLE
+                } else {
+                    0
+                };
+                if actual != expected {
+                    valid = false;
+                    break;
+                }
+            }
+            if !valid {
+                break;
+            }
+        }
+        valid
+    };
+    if !hierarchy_valid {
+        return false;
+    }
+
     const TEST_VIRTUAL: u32 = MMIO_BASE;
     const PATTERN: u32 = 0x4C49_4F4E;
     let Some(frame) = crate::memory::allocate_frame() else { return false; };
