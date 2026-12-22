@@ -10,6 +10,15 @@ const SLAVE_VECTOR_OFFSET: u8 = 0x28;
 const CASCADE_IRQ: u8 = 2;
 const CASCADE_MASK: u8 = 1 << CASCADE_IRQ;
 
+// OCW3 read-register selection: bit 3 enables register selection, bit 1
+// requests a read, and bit 0 selects ISR (1) or IRR (0).
+const OCW3_READ_IRR: u8 = 0x0A;
+const OCW3_READ_ISR: u8 = 0x0B;
+
+const _: [(); 1] = [(); ((OCW3_READ_IRR & 0x0B) == 0x0A) as usize];
+const _: [(); 1] = [(); ((OCW3_READ_ISR & 0x0B) == 0x0B) as usize];
+const _: [(); 1] = [(); ((OCW3_READ_IRR ^ OCW3_READ_ISR) == 1) as usize];
+
 // Port I/O is externally observable and must stay ordered with surrounding
 // memory operations. In particular, device-handler state publication must not
 // move past the PIC EOI that completes the interrupt. Deliberately omit
@@ -300,9 +309,9 @@ pub unsafe fn begin_irq(irq: u8) -> Option<IrqCompletion> {
         // OCW3 selects the ISR for command-port reads. Restore the normal IRR
         // selection immediately so this diagnostic probe does not leak PIC
         // command-register state into later interrupt-controller code.
-        outb(command, 0x0B);
+        outb(command, OCW3_READ_ISR);
         let in_service = inb(command);
-        outb(command, 0x0A);
+        outb(command, OCW3_READ_IRR);
         in_service & 0x80 == 0
     } else { false };
 
