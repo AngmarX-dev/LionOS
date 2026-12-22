@@ -138,7 +138,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                     serial_hex(stats.bitmap_bytes);
                     serial_write("\n");
                     if !memory::invariants_hold() {
-                        serial_write("[FAIL] Physical frame allocator initial bitmap invariants failed\\n");
+                        serial_write("[FAIL] Physical frame allocator initial bitmap invariants failed\n");
                         halt_forever();
                     }
                     let before = memory::free_frame_count();
