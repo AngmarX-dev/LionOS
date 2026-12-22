@@ -1,6 +1,7 @@
 //! 32-bit x86 Task State Segment for future privilege transitions.
 use core::arch::asm;
 use core::mem::size_of;
+use core::sync::atomic::{AtomicU8, Ordering};
 
 #[repr(C, packed)]
 struct TaskStateSegment {
@@ -65,7 +66,20 @@ impl TaskStateSegment {
 }
 
 static mut TSS: TaskStateSegment = TaskStateSegment::new();
+const TSS_UNINITIALIZED: u8 = 0;
+const TSS_INITIALIZING: u8 = 1;
+const TSS_ACTIVE: u8 = 2;
+static TSS_STATE: AtomicU8 = AtomicU8::new(TSS_UNINITIALIZED);
 pub const TSS_SELECTOR: u16 = 0x28;
+
+/// Validate the one-way TSS initialization state transition.
+const fn tss_initialization_can_start(state: u8) -> bool {
+    state == TSS_UNINITIALIZED
+}
+
+const _: [(); 1] = [(); tss_initialization_can_start(TSS_UNINITIALIZED) as usize];
+const _: [(); 0] = [(); tss_initialization_can_start(TSS_INITIALIZING) as usize];
+const _: [(); 0] = [(); tss_initialization_can_start(TSS_ACTIVE) as usize];
 
 /// ESP0 must be a non-null, naturally aligned kernel stack pointer.
 const fn kernel_stack_pointer_valid(stack_top: u32) -> bool {
@@ -82,14 +96,33 @@ pub unsafe fn init(kernel_stack_top: u32) -> bool {
     if !kernel_stack_pointer_valid(kernel_stack_top) {
         return false;
     }
+    if TSS_STATE.compare_exchange(
+        TSS_UNINITIALIZED,
+        TSS_INITIALIZING,
+        Ordering::Acquire,
+        Ordering::Relaxed,
+    ).is_err() {
+        // LTR marks the descriptor busy. Never rewrite it or reload TR after
+        // the one-time bootstrap installation has completed.
+        return false;
+    }
+
     let tss_ptr = core::ptr::addr_of_mut!(TSS);
     core::ptr::write_volatile(core::ptr::addr_of_mut!((*tss_ptr).esp0), kernel_stack_top);
     core::ptr::write_volatile(core::ptr::addr_of_mut!((*tss_ptr).ss0), 0x10);
-    core::ptr::write_volatile(core::ptr::addr_of_mut!((*tss_ptr).io_map_base), size_of::<TaskStateSegment>() as u16);
-    if !crate::arch::gdt::install_tss_descriptor(tss_ptr as u32, (size_of::<TaskStateSegment>() - 1) as u32) {
+    core::ptr::write_volatile(
+        core::ptr::addr_of_mut!((*tss_ptr).io_map_base),
+        size_of::<TaskStateSegment>() as u16,
+    );
+    if !crate::arch::gdt::install_tss_descriptor(
+        tss_ptr as u32,
+        (size_of::<TaskStateSegment>() - 1) as u32,
+    ) {
+        TSS_STATE.store(TSS_UNINITIALIZED, Ordering::Release);
         return false;
     }
     asm!("ltr ax", in("ax") TSS_SELECTOR, options(nostack, preserves_flags));
+    TSS_STATE.store(TSS_ACTIVE, Ordering::Release);
     true
 }
 
