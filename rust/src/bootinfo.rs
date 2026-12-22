@@ -167,6 +167,7 @@ pub fn self_test_failure_code() -> u32 {
     let mut reversed_module = AlignedFixture([0u64; 5]);
     let mut empty_module = AlignedFixture([0u64; 5]);
     let mut valid_indexed_framebuffer = AlignedFixture([0u64; 7]);
+    let mut short_indexed_header = AlignedFixture([0u64; 6]);
     let mut short_indexed_palette = AlignedFixture([0u64; 7]);
     let mut valid_rgb_framebuffer = AlignedFixture([0u64; 7]);
     let mut short_rgb_framebuffer = AlignedFixture([0u64; 7]);
@@ -184,6 +185,7 @@ pub fn self_test_failure_code() -> u32 {
     let reversed_module_address = reversed_module.0.as_mut_ptr() as usize;
     let empty_module_address = empty_module.0.as_mut_ptr() as usize;
     let indexed_framebuffer_address = valid_indexed_framebuffer.0.as_mut_ptr() as usize;
+    let short_indexed_header_address = short_indexed_header.0.as_mut_ptr() as usize;
     let short_palette_address = short_indexed_palette.0.as_mut_ptr() as usize;
     let rgb_framebuffer_address = valid_rgb_framebuffer.0.as_mut_ptr() as usize;
     let short_rgb_address = short_rgb_framebuffer.0.as_mut_ptr() as usize;
@@ -192,7 +194,7 @@ pub fn self_test_failure_code() -> u32 {
     if [valid_address, reserved_address, end_size_address, missing_end_address,
         memory_map_address, valid_memory_map_address, module_address,
         valid_module_address, reversed_module_address, empty_module_address,
-        indexed_framebuffer_address, short_palette_address, rgb_framebuffer_address,
+        indexed_framebuffer_address, short_indexed_header_address, short_palette_address, rgb_framebuffer_address,
         short_rgb_address, text_framebuffer_address, unknown_framebuffer_address]
         .iter().any(|address| *address > u32::MAX as usize || *address & 7 != 0)
     {
@@ -263,6 +265,7 @@ pub fn self_test_failure_code() -> u32 {
         // reject truncated type-specific payloads before consumers inspect them.
         for (block, tag_size, framebuffer_type, palette_colors) in [
             (&mut valid_indexed_framebuffer.0[..], 40u32, 0u8, 2u16),
+            (&mut short_indexed_header.0[..], 32u32, 0u8, 0u16),
             (&mut short_indexed_palette.0[..], 40u32, 0u8, 3u16),
             (&mut valid_rgb_framebuffer.0[..], 38u32, 1u8, 0u16),
             (&mut short_rgb_framebuffer.0[..], 37u32, 1u8, 0u16),
@@ -276,7 +279,7 @@ pub fn self_test_failure_code() -> u32 {
             write_unaligned(base.add(8).cast::<u32>(), TAG_FRAMEBUFFER);
             write_unaligned(base.add(12).cast::<u32>(), tag_size);
             base.add(8 + 29).write_volatile(framebuffer_type);
-            if framebuffer_type == 0 {
+            if framebuffer_type == 0 && tag_size >= 34 {
                 write_unaligned(base.add(40).cast::<u16>(), palette_colors);
             }
             let end_offset = if tag_size == 32 { 40usize } else { 48usize };
@@ -330,6 +333,9 @@ pub fn self_test_failure_code() -> u32 {
         }
         if !matches!(validate(indexed_framebuffer_address as u32), Ok(summary) if summary.has_framebuffer) {
             return 12;
+        }
+        if !matches!(validate(short_indexed_header_address as u32), Err(BootInfoError::InvalidTagSize)) {
+            return 18;
         }
         if !matches!(validate(short_palette_address as u32), Err(BootInfoError::InvalidTagSize)) {
             return 13;
@@ -422,6 +428,13 @@ pub unsafe fn validate(address: u32) -> Result<BootInfoSummary, BootInfoError> {
             TAG_FRAMEBUFFER => {
                 if size < 32 { return Err(BootInfoError::InvalidTagSize); }
                 let framebuffer_type = tag.add(29).read();
+                // The indexed-color palette count is a two-byte field at
+                // tag offset 32. Validate that both bytes belong to this tag
+                // before reading; otherwise a short tag would consume padding
+                // or the following tag header as palette metadata.
+                if framebuffer_type == 0 && size < 34 {
+                    return Err(BootInfoError::InvalidTagSize);
+                }
                 let palette_colors = if framebuffer_type == 0 {
                     read_unaligned(tag.add(32).cast::<u16>())
                 } else {
