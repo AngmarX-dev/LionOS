@@ -939,7 +939,14 @@ impl Scheduler {
             return false;
         }
         let Ok(index) = self.index_of(id) else { return false; };
-        if self.slots[index].state != TaskState::Blocked { return false; }
+        let slot = &self.slots[index];
+        // A task is not runnable until its complete saved context is present
+        // in its owned stack. Never publish an un-restorable Ready task.
+        if slot.state != TaskState::Blocked
+            || !Self::stack_frame_is_valid(slot, slot.context.esp)
+        {
+            return false;
+        }
         self.slots[index].state = TaskState::Ready;
         request_reschedule();
         true
