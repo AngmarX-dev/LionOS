@@ -8,6 +8,17 @@ use core::marker::PhantomData;
 use core::ops::{Deref, DerefMut};
 use core::sync::atomic::{AtomicBool, Ordering};
 
+/// EFLAGS.IF: the only processor flag owned by IRQ lock restoration.
+const EFLAGS_INTERRUPT_ENABLE: u32 = 1 << 9;
+
+const fn interrupts_were_enabled(flags: u32) -> bool {
+    flags & EFLAGS_INTERRUPT_ENABLE != 0
+}
+
+const _: [(); 1] = [(); interrupts_were_enabled(0x0000_0202) as usize];
+const _: [(); 0] = [(); interrupts_were_enabled(0x0000_0002) as usize];
+const _: [(); 1] = [(); interrupts_were_enabled(0xFFFF_FFFF) as usize];
+
 pub struct SpinLock<T: ?Sized> {
     held: AtomicBool,
     value: UnsafeCell<T>,
@@ -132,7 +143,7 @@ unsafe fn irq_save_disable() -> u32 {
 /// IF is the only processor flag this helper owns.
 #[inline]
 unsafe fn irq_restore(flags: u32) {
-    if flags & (1 << 9) != 0 {
+    if interrupts_were_enabled(flags) {
         // The lock has already been released with a Release store. Enabling
         // interrupts last prevents a local handler from observing it held.
         // Keep this a compiler memory barrier as well as a CPU instruction:
