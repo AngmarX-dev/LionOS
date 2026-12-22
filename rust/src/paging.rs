@@ -13,7 +13,7 @@ const MMIO_FIRST_PDE: usize = 384;
 // complete final 256 MiB of the 32-bit virtual address space.
 const _: [(); 1] = [(); (PAGE_SIZE == 4096) as usize];
 const _: [(); 1] = [(); (IDENTITY_PT_COUNT * 512 * PAGE_SIZE as usize == 0x1000_0000) as usize];
-const _: [(); 1] = [(); (MMIO_FIRST_PDE == (MMIO_BASE >> 21) as usize) as usize];
+const _: [(); 1] = [(); (MMIO_FIRST_PDE == ((MMIO_BASE >> 21) & 0x1FF) as usize) as usize];
 const _: [(); 1] = [(); (MMIO_FIRST_PDE + MMIO_PT_COUNT <= 512) as usize];
 const _: [(); 1] = [(); ((MMIO_BASE as u64
     + MMIO_PT_COUNT as u64 * 512 * PAGE_SIZE as u64) == 0x1_0000_0000) as usize];
