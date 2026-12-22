@@ -387,6 +387,8 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || arch::tss::kernel_stack() != 0
         || unsafe { arch::tss::init(0) }
         || unsafe { arch::tss::init(stack | 1) }
+        // A four-byte-aligned value is still invalid for the Rust stack ABI.
+        || unsafe { arch::tss::init(stack | 4) }
         || arch::tss::is_active()
         || arch::tss::kernel_stack() != 0
         || arch::tss::set_kernel_stack(stack)
@@ -417,6 +419,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     serial_write("[ OK ] TSS duplicate initialization rejected; active state retained\n");
     if arch::tss::set_kernel_stack(0)
         || arch::tss::set_kernel_stack(stack | 1)
+        || arch::tss::set_kernel_stack(stack | 4)
         || arch::tss::kernel_stack() != stack
         || !arch::tss::is_active()
     {
