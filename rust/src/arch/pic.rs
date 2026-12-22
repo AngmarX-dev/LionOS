@@ -73,6 +73,7 @@ pub(crate) unsafe fn irq_restore(flags: u32) {
 /// deliver that IRQ before the caller has completed the surrounding hardware
 /// setup. The caller explicitly enables interrupts after all required devices
 /// and handlers are ready.
+#[must_use = "PIC remapping must be verified before enabling interrupt delivery"]
 pub unsafe fn init() -> bool {
     let _previous_flags = irq_save_disable();
 
@@ -185,6 +186,7 @@ const _: [(); 1] = [(); mask_transition_matches(0xFA, 0xFD, 0, true, 0xFB, 0xFD,
 // The cascade itself cannot be masked until every slave line is masked.
 const _: [(); 1] = [(); mask_transition_matches(0xFB, 0xF9, 2, true, 0, 0, false) as usize];
 
+#[must_use = "the PIC mask transition must be checked before relying on IRQ delivery state"]
 pub unsafe fn set_irq_mask(irq: u8, masked: bool) -> bool {
     let flags = irq_save_disable();
     let master = inb(MASTER_DATA);
@@ -206,7 +208,9 @@ pub unsafe fn set_irq_mask(irq: u8, masked: bool) -> bool {
     result
 }
 
+#[must_use = "the IRQ mask operation must be checked before relying on the resulting mask"]
 pub unsafe fn mask_irq(irq: u8) -> bool { set_irq_mask(irq, true) }
+#[must_use = "the IRQ unmask operation must be checked before relying on interrupt delivery"]
 pub unsafe fn unmask_irq(irq: u8) -> bool { set_irq_mask(irq, false) }
 
 pub unsafe fn is_masked(irq: u8) -> Option<bool> {
@@ -367,6 +371,7 @@ pub unsafe fn begin_irq(irq: u8) -> Option<IrqCompletion> {
 }
 
 /// Consume the completion token and send the normal EOI sequence, if needed.
+#[must_use = "a real IRQ must be acknowledged before returning from its handler"]
 pub unsafe fn finish_irq(completion: IrqCompletion) -> bool {
     if !completion.needs_eoi {
         return true;
@@ -390,6 +395,7 @@ pub unsafe fn acknowledge_irq(irq: u8) -> Option<bool> {
 }
 
 /// Acknowledge a known legacy IRQ using the same spurious-IRQ checks.
+#[must_use = "the IRQ acknowledgement result must be checked before continuing"]
 pub unsafe fn send_eoi(irq: u8) -> bool {
     matches!(acknowledge_irq(irq), Some(true))
 }
