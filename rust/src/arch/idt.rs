@@ -424,6 +424,81 @@ impl<'a> KernelIrqFrame<'a> {
     }
 }
 
+
+/// Exercise the raw IRQ-frame validator against live stack-backed frames.
+///
+/// This covers every remapped PIC vector and rejects malformed frame fields
+/// before the IDT is published. The local frame is valid, aligned kernel
+/// memory for the duration of each validation call.
+fn frame_validation_self_test() -> bool {
+    let mut frame = InterruptContextFrame {
+        edi: 0,
+        esi: 0,
+        ebp: 0,
+        saved_esp: 0,
+        ebx: 0,
+        edx: 0,
+        ecx: 0,
+        eax: 0,
+        vector: LEGACY_PIC_VECTOR_BASE,
+        error_code: 0,
+        eip: 0x0010_0000,
+        cs: 0x08,
+        eflags: 0x0000_0202,
+    };
+    let frame_ptr = &mut frame as *mut InterruptContextFrame;
+    let Some(expected_saved_esp) =
+        validated_irq_frame_saved_esp(frame_ptr as usize)
+    else {
+        return false;
+    };
+    frame.saved_esp = expected_saved_esp;
+
+    // All sixteen remapped PIC vectors must resolve to their exact IRQ line.
+    for irq in 0..LEGACY_PIC_IRQ_COUNT as u8 {
+        frame.vector = LEGACY_PIC_VECTOR_BASE + irq as u32;
+        if unsafe { validate_stack_frame_ptr(frame_ptr) } != Some(irq) {
+            return false;
+        }
+    }
+
+    frame.vector = LEGACY_PIC_VECTOR_BASE;
+    frame.saved_esp = expected_saved_esp.wrapping_add(4);
+    if unsafe { validate_stack_frame_ptr(frame_ptr) }.is_some() {
+        return false;
+    }
+
+    frame.saved_esp = expected_saved_esp;
+    frame.error_code = 1;
+    if unsafe { validate_stack_frame_ptr(frame_ptr) }.is_some() {
+        return false;
+    }
+
+    frame.error_code = 0;
+    frame.vector = LEGACY_PIC_VECTOR_BASE + LEGACY_PIC_IRQ_COUNT as u32;
+    if unsafe { validate_stack_frame_ptr(frame_ptr) }.is_some() {
+        return false;
+    }
+
+    frame.vector = LEGACY_PIC_VECTOR_BASE;
+    frame.cs = 0x10;
+    if unsafe { validate_stack_frame_ptr(frame_ptr) }.is_some() {
+        return false;
+    }
+
+    frame.cs = 0x08;
+    frame.eflags = 0x0000_3002;
+    if unsafe { validate_stack_frame_ptr(frame_ptr) }.is_some() {
+        return false;
+    }
+
+    let misaligned = (frame_ptr as *const u8)
+        .wrapping_add(1)
+        .cast::<InterruptContextFrame>();
+    unsafe { validate_stack_frame_ptr(core::ptr::null()) }.is_none()
+        && unsafe { validate_stack_frame_ptr(misaligned) }.is_none()
+}
+
 #[repr(C, packed)]
 struct Idtr { limit: u16, base: u32 }
 
@@ -453,6 +528,11 @@ extern "C" {
 /// path is being stabilized.
 #[inline(always)]
 pub unsafe fn init() {
+    if !frame_validation_self_test() {
+        crate::serial_write("[FAIL] IDT raw IRQ-frame validation self-test failed\n");
+        crate::halt_forever();
+    }
+    crate::serial_write("[ OK ] IDT raw IRQ-frame validation covers all PIC vectors and malformed frames\n");
     crate::serial_write("[TRACE] IDT: begin initialization\n");
     let fallback = lionos_fatal_interrupt as *const () as usize as u32;
     let fallback_gate = IdtEntry::interrupt_gate(fallback);
