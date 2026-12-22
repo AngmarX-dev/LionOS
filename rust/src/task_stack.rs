@@ -107,14 +107,13 @@ impl StackPool {
         }
 
         // The safety contract guarantees that no CPU or saved context can
-        // still access this stack. Clear its contents before making the slot
-        // available so data from a retired task is not retained in the pool.
+        // still access this stack. Use volatile stores so optimization cannot
+        // elide the scrub before the slot becomes available for reuse.
         unsafe {
-            core::ptr::write_bytes(
-                self.storage[index].0.as_mut_ptr(),
-                0,
-                STACK_SIZE,
-            );
+            let storage = self.storage[index].0.as_mut_ptr();
+            for offset in 0..STACK_SIZE {
+                storage.add(offset).write_volatile(0);
+            }
         }
         slot.in_use = false;
         true
