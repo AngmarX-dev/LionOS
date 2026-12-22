@@ -1192,6 +1192,13 @@ pub(crate) const fn queue_loss_generation_matches(observed: u32, current: u32) -
     observed == current
 }
 
+// Compile-time regression checks for queue-loss generation equality, including
+// the counter's upper boundary and values on opposite sides of wraparound.
+const _: [(); 1] = [(); queue_loss_generation_matches(0, 0) as usize];
+const _: [(); 1] = [(); queue_loss_generation_matches(u32::MAX, u32::MAX) as usize];
+const _: [(); 0] = [(); queue_loss_generation_matches(0, u32::MAX) as usize];
+const _: [(); 0] = [(); queue_loss_generation_matches(u32::MAX, 0) as usize];
+
 /// Pop and decode the next available key event from the keyboard input queue.
 ///
 /// Prefix bytes and the Pause sequence are consumed internally; this returns
