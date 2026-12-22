@@ -550,7 +550,14 @@ pub unsafe fn init(boot_info: u32, total_size: u32) -> Result<MemoryStats, Memor
 pub fn allocate_frame() -> Option<u32> {
     let _allocator_guard = ALLOCATOR_LOCK.lock();
     unsafe {
-        if FREE_FRAMES == 0 { return None; }
+        // Fail closed until init has published a complete bitmap. FREE_FRAMES
+        // is zero in the pristine state today, but the explicit lifecycle
+        // check keeps allocation safe if initialization internals change.
+        if !core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATOR_INITIALIZED))
+            || FREE_FRAMES == 0
+        {
+            return None;
+        }
         let first_runtime_frame =
             core::ptr::read_volatile(core::ptr::addr_of!(FIRST_RUNTIME_FRAME));
         let first_word = first_runtime_frame / 32;
@@ -580,6 +587,11 @@ pub fn allocate_frame() -> Option<u32> {
 /// Return a previously allocated frame to the allocator.
 pub fn free_frame(address: u32) -> bool {
     let _allocator_guard = ALLOCATOR_LOCK.lock();
+    let initialized =
+        unsafe { core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATOR_INITIALIZED)) };
+    if !initialized {
+        return false;
+    }
     let first_runtime_frame =
         unsafe { core::ptr::read_volatile(core::ptr::addr_of!(FIRST_RUNTIME_FRAME)) };
     let Some(frame) = frame_index_for_address(address, first_runtime_frame) else {
