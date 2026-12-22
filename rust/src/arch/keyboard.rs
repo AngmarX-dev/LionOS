@@ -28,6 +28,16 @@ const fn queue_occupancy(head: u8, tail: u8) -> Option<u8> {
     }
 }
 
+/// Report an invalid stable snapshot as full so corruption cannot spin a
+/// caller forever. This is deliberately conservative: consumers must not
+/// assume space is available when the ring counters violate their invariant.
+const fn queue_occupancy_or_full(head: u8, tail: u8) -> u8 {
+    match queue_occupancy(head, tail) {
+        Some(pending) => pending,
+        None => SCANCODE_QUEUE_CAPACITY,
+    }
+}
+
 const _: [(); 1] = [(); matches!(queue_occupancy(0, 0), Some(0)) as usize];
 const _: [(); 1] = [(); matches!(queue_occupancy(64, 0), Some(64)) as usize];
 const _: [(); 1] = [(); matches!(queue_occupancy(3, 255), Some(4)) as usize];
@@ -40,6 +50,10 @@ const _: [(); 1] = [(); matches!(queue_occupancy(0, 192), Some(64)) as usize];
 const _: [(); 1] = [(); matches!(queue_occupancy(63, 255), Some(64)) as usize];
 const _: [(); 1] = [(); matches!(queue_occupancy(0, 191), None) as usize];
 const _: [(); 1] = [(); matches!(queue_occupancy(64, 255), None) as usize];
+const _: [(); SCANCODE_QUEUE_CAPACITY as usize] =
+    [(); queue_occupancy_or_full(65, 0) as usize];
+const _: [(); SCANCODE_QUEUE_CAPACITY as usize] =
+    [(); queue_occupancy_or_full(0, 1) as usize];
 
 static SCANCODES: [AtomicU8; SCANCODE_QUEUE_CAPACITY as usize] = [
     AtomicU8::new(0),
@@ -160,9 +174,10 @@ pub fn pending_scancodes() -> u8 {
         let head = HEAD.load(Ordering::Acquire);
         let tail_after = TAIL.load(Ordering::Acquire);
         if tail_before == tail_after {
-            if let Some(pending) = queue_occupancy(head, tail_after) {
-                return pending;
-            }
+            // With a stable consumer index, a valid producer snapshot is
+            // bounded by capacity. If memory corruption violates that rule,
+            // report full rather than trapping the kernel in this retry loop.
+            return queue_occupancy_or_full(head, tail_after);
         }
         core::hint::spin_loop();
     }
