@@ -250,6 +250,12 @@ const _: [(); 1] = [(); irq_mask_state_matches(0xFB, 0xFC, 9, Some(false)) as us
 const _: [(); 1] = [(); irq_mask_state_matches(0xFB, 0xFF, 9, Some(true)) as usize];
 const _: [(); 1] = [(); irq_mask_state_matches(0xFE, 0xFF, 0, Some(false)) as usize];
 const _: [(); 1] = [(); irq_mask_state_matches(0xFF, 0xFF, 16, None) as usize];
+// Exercise both sides of the master/slave boundary and the final valid line.
+const _: [(); 1] = [(); irq_mask_state_matches(0x7F, 0xFF, 7, Some(false)) as usize];
+const _: [(); 1] = [(); irq_mask_state_matches(0xFF, 0xFE, 8, Some(true)) as usize];
+const _: [(); 1] = [(); irq_mask_state_matches(0xFB, 0x7F, 15, Some(false)) as usize];
+const _: [(); 1] = [(); irq_mask_state_matches(0xFB, 0xFF, 15, Some(true)) as usize];
+const _: [(); 1] = [(); irq_mask_state_matches(0xFF, 0xFF, u8::MAX, None) as usize];
 
 pub unsafe fn is_masked(irq: u8) -> Option<bool> {
     if irq >= 16 { return None; }
