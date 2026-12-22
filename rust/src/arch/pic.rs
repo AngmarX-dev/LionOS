@@ -135,6 +135,36 @@ pub const fn mask_transition(master: u8, slave: u8, irq: u8, masked: bool) -> Op
 /// This is safe against local interrupt reentrancy on the bootstrap CPU. It
 /// is intentionally not advertised as SMP-safe; AP startup and a global PIC
 /// synchronization primitive must precede multi-CPU use.
+// Compile-time regression coverage for the cascade-aware mask transition.
+const fn mask_transition_matches(
+    master: u8,
+    slave: u8,
+    irq: u8,
+    masked: bool,
+    expected_master: u8,
+    expected_slave: u8,
+    expected_present: bool,
+) -> bool {
+    match mask_transition(master, slave, irq, masked) {
+        Some((actual_master, actual_slave)) => {
+            expected_present
+                && actual_master == expected_master
+                && actual_slave == expected_slave
+        }
+        None => !expected_present,
+    }
+}
+
+// Enabling a slave IRQ must open the master cascade; disabling the last
+// enabled slave IRQ must close it again. Directly masking IRQ2 is forbidden
+// while any slave line remains enabled.
+const _: [(); 1] = [(); mask_transition_matches(0xFF, 0xFF, 10, false, 0xFB, 0xFB, true) as usize];
+const _: [(); 1] = [(); mask_transition_matches(0xFB, 0xFB, 10, true, 0xFF, 0xFF, true) as usize];
+const _: [(); 1] = [(); mask_transition_matches(0xFB, 0xFE, 2, true, 0, 0, false) as usize];
+const _: [(); 1] = [(); mask_transition_matches(0xFF, 0xFE, 0, false, 0, 0, false) as usize];
+const _: [(); 1] = [(); mask_transition_matches(0xFF, 0xFF, 16, false, 0, 0, false) as usize];
+const _: [(); 1] = [(); mask_transition_matches(0xFF, 0xFF, 0, false, 0xFE, 0xFF, true) as usize];
+
 pub unsafe fn set_irq_mask(irq: u8, masked: bool) -> bool {
     let flags = irq_save_disable();
     let master = inb(MASTER_DATA);
