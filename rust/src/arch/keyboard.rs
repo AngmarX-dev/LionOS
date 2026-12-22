@@ -126,14 +126,20 @@ pub fn try_pop_scancode() -> Option<u8> {
 
 /// Number of queued scancodes, from zero through queue capacity.
 pub fn pending_scancodes() -> u8 {
-    // Read the consumer index first. If the consumer advances between these
-    // loads, its Release store synchronizes with this Acquire and guarantees
-    // the following HEAD load cannot observe a value older than that tail.
-    // Reversing the order can report a wrapped, impossible occupancy when a
-    // pop races this diagnostic snapshot.
-    let tail = TAIL.load(Ordering::Acquire);
-    let head = HEAD.load(Ordering::Acquire);
-    head.wrapping_sub(tail)
+    // The consumer can free slots while the producer refills them. A single
+    // pair of loads can therefore combine an old tail with a newer head and
+    // report an occupancy larger than the ring. Retry if the consumer index
+    // changed around the head sample; with a stable tail, the producer's
+    // capacity check guarantees the sampled distance is within the ring.
+    loop {
+        let tail_before = TAIL.load(Ordering::Acquire);
+        let head = HEAD.load(Ordering::Acquire);
+        let tail_after = TAIL.load(Ordering::Acquire);
+        if tail_before == tail_after {
+            return head.wrapping_sub(tail_after);
+        }
+        core::hint::spin_loop();
+    }
 }
 
 /// Total scancodes rejected because the bounded queue was full.
