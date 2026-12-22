@@ -322,11 +322,27 @@ fn mmio_page_table_boundary_self_test() -> bool {
 }
 
 pub fn self_test() -> bool {
-    // The first identity PTE must stay absent after paging activation.
-    let identity_table = unsafe {
+    // Validate the identity-map edges after paging activation: null stays
+    // absent, the first usable page maps to itself, and the final tracked
+    // page still maps the top of the 256 MiB window.
+    let identity_tables = unsafe {
         core::ptr::addr_of_mut!(IDENTITY_PT).cast::<PageTable>()
     };
-    if unsafe { table_ptr(identity_table).read_volatile() & PRESENT != 0 } {
+    let (null_entry, first_mapped_entry, final_mapped_entry) = unsafe {
+        let first_table = table_ptr(identity_tables);
+        let final_table = table_ptr(identity_tables.add(IDENTITY_PT_COUNT - 1));
+        (
+            first_table.read_volatile(),
+            first_table.add(1).read_volatile(),
+            final_table.add(511).read_volatile(),
+        )
+    };
+    let final_physical = ((IDENTITY_PT_COUNT * 512 - 1) as u64)
+        * PAGE_SIZE as u64;
+    if null_entry != 0
+        || first_mapped_entry != identity_pte(PAGE_SIZE as u64)
+        || final_mapped_entry != identity_pte(final_physical)
+    {
         return false;
     }
 
