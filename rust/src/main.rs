@@ -3345,7 +3345,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     unsafe { asm!("cli", options(nomem, nostack)); }
 
-    let delivered_ticks = arch::pit::ticks().wrapping_sub(initial_ticks);
+    let delivered_ticks = arch::pit::ticks_since(initial_ticks);
     let delivered_irq0_count = arch::idt::legacy_irq_count(0)
         .unwrap_or(initial_irq0_count).wrapping_sub(initial_irq0_count);
     let irq0_remasked = unsafe { arch::pic::mask_irq(0) };
@@ -3392,7 +3392,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             out(reg) irq_return_flags,
         );
     }
-    let df_test_ticks = arch::pit::ticks().wrapping_sub(before_df_test_ticks);
+    let df_test_ticks = arch::pit::ticks_since(before_df_test_ticks);
     let df_irq0_count = arch::idt::legacy_irq_count(0)
         .unwrap_or(before_df_irq0_count).wrapping_sub(before_df_irq0_count);
     let df_test_remasked = unsafe { arch::pic::mask_irq(0) };
