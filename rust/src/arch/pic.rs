@@ -276,8 +276,20 @@ const fn eoi_plan_matches(
 // Compile-time regression checks for the 8259's asymmetric spurious IRQ rules:
 // spurious IRQ7 needs no EOI, while spurious IRQ15 acknowledges only the master.
 const _: [(); 1] = [(); eoi_plan_matches(0, false, Some(MASTER_COMMAND), None, true) as usize];
+const _: [(); 1] = [(); eoi_plan_matches(1, false, Some(MASTER_COMMAND), None, true) as usize];
+const _: [(); 1] = [(); eoi_plan_matches(2, false, Some(MASTER_COMMAND), None, true) as usize];
+const _: [(); 1] = [(); eoi_plan_matches(3, false, Some(MASTER_COMMAND), None, true) as usize];
+const _: [(); 1] = [(); eoi_plan_matches(4, false, Some(MASTER_COMMAND), None, true) as usize];
+const _: [(); 1] = [(); eoi_plan_matches(5, false, Some(MASTER_COMMAND), None, true) as usize];
+const _: [(); 1] = [(); eoi_plan_matches(6, false, Some(MASTER_COMMAND), None, true) as usize];
 const _: [(); 1] = [(); eoi_plan_matches(7, false, Some(MASTER_COMMAND), None, true) as usize];
 const _: [(); 1] = [(); eoi_plan_matches(8, false, Some(SLAVE_COMMAND), Some(MASTER_COMMAND), true) as usize];
+const _: [(); 1] = [(); eoi_plan_matches(9, false, Some(SLAVE_COMMAND), Some(MASTER_COMMAND), true) as usize];
+const _: [(); 1] = [(); eoi_plan_matches(10, false, Some(SLAVE_COMMAND), Some(MASTER_COMMAND), true) as usize];
+const _: [(); 1] = [(); eoi_plan_matches(11, false, Some(SLAVE_COMMAND), Some(MASTER_COMMAND), true) as usize];
+const _: [(); 1] = [(); eoi_plan_matches(12, false, Some(SLAVE_COMMAND), Some(MASTER_COMMAND), true) as usize];
+const _: [(); 1] = [(); eoi_plan_matches(13, false, Some(SLAVE_COMMAND), Some(MASTER_COMMAND), true) as usize];
+const _: [(); 1] = [(); eoi_plan_matches(14, false, Some(SLAVE_COMMAND), Some(MASTER_COMMAND), true) as usize];
 const _: [(); 1] = [(); eoi_plan_matches(15, false, Some(SLAVE_COMMAND), Some(MASTER_COMMAND), true) as usize];
 const _: [(); 1] = [(); eoi_plan_matches(7, true, None, None, true) as usize];
 const _: [(); 1] = [(); eoi_plan_matches(15, true, Some(MASTER_COMMAND), None, true) as usize];
