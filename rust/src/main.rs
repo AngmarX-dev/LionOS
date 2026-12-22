@@ -194,6 +194,22 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                             let second_double_free_rejected =
                                 !memory::free_frame(second_frame)
                                     && memory::invariants_hold();
+                            // Reallocate after freeing the second frame while
+                            // the first remains owned. The allocator should
+                            // reuse that hole without disturbing the first.
+                            let recycled_frame = match memory::allocate_frame() {
+                                Some(value) => value,
+                                None => {
+                                    serial_write("[FAIL] Physical frame reuse allocation failed\\n");
+                                    halt_forever();
+                                }
+                            };
+                            let frame_reuse_verified = recycled_frame == second_frame
+                                && memory::free_frame_count() == two_allocations_count
+                                && memory::invariants_hold();
+                            let recycled_frame_freed = memory::free_frame(recycled_frame);
+                            let recycled_free_count_restored =
+                                memory::free_frame_count() == allocated_count;
                             let freed = memory::free_frame(frame);
                             let free_restored_count = memory::free_frame_count() == before;
                             let double_free_rejected = !memory::free_frame(frame)
@@ -212,6 +228,9 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                                 || !second_freed
                                 || !second_free_restored_count
                                 || !second_double_free_rejected
+                                || !frame_reuse_verified
+                                || !recycled_frame_freed
+                                || !recycled_free_count_restored
                                 || !freed
                                 || !free_restored_count
                                 || !double_free_rejected
