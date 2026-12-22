@@ -140,6 +140,42 @@ const _: [(); 1] = [(); (eligible_free_bits(BITMAP_WORDS - 1, MAX_FRAMES, 0, 0) 
 const _: [(); 1] = [(); (eligible_free_bits(BITMAP_WORDS, MAX_FRAMES - 1, 0, 0) == 0) as usize];
 const _: [(); 1] = [(); (eligible_free_bits(BITMAP_WORDS - 1, usize::MAX, 0, 0) == 0) as usize];
 
+/// Convert a physical address into an allocator-owned frame index.
+///
+/// The runtime boundary is supplied by the initialized allocator; addresses
+/// outside the tracked window, below that boundary, or not page-aligned are
+/// rejected before any bitmap index is formed.
+const fn frame_index_for_address(address: u32, first_frame: usize) -> Option<usize> {
+    if address == 0 || address & (PAGE_SIZE - 1) != 0 {
+        return None;
+    }
+    let frame = (address / PAGE_SIZE) as usize;
+    if frame < first_frame || frame >= MAX_FRAMES {
+        None
+    } else {
+        Some(frame)
+    }
+}
+
+const fn frame_index_matches(actual: Option<usize>, expected: Option<usize>) -> bool {
+    match (actual, expected) {
+        (None, None) => true,
+        (Some(actual), Some(expected)) => actual == expected,
+        _ => false,
+    }
+}
+
+// Pin the public free-frame address contract at both ends of the 256 MiB
+// window and around the runtime kernel-image boundary.
+const _: [(); 1] = [(); frame_index_matches(frame_index_for_address(0, 256), None) as usize];
+const _: [(); 1] = [(); frame_index_matches(frame_index_for_address(0x000F_F000, 256), None) as usize];
+const _: [(); 1] = [(); frame_index_matches(frame_index_for_address(0x0010_0000, 256), Some(256)) as usize];
+const _: [(); 1] = [(); frame_index_matches(frame_index_for_address(0x0010_0001, 256), None) as usize];
+const _: [(); 1] = [(); frame_index_matches(frame_index_for_address(0x0FFF_F000, 256), Some(65_535)) as usize];
+const _: [(); 1] = [(); frame_index_matches(frame_index_for_address(0x1000_0000, 256), None) as usize];
+const _: [(); 1] = [(); frame_index_matches(frame_index_for_address(0x0FFF_F000, 65_536), None) as usize];
+const _: [(); 1] = [(); frame_index_matches(frame_index_for_address(0x0010_0000, 65_536), None) as usize];
+
 #[inline]
 unsafe fn mark_allocated(frame: usize) {
     let mask = 1u32 << (frame % 32);
@@ -526,10 +562,12 @@ pub fn allocate_frame() -> Option<u32> {
 
 /// Return a previously allocated frame to the allocator.
 pub fn free_frame(address: u32) -> bool {
-    if address == 0 || address & (PAGE_SIZE - 1) != 0 { return false; }
-    let frame = (address / PAGE_SIZE) as usize;
     let _allocator_guard = ALLOCATOR_LOCK.lock();
-    if frame < unsafe { core::ptr::read_volatile(core::ptr::addr_of!(FIRST_RUNTIME_FRAME)) } || frame >= MAX_FRAMES { return false; }
+    let first_runtime_frame =
+        unsafe { core::ptr::read_volatile(core::ptr::addr_of!(FIRST_RUNTIME_FRAME)) };
+    let Some(frame) = frame_index_for_address(address, first_runtime_frame) else {
+        return false;
+    };
     unsafe {
         // A set free/reserved bit alone does not prove allocation ownership:
         // only frames handed out by allocate_frame may be returned.
