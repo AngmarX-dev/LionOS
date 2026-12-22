@@ -80,10 +80,12 @@ const fn mmio_page_indices(virtual_address: u32) -> Option<(usize, usize)> {
     Some((table_index, pt_index))
 }
 
-// Compile-time boundary checks cover the first/last reserved pages and reject
-// addresses outside the MMIO window or addresses that are not page-aligned.
-const _: [(); 1] = [(); mmio_page_indices(MMIO_BASE).is_some() as usize];
-const _: [(); 1] = [(); mmio_page_indices(0xFFFF_F000).is_some() as usize];
+// Compile-time boundary checks pin exact table/PTE indices at the start,
+// across a 2 MiB page-table boundary, and at the end of the MMIO window.
+const _: [(); 1] = [(); (mmio_page_indices(MMIO_BASE) == Some((0, 0))) as usize];
+const _: [(); 1] = [(); (mmio_page_indices(MMIO_BASE + 0x001F_F000) == Some((0, 511))) as usize];
+const _: [(); 1] = [(); (mmio_page_indices(MMIO_BASE + 0x0020_0000) == Some((1, 0))) as usize];
+const _: [(); 1] = [(); (mmio_page_indices(0xFFFF_F000) == Some((MMIO_PT_COUNT - 1, 511))) as usize];
 const _: [(); 0] = [(); mmio_page_indices(MMIO_BASE - PAGE_SIZE).is_some() as usize];
 const _: [(); 0] = [(); mmio_page_indices(MMIO_BASE + 1).is_some() as usize];
 const _: [(); 0] = [(); mmio_page_indices(0xEFFF_FFFF).is_some() as usize];
