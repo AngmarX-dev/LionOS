@@ -52,15 +52,25 @@ const _: [(); 1] = [(); divisor_matches(divisor_for_hz(PIT_INPUT_HZ + 1), None) 
 
 /// Program channel 0 in square-wave mode. Caller must keep IRQ0 masked.
 pub unsafe fn init(hz: u32) -> Option<u16> {
-    // Refuse to reprogram channel 0 while its interrupt can be delivered.
-    // The caller must install the IRQ path and deliberately unmask IRQ0 later.
+    // Keep the mask check and PIT port writes in one local critical section.
+    // Otherwise an IRQ handler could unmask IRQ0 after the check but before
+    // the channel is fully programmed.
+    let flags = super::pic::irq_save_disable();
     if super::pic::is_masked(0) != Some(true) {
+        super::pic::irq_restore(flags);
         return None;
     }
-    let divisor = divisor_for_hz(hz)?;
+    let divisor = match divisor_for_hz(hz) {
+        Some(divisor) => divisor,
+        None => {
+            super::pic::irq_restore(flags);
+            return None;
+        }
+    };
     outb(PIT_COMMAND, PIT_MODE_SQUARE_WAVE);
     outb(PIT_CHANNEL0, divisor as u8);
     outb(PIT_CHANNEL0, (divisor >> 8) as u8);
+    super::pic::irq_restore(flags);
     Some(divisor)
 }
 
