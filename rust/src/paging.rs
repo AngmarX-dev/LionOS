@@ -274,14 +274,25 @@ fn mmio_page_table_boundary_self_test() -> bool {
         return false;
     }
 
-    let (left_observed, right_observed, left_unmapped, right_unmapped) = unsafe {
+    let (
+        left_observed,
+        right_observed,
+        left_backing_observed,
+        right_backing_observed,
+        left_unmapped,
+        right_unmapped,
+    ) = unsafe {
         (LEFT_VIRTUAL as *mut u32).write_volatile(LEFT_PATTERN);
         (RIGHT_VIRTUAL as *mut u32).write_volatile(RIGHT_PATTERN);
         let left = (LEFT_VIRTUAL as *const u32).read_volatile();
         let right = (RIGHT_VIRTUAL as *const u32).read_volatile();
+        // Confirm each virtual page reaches its own requested physical frame;
+        // checking only virtual read-back could miss two aliases to one frame.
+        let left_backing = (left_frame as *const u32).read_volatile();
+        let right_backing = (right_frame as *const u32).read_volatile();
         let left_removed = unmap_kernel_page(LEFT_VIRTUAL);
         let right_removed = unmap_kernel_page(RIGHT_VIRTUAL);
-        (left, right, left_removed, right_removed)
+        (left, right, left_backing, right_backing, left_removed, right_removed)
     };
 
     // A frame is reusable only after its virtual mapping is confirmed absent.
@@ -289,6 +300,8 @@ fn mmio_page_table_boundary_self_test() -> bool {
     let left_freed = left_unmapped && crate::memory::free_frame(left_frame);
     left_observed == LEFT_PATTERN
         && right_observed == RIGHT_PATTERN
+        && left_backing_observed == LEFT_PATTERN
+        && right_backing_observed == RIGHT_PATTERN
         && left_unmapped
         && right_unmapped
         && right_freed
