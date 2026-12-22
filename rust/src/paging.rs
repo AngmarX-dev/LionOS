@@ -7,6 +7,17 @@ const IDENTITY_PT_COUNT: usize = 128;
 const MMIO_PT_COUNT: usize = 128;
 const MMIO_BASE: u32 = 0xF000_0000;
 const MMIO_FIRST_PDE: usize = 384;
+
+// Pin the paging geometry to the ranges consumed by init(): the identity
+// tables cover exactly the first 256 MiB, while the MMIO tables cover the
+// complete final 256 MiB of the 32-bit virtual address space.
+const _: [(); 1] = [(); (PAGE_SIZE == 4096) as usize];
+const _: [(); 1] = [(); (IDENTITY_PT_COUNT * 512 * PAGE_SIZE as usize == 0x1000_0000) as usize];
+const _: [(); 1] = [(); (MMIO_FIRST_PDE == (MMIO_BASE >> 21) as usize) as usize];
+const _: [(); 1] = [(); (MMIO_FIRST_PDE + MMIO_PT_COUNT <= 512) as usize];
+const _: [(); 1] = [(); ((MMIO_BASE as u64
+    + MMIO_PT_COUNT as u64 * 512 * PAGE_SIZE as u64) == 0x1_0000_0000) as usize];
+
 const PRESENT: u64 = 1;
 const WRITABLE: u64 = 2;
 // Use the architectural PAE baseline (36 physical address bits) until CPUID
