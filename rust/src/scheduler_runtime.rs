@@ -143,7 +143,7 @@ fn reschedule_request_coalescing_self_test() -> bool {
 #[inline(never)]
 pub fn self_test() -> bool {
     if !wake_rejects_unrestorable_task_self_test() {
-        crate::serial_write("[FAIL] Scheduler refuses to wake tasks without a saved stack frame\\n");
+        crate::serial_write("[FAIL] Scheduler refuses to wake tasks without a saved stack frame\n");
         return false;
     }
     if !reschedule_request_survives_without_current_task_self_test() {
