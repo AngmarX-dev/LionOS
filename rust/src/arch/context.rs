@@ -53,7 +53,7 @@ pub enum StackError {
 ///
 /// The stack top must be 16-byte aligned, and the complete frame must fit
 /// inside the caller-owned stack interval.
-pub fn initial_frame_address(
+pub const fn initial_frame_address(
     stack_bottom: u32,
     stack_top: u32,
 ) -> Result<u32, StackError> {
@@ -71,6 +71,33 @@ pub fn initial_frame_address(
     }
     Ok(stack_top - frame_size)
 }
+
+// Compile-time boundary checks keep first-run stack-frame arithmetic tied to
+// the six-word assembly ABI, including every rejected range shape.
+const _: [(); 1] = [(); match initial_frame_address(0x1000, 0x2000) {
+    Ok(address) => (address == 0x1FE8) as usize,
+    Err(_) => 0,
+}];
+const _: [(); 0] = [(); match initial_frame_address(0, 0x2000) {
+    Ok(_) => 1,
+    Err(StackError::InvalidBounds) => 0,
+    Err(_) => 1,
+}];
+const _: [(); 0] = [(); match initial_frame_address(0x1000, 0x1000) {
+    Ok(_) => 1,
+    Err(StackError::InvalidBounds) => 0,
+    Err(_) => 1,
+}];
+const _: [(); 0] = [(); match initial_frame_address(0x1001, 0x2000) {
+    Ok(_) => 1,
+    Err(StackError::MisalignedBounds) => 0,
+    Err(_) => 1,
+}];
+const _: [(); 0] = [(); match initial_frame_address(0x1000, 0x1010) {
+    Ok(_) => 1,
+    Err(StackError::TooSmall) => 0,
+    Err(_) => 1,
+}];
 
 /// Construct a first-run stack frame for a task.
 ///
