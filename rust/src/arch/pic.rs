@@ -280,8 +280,9 @@ const fn irq_mask_truth_table_valid() -> bool {
         let mut slave = 0u16;
         while slave <= u8::MAX as u16 {
             // Exercise both possible states of the master cascade gate.
-            let mut cascade_closed = false;
-            while !cascade_closed {
+            let mut cascade_state = 0u8;
+            while cascade_state < 2 {
+                let cascade_closed = cascade_state == 1;
                 let master = if cascade_closed { 0xFF } else { 0xFB };
                 let expected = cascade_closed
                     || slave as u8 & (1u8 << (slave_irq - 8)) != 0;
@@ -289,7 +290,7 @@ const fn irq_mask_truth_table_valid() -> bool {
                     Some(actual) if actual == expected => {}
                     _ => return false,
                 }
-                cascade_closed = true;
+                cascade_state += 1;
             }
             slave += 1;
         }
