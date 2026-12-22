@@ -68,10 +68,10 @@ jobs:
       - name: Boot Rust kernel in QEMU
         run: |
           set +e
-          timeout 12s qemu-system-i386 \\
-            -machine pc -cpu qemu32 -m 256M \\
-            -cdrom build/lionos-rust.iso -boot d \\
-            -display none -serial file:build/rust-serial.log \\
+          timeout 12s qemu-system-i386 \
+            -machine pc -cpu qemu32 -m 256M \
+            -cdrom build/lionos-rust.iso -boot d \
+            -display none -serial file:build/rust-serial.log \
             -monitor none -no-reboot -no-shutdown
           qemu_status=$?
           set -e
