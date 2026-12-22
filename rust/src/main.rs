@@ -1654,7 +1654,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] IrqSpinLock handoff did not permit explicit IF restoration\n");
         halt_forever();
     }
-    serial_write("[ OK ] IrqSpinLock handoff releases lock and keeps local IRQs disabled\\n");
+    serial_write("[ OK ] IrqSpinLock handoff releases lock and keeps local IRQs disabled\n");
 
     let mut scheduler = scheduler::Scheduler::new();
     let task_a = match scheduler.create_task(0x0010_1000, 0x0020_0000, 0x0020_1000) {
