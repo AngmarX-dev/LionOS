@@ -236,57 +236,61 @@ pub enum KeyboardPollResult {
 
 /// Read at most one controller output byte without waiting.
 ///
-/// This is the runtime polling counterpart to the IRQ handler. IRQ1 is checked
-/// before touching the controller and must remain masked, preventing a second
-/// producer from racing the SPSC queue. Callers must also serialize polling
-/// against keyboard command transactions; this API is single-CPU only.
+/// This is the runtime polling counterpart to the IRQ handler. IRQ1 must remain
+/// masked so polling is the queue's only hardware producer. The mask check and
+/// controller read are kept in one local critical section: a local interrupt
+/// handler must not unmask IRQ1 between the check and the data-port access.
+/// Callers must also serialize polling against keyboard command transactions;
+/// this API is single-CPU only.
 pub fn poll_keyboard() -> KeyboardPollResult {
-    if unsafe { super::pic::is_masked(1) } != Some(true) {
-        return KeyboardPollResult::IrqNotMasked;
-    }
-    if !keyboard_is_ready() {
-        return KeyboardPollResult::NotInitialized;
-    }
-
-    let status: u8;
-    unsafe {
-        asm!("in al, dx", in("dx") STATUS_COMMAND_PORT, out("al") status,
-            options(nostack, preserves_flags));
-    }
-
-    match classify_keyboard_poll_status(status) {
-        KeyboardPollAction::NoData => KeyboardPollResult::NoData,
-        KeyboardPollAction::ReadScancode => {
-            let scancode: u8;
-            unsafe {
-                asm!("in al, dx", in("dx") DATA_PORT, out("al") scancode,
-                    options(nostack, preserves_flags));
-            }
-            if enqueue_scancode(scancode) {
-                KeyboardPollResult::ScancodeQueued
-            } else {
-                KeyboardPollResult::QueueFull
-            }
+    let flags = unsafe { super::pic::irq_save_disable() };
+    let result = if unsafe { super::pic::is_masked(1) } != Some(true) {
+        KeyboardPollResult::IrqNotMasked
+    } else if !keyboard_is_ready() {
+        KeyboardPollResult::NotInitialized
+    } else {
+        let status: u8;
+        unsafe {
+            asm!("in al, dx", in("dx") STATUS_COMMAND_PORT, out("al") status,
+                options(nostack, preserves_flags));
         }
-        KeyboardPollAction::DiscardAuxiliary => {
-            let _discarded: u8;
-            unsafe {
-                asm!("in al, dx", in("dx") DATA_PORT, out("al") _discarded,
-                    options(nostack, preserves_flags));
+
+        match classify_keyboard_poll_status(status) {
+            KeyboardPollAction::NoData => KeyboardPollResult::NoData,
+            KeyboardPollAction::ReadScancode => {
+                let scancode: u8;
+                unsafe {
+                    asm!("in al, dx", in("dx") DATA_PORT, out("al") scancode,
+                        options(nostack, preserves_flags));
+                }
+                if enqueue_scancode(scancode) {
+                    KeyboardPollResult::ScancodeQueued
+                } else {
+                    KeyboardPollResult::QueueFull
+                }
             }
-            KeyboardPollResult::AuxiliaryDiscarded
-        }
-        KeyboardPollAction::DiscardControllerError { output_pending } => {
-            if output_pending {
+            KeyboardPollAction::DiscardAuxiliary => {
                 let _discarded: u8;
                 unsafe {
                     asm!("in al, dx", in("dx") DATA_PORT, out("al") _discarded,
                         options(nostack, preserves_flags));
                 }
+                KeyboardPollResult::AuxiliaryDiscarded
             }
-            KeyboardPollResult::ControllerError
+            KeyboardPollAction::DiscardControllerError { output_pending } => {
+                if output_pending {
+                    let _discarded: u8;
+                    unsafe {
+                        asm!("in al, dx", in("dx") DATA_PORT, out("al") _discarded,
+                            options(nostack, preserves_flags));
+                    }
+                }
+                KeyboardPollResult::ControllerError
+            }
         }
-    }
+    };
+    unsafe { super::pic::irq_restore(flags); }
+    result
 }
 
 /// Whether a poll result permits draining already queued scancodes.
