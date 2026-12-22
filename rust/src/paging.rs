@@ -328,6 +328,10 @@ pub fn self_test() -> bool {
         let out_of_range_frame_rejected = !map_kernel_page(TEST_VIRTUAL, 1u64 << 36, WRITABLE as u32);
         let unaligned_virtual_rejected = !map_kernel_page(TEST_VIRTUAL + 1, frame as u64, WRITABLE as u32);
         let observed = (TEST_VIRTUAL as *const u32).read_volatile();
+        // The allocator's physical window is identity-mapped during early
+        // paging. Verify the PTE targets the frame supplied by the caller,
+        // not merely that the virtual address is readable and writable.
+        let backing_observed = (frame as *const u32).read_volatile();
         let unmapped = unmap_kernel_page(TEST_VIRTUAL);
         let duplicate_unmap_rejected = !unmap_kernel_page(TEST_VIRTUAL);
         let invalid_unmap_rejected = !unmap_kernel_page(MMIO_BASE - PAGE_SIZE);
@@ -343,8 +347,15 @@ pub fn self_test() -> bool {
         let (remap_round_trip, remap_unmapped) = if remapped {
             (TEST_VIRTUAL as *mut u32).write_volatile(REMAP_PATTERN);
             let remap_observed = (TEST_VIRTUAL as *const u32).read_volatile();
+            let remap_backing_observed =
+                (replacement_frame as *const u32).read_volatile();
             let removed = unmap_kernel_page(TEST_VIRTUAL);
-            (remap_observed == REMAP_PATTERN && removed, removed)
+            (
+                remap_observed == REMAP_PATTERN
+                    && remap_backing_observed == REMAP_PATTERN
+                    && removed,
+                removed,
+            )
         } else {
             (false, true)
         };
@@ -377,7 +388,8 @@ pub fn self_test() -> bool {
             && dirty_flag_rejected && pat_flag_rejected && unaligned_frame_rejected
             && null_physical_page_rejected && out_of_range_frame_rejected
             && unaligned_virtual_rejected && duplicate_unmap_rejected
-            && invalid_unmap_rejected && observed == PATTERN && unmapped
+            && invalid_unmap_rejected && observed == PATTERN
+            && backing_observed == PATTERN && unmapped
             && remap_round_trip && last_page_round_trip
             && replacement_frame_freed && freed
             && mmio_page_table_boundary_self_test()
