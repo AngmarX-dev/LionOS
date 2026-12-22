@@ -321,20 +321,31 @@ pub struct KernelIrqFrame<'a> {
     irq: u8,
 }
 
-/// Return the normalized PUSHAD saved-ESP value for a representable frame.
+/// Check that every byte of a normalized interrupt frame has a 32-bit address.
 ///
-/// This validates numeric address properties only; it cannot prove that the
-/// address is mapped or readable.
-fn interrupt_frame_pointer_is_representable(frame_address: usize) -> bool {
-    // The complete half-open frame must fit in the 32-bit linear address
-    // space before a raw pointer is converted into a Rust reference.
-    let Some(frame_end) = frame_address.checked_add(INTERRUPT_CONTEXT_FRAME_BYTES) else {
+/// The final byte may be exactly 0xFFFF_FFFF; the exclusive end of that
+/// half-open range is then 0x1_0000_0000 and is not itself a memory address.
+const fn interrupt_frame_pointer_is_representable(frame_address: usize) -> bool {
+    let Some(last_byte) = frame_address.checked_add(INTERRUPT_CONTEXT_FRAME_BYTES - 1) else {
         return false;
     };
-    frame_address <= u32::MAX as usize
-        && frame_end <= u32::MAX as usize
+    frame_address != 0
+        && frame_address <= u32::MAX as usize
+        && last_byte <= u32::MAX as usize
         && frame_address & 0x3 == 0
 }
+
+// The complete 52-byte frame may end at the final byte of the 32-bit address
+// space, but must reject a one-byte overrun and misaligned starting addresses.
+const _: [(); 1] = [(); interrupt_frame_pointer_is_representable(
+    0xFFFF_FFCCusize,
+) as usize];
+const _: [(); 0] = [(); interrupt_frame_pointer_is_representable(
+    0xFFFF_FFD0usize,
+) as usize];
+const _: [(); 0] = [(); interrupt_frame_pointer_is_representable(
+    0xFFFF_FFC Ausize,
+) as usize];
 
 fn validated_irq_frame_saved_esp(frame_address: usize) -> Option<u32> {
     let expected_saved_esp = frame_address.checked_add(IRQ_FRAME_VECTOR_OFFSET)?;
