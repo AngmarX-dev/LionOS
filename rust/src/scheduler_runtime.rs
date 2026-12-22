@@ -306,7 +306,36 @@ fn single_task_reschedule_self_test() -> bool {
     cleaned
 }
 
+fn current_task_stack_range_self_test() -> bool {
+    // Take the address of a live local so the positive case proves that the
+    // ownership predicate accepts an actual address on the executing task stack.
+    let stack_probe = 0x51A7_CAFE_u32;
+    let address = &stack_probe as *const u32 as usize;
+    if address > u32::MAX as usize {
+        return false;
+    }
+
+    let scheduler = SCHEDULER.lock();
+    let Some(id) = scheduler.current() else { return false; };
+    let Some((bottom, top)) = scheduler.stack_bounds(id) else { return false; };
+    let address = address as u32;
+
+    scheduler.current_task_owns_stack_range(
+        address,
+        core::mem::size_of::<u32>() as u32,
+    )
+        && !scheduler.current_task_owns_stack_range(address, 0)
+        && bottom > 0
+        && !scheduler.current_task_owns_stack_range(bottom - 1, 1)
+        && top > bottom
+        && !scheduler.current_task_owns_stack_range(top - 1, 2)
+        && !scheduler.current_task_owns_stack_range(u32::MAX - 3, 8)
+}
+
 extern "C" fn single_task_reschedule_entry() {
+    if !current_task_stack_range_self_test() {
+        halt_forever();
+    }
     if crate::scheduler::reschedule_pending() {
         halt_forever();
     }
