@@ -275,7 +275,7 @@ pub fn self_test_failure_code() -> u32 {
             write_unaligned(base.add(4).cast::<u32>(), 0);
             write_unaligned(base.add(8).cast::<u32>(), TAG_FRAMEBUFFER);
             write_unaligned(base.add(12).cast::<u32>(), tag_size);
-            base.add(29).write_volatile(framebuffer_type);
+            base.add(8 + 29).write_volatile(framebuffer_type);
             if framebuffer_type == 0 {
                 write_unaligned(base.add(40).cast::<u16>(), palette_colors);
             }
