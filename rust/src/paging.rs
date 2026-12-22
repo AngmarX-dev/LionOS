@@ -357,18 +357,17 @@ pub fn self_test() -> bool {
     };
     let final_physical = ((IDENTITY_PT_COUNT * 512 - 1) as u64)
         * PAGE_SIZE as u64;
-    let identity_tables = unsafe {
-        core::ptr::addr_of_mut!(IDENTITY_PT).cast::<PageTable>()
+    let (expected_first_pde, expected_final_pde, expected_first_pdpt, expected_final_pdpt) = unsafe {
+        let identity_tables = core::ptr::addr_of_mut!(IDENTITY_PT).cast::<PageTable>();
+        let page_directories = core::ptr::addr_of_mut!(KERNEL_PD).cast::<PageTable>();
+        (
+            (identity_tables as u32 as u64 & ADDRESS_MASK) | PRESENT | WRITABLE,
+            (identity_tables.add(IDENTITY_PT_COUNT - 1) as u32 as u64 & ADDRESS_MASK)
+                | PRESENT | WRITABLE,
+            (page_directories as u32 as u64 & ADDRESS_MASK) | PRESENT,
+            (page_directories.add(3) as u32 as u64 & ADDRESS_MASK) | PRESENT,
+        )
     };
-    let page_directories = unsafe {
-        core::ptr::addr_of_mut!(KERNEL_PD).cast::<PageTable>()
-    };
-    let expected_first_pde = (identity_tables as u32 as u64 & ADDRESS_MASK)
-        | PRESENT | WRITABLE;
-    let expected_final_pde = (identity_tables.add(IDENTITY_PT_COUNT - 1) as u32 as u64
-        & ADDRESS_MASK) | PRESENT | WRITABLE;
-    let expected_first_pdpt = (page_directories as u32 as u64 & ADDRESS_MASK) | PRESENT;
-    let expected_final_pdpt = (page_directories.add(3) as u32 as u64 & ADDRESS_MASK) | PRESENT;
     if null_entry != 0
         || first_mapped_entry != identity_pte(PAGE_SIZE as u64)
         || final_mapped_entry != identity_pte(final_physical)
