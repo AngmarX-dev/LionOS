@@ -49,6 +49,14 @@ const _: [(); 1] = [(); match legacy_irq_from_vector(33) { Some(value) => value,
 const _: [(); 14] = [(); match legacy_irq_from_vector(46) { Some(value) => value, None => 255 } as usize];
 const _: [(); 15] = [(); match legacy_irq_from_vector(47) { Some(value) => value, None => 255 } as usize];
 const _: [(); 0] = [(); legacy_irq_from_vector(48).is_some() as usize];
+// Values beyond the IDT's byte-sized vector range must never wrap into a PIC IRQ.
+const _: [(); 0] = [(); legacy_irq_from_vector(255).is_some() as usize];
+const _: [(); 0] = [(); legacy_irq_from_vector(256).is_some() as usize];
+const _: [(); 0] = [(); legacy_irq_from_vector(u32::MAX).is_some() as usize];
+const _: [(); 1] = [(); match legacy_irq_from_vector(47) {
+    Some(value) => value == (LEGACY_PIC_IRQ_COUNT - 1) as u8,
+    None => false,
+} as usize];
 
 /// Validate a raw IRQ frame without allowing its borrow to escape.
 ///
