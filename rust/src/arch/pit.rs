@@ -32,15 +32,23 @@ pub const fn divisor_for_hz(hz: u32) -> Option<u16> {
     }
 }
 
+/// Compare optional divisors in const contexts without relying on const PartialEq.
+const fn divisor_matches(actual: Option<u16>, expected: Option<u16>) -> bool {
+    match (actual, expected) {
+        (None, None) => true,
+        (Some(actual), Some(expected)) => actual == expected,
+        _ => false,
+    }
+}
 
 /// Compile-time checks for PIT divisor rounding and unsupported frequencies.
-const _: [(); 1] = [(); (divisor_for_hz(0) == None) as usize];
-const _: [(); 1] = [(); (divisor_for_hz(18) == None) as usize];
-const _: [(); 1] = [(); (divisor_for_hz(19) == Some(62_799)) as usize];
-const _: [(); 1] = [(); (divisor_for_hz(100) == Some(11_932)) as usize];
-const _: [(); 1] = [(); (divisor_for_hz(1_000) == Some(1_193)) as usize];
-const _: [(); 1] = [(); (divisor_for_hz(PIT_INPUT_HZ) == Some(1)) as usize];
-const _: [(); 1] = [(); (divisor_for_hz(PIT_INPUT_HZ + 1) == None) as usize];
+const _: [(); 1] = [(); divisor_matches(divisor_for_hz(0), None) as usize];
+const _: [(); 1] = [(); divisor_matches(divisor_for_hz(18), None) as usize];
+const _: [(); 1] = [(); divisor_matches(divisor_for_hz(19), Some(62_799)) as usize];
+const _: [(); 1] = [(); divisor_matches(divisor_for_hz(100), Some(11_932)) as usize];
+const _: [(); 1] = [(); divisor_matches(divisor_for_hz(1_000), Some(1_193)) as usize];
+const _: [(); 1] = [(); divisor_matches(divisor_for_hz(PIT_INPUT_HZ), Some(1)) as usize];
+const _: [(); 1] = [(); divisor_matches(divisor_for_hz(PIT_INPUT_HZ + 1), None) as usize];
 
 /// Program channel 0 in square-wave mode. Caller must keep IRQ0 masked.
 pub unsafe fn init(hz: u32) -> Option<u16> {
