@@ -240,12 +240,29 @@ pub fn self_test() -> bool {
         let unmapped = unmap_kernel_page(TEST_VIRTUAL);
         let duplicate_unmap_rejected = !unmap_kernel_page(TEST_VIRTUAL);
         let invalid_unmap_rejected = !unmap_kernel_page(MMIO_BASE - PAGE_SIZE);
+
+        // Exercise the final page in the reserved 256 MiB MMIO window as well
+        // as its first page. This covers the last page-table and PTE indices
+        // through the public mapping API, including TLB invalidation on teardown.
+        const LAST_MMIO_PAGE: u32 = 0xFFFF_F000;
+        let last_page_mapped =
+            map_kernel_page(LAST_MMIO_PAGE, frame as u64, WRITABLE as u32);
+        let last_page_round_trip = if last_page_mapped {
+            (LAST_MMIO_PAGE as *mut u32).write_volatile(!PATTERN);
+            let last_observed = (LAST_MMIO_PAGE as *const u32).read_volatile();
+            let last_page_unmapped = unmap_kernel_page(LAST_MMIO_PAGE);
+            last_observed == !PATTERN && last_page_unmapped
+        } else {
+            false
+        };
+
         let freed = crate::memory::free_frame(frame);
         user_mapping_rejected && duplicate_mapping_rejected && unknown_flags_rejected
             && caller_present_rejected && global_flag_rejected && accessed_flag_rejected
             && dirty_flag_rejected && pat_flag_rejected && unaligned_frame_rejected
             && null_physical_page_rejected && out_of_range_frame_rejected
             && unaligned_virtual_rejected && duplicate_unmap_rejected
-            && invalid_unmap_rejected && observed == PATTERN && unmapped && freed
+            && invalid_unmap_rejected && observed == PATTERN && unmapped
+            && last_page_round_trip && freed
     }
 }
