@@ -200,7 +200,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                             let recycled_frame = match memory::allocate_frame() {
                                 Some(value) => value,
                                 None => {
-                                    serial_write("[FAIL] Physical frame reuse allocation failed\\n");
+                                    serial_write("[FAIL] Physical frame reuse allocation failed\n");
                                     halt_forever();
                                 }
                             };
