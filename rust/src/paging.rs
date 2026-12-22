@@ -132,6 +132,8 @@ const _: [(); 1] = [(); mmio_page_indices_match(0xFFFF_F000, MMIO_PT_COUNT - 1, 
 const _: [(); 0] = [(); mmio_page_indices(MMIO_BASE - PAGE_SIZE).is_some() as usize];
 const _: [(); 0] = [(); mmio_page_indices(MMIO_BASE + 1).is_some() as usize];
 const _: [(); 0] = [(); mmio_page_indices(0xEFFF_FFFF).is_some() as usize];
+// The final byte of the 32-bit virtual space is not a page-aligned MMIO address.
+const _: [(); 0] = [(); mmio_page_indices(0xFFFF_FFFF).is_some() as usize];
 
 #[inline] unsafe fn table_ptr(table: *mut PageTable) -> *mut u64 { core::ptr::addr_of_mut!((*table).0).cast::<u64>() }
 #[inline] unsafe fn write_entry(table: *mut u64, index: usize, value: u64) { table.add(index).write_volatile(value); }
