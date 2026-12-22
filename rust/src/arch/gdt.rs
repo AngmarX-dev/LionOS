@@ -40,6 +40,9 @@ const fn descriptor_matches(base: u32, limit: u32, expected: u64) -> bool {
 
 const _: [(); 1] = [(); descriptor_matches(0x1234_5678, 0x67, 0x1200_8934_5678_0067) as usize];
 const _: [(); 1] = [(); descriptor_matches(0xFFFF_0000, 0xFFFF, 0xFF00_89FF_0000_FFFF) as usize];
+// Exercise both the upper four limit bits and the highest base byte; these
+// fields occupy non-adjacent descriptor positions and must not be truncated.
+const _: [(); 1] = [(); descriptor_matches(0x89AB_CDEF, 0x000A_BCDE, 0x890A_89AB_CDEF_BCDE) as usize];
 const _: [(); 1] = [(); (match encode_tss_descriptor(0, 0x67) { None => true, Some(_) => false }) as usize];
 const _: [(); 1] = [(); (match encode_tss_descriptor(0xFFFF_FFFF, 1) { None => true, Some(_) => false }) as usize];
 const _: [(); 1] = [(); (match encode_tss_descriptor(0xFFFF_FFFF, 0) { Some(_) => true, None => false }) as usize];
