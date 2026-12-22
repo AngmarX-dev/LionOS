@@ -268,6 +268,18 @@ const DATA_PORT: u16 = 0x60;
 const STATUS_COMMAND_PORT: u16 = 0x64;
 const IO_POLL_LIMIT: u32 = 100_000;
 const OUTPUT_DRAIN_LIMIT: u8 = 32;
+
+/// Stop draining when the output buffer is empty or the discard budget is spent.
+/// The caller samples status once at the budget boundary, so exactly-limit
+/// pending bytes can be distinguished from an over-limit backlog.
+const fn output_drain_probe_is_terminal(drain_count: u8, output_pending: bool) -> bool {
+    !output_pending || drain_count >= OUTPUT_DRAIN_LIMIT
+}
+
+const _: [(); 1] = [(); output_drain_probe_is_terminal(0, false) as usize];
+const _: [(); 0] = [(); output_drain_probe_is_terminal(31, true) as usize];
+const _: [(); 1] = [(); output_drain_probe_is_terminal(32, true) as usize];
+const _: [(); 1] = [(); output_drain_probe_is_terminal(32, false) as usize];
 const CONFIGURATION_CONTROLLED_BITS: u8 = 0x43;
 // 8042 configuration bits 4/5 report the disabled state of ports 1/2.
 const KEYBOARD_PORT_DISABLED_BIT: u8 = 1 << 4;
@@ -963,7 +975,7 @@ pub fn prepare_controller() -> Result<ControllerInfo, ControllerError> {
             ControllerOutputStatus::Keyboard | ControllerOutputStatus::Auxiliary => {
                 // The final iteration is a probe only: never exceed the
                 // configured output-drain bound.
-                if drain_count == OUTPUT_DRAIN_LIMIT {
+                if output_drain_probe_is_terminal(drain_count, true) {
                     break;
                 }
             }
