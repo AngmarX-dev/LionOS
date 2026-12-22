@@ -1806,10 +1806,14 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] Scheduler initial dispatch invariant failed\n");
         halt_forever();
     }
-    if !scheduler.yield_current()
+    if scheduler.yield_current_with_stack(
+            0x0020_1000 - scheduler::INITIAL_CONTEXT_BYTES,
+        ) != Ok(task_a)
         || scheduler.current().is_some()
         || unsafe { scheduler.select_next_unchecked() } != Ok(task_b)
-        || !scheduler.block_current()
+        || scheduler.block_current_with_stack(
+            0x0020_3000 - scheduler::INITIAL_CONTEXT_BYTES,
+        ) != Ok(task_b)
         || scheduler.state(task_b) != Some(scheduler::TaskState::Blocked)
         || unsafe { scheduler.select_next_unchecked() } != Ok(task_a)
     {
