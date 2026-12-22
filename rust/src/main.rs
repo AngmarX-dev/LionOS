@@ -269,20 +269,33 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[ OK ] Scheduler task generation exhaustion is rejected before touching a full stack pool\n");
-    // Poison both ends of a released stack and prove reuse clears old contents.
+    // Poison every byte and inspect the released storage before reallocation.
+    // This isolates release-time scrubbing from allocate-time zero initialization.
     let first_stack = stack_allocations[0].unwrap();
     unsafe {
-        core::ptr::write_volatile(first_stack.bottom as *mut u8, 0xA5);
-        core::ptr::write_volatile((first_stack.top - 1) as *mut u8, 0x5A);
+        let bytes = first_stack.bottom as *mut u8;
+        for offset in 0..task_stack::STACK_SIZE {
+            bytes.add(offset).write_volatile((offset as u8).wrapping_add(1));
+        }
     }
     for allocation in stack_allocations.iter().flatten() {
         if !unsafe { task_stack::release_reaped_task_stack(allocation.handle) } {
-            serial_write("[FAIL] Kernel task stack pool release failed\n");
+            serial_write("[FAIL] Kernel task stack pool release failed\\n");
             halt_forever();
         }
     }
     if !task_stack::invariants_hold() || task_stack::in_use_count() != 0 {
-        serial_write("[FAIL] Kernel task stack pool release invariants failed\n");
+        serial_write("[FAIL] Kernel task stack pool release invariants failed\\n");
+        halt_forever();
+    }
+    let released_stack_is_zeroed = unsafe {
+        let bytes = first_stack.bottom as *const u8;
+        (0..task_stack::STACK_SIZE).all(|offset| {
+            bytes.add(offset).read_volatile() == 0
+        })
+    };
+    if !released_stack_is_zeroed {
+        serial_write("[FAIL] Kernel task stack release did not scrub every byte\\n");
         halt_forever();
     }
     let reused_stack = match task_stack::allocate_task_stack() {
