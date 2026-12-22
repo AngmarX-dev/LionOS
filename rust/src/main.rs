@@ -248,9 +248,13 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                                 || !second_free_restored_count
                                 || !second_double_free_rejected
                                 || !frame_reuse_verified
+                                || !freed
+                                || !first_free_count_restored
+                                || !live_recycled_frame_preserved
+                                || !probe_frame_freed
+                                || !probe_free_count_restored
                                 || !recycled_frame_freed
                                 || !recycled_free_count_restored
-                                || !freed
                                 || !free_restored_count
                                 || !double_free_rejected
                                 || !reinitialization_rejected
