@@ -45,7 +45,13 @@ const fn divisor_matches(actual: Option<u16>, expected: Option<u16>) -> bool {
 const _: [(); 1] = [(); divisor_matches(divisor_for_hz(0), None) as usize];
 const _: [(); 1] = [(); divisor_matches(divisor_for_hz(18), None) as usize];
 const _: [(); 1] = [(); divisor_matches(divisor_for_hz(19), Some(62_799)) as usize];
+const _: [(); 1] = [(); divisor_matches(divisor_for_hz(20), Some(59_659)) as usize];
+const _: [(); 1] = [(); divisor_matches(divisor_for_hz(50), Some(23_864)) as usize];
+const _: [(); 1] = [(); divisor_matches(divisor_for_hz(60), Some(19_886)) as usize];
 const _: [(); 1] = [(); divisor_matches(divisor_for_hz(100), Some(11_932)) as usize];
+const _: [(); 1] = [(); divisor_matches(divisor_for_hz(120), Some(9_943)) as usize];
+const _: [(); 1] = [(); divisor_matches(divisor_for_hz(250), Some(4_773)) as usize];
+const _: [(); 1] = [(); divisor_matches(divisor_for_hz(500), Some(2_386)) as usize];
 const _: [(); 1] = [(); divisor_matches(divisor_for_hz(1_000), Some(1_193)) as usize];
 const _: [(); 1] = [(); divisor_matches(divisor_for_hz(PIT_INPUT_HZ), Some(1)) as usize];
 const _: [(); 1] = [(); divisor_matches(divisor_for_hz(PIT_INPUT_HZ + 1), None) as usize];
