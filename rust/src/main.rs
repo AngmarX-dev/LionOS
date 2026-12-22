@@ -1011,6 +1011,26 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] PS/2 command sequence lost unexpected device data or failed to resume\n");
         halt_forever();
     }
+    // Empty sequences are complete immediately and never index their backing slice.
+    let mut empty_sequence = arch::keyboard::DeviceCommandSequence::new(&[], 0);
+    if !empty_sequence.is_complete()
+        || empty_sequence.current_command().is_some()
+        || empty_sequence.observe(0xFE) != arch::keyboard::CommandSequenceProgress::Complete
+    {
+        serial_write("[FAIL] PS/2 empty command sequence terminal-state handling failed\\n");
+        halt_forever();
+    }
+    // A zero retry budget rejects the first RESEND without changing the command index.
+    let mut no_retry_sequence = arch::keyboard::DeviceCommandSequence::new(&[0xF5], 0);
+    if no_retry_sequence.observe(0xFE)
+            != (arch::keyboard::CommandSequenceProgress::RetryLimitReached { index: 0 })
+        || !no_retry_sequence.is_failed()
+        || no_retry_sequence.current_index() != 0
+        || no_retry_sequence.current_command().is_some()
+    {
+        serial_write("[FAIL] PS/2 zero-retry command sequence boundary failed\\n");
+        halt_forever();
+    }
     // Unexpected device data must neither consume nor replenish a retry
     // budget that was already used for the current command.
     let mut delayed_data_sequence = arch::keyboard::DeviceCommandSequence::new(&[0xF0], 1);
