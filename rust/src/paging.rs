@@ -382,14 +382,32 @@ pub fn self_test() -> bool {
             (page_directories.add(3) as u32 as u64 & ADDRESS_MASK) | PRESENT,
         )
     };
-    if null_entry != 0
-        || (first_mapped_entry & !PTE_HARDWARE_FLAGS) != identity_pte(PAGE_SIZE as u64)
-        || (final_mapped_entry & !PTE_HARDWARE_FLAGS) != identity_pte(final_physical)
-        || (first_identity_pde & !ACCESSED) != expected_first_pde
-        || (final_identity_pde & !ACCESSED) != expected_final_pde
-        || first_pdpt_entry != expected_first_pdpt
-        || final_pdpt_entry != expected_final_pdpt
-    {
+    let identity_failure_mask =
+        (null_entry != 0) as u32
+        | (((first_mapped_entry & !PTE_HARDWARE_FLAGS) != identity_pte(PAGE_SIZE as u64)) as u32) << 1
+        | (((final_mapped_entry & !PTE_HARDWARE_FLAGS) != identity_pte(final_physical)) as u32) << 2
+        | (((first_identity_pde & !ACCESSED) != expected_first_pde) as u32) << 3
+        | (((final_identity_pde & !ACCESSED) != expected_final_pde) as u32) << 4
+        | ((first_pdpt_entry != expected_first_pdpt) as u32) << 5
+        | ((final_pdpt_entry != expected_final_pdpt) as u32) << 6;
+    if identity_failure_mask != 0 {
+        crate::serial_write("[TRACE] PAE identity mismatch mask: ");
+        crate::serial_hex(identity_failure_mask);
+        crate::serial_write(" null=");
+        crate::serial_hex(null_entry as u32);
+        crate::serial_write(" first_pte=");
+        crate::serial_hex(first_mapped_entry as u32);
+        crate::serial_write(" final_pte=");
+        crate::serial_hex(final_mapped_entry as u32);
+        crate::serial_write(" first_pde=");
+        crate::serial_hex(first_identity_pde as u32);
+        crate::serial_write(" final_pde=");
+        crate::serial_hex(final_identity_pde as u32);
+        crate::serial_write(" pdpt0=");
+        crate::serial_hex(first_pdpt_entry as u32);
+        crate::serial_write(" pdpt3=");
+        crate::serial_hex(final_pdpt_entry as u32);
+        crate::serial_write("\\n");
         return report_failure(1);
     }
 
