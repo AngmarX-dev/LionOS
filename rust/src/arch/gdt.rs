@@ -16,7 +16,7 @@ static mut GDT: [u64; 6] = [
 /// The 32-bit descriptor format has a 20-bit limit field. Reject larger
 /// limits instead of silently truncating them and describing a smaller TSS.
 const fn encode_tss_descriptor(base: u32, limit: u32) -> Option<u64> {
-    if limit > 0x000F_FFFF {
+    if base == 0 || limit > 0x000F_FFFF || base.checked_add(limit).is_none() {
         return None;
     }
     Some(
@@ -39,8 +39,11 @@ const fn descriptor_matches(base: u32, limit: u32, expected: u64) -> bool {
 }
 
 const _: [(); 1] = [(); descriptor_matches(0x1234_5678, 0x67, 0x1200_8934_5678_0067) as usize];
-const _: [(); 1] = [(); descriptor_matches(0xFFFF_FFFF, 0xFFFFF, 0xFF0F_89FF_FFFF_FFFF) as usize];
-const _: [(); 1] = [(); (match encode_tss_descriptor(0, 0x10_0000) { None => true, Some(_) => false }) as usize];
+const _: [(); 1] = [(); descriptor_matches(0xFFFF_0000, 0xFFFF, 0xFF0F_89FF_0000_FFFF) as usize];
+const _: [(); 1] = [(); (match encode_tss_descriptor(0, 0x67) { None => true, Some(_) => false }) as usize];
+const _: [(); 1] = [(); (match encode_tss_descriptor(0xFFFF_FFFF, 1) { None => true, Some(_) => false }) as usize];
+const _: [(); 1] = [(); (match encode_tss_descriptor(0xFFFF_FFFF, 0) { Some(_) => true, None => false }) as usize];
+const _: [(); 1] = [(); (match encode_tss_descriptor(0x1234_5678, 0x10_0000) { None => true, Some(_) => false }) as usize];
 
 /// Install a 32-bit available TSS descriptor in GDT slot 5.
 ///
