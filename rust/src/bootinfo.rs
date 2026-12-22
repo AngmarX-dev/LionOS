@@ -77,6 +77,11 @@ const _: [(); 1] = [(); memory_map_entry_valid(0x1000, 0x2000, 0) as usize];
 const _: [(); 0] = [(); memory_map_entry_valid(0x1000, 0x2000, 1) as usize];
 const _: [(); 0] = [(); memory_map_entry_valid(u64::MAX - 0xFFF, 0x2000, 0) as usize];
 const _: [(); 1] = [(); memory_map_entry_valid(0x1000, 0, 0) as usize];
+// Accept ranges whose exclusive end is exactly representable, but reject
+// the first range that would overflow the u64 physical-address domain.
+const _: [(); 1] = [(); memory_map_entry_valid(u64::MAX - 1, 1, 0) as usize];
+const _: [(); 1] = [(); memory_map_entry_valid(0, u64::MAX, 0) as usize];
+const _: [(); 0] = [(); memory_map_entry_valid(u64::MAX, 1, 0) as usize];
 
 pub(crate) const fn module_command_line_terminated(command_line: &[u8]) -> bool {
     let mut index = 0usize;
