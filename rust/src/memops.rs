@@ -271,6 +271,14 @@ pub(crate) fn self_test() -> bool {
             return false;
         }
 
+        // strlen measures bytes, not Unicode code points.
+        string_ptr.write_volatile(0xC3);
+        string_ptr.add(1).write_volatile(0xA9);
+        string_ptr.add(2).write_volatile(0);
+        if strlen(string_ptr.cast::<c_char>()) != 2 {
+            return false;
+        }
+
         // memchr returns the first match, treats the value as an unsigned byte,
         // and returns null when no byte matches or the range is empty.
         if memchr(left_ptr.cast::<c_void>(), 0x180, 4) != left_ptr.add(1) as *mut c_void
