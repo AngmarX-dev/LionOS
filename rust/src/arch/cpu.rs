@@ -144,6 +144,8 @@ const fn topology_terminator_valid(subleaf: u32, eax: u32, ebx: u32, ecx: u32) -
 
 const _: [(); 1] = [(); topology_terminator_valid(2, 0, 0, 2) as usize];
 const _: [(); 1] = [(); topology_terminator_valid(31, 0, 0, 31) as usize];
+// The maximum supported level count may place the terminator at subleaf 32.
+const _: [(); 1] = [(); topology_terminator_valid(32, 0, 0, 32) as usize];
 const _: [(); 0] = [(); topology_terminator_valid(2, 1, 0, 2) as usize];
 const _: [(); 0] = [(); topology_terminator_valid(2, 0, 1, 2) as usize];
 const _: [(); 0] = [(); topology_terminator_valid(2, 0, 0, 0x0102) as usize];
@@ -473,6 +475,7 @@ pub fn self_test() -> bool {
         && !topology_level_number_valid(256, 0)
         && topology_terminator_valid(2, 0, 0, 2)
         && topology_terminator_valid(31, 0, 0, 31)
+        && topology_terminator_valid(32, 0, 0, 32)
         && !topology_terminator_valid(2, 1, 0, 2)
         && !topology_terminator_valid(2, 0, 1, 2)
         && !topology_terminator_valid(2, 0, 0, 0x0102)
