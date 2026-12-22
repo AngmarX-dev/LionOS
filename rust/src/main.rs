@@ -1017,7 +1017,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || empty_sequence.current_command().is_some()
         || empty_sequence.observe(0xFE) != arch::keyboard::CommandSequenceProgress::Complete
     {
-        serial_write("[FAIL] PS/2 empty command sequence terminal-state handling failed\\n");
+        serial_write("[FAIL] PS/2 empty command sequence terminal-state handling failed\n");
         halt_forever();
     }
     // A zero retry budget rejects the first RESEND without changing the command index.
@@ -1028,7 +1028,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || no_retry_sequence.current_index() != 0
         || no_retry_sequence.current_command().is_some()
     {
-        serial_write("[FAIL] PS/2 zero-retry command sequence boundary failed\\n");
+        serial_write("[FAIL] PS/2 zero-retry command sequence boundary failed\n");
         halt_forever();
     }
     // Unexpected device data must neither consume nor replenish a retry
