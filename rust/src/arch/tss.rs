@@ -3,7 +3,7 @@ use core::arch::asm;
 use core::mem::size_of;
 use core::sync::atomic::{AtomicU8, Ordering};
 
-#[repr(C, packed)]
+#[repr(C)]
 struct TaskStateSegment {
     previous_task: u16, reserved0: u16,
     esp0: u32, ss0: u16, reserved1: u16,
