@@ -361,7 +361,7 @@ fn cpuid_instruction_supported() -> bool {
             "pushfd",
             "pop {original:e}",
             "mov {observed:e}, {original:e}",
-            "xor {observed:e}, 0x0020_0000",
+            "xor {observed:e}, 0x00200000",
             "push {observed:e}",
             "popfd",
             "pushfd",
