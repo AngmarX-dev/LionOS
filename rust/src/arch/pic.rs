@@ -47,7 +47,7 @@ unsafe fn io_wait() {
 /// reentrancy. It is not an SMP lock; callers must not use this API for
 /// concurrent access from multiple CPUs until a global PIC lock exists.
 #[inline]
-unsafe fn irq_save_disable() -> u32 {
+pub(crate) unsafe fn irq_save_disable() -> u32 {
     let flags: u32;
     // CLI is an asynchronous-execution boundary: do not let ordinary memory
     // operations move across the point where local interrupt delivery stops.
@@ -56,7 +56,7 @@ unsafe fn irq_save_disable() -> u32 {
 }
 
 #[inline]
-unsafe fn irq_restore(flags: u32) {
+pub(crate) unsafe fn irq_restore(flags: u32) {
     // This helper owns only IF. Restoring the complete EFLAGS snapshot with
     // POPFD could also restore unrelated status/control flags such as DF.
     // Keep interrupt delivery disabled unless it was enabled on entry.
