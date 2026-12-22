@@ -128,6 +128,11 @@ const _: [(); 1] = [(); (eligible_free_bits(1, 32, 0, u32::MAX) == 0) as usize];
 const _: [(); 1] = [(); (eligible_free_bits(8, FIRST_ALLOCATABLE_FRAME, 0, 0) == u32::MAX) as usize];
 const _: [(); 1] = [(); (eligible_free_bits(7, FIRST_ALLOCATABLE_FRAME, 0, 0) == 0) as usize];
 const _: [(); 1] = [(); (eligible_free_bits(8, FIRST_ALLOCATABLE_FRAME, 0, 1) == 0xFFFF_FFFE) as usize];
+// The top of the tracked 256 MiB window is exclusive: the final frame
+// remains eligible, while a boundary at or beyond MAX_FRAMES exposes none.
+const _: [(); 1] = [(); (eligible_free_bits(BITMAP_WORDS - 1, MAX_FRAMES - 1, 0, 0) == 0x8000_0000) as usize];
+const _: [(); 1] = [(); (eligible_free_bits(BITMAP_WORDS - 1, MAX_FRAMES, 0, 0) == 0) as usize];
+const _: [(); 1] = [(); (eligible_free_bits(BITMAP_WORDS - 1, usize::MAX, 0, 0) == 0) as usize];
 
 #[inline]
 unsafe fn mark_allocated(frame: usize) {
