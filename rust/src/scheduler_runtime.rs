@@ -16,7 +16,6 @@ static mut TASK_A_PHASE: u32 = 0;
 static mut TASK_B_PHASE: u32 = 0;
 static mut IDLE_RUNTIME_TASK_ESP: u32 = 0;
 static mut IDLE_RUNTIME_TASK_PHASE: u32 = 0;
-static mut BLOCK_WAKE_TASK_A_ESP: u32 = 0;
 static mut BLOCK_WAKE_TASK_A_ID: Option<crate::scheduler::TaskId> = None;
 static mut BLOCK_WAKE_TASK_B_ID: Option<crate::scheduler::TaskId> = None;
 static mut BLOCK_WAKE_TASK_A_PHASE: u32 = 0;
@@ -520,7 +519,6 @@ fn timer_reschedule_task_b_entry() {
 fn block_wake_handoff_self_test() -> bool {
     unsafe {
         BOOTSTRAP_ESP = 0;
-        BLOCK_WAKE_TASK_A_ESP = 0;
         BLOCK_WAKE_TASK_A_ID = None;
         BLOCK_WAKE_TASK_B_ID = None;
         BLOCK_WAKE_TASK_A_PHASE = 0;
@@ -621,16 +619,21 @@ fn block_wake_task_a_entry() {
         Some(id) => id,
         None => halt_forever(),
     };
-    {
+    let saved_esp = {
         let mut scheduler = SCHEDULER.lock();
+        let saved_esp = match scheduler.current_saved_esp_ptr() {
+            Some(pointer) => pointer,
+            None => halt_forever(),
+        };
         if scheduler.current().is_none() || !scheduler.block_current() {
             halt_forever();
         }
-    }
+        saved_esp
+    };
 
-    // The task is Blocked, so its live ESP is saved to dedicated test storage.
-    // B later attaches this pointer only after waking A to Ready.
-    if !dispatch_task(task_b, unsafe { &mut BLOCK_WAKE_TASK_A_ESP }) {
+    // The architecture switch writes A's live ESP directly into its stable
+    // scheduler slot before B can wake it.
+    if !dispatch_task(task_b, unsafe { &mut *saved_esp }) {
         halt_forever();
     }
     unsafe { BLOCK_WAKE_TASK_A_PHASE = 1; }
@@ -643,13 +646,10 @@ fn block_wake_task_b_entry() {
     };
     {
         let mut scheduler = SCHEDULER.lock();
-        let saved_esp = unsafe { BLOCK_WAKE_TASK_A_ESP };
-        if saved_esp == 0
-            || !scheduler.wake(task_a)
+        if !scheduler.wake(task_a)
             || !crate::scheduler::reschedule_pending()
             || scheduler.state(task_a) != Some(crate::scheduler::TaskState::Ready)
             || scheduler.wake(task_a)
-            || unsafe { scheduler.set_initial_stack(task_a, saved_esp) }.is_err()
         {
             halt_forever();
         }
