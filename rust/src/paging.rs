@@ -56,7 +56,9 @@ static mut MMIO_PT: [PageTable; MMIO_PT_COUNT] = [PageTable([0; 512]); MMIO_PT_C
 // 0 = uninitialized, 1 = initialization in progress, 2 = active. The
 // intermediate state prevents concurrent callers from rebuilding live tables.
 static PAGING_STATE: AtomicU8 = AtomicU8::new(0);
-// Serialize MMIO PTE updates across CPUs and mask local IRQs while holding the lock.
+// Serialize shared MMIO PTE updates and mask local IRQs while holding the lock.
+// This lock does not perform a remote TLB shootdown; the MMIO API remains BSP-only
+// until per-CPU invalidation/IPI support is implemented.
 static MMIO_MAPPING_LOCK: IrqSpinLock<()> = IrqSpinLock::new(());
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PagingError { UnsupportedPae, MisalignedStructures, AlreadyInitialized }
@@ -179,6 +181,9 @@ pub unsafe fn init(pae_supported: bool) -> Result<(), PagingError> {
 /// ensure no conflicting alias violates the kernel's memory/cache policy, and
 /// avoid freeing or repurposing the page until it has been unmapped. The
 /// reserved MMIO virtual window must not be used for unrelated allocations.
+/// This implementation invalidates only the calling CPU's TLB. Until remote TLB
+/// shootdowns exist, the caller must ensure no other CPU can access this virtual
+/// address or retain a cached translation while the mapping is installed/changed.
 pub unsafe fn map_kernel_page(virtual_address: u32, physical_address: u64, flags: u32) -> bool {
     if PAGING_STATE.load(Ordering::Acquire) != 2 {
         return false;
@@ -209,7 +214,9 @@ pub unsafe fn map_kernel_page(virtual_address: u32, physical_address: u64, flags
 /// Paging must have been initialized by `init`. The caller must ensure the
 /// virtual page is not currently required by executing code, an active stack,
 /// or another subsystem, and must coordinate teardown with every user of the
-/// mapping before the backing physical page is released.
+/// mapping before the backing physical page is released. This implementation
+/// invalidates only the calling CPU's TLB: the caller must also ensure that no
+/// other CPU can retain or use a cached translation before the frame is reused.
 pub unsafe fn unmap_kernel_page(virtual_address: u32) -> bool {
     if PAGING_STATE.load(Ordering::Acquire) != 2 {
         return false;
