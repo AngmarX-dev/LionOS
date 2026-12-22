@@ -145,6 +145,27 @@ pub unsafe extern "C" fn memcmp(
     0
 }
 
+/// C ABI memchr symbol for freestanding byte searches emitted by compiler code.
+///
+/// The search value is converted to an unsigned byte before comparison, and
+/// the returned pointer identifies the first matching byte in the input range.
+#[no_mangle]
+pub unsafe extern "C" fn memchr(
+    ptr: *const c_void,
+    value: c_int,
+    len: usize,
+) -> *mut c_void {
+    let bytes = ptr.cast::<u8>();
+    let needle = value as u8;
+    for index in 0..len {
+        // Volatile reads prevent optimization into a recursive memchr call.
+        if bytes.add(index).read_volatile() == needle {
+            return bytes.add(index) as *mut c_void;
+        }
+    }
+    core::ptr::null_mut()
+}
+
 /// Exercise the freestanding C-ABI memory primitives without relying on
 /// compiler-generated memory operations to initialize the test buffers.
 #[inline(never)]
@@ -219,6 +240,15 @@ pub(crate) fn self_test() -> bool {
             || memcmp(left_ptr.cast::<c_void>(), left_ptr.cast::<c_void>(), 4) != 0
             || memcmp(left_ptr.cast::<c_void>(), right_ptr.cast::<c_void>(), 1) != 0
             || memcmp(left_ptr.cast::<c_void>(), right_ptr.cast::<c_void>(), 0) != 0
+        {
+            return false;
+        }
+
+        // memchr returns the first match, treats the value as an unsigned byte,
+        // and returns null when no byte matches or the range is empty.
+        if memchr(left_ptr.cast::<c_void>(), 0x180, 4) != left_ptr.add(1) as *mut c_void
+            || memchr(left_ptr.cast::<c_void>(), 0x55, 4) != core::ptr::null_mut()
+            || memchr(left_ptr.cast::<c_void>(), 0x10, 0) != core::ptr::null_mut()
         {
             return false;
         }
