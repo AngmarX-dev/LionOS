@@ -81,6 +81,29 @@ pub(crate) const fn module_range_valid(start: u32, end: u32) -> bool {
     end > start
 }
 
+/// Validate the payload size required by each Multiboot2 framebuffer type.
+/// Indexed-color tags carry a u16 palette count followed by three bytes per
+/// color; RGB tags carry six channel position/mask bytes; text tags have no
+/// type-specific payload.
+pub(crate) const fn framebuffer_tag_layout_valid(
+    framebuffer_type: u8,
+    size: usize,
+    palette_colors: u16,
+) -> bool {
+    match framebuffer_type {
+        0 => {
+            if size < 34 {
+                false
+            } else {
+                (palette_colors as usize) * 3 <= size - 34
+            }
+        }
+        1 => size >= 38,
+        2 => size >= 32,
+        _ => false,
+    }
+}
+
 const _: [(); 1] = [(); memory_map_layout_valid(40, 24, 0) as usize];
 const _: [(); 0] = [(); memory_map_layout_valid(40, 24, 1) as usize];
 const _: [(); 0] = [(); memory_map_layout_valid(39, 24, 0) as usize];
@@ -89,6 +112,14 @@ const _: [(); 0] = [(); module_command_line_terminated(&[b'm', b'o', b'd']) as u
 const _: [(); 1] = [(); module_range_valid(0x0010_0000, 0x0010_1000) as usize];
 const _: [(); 0] = [(); module_range_valid(0x0010_0000, 0x0010_0000) as usize];
 const _: [(); 0] = [(); module_range_valid(0x0010_1000, 0x0010_0000) as usize];
+const _: [(); 1] = [(); framebuffer_tag_layout_valid(0, 34, 0) as usize];
+const _: [(); 1] = [(); framebuffer_tag_layout_valid(0, 40, 2) as usize];
+const _: [(); 0] = [(); framebuffer_tag_layout_valid(0, 39, 2) as usize];
+const _: [(); 1] = [(); framebuffer_tag_layout_valid(1, 38, 0) as usize];
+const _: [(); 0] = [(); framebuffer_tag_layout_valid(1, 37, 0) as usize];
+const _: [(); 1] = [(); framebuffer_tag_layout_valid(2, 32, 0) as usize];
+const _: [(); 0] = [(); framebuffer_tag_layout_valid(2, 31, 0) as usize];
+const _: [(); 0] = [(); framebuffer_tag_layout_valid(3, 64, 0) as usize];
 
 #[derive(Clone, Copy, Debug)]
 pub struct BootInfoSummary {
@@ -333,6 +364,15 @@ pub unsafe fn validate(address: u32) -> Result<BootInfoSummary, BootInfoError> {
             }
             TAG_FRAMEBUFFER => {
                 if size < 32 { return Err(BootInfoError::InvalidTagSize); }
+                let framebuffer_type = tag.add(29).read();
+                let palette_colors = if framebuffer_type == 0 {
+                    read_unaligned(tag.add(32).cast::<u16>())
+                } else {
+                    0
+                };
+                if !framebuffer_tag_layout_valid(framebuffer_type, size, palette_colors) {
+                    return Err(BootInfoError::InvalidTagSize);
+                }
                 has_framebuffer = true;
             }
             _ => {}
