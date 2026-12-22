@@ -1594,6 +1594,29 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] IRQ-safe SpinLock restores IF=1 after guard release\n");
 
+    // A failed try_lock must restore the caller's IF even when another guard
+    // owns the lock. Keep the outer guard alive while briefly enabling IF;
+    // all legacy PIC lines are masked during this boot-time self-test.
+    let failed_try_lock_if_restored = {
+        let _owner = IRQ_LOCK_TEST.lock();
+        unsafe { asm!("sti", options(nomem, nostack)); }
+        let failed_as_expected = match IRQ_LOCK_TEST.try_lock() {
+            None => true,
+            Some(unexpected_guard) => {
+                core::mem::forget(unexpected_guard);
+                false
+            }
+        };
+        let flags_after_failure = arch::context::capture_eflags();
+        unsafe { asm!("cli", options(nomem, nostack)); }
+        failed_as_expected && flags_after_failure & (1 << 9) != 0
+    };
+    if !failed_try_lock_if_restored || IRQ_LOCK_TEST.is_locked() {
+        serial_write("[FAIL] IrqSpinLock failed try_lock did not restore caller IF\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] IrqSpinLock failed try_lock restores previously enabled IF\n");
+
     // Nested IRQ-safe locks must restore the inner caller's disabled state,
     // then restore the original enabled state only when the outer guard drops.
     static IRQ_LOCK_OUTER_TEST: sync::IrqSpinLock<u32> = sync::IrqSpinLock::new(0);
