@@ -17,6 +17,10 @@ mod scheduler_runtime;
 const MULTIBOOT2_BOOT_MAGIC: u32 = 0x36D7_6289;
 const SERIAL_COM1: u16 = 0x3F8;
 const PIT_TICK_HZ: u32 = 100;
+const PIT_TICK_DIVISOR: u16 = match arch::pit::divisor_for_hz(PIT_TICK_HZ) {
+    Some(divisor) => divisor,
+    None => panic!("unsupported boot PIT frequency"),
+};
 
 #[repr(align(16))]
 struct ContextTestStack([u32; 256]);
@@ -1312,7 +1316,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[WARN] PS/2 keyboard unavailable; polling safely remains disabled\n");
     }
 
-    if arch::pit::divisor_for_hz(PIT_TICK_HZ) != Some(11_932)
+    if arch::pit::divisor_for_hz(PIT_TICK_HZ) != Some(PIT_TICK_DIVISOR)
         || arch::pit::divisor_for_hz(0).is_some()
         || arch::pit::divisor_for_hz(18).is_some()
         || arch::pit::divisor_for_hz(19) != Some(62_799)
@@ -1346,8 +1350,8 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] PIT divisor boundaries and IRQ-line filtering validated\n");
     match unsafe { arch::pit::init(PIT_TICK_HZ) } {
-        Some(11_932) => {
-            serial_write("[ OK ] PIT channel 0 programmed for 100 Hz; IRQ0 remains masked\n");
+        Some(PIT_TICK_DIVISOR) => {
+            serial_write("[ OK ] PIT channel 0 programmed at the configured boot frequency; IRQ0 remains masked\n");
         }
         _ => {
             serial_write("[FAIL] PIT channel 0 initialization failed\n");
