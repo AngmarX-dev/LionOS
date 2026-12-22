@@ -70,7 +70,7 @@ const TSS_UNINITIALIZED: u8 = 0;
 const TSS_INITIALIZING: u8 = 1;
 const TSS_ACTIVE: u8 = 2;
 static TSS_STATE: AtomicU8 = AtomicU8::new(TSS_UNINITIALIZED);
-pub const TSS_SELECTOR: u16 = 0x28;
+pub use super::gdt::TSS_SELECTOR;
 
 /// Validate the one-way TSS initialization state transition.
 const fn tss_initialization_can_start(state: u8) -> bool {
