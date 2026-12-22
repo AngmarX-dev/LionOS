@@ -5,7 +5,7 @@ use core::ptr::read_unaligned;
 use crate::sync::IrqSpinLock;
 
 use crate::bootinfo::{
-    aligned_tag_end, boot_info_range_valid, memory_map_layout_valid,
+    aligned_tag_end, boot_info_range_valid, memory_map_entry_valid, memory_map_layout_valid,
     module_command_line_terminated, module_range_valid,
 };
 
@@ -217,7 +217,10 @@ const fn usable_frame_range(base: u64, length: u64) -> (usize, usize) {
     // address space. Reject ranges starting above 4 GiB before converting
     // their 64-bit page numbers to usize; on i686 that cast can wrap.
     if length == 0 || base >= 0x1_0000_0000 { return (0, 0); }
-    let end = base.saturating_add(length);
+    let end = match base.checked_add(length) {
+        Some(value) => value,
+        None => return (0, 0),
+    };
     let end = if end > 0x1_0000_0000 { 0x1_0000_0000 } else { end };
     let start_aligned = match base.checked_add(PAGE_SIZE as u64 - 1) {
         Some(value) => value & !((PAGE_SIZE as u64) - 1),
@@ -255,10 +258,10 @@ const _: [(); 1] = [(); frame_range_matches(usable_frame_range(0x10_0001, 0x2FFF
 const _: [(); 1] = [(); frame_range_matches(usable_frame_range(0x10_0000, 0x1000), 256, 257) as usize];
 const _: [(); 1] = [(); frame_range_matches(usable_frame_range(0x10_0001, 0x0FFF), 0, 0) as usize];
 const _: [(); 1] = [(); frame_range_matches(usable_frame_range(0x0FFF_F000, 0x2000), 65_535, 65_536) as usize];
-// Saturating lengths that extend beyond 64-bit arithmetic must still clamp to
-// the allocator's 32-bit physical window without wrapping into low frames.
-const _: [(); 1] = [(); frame_range_matches(usable_frame_range(0x0FFF_F000, u64::MAX), 65_535, 65_536) as usize];
-const _: [(); 1] = [(); frame_range_matches(reserved_frame_range(0x0FFF_FFFF, u64::MAX), 65_535, 65_536) as usize];
+// Overflowing firmware ranges are malformed and must never be treated as
+// available or reserved memory in the allocator's 32-bit physical window.
+const _: [(); 1] = [(); frame_range_matches(usable_frame_range(0x0FFF_F000, u64::MAX), 0, 0) as usize];
+const _: [(); 1] = [(); frame_range_matches(reserved_frame_range(0x0FFF_FFFF, u64::MAX), 0, 0) as usize];
 const _: [(); 1] = [(); frame_range_matches(usable_frame_range(u64::MAX - 2, 8), 0, 0) as usize];
 // A range above 4 GiB must not wrap its 64-bit frame index into the 256 MiB
 // allocator window on 32-bit targets.
@@ -328,6 +331,17 @@ unsafe fn validate_boot_info(boot_info: u32, total_size: u32) -> Result<(), Memo
             let entry_version = read_unaligned(tag.add(12).cast::<u32>());
             if !memory_map_layout_valid(size, entry_size, entry_version) {
                 return Err(MemoryError::InvalidMemoryMap);
+            }
+            let mut entry_offset = 16usize;
+            while entry_offset < size {
+                let entry = tag.add(entry_offset);
+                let region_base = read_unaligned(entry.cast::<u64>());
+                let region_length = read_unaligned(entry.add(8).cast::<u64>());
+                let reserved = read_unaligned(entry.add(20).cast::<u32>());
+                if !memory_map_entry_valid(region_base, region_length, reserved) {
+                    return Err(MemoryError::InvalidMemoryMap);
+                }
+                entry_offset += entry_size;
             }
             found_map = true;
         }
