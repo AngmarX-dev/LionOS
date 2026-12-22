@@ -379,6 +379,30 @@ pub fn self_test() -> bool {
         return false;
     }
 
+    // Validate the complete four-entry PDPT. Only PD0 (identity map)
+    // and PD3 (MMIO window) are published; PD1 and PD2 must stay absent.
+    let pdpt_layout_valid = unsafe {
+        let pdpt = core::ptr::addr_of_mut!(PAGE_ROOT.0).cast::<u64>();
+        let directories = core::ptr::addr_of_mut!(KERNEL_PD).cast::<PageTable>();
+        let mut valid = true;
+        for index in 0..4 {
+            let expected = if index == 0 || index == 3 {
+                let directory = directories.add(index);
+                (directory as u32 as u64 & ADDRESS_MASK) | PRESENT
+            } else {
+                0
+            };
+            if pdpt.add(index).read_volatile() != expected {
+                valid = false;
+                break;
+            }
+        }
+        valid
+    };
+    if !pdpt_layout_valid {
+        return false;
+    }
+
     // Audit every directory entry, not only the edge samples above. The
     // kernel currently exposes exactly 128 identity PDEs in PD0 and 128 MMIO
     // PDEs in PD3; every other PDE must remain absent.
