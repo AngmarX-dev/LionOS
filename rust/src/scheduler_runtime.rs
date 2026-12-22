@@ -95,6 +95,29 @@ extern "C" fn no_current_reschedule_task_entry() {
     unsafe { NO_CURRENT_RESCHEDULE_PHASE = 1; }
 }
 
+/// A blocked task without a complete saved frame must remain blocked and
+/// must not publish a deferred reschedule request when a wake is attempted.
+fn wake_rejects_unrestorable_task_self_test() -> bool {
+    if crate::scheduler::reschedule_pending() {
+        return false;
+    }
+    let mut scheduler = crate::scheduler::Scheduler::new();
+    let task = match scheduler.create_task(0x1000, 0x2000, 0x3000) {
+        Ok(id) => id,
+        Err(_) => return false,
+    };
+    if unsafe { scheduler.select_next_unchecked() } != Ok(task)
+        || !scheduler.block_current()
+    {
+        return false;
+    }
+
+    !scheduler.wake(task)
+        && scheduler.state(task) == Some(crate::scheduler::TaskState::Blocked)
+        && !crate::scheduler::reschedule_pending()
+        && scheduler.invariants_hold()
+}
+
 /// Verify that asynchronous reschedule requests coalesce into one pending bit.
 /// Multiple timer ticks before a safe point must not create a queue of switches.
 fn reschedule_request_coalescing_self_test() -> bool {
@@ -119,6 +142,10 @@ fn reschedule_request_coalescing_self_test() -> bool {
 
 #[inline(never)]
 pub fn self_test() -> bool {
+    if !wake_rejects_unrestorable_task_self_test() {
+        crate::serial_write("[FAIL] Scheduler refuses to wake tasks without a saved stack frame\\n");
+        return false;
+    }
     if !reschedule_request_survives_without_current_task_self_test() {
         crate::serial_write("[FAIL] Scheduler preserves deferred requests until the first task safe point\n");
         return false;
