@@ -336,23 +336,46 @@ pub fn self_test() -> bool {
     // Validate the identity-map edges after paging activation: null stays
     // absent, the first usable page maps to itself, and the final tracked
     // page still maps the top of the 256 MiB window.
-    let identity_tables = unsafe {
-        core::ptr::addr_of_mut!(IDENTITY_PT).cast::<PageTable>()
-    };
-    let (null_entry, first_mapped_entry, final_mapped_entry) = unsafe {
-        let first_table = table_ptr(identity_tables);
-        let final_table = table_ptr(identity_tables.add(IDENTITY_PT_COUNT - 1));
+    let (null_entry, first_mapped_entry, final_mapped_entry,
+        first_identity_pde, final_identity_pde, first_pdpt_entry, final_pdpt_entry) = unsafe {
+        let identity_tables = core::ptr::addr_of_mut!(IDENTITY_PT).cast::<PageTable>();
+        let first_table = identity_tables;
+        let final_table = identity_tables.add(IDENTITY_PT_COUNT - 1);
+        let page_directories = core::ptr::addr_of_mut!(KERNEL_PD).cast::<PageTable>();
+        let first_directory = page_directories;
+        let final_directory = page_directories.add(3);
+        let pdpt = core::ptr::addr_of_mut!(PAGE_ROOT.0).cast::<u64>();
         (
-            first_table.read_volatile(),
-            first_table.add(1).read_volatile(),
-            final_table.add(511).read_volatile(),
+            table_ptr(first_table).read_volatile(),
+            table_ptr(first_table).add(1).read_volatile(),
+            table_ptr(final_table).add(511).read_volatile(),
+            table_ptr(first_directory).read_volatile(),
+            table_ptr(first_directory).add(IDENTITY_PT_COUNT - 1).read_volatile(),
+            pdpt.read_volatile(),
+            pdpt.add(3).read_volatile(),
         )
     };
     let final_physical = ((IDENTITY_PT_COUNT * 512 - 1) as u64)
         * PAGE_SIZE as u64;
+    let identity_tables = unsafe {
+        core::ptr::addr_of_mut!(IDENTITY_PT).cast::<PageTable>()
+    };
+    let page_directories = unsafe {
+        core::ptr::addr_of_mut!(KERNEL_PD).cast::<PageTable>()
+    };
+    let expected_first_pde = (identity_tables as u32 as u64 & ADDRESS_MASK)
+        | PRESENT | WRITABLE;
+    let expected_final_pde = (identity_tables.add(IDENTITY_PT_COUNT - 1) as u32 as u64
+        & ADDRESS_MASK) | PRESENT | WRITABLE;
+    let expected_first_pdpt = (page_directories as u32 as u64 & ADDRESS_MASK) | PRESENT;
+    let expected_final_pdpt = (page_directories.add(3) as u32 as u64 & ADDRESS_MASK) | PRESENT;
     if null_entry != 0
         || first_mapped_entry != identity_pte(PAGE_SIZE as u64)
         || final_mapped_entry != identity_pte(final_physical)
+        || first_identity_pde != expected_first_pde
+        || final_identity_pde != expected_final_pde
+        || first_pdpt_entry != expected_first_pdpt
+        || final_pdpt_entry != expected_final_pdpt
     {
         return false;
     }
