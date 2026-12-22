@@ -62,6 +62,65 @@ pub unsafe extern "C" fn memset(
     dest
 }
 
+/// C ABI memmove symbol used when LLVM lowers overlapping copies.
+///
+/// Unlike memcpy, this routine preserves the original byte sequence when the
+/// source and destination ranges overlap. The direction decision uses address
+/// subtraction only after proving the destination is above the source, so the
+/// overlap check itself cannot overflow.
+#[no_mangle]
+pub unsafe extern "C" fn memmove(
+    dest: *mut c_void,
+    src: *const c_void,
+    len: usize,
+) -> *mut c_void {
+    if len != 0 {
+        let dest_address = dest as usize;
+        let src_address = src as usize;
+        if dest_address > src_address && dest_address - src_address < len {
+            asm!(
+                "push esi",
+                "push edi",
+                "push ecx",
+                "mov esi, {src:e}",
+                "mov edi, {dest:e}",
+                "mov ecx, {len:e}",
+                "add esi, ecx",
+                "add edi, ecx",
+                "dec esi",
+                "dec edi",
+                "std",
+                "rep movsb",
+                "cld",
+                "pop ecx",
+                "pop edi",
+                "pop esi",
+                src = in(reg) src_address,
+                dest = in(reg) dest_address,
+                len = in(reg) len,
+            );
+        } else {
+            asm!(
+                "push esi",
+                "push edi",
+                "push ecx",
+                "mov esi, {src:e}",
+                "mov edi, {dest:e}",
+                "mov ecx, {len:e}",
+                "cld",
+                "rep movsb",
+                "pop ecx",
+                "pop edi",
+                "pop esi",
+                src = in(reg) src_address,
+                dest = in(reg) dest_address,
+                len = in(reg) len,
+            );
+        }
+    }
+    dest
+}
+
 /// Exercise the freestanding C-ABI memory primitives without relying on
 /// compiler-generated memory operations to initialize the test buffers.
 #[inline(never)]
@@ -118,6 +177,58 @@ pub(crate) fn self_test() -> bool {
                 _ => return false,
             };
             if destination_ptr.add(index).read_volatile() != expected {
+                return false;
+            }
+        }
+
+        // Overlapping moves must copy from the correct direction.
+        let mut overlap = MaybeUninit::<[u8; 12]>::uninit();
+        let overlap_ptr = overlap.as_mut_ptr().cast::<u8>();
+        for index in 0..12 {
+            overlap_ptr.add(index).write_volatile(index as u8);
+        }
+        let backward_target = overlap_ptr.add(2);
+        let backward_result = memmove(
+            backward_target.cast::<c_void>(),
+            overlap_ptr.cast::<c_void>(),
+            8,
+        );
+        if backward_result != backward_target.cast::<c_void>()
+            || overlap_ptr.read_volatile() != 0
+            || overlap_ptr.add(1).read_volatile() != 1
+        {
+            return false;
+        }
+        for index in 0..8 {
+            if overlap_ptr.add(index + 2).read_volatile() != index as u8 {
+                return false;
+            }
+        }
+        if overlap_ptr.add(10).read_volatile() != 10
+            || overlap_ptr.add(11).read_volatile() != 11
+        {
+            return false;
+        }
+
+        // Reset and exercise the opposite (forward-copy) overlap direction.
+        for index in 0..12 {
+            overlap_ptr.add(index).write_volatile(index as u8);
+        }
+        let forward_result = memmove(
+            overlap_ptr.cast::<c_void>(),
+            overlap_ptr.add(2).cast::<c_void>(),
+            8,
+        );
+        if forward_result != overlap_ptr.cast::<c_void>() {
+            return false;
+        }
+        for index in 0..8 {
+            if overlap_ptr.add(index).read_volatile() != (index + 2) as u8 {
+                return false;
+            }
+        }
+        for index in 8..12 {
+            if overlap_ptr.add(index).read_volatile() != index as u8 {
                 return false;
             }
         }
