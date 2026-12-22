@@ -73,6 +73,23 @@ pub fn ticks() -> u32 {
     TICKS.load(Ordering::Relaxed)
 }
 
+/// Compute elapsed ticks from a captured counter value, including u32 wraparound.
+///
+/// The caller should capture both values from the same PIT tick counter.
+pub const fn elapsed_ticks(start: u32, end: u32) -> u32 {
+    end.wrapping_sub(start)
+}
+
+/// Read the number of ticks elapsed since a previously captured snapshot.
+pub fn ticks_since(start: u32) -> u32 {
+    elapsed_ticks(start, ticks())
+}
+
+// Counter wraparound must preserve elapsed-time arithmetic.
+const _: [(); 1] = [(); (elapsed_ticks(0, 1) == 1) as usize];
+const _: [(); 1] = [(); (elapsed_ticks(u32::MAX, 0) == 1) as usize];
+const _: [(); 1] = [(); (elapsed_ticks(u32::MAX - 4, 3) == 8) as usize];
+
 /// PIT channel 0 command byte for square-wave generation.
 pub const fn mode_command() -> u8 {
     PIT_MODE_SQUARE_WAVE
