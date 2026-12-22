@@ -525,6 +525,59 @@ pub fn free_frame(address: u32) -> bool {
     true
 }
 
+/// Validate the physical-frame bitmap, allocation ownership map and free count.
+///
+/// This is an O(MAX_FRAMES / 32) diagnostic intended for boot self-tests and
+/// fault investigation, not for the allocation fast path.
+pub fn invariants_hold() -> bool {
+    let _allocator_guard = ALLOCATOR_LOCK.lock();
+    unsafe {
+        if !core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATOR_INITIALIZED)) {
+            return false;
+        }
+        let first_frame = core::ptr::read_volatile(core::ptr::addr_of!(FIRST_RUNTIME_FRAME));
+        if first_frame < FIRST_ALLOCATABLE_FRAME || first_frame > MAX_FRAMES {
+            return false;
+        }
+
+        let first_word = first_frame / 32;
+        let first_bit = first_frame % 32;
+        let reserved_prefix_mask = if first_bit == 0 {
+            0
+        } else {
+            (1u32 << first_bit) - 1
+        };
+        let mut counted_free = 0u32;
+
+        for word_index in 0..BITMAP_WORDS {
+            let bitmap = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[word_index]));
+            let allocated = core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[word_index]));
+
+            // Allocated ownership must always imply a reserved bitmap bit.
+            if allocated & !bitmap != 0 {
+                return false;
+            }
+            // Frames below the runtime boundary are permanently reserved and
+            // can never carry a live allocation returned by this allocator.
+            if word_index < first_word && (bitmap != u32::MAX || allocated != 0) {
+                return false;
+            }
+            if word_index == first_word && first_bit != 0
+                && (bitmap & reserved_prefix_mask != reserved_prefix_mask
+                    || allocated & reserved_prefix_mask != 0)
+            {
+                return false;
+            }
+
+            counted_free = counted_free.saturating_add(
+                eligible_free_bits(word_index, first_frame, bitmap, allocated).count_ones(),
+            );
+        }
+
+        counted_free == core::ptr::read_volatile(core::ptr::addr_of!(FREE_FRAMES))
+    }
+}
+
 pub fn free_frame_count() -> u32 {
     let _allocator_guard = ALLOCATOR_LOCK.lock();
     unsafe { core::ptr::read_volatile(core::ptr::addr_of!(FREE_FRAMES)) }
