@@ -90,7 +90,7 @@ jobs:
           grep -F "cld ; Rust IRQ ABI: clear direction flag before entering Rust." rust/boot/boot.asm
           grep -F "[ OK ] PIC master/slave EOI ordering self-test passed" build/rust-serial.log
           grep -F "[ OK ] PIC IRQ mask API preserves flags and slave cascade invariants" build/rust-serial.log
-          grep -F "[ OK ] PIT channel 0 programmed for 100 Hz; IRQ0 remains masked" build/rust-serial.log
+          grep -F "[ OK ] PIT channel 0 programmed at the configured boot frequency; IRQ0 remains masked" build/rust-serial.log
           grep -F "[ OK ] Physical frame allocator initialized" build/rust-serial.log
           grep -F "[ OK ] Physical frame allocate/free/reinit self-test passed" build/rust-serial.log
           grep -F "[ OK ] PAE paging enabled; 256 MiB identity map and MMIO window installed" build/rust-serial.log
