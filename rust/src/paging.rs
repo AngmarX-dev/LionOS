@@ -357,7 +357,6 @@ pub fn self_test() -> bool {
         let final_table = identity_tables.add(IDENTITY_PT_COUNT - 1);
         let page_directories = core::ptr::addr_of_mut!(KERNEL_PD).cast::<PageTable>();
         let first_directory = page_directories;
-        let final_directory = page_directories.add(3);
         (
             table_ptr(first_table).read_volatile(),
             table_ptr(first_table).add(1).read_volatile(),
@@ -381,8 +380,7 @@ pub fn self_test() -> bool {
         | (((first_mapped_entry & !PTE_HARDWARE_FLAGS) != identity_pte(PAGE_SIZE as u64)) as u32) << 1
         | (((final_mapped_entry & !PTE_HARDWARE_FLAGS) != identity_pte(final_physical)) as u32) << 2
         | (((first_identity_pde & !ACCESSED) != expected_first_pde) as u32) << 3
-        | (((final_identity_pde & !ACCESSED) != expected_final_pde) as u32) << 4
-        // PDPT entries are checked once in the complete PDPT audit below.
+        | (((final_identity_pde & !ACCESSED) != expected_final_pde) as u32) << 4;
     if identity_failure_mask != 0 {
         crate::serial_write("[TRACE] PAE identity mismatch mask: ");
         crate::serial_hex(identity_failure_mask);
