@@ -332,6 +332,23 @@ pub fn self_test() -> bool {
         let duplicate_unmap_rejected = !unmap_kernel_page(TEST_VIRTUAL);
         let invalid_unmap_rejected = !unmap_kernel_page(MMIO_BASE - PAGE_SIZE);
 
+        // A successfully unmapped virtual page must be reusable. Remap the
+        // same VA to a different owned frame and verify the new backing page.
+        const REMAP_PATTERN: u32 = 0x5245_4D41;
+        let remapped = map_kernel_page(
+            TEST_VIRTUAL,
+            replacement_frame as u64,
+            WRITABLE as u32,
+        );
+        let (remap_round_trip, remap_unmapped) = if remapped {
+            (TEST_VIRTUAL as *mut u32).write_volatile(REMAP_PATTERN);
+            let remap_observed = (TEST_VIRTUAL as *const u32).read_volatile();
+            let removed = unmap_kernel_page(TEST_VIRTUAL);
+            (remap_observed == REMAP_PATTERN && removed, removed)
+        } else {
+            (false, true)
+        };
+
         // Exercise the final page in the reserved 256 MiB MMIO window as well
         // as its first page. This covers the last page-table and PTE indices
         // through the public mapping API, including TLB invalidation on teardown.
@@ -349,7 +366,10 @@ pub fn self_test() -> bool {
 
         // The frame backs both test virtual addresses. Do not recycle it if
         // either PTE may still reference it after a failed teardown.
-        let replacement_frame_freed = crate::memory::free_frame(replacement_frame);
+        // Do not recycle the replacement frame if a failed remap teardown
+        // could leave a live PTE referencing it.
+        let replacement_frame_freed =
+            remap_unmapped && crate::memory::free_frame(replacement_frame);
         let freed = unmapped && last_page_unmapped && crate::memory::free_frame(frame);
         user_mapping_rejected && duplicate_mapping_rejected && unknown_flags_rejected
             && different_frame_replacement_rejected
@@ -358,7 +378,8 @@ pub fn self_test() -> bool {
             && null_physical_page_rejected && out_of_range_frame_rejected
             && unaligned_virtual_rejected && duplicate_unmap_rejected
             && invalid_unmap_rejected && observed == PATTERN && unmapped
-            && last_page_round_trip && replacement_frame_freed && freed
+            && remap_round_trip && last_page_round_trip
+            && replacement_frame_freed && freed
             && mmio_page_table_boundary_self_test()
     }
 }
