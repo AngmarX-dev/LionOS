@@ -65,10 +65,15 @@ const _: [(); 1] = [(); match legacy_irq_from_vector(47) {
 /// is mapped, initialized, or readable.
 ///
 /// # Safety
-/// The caller must guarantee that the complete frame is mapped, initialized,
-/// readable, and not mutably aliased for the duration of this call. The IRQ
-/// entry path satisfies this while the normalized frame remains on the
-/// interrupted stack. No reference or frame lifetime escapes this function.
+/// The caller must guarantee that any pointer which passes the numeric
+/// nullness, alignment, address-width, and frame-span checks refers to a
+/// complete mapped, initialized, readable frame that is not mutably aliased
+/// for the duration of this call. Pointers rejected by those checks are never
+/// dereferenced, so null, misaligned, wrapping, and out-of-range values may be
+/// supplied to exercise the fail-closed validation path. The IRQ entry path
+/// satisfies the readable-frame requirement because its normalized frame
+/// resides on the interrupted stack. No reference or frame lifetime escapes
+/// this function.
 pub(crate) unsafe fn validate_stack_frame_ptr(
     frame: *const InterruptContextFrame,
 ) -> Option<u8> {
