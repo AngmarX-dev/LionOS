@@ -1306,6 +1306,20 @@ pub const fn classify_device_command_response(byte: u8) -> DeviceCommandResponse
     }
 }
 
+/// Compile-time regression checks for the PS/2 ACK/RESEND response byte values.
+const fn device_response_matches(byte: u8, expected: u8, expected_kind: u8) -> bool {
+    match classify_device_command_response(byte) {
+        DeviceCommandResponse::Ack => expected_kind == 0,
+        DeviceCommandResponse::Resend => expected_kind == 1,
+        DeviceCommandResponse::Data(value) => expected_kind == 2 && value == expected,
+    }
+}
+
+const _: [(); 1] = [(); device_response_matches(0xFA, 0, 0) as usize];
+const _: [(); 1] = [(); device_response_matches(0xFE, 0, 1) as usize];
+const _: [(); 1] = [(); device_response_matches(0x00, 0x00, 2) as usize];
+const _: [(); 1] = [(); device_response_matches(0xFF, 0xFF, 2) as usize];
+
 /// State of a single command-byte ACK exchange.
 ///
 /// The tracker does not perform I/O. It bounds RESEND retries and leaves
