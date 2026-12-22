@@ -579,7 +579,13 @@ impl Scheduler {
     }
 
     fn stack_frame_is_valid(slot: &TaskSlot, saved_esp: u32) -> bool {
-        if saved_esp == 0 || saved_esp & 0x3 != 0 {
+        // Validate the interval itself at every call site. Public inspection
+        // helpers may be used without a preceding scheduler-wide invariant
+        // check, so frame containment must not trust malformed stack bounds.
+        if !kernel_stack_bounds_valid(slot.stack_bottom, slot.stack_top)
+            || saved_esp == 0
+            || saved_esp & 0x3 != 0
+        {
             return false;
         }
         let Some(frame_end) = saved_esp.checked_add(INITIAL_CONTEXT_BYTES) else {
