@@ -998,70 +998,79 @@ pub fn initialize_keyboard_device() -> Result<KeyboardId, KeyboardInitError> {
 /// stays masked and keyboard scanning stays untouched until a later stage
 /// explicitly validates device presence and command/response handling.
 pub fn prepare_controller() -> Result<ControllerInfo, ControllerError> {
-    if unsafe { super::pic::is_masked(1) } != Some(true) {
-        return Err(ControllerError::IrqNotMasked);
-    }
-    KEYBOARD_LIFECYCLE.store(CONTROLLER_UNPREPARED, Ordering::Release);
-    if !controller_status_classification_is_valid() {
-        return Err(ControllerError::StatusClassificationInvariantFailed);
-    }
-    controller_command(0xAD)?;
-    controller_command(0xA7)?;
-
-    let mut drained = false;
-    // Allow one final status sample after the maximum number of discarded
-    // bytes. Without this probe, exactly OUTPUT_DRAIN_LIMIT pending bytes
-    // would be drained successfully but misreported as a timeout.
-    for drain_count in 0..=OUTPUT_DRAIN_LIMIT {
-        let status: u8;
-        unsafe {
-            asm!("in al, dx", in("dx") STATUS_COMMAND_PORT, out("al") status,
-                options(nostack, preserves_flags));
+    // The mask check and every controller transaction must be atomic with
+    // respect to local IRQ handlers. In particular, IRQ1 must not be unmasked
+    // after the check and consume command responses while this routine polls
+    // the shared 8042 output buffer.
+    let flags = unsafe { super::pic::irq_save_disable() };
+    let result = (|| {
+        if unsafe { super::pic::is_masked(1) } != Some(true) {
+            return Err(ControllerError::IrqNotMasked);
         }
-        match classify_controller_output_status(status) {
-            ControllerOutputStatus::Error { .. } => {
-                discard_output_byte_if_full(status);
-                return Err(ControllerError::ControllerReportedError);
+        KEYBOARD_LIFECYCLE.store(CONTROLLER_UNPREPARED, Ordering::Release);
+        if !controller_status_classification_is_valid() {
+            return Err(ControllerError::StatusClassificationInvariantFailed);
+        }
+        controller_command(0xAD)?;
+        controller_command(0xA7)?;
+
+        let mut drained = false;
+        // Allow one final status sample after the maximum number of discarded
+        // bytes. Without this probe, exactly OUTPUT_DRAIN_LIMIT pending bytes
+        // would be drained successfully but misreported as a timeout.
+        for drain_count in 0..=OUTPUT_DRAIN_LIMIT {
+            let status: u8;
+            unsafe {
+                asm!("in al, dx", in("dx") STATUS_COMMAND_PORT, out("al") status,
+                    options(nostack, preserves_flags));
             }
-            ControllerOutputStatus::Empty => {
-                drained = true;
-                break;
-            }
-            ControllerOutputStatus::Keyboard | ControllerOutputStatus::Auxiliary => {
-                // The final iteration is a probe only: never exceed the
-                // configured output-drain bound.
-                if output_drain_probe_is_terminal(drain_count, true) {
+            match classify_controller_output_status(status) {
+                ControllerOutputStatus::Error { .. } => {
+                    discard_output_byte_if_full(status);
+                    return Err(ControllerError::ControllerReportedError);
+                }
+                ControllerOutputStatus::Empty => {
+                    drained = true;
                     break;
                 }
+                ControllerOutputStatus::Keyboard | ControllerOutputStatus::Auxiliary => {
+                    // The final iteration is a probe only: never exceed the
+                    // configured output-drain bound.
+                    if output_drain_probe_is_terminal(drain_count, true) {
+                        break;
+                    }
+                }
+            }
+            let _discarded: u8;
+            unsafe {
+                asm!("in al, dx", in("dx") DATA_PORT, out("al") _discarded,
+                    options(nostack, preserves_flags));
             }
         }
-        let _discarded: u8;
-        unsafe {
-            asm!("in al, dx", in("dx") DATA_PORT, out("al") _discarded,
-                options(nostack, preserves_flags));
+
+        if !drained { return Err(ControllerError::OutputBufferTimeout); }
+
+        controller_command(0x20)?;
+        let initial_configuration = read_controller_data()?;
+        if !controller_ports_are_disabled(initial_configuration) {
+            return Err(ControllerError::ConfigurationReadbackMismatch);
         }
-    }
+        let safe_configuration = normalized_configuration(initial_configuration);
+        controller_command(0x60)?;
+        write_controller_data(safe_configuration)?;
 
-    if !drained { return Err(ControllerError::OutputBufferTimeout); }
-
-    controller_command(0x20)?;
-    let initial_configuration = read_controller_data()?;
-    if !controller_ports_are_disabled(initial_configuration) {
-        return Err(ControllerError::ConfigurationReadbackMismatch);
-    }
-    let safe_configuration = normalized_configuration(initial_configuration);
-    controller_command(0x60)?;
-    write_controller_data(safe_configuration)?;
-
-    controller_command(0x20)?;
-    let configuration = read_controller_data()?;
-    if configuration & CONFIGURATION_CONTROLLED_BITS != 0
-        || !controller_ports_are_disabled(configuration)
-    {
-        return Err(ControllerError::ConfigurationReadbackMismatch);
-    }
-    KEYBOARD_LIFECYCLE.store(CONTROLLER_PREPARED, Ordering::Release);
-    Ok(ControllerInfo { configuration })
+        controller_command(0x20)?;
+        let configuration = read_controller_data()?;
+        if configuration & CONFIGURATION_CONTROLLED_BITS != 0
+            || !controller_ports_are_disabled(configuration)
+        {
+            return Err(ControllerError::ConfigurationReadbackMismatch);
+        }
+        KEYBOARD_LIFECYCLE.store(CONTROLLER_PREPARED, Ordering::Release);
+        Ok(ControllerInfo { configuration })
+    })();
+    unsafe { super::pic::irq_restore(flags); }
+    result
 }
 
 // --- Set 1 scancode decoding ------------------------------------------------
