@@ -1,4 +1,14 @@
 //! Flat 32-bit x86 GDT: ring-0/ring-3 code and data plus a 32-bit TSS.
+
+/// GDT slot containing the available 32-bit TSS descriptor.
+pub const TSS_DESCRIPTOR_INDEX: usize = 5;
+/// Selector derived from the TSS descriptor's GDT slot.
+pub const TSS_SELECTOR: u16 =
+    (TSS_DESCRIPTOR_INDEX * core::mem::size_of::<u64>()) as u16;
+
+const GDT_ENTRY_COUNT: usize = 6;
+const _: [(); 1] = [(); (TSS_DESCRIPTOR_INDEX < GDT_ENTRY_COUNT) as usize];
+const _: [(); 0x28] = [(); TSS_SELECTOR as usize];
 #[repr(C, packed)]
 struct DescriptorPointer { limit: u16, base: u32 }
 
