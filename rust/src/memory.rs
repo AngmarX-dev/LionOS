@@ -208,6 +208,10 @@ const _: [(); 1] = [(); frame_range_matches(usable_frame_range(0x10_0001, 0x2FFF
 const _: [(); 1] = [(); frame_range_matches(usable_frame_range(0x10_0000, 0x1000), 256, 257) as usize];
 const _: [(); 1] = [(); frame_range_matches(usable_frame_range(0x10_0001, 0x0FFF), 0, 0) as usize];
 const _: [(); 1] = [(); frame_range_matches(usable_frame_range(0x0FFF_F000, 0x2000), 65_535, 65_536) as usize];
+// Saturating lengths that extend beyond 64-bit arithmetic must still clamp to
+// the allocator's 32-bit physical window without wrapping into low frames.
+const _: [(); 1] = [(); frame_range_matches(usable_frame_range(0x0FFF_F000, u64::MAX), 65_535, 65_536) as usize];
+const _: [(); 1] = [(); frame_range_matches(reserved_frame_range(0x0FFF_FFFF, u64::MAX), 65_535, 65_536) as usize];
 const _: [(); 1] = [(); frame_range_matches(usable_frame_range(u64::MAX - 2, 8), 0, 0) as usize];
 // A range above 4 GiB must not wrap its 64-bit frame index into the 256 MiB
 // allocator window on 32-bit targets.
