@@ -2,7 +2,7 @@
 #[repr(C, packed)]
 struct DescriptorPointer { limit: u16, base: u32 }
 
-static mut GDT: [u64; 6] = [
+static mut GDT: [u64; GDT_ENTRY_COUNT] = [
     0,
     0x00CF_9A00_0000_FFFF, // ring-0 code, selector 0x08
     0x00CF_9200_0000_FFFF, // ring-0 data, selector 0x10
@@ -61,7 +61,10 @@ pub unsafe fn install_tss_descriptor(base: u32, limit: u32) -> bool {
         Some(descriptor) => descriptor,
         None => return false,
     };
-    core::ptr::write_volatile(core::ptr::addr_of_mut!(GDT[5]), descriptor);
+    core::ptr::write_volatile(
+        core::ptr::addr_of_mut!(GDT[TSS_DESCRIPTOR_INDEX]),
+        descriptor,
+    );
     true
 }
 
@@ -72,7 +75,7 @@ extern "C" {
 
 pub unsafe fn init() {
     let pointer = DescriptorPointer {
-        limit: (core::mem::size_of::<[u64; 6]>() - 1) as u16,
+        limit: (core::mem::size_of::<[u64; GDT_ENTRY_COUNT]>() - 1) as u16,
         base: core::ptr::addr_of!(GDT) as u32,
     };
     lionos_load_gdt(&pointer);
