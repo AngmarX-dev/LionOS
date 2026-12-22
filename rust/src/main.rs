@@ -393,6 +393,20 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[ OK ] TSS duplicate initialization rejected\n");
+    if arch::tss::set_kernel_stack(0)
+        || arch::tss::set_kernel_stack(stack | 1)
+        || arch::tss::kernel_stack() != stack
+    {
+        serial_write("[FAIL] TSS accepted an invalid ESP0 update or changed state\n");
+        halt_forever();
+    }
+    if !arch::tss::set_kernel_stack(stack)
+        || arch::tss::kernel_stack() != stack
+    {
+        serial_write("[FAIL] TSS rejected a valid ESP0 update\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] TSS validates runtime ESP0 updates without corrupting the active stack\n");
     unsafe { arch::idt::init(); }
     serial_write("[TRACE] kernel: IDT setup returned\n");
     let architecture_ready = unsafe { arch::pic::init() };
