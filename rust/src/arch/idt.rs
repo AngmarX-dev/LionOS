@@ -344,7 +344,7 @@ const _: [(); 0] = [(); interrupt_frame_pointer_is_representable(
     0xFFFF_FFD0usize,
 ) as usize];
 const _: [(); 0] = [(); interrupt_frame_pointer_is_representable(
-    0xFFFF_FFC Ausize,
+    0xFFFF_FFCDusize,
 ) as usize];
 
 fn validated_irq_frame_saved_esp(frame_address: usize) -> Option<u32> {
