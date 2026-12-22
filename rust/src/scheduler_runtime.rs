@@ -324,10 +324,15 @@ fn current_task_stack_range_self_test() -> bool {
         address,
         core::mem::size_of::<u32>() as u32,
     )
+        && bottom < top
+        // Stack intervals are half-open: both the first and last byte belong
+        // to the task, while the address exactly at stack_top does not.
+        && scheduler.current_task_owns_stack_range(bottom, 1)
+        && scheduler.current_task_owns_stack_range(top - 1, 1)
+        && !scheduler.current_task_owns_stack_range(top, 1)
         && !scheduler.current_task_owns_stack_range(address, 0)
         && bottom > 0
         && !scheduler.current_task_owns_stack_range(bottom - 1, 1)
-        && top > bottom
         && !scheduler.current_task_owns_stack_range(top - 1, 2)
         && !scheduler.current_task_owns_stack_range(u32::MAX - 3, 8)
 }
