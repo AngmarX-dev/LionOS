@@ -121,6 +121,30 @@ pub unsafe extern "C" fn memmove(
     dest
 }
 
+/// C ABI memcmp symbol for freestanding comparisons emitted by compiler code.
+///
+/// Bytes are compared as unsigned values, and the first differing byte
+/// determines the sign of the result as required by the C ABI contract.
+#[no_mangle]
+pub unsafe extern "C" fn memcmp(
+    lhs: *const c_void,
+    rhs: *const c_void,
+    len: usize,
+) -> c_int {
+    let left = lhs.cast::<u8>();
+    let right = rhs.cast::<u8>();
+    for index in 0..len {
+        // Volatile reads prevent this freestanding implementation from being
+        // optimized back into a call to the memcmp symbol it provides.
+        let left_byte = left.add(index).read_volatile();
+        let right_byte = right.add(index).read_volatile();
+        if left_byte != right_byte {
+            return left_byte as c_int - right_byte as c_int;
+        }
+    }
+    0
+}
+
 /// Exercise the freestanding C-ABI memory primitives without relying on
 /// compiler-generated memory operations to initialize the test buffers.
 #[inline(never)]
@@ -179,6 +203,24 @@ pub(crate) fn self_test() -> bool {
             if destination_ptr.add(index).read_volatile() != expected {
                 return false;
             }
+        }
+
+        // memcmp uses unsigned-byte ordering and stops at the first difference.
+        let mut compare_left = MaybeUninit::<[u8; 4]>::uninit();
+        let mut compare_right = MaybeUninit::<[u8; 4]>::uninit();
+        let left_ptr = compare_left.as_mut_ptr().cast::<u8>();
+        let right_ptr = compare_right.as_mut_ptr().cast::<u8>();
+        for index in 0..4 {
+            left_ptr.add(index).write_volatile([0x10, 0x80, 0x20, 0x30][index]);
+            right_ptr.add(index).write_volatile([0x10, 0x7F, 0xFF, 0x30][index]);
+        }
+        if memcmp(left_ptr.cast::<c_void>(), right_ptr.cast::<c_void>(), 4) != 1
+            || memcmp(right_ptr.cast::<c_void>(), left_ptr.cast::<c_void>(), 4) != -1
+            || memcmp(left_ptr.cast::<c_void>(), left_ptr.cast::<c_void>(), 4) != 0
+            || memcmp(left_ptr.cast::<c_void>(), right_ptr.cast::<c_void>(), 1) != 0
+            || memcmp(left_ptr.cast::<c_void>(), right_ptr.cast::<c_void>(), 0) != 0
+        {
+            return false;
         }
 
         // Overlapping moves must copy from the correct direction.
