@@ -1778,6 +1778,8 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || arch::context::initial_frame_address(high_frame_bottom, high_frame_top)
             != Ok(high_frame)
         || high_frame.checked_add(frame_size) != Some(high_frame_top)
+        || arch::context::initial_frame_address(0, frame_top)
+            != Err(arch::context::StackError::InvalidBounds)
         || arch::context::initial_frame_address(frame_bottom, frame_bottom)
             != Err(arch::context::StackError::InvalidBounds)
         || arch::context::initial_frame_address(frame_bottom + 1, frame_top)
