@@ -386,16 +386,21 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[TRACE] kernel: TSS setup returned\n");
-    // LTR is a one-time operation: a second initialization must be rejected
-    // before touching the already-busy descriptor or reloading TR.
-    if unsafe { arch::tss::init(stack) } {
-        serial_write("[FAIL] TSS accepted a duplicate initialization\n");
+    if !arch::tss::is_active() {
+        serial_write("[FAIL] TSS did not publish its active state after LTR\n");
         halt_forever();
     }
-    serial_write("[ OK ] TSS duplicate initialization rejected\n");
+    // LTR is a one-time operation: a second initialization must be rejected
+    // before touching the already-busy descriptor or reloading TR.
+    if unsafe { arch::tss::init(stack) } || !arch::tss::is_active() {
+        serial_write("[FAIL] TSS accepted duplicate initialization or lost active state\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] TSS duplicate initialization rejected; active state retained\n");
     if arch::tss::set_kernel_stack(0)
         || arch::tss::set_kernel_stack(stack | 1)
         || arch::tss::kernel_stack() != stack
+        || !arch::tss::is_active()
     {
         serial_write("[FAIL] TSS accepted an invalid ESP0 update or changed state\n");
         halt_forever();
