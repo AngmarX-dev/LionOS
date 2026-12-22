@@ -413,6 +413,14 @@ pub const fn classify_keyboard_poll_status(status: u8) -> KeyboardPollAction {
     }
 }
 
+// Pin OBF/AUX classification and ensure controller errors take precedence.
+const _: [(); 1] = [(); matches!(classify_keyboard_poll_status(0x00), KeyboardPollAction::NoData) as usize];
+const _: [(); 1] = [(); matches!(classify_keyboard_poll_status(0x01), KeyboardPollAction::ReadScancode) as usize];
+const _: [(); 1] = [(); matches!(classify_keyboard_poll_status(0x21), KeyboardPollAction::DiscardAuxiliary) as usize];
+const _: [(); 1] = [(); matches!(classify_keyboard_poll_status(0x40), KeyboardPollAction::DiscardControllerError { output_pending: false }) as usize];
+const _: [(); 1] = [(); matches!(classify_keyboard_poll_status(0x61), KeyboardPollAction::DiscardControllerError { output_pending: true }) as usize];
+const _: [(); 1] = [(); matches!(classify_keyboard_poll_status(0xA1), KeyboardPollAction::DiscardControllerError { output_pending: true }) as usize];
+
 /// Decode the 8042 status register without consuming the output byte.
 /// Bit 0 is OBF, bit 5 identifies the auxiliary port, bit 6 is timeout,
 /// and bit 7 is parity error.
