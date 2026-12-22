@@ -111,6 +111,7 @@ const _: [(); 0] = [(); tss_stack_update_allowed(TSS_ACTIVE, 0x0010_0004) as usi
 
 /// Install the TSS descriptor and load TR. The initial ESP0 is the bootstrap stack.
 /// Returns false without modifying the TSS when the supplied stack pointer is invalid.
+#[must_use = "TSS initialization must succeed before privilege transitions can rely on ESP0"]
 pub unsafe fn init(kernel_stack_top: u32) -> bool {
     if !kernel_stack_pointer_valid(kernel_stack_top) {
         return false;
@@ -150,6 +151,7 @@ pub unsafe fn init(kernel_stack_top: u32) -> bool {
 /// The caller must provide the top of the kernel stack belonging to the
 /// execution context that will receive a ring transition. This global TSS is
 /// currently BSP-only; SMP requires one TSS per logical CPU.
+#[must_use = "the privilege-transition stack update must be validated before continuing"]
 pub fn set_kernel_stack(kernel_stack_top: u32) -> bool {
     if !tss_stack_update_allowed(TSS_STATE.load(Ordering::Acquire), kernel_stack_top) {
         return false;
