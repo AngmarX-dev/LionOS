@@ -786,16 +786,23 @@ pub(crate) fn finish_keyboard_set1_configuration(
 
 pub fn configure_keyboard_set1() -> Result<(), KeyboardSet1ConfigureError> {
     let mut command_failure = None;
-    for command in [0xF5, 0xF0, 0x01] {
+    // The final sequence byte restarts scanning and must be attempted even if
+    // an earlier command fails. Keep the negotiated prefix sourced from the
+    // public sequence constant so the documented protocol cannot drift from
+    // the commands actually sent.
+    for &command in KEYBOARD_SET1_INITIALIZATION_SEQUENCE
+        .iter()
+        .take(KEYBOARD_SET1_INITIALIZATION_SEQUENCE.len() - 1)
+    {
         if let Err(error) = send_keyboard_command_byte(command) {
             command_failure = Some((command, error));
             break;
         }
     }
 
-    // Always try to restore scanning, including when F5 may have succeeded
-    // but its ACK was lost, or when scan-set selection failed part-way through.
-    let restart = send_keyboard_command_byte(0xF4);
+    let restart_command =
+        KEYBOARD_SET1_INITIALIZATION_SEQUENCE[KEYBOARD_SET1_INITIALIZATION_SEQUENCE.len() - 1];
+    let restart = send_keyboard_command_byte(restart_command);
     finish_keyboard_set1_configuration(command_failure, restart)
 }
 
