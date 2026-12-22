@@ -347,10 +347,41 @@ fn enumerate_topology_leaf(
     }
 }
 
+/// Test whether EFLAGS.ID is writable before executing CPUID.
+///
+/// CPUID is optional on early 32-bit x86 processors. Toggling ID (bit 21)
+/// and reading it back is the architectural availability check. The original
+/// EFLAGS value is restored before returning, including the caller's IF state.
+#[cfg(target_arch = "x86")]
+fn cpuid_instruction_supported() -> bool {
+    let original_flags: u32;
+    let observed_flags: u32;
+    unsafe {
+        core::arch::asm!(
+            "pushfd",
+            "pop {original:e}",
+            "mov {observed:e}, {original:e}",
+            "xor {observed:e}, 0x0020_0000",
+            "push {observed:e}",
+            "popfd",
+            "pushfd",
+            "pop {observed:e}",
+            "push {original:e}",
+            "popfd",
+            original = lateout(reg) original_flags,
+            observed = lateout(reg) observed_flags,
+        );
+    }
+    (original_flags ^ observed_flags) & (1 << 21) != 0
+}
+
 /// Read CPUID leaf 1 and prefer V2 extended topology (0x1F) over leaf 0xB.
 pub fn features() -> CpuFeatures {
     #[cfg(target_arch = "x86")]
     {
+        if !cpuid_instruction_supported() {
+            return CpuFeatures::unavailable();
+        }
         let maximum = core::arch::x86::__cpuid(0).eax;
         if maximum < 1 {
             return CpuFeatures::unavailable();
