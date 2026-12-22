@@ -33,6 +33,13 @@ const _: [(); 1] = [(); matches!(queue_occupancy(64, 0), Some(64)) as usize];
 const _: [(); 1] = [(); matches!(queue_occupancy(3, 255), Some(4)) as usize];
 const _: [(); 1] = [(); matches!(queue_occupancy(65, 0), None) as usize];
 const _: [(); 1] = [(); matches!(queue_occupancy(0, 1), None) as usize];
+// Validate full, empty, and over-capacity snapshots across u8 counter wraparound.
+const _: [(); 1] = [(); matches!(queue_occupancy(255, 255), Some(0)) as usize];
+const _: [(); 1] = [(); matches!(queue_occupancy(0, 255), Some(1)) as usize];
+const _: [(); 1] = [(); matches!(queue_occupancy(0, 192), Some(64)) as usize];
+const _: [(); 1] = [(); matches!(queue_occupancy(63, 255), Some(64)) as usize];
+const _: [(); 1] = [(); matches!(queue_occupancy(0, 191), None) as usize];
+const _: [(); 1] = [(); matches!(queue_occupancy(64, 255), None) as usize];
 
 static SCANCODES: [AtomicU8; SCANCODE_QUEUE_CAPACITY as usize] = [
     AtomicU8::new(0),
