@@ -269,7 +269,8 @@ fn enumerate_topology_leaf(
     let mut previous_shift = 0u8;
     let mut topology_apic_id = None;
 
-    for subleaf in 0..32u32 {
+    // Permit 32 reported levels followed by the type-zero terminator at subleaf 32.
+    for subleaf in 0..=32u32 {
         let topology = core::arch::x86::__cpuid_count(leaf, subleaf);
         let reported_level_number = (topology.ecx & 0xFF) as u8;
         let level_type = ((topology.ecx >> 8) & 0xFF) as u8;
