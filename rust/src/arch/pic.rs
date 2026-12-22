@@ -293,7 +293,20 @@ const _: [(); 1] = [(); eoi_plan_matches(14, false, Some(SLAVE_COMMAND), Some(MA
 const _: [(); 1] = [(); eoi_plan_matches(15, false, Some(SLAVE_COMMAND), Some(MASTER_COMMAND), true) as usize];
 const _: [(); 1] = [(); eoi_plan_matches(7, true, None, None, true) as usize];
 const _: [(); 1] = [(); eoi_plan_matches(15, true, Some(MASTER_COMMAND), None, true) as usize];
+// Every other in-range IRQ must reject the spurious-only EOI path.
+const _: [(); 1] = [(); eoi_plan_matches(0, true, None, None, false) as usize];
+const _: [(); 1] = [(); eoi_plan_matches(1, true, None, None, false) as usize];
+const _: [(); 1] = [(); eoi_plan_matches(2, true, None, None, false) as usize];
+const _: [(); 1] = [(); eoi_plan_matches(3, true, None, None, false) as usize];
+const _: [(); 1] = [(); eoi_plan_matches(4, true, None, None, false) as usize];
+const _: [(); 1] = [(); eoi_plan_matches(5, true, None, None, false) as usize];
 const _: [(); 1] = [(); eoi_plan_matches(6, true, None, None, false) as usize];
+const _: [(); 1] = [(); eoi_plan_matches(8, true, None, None, false) as usize];
+const _: [(); 1] = [(); eoi_plan_matches(9, true, None, None, false) as usize];
+const _: [(); 1] = [(); eoi_plan_matches(10, true, None, None, false) as usize];
+const _: [(); 1] = [(); eoi_plan_matches(11, true, None, None, false) as usize];
+const _: [(); 1] = [(); eoi_plan_matches(12, true, None, None, false) as usize];
+const _: [(); 1] = [(); eoi_plan_matches(13, true, None, None, false) as usize];
 const _: [(); 1] = [(); eoi_plan_matches(14, true, None, None, false) as usize];
 const _: [(); 1] = [(); eoi_plan_matches(16, false, None, None, false) as usize];
 
