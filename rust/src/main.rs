@@ -378,7 +378,19 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     // Keep early descriptor-table bring-up in the kernel entry function.
     // The QEMU trace proved PIC setup returns, but returning through the
     // extra early_init wrapper prevented execution from reaching this caller.
-    serial_write("[TRACE] kernel: entering GDT setup\n");
+    // A cold TSS must remain inactive when initialization receives an
+    // invalid bootstrap stack. These checks run before GDT installation, so
+    // rejection must not claim the one-time initialization state.
+    if arch::tss::is_active()
+        || unsafe { arch::tss::init(0) }
+        || unsafe { arch::tss::init(stack | 1) }
+        || arch::tss::is_active()
+    {
+        serial_write("[FAIL] TSS accepted invalid cold-start stack or changed its inactive state\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] TSS rejects invalid cold-start stacks without consuming initialization\\n");
+    serial_write("[TRACE] kernel: entering GDT setup\\n");
     unsafe { arch::gdt::init(); }
     serial_write("[TRACE] kernel: GDT setup returned\n");
     if !unsafe { arch::tss::init(stack) } {
