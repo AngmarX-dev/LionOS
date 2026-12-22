@@ -42,6 +42,8 @@ impl<T: ?Sized> SpinLock<T> {
     pub fn is_locked(&self) -> bool { self.held.load(Ordering::Relaxed) }
 }
 
+/// Holding this guard is what keeps the protected value exclusively borrowed.
+#[must_use = "dropping the lock guard immediately releases the lock"]
 pub struct SpinLockGuard<'a, T: ?Sized> { lock: &'a SpinLock<T> }
 
 impl<T: ?Sized> Deref for SpinLockGuard<'_, T> {
@@ -139,6 +141,8 @@ unsafe fn irq_restore(flags: u32) {
     }
 }
 
+/// Holding this guard keeps the lock held and local IRQs masked.
+#[must_use = "dropping the IRQ lock guard immediately releases the lock and restores IF"]
 pub struct IrqSpinLockGuard<'a, T: ?Sized> {
     lock: &'a IrqSpinLock<T>,
     interrupt_flags: u32,
