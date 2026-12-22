@@ -208,6 +208,22 @@ const _: [(); IRQ_FRAME_EIP_OFFSET] = [(); core::mem::offset_of!(InterruptContex
 const _: [(); IRQ_FRAME_CS_OFFSET] = [(); core::mem::offset_of!(InterruptContextFrame, cs)];
 const _: [(); IRQ_FRAME_EFLAGS_OFFSET] = [(); core::mem::offset_of!(InterruptContextFrame, eflags)];
 
+/// Validate the EFLAGS portion of a ring-0 IRETD image.
+pub const fn kernel_return_eflags_valid(eflags: u32) -> bool {
+    eflags & 0x2 != 0 && eflags & EFLAGS_FORBIDDEN_KERNEL_RETURN == 0
+}
+
+// The initial task frame and idle frame use these supported return states.
+// Reject a missing architectural bit 1, IOPL, NT, VM, and reserved bits.
+const _: [(); 1] = [(); kernel_return_eflags_valid(0x0000_0002) as usize];
+const _: [(); 1] = [(); kernel_return_eflags_valid(0x0000_0202) as usize];
+const _: [(); 0] = [(); kernel_return_eflags_valid(0x0000_0000) as usize];
+const _: [(); 0] = [(); kernel_return_eflags_valid(0x0000_3002) as usize];
+const _: [(); 0] = [(); kernel_return_eflags_valid(0x0000_4002) as usize];
+const _: [(); 0] = [(); kernel_return_eflags_valid(0x0002_0002) as usize];
+const _: [(); 0] = [(); kernel_return_eflags_valid(0x0000_002A) as usize];
+const _: [(); 0] = [(); kernel_return_eflags_valid(0x8000_0002) as usize];
+
 impl InterruptContextFrame {
     /// Validate the privilege and flags portion of a ring-0 IRETD image.
     ///
@@ -215,10 +231,7 @@ impl InterruptContextFrame {
     /// User-mode return frames and privilege-transition stack tails are not
     /// supported by this ABI.
     pub fn is_valid_kernel_return(&self) -> bool {
-        self.cs == 0x08
-            && self.eflags & 0x2 != 0
-            // Unsupported and reserved EFLAGS states must remain clear.
-            && self.eflags & EFLAGS_FORBIDDEN_KERNEL_RETURN == 0
+        self.cs == 0x08 && kernel_return_eflags_valid(self.eflags)
     }
 
     /// Validate the normalized frame for the expected legacy PIC IRQ line.
