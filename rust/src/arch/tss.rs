@@ -106,6 +106,8 @@ const _: [(); 0] = [(); tss_stack_update_allowed(TSS_UNINITIALIZED, 0x0010_0000)
 const _: [(); 0] = [(); tss_stack_update_allowed(TSS_INITIALIZING, 0x0010_0000) as usize];
 const _: [(); 0] = [(); tss_stack_update_allowed(TSS_ACTIVE, 0) as usize];
 const _: [(); 0] = [(); tss_stack_update_allowed(TSS_ACTIVE, 0x0010_0001) as usize];
+// Active ESP0 updates must reject pointers aligned only to four bytes.
+const _: [(); 0] = [(); tss_stack_update_allowed(TSS_ACTIVE, 0x0010_0004) as usize];
 
 /// Install the TSS descriptor and load TR. The initial ESP0 is the bootstrap stack.
 /// Returns false without modifying the TSS when the supplied stack pointer is invalid.
