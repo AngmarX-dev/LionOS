@@ -166,6 +166,12 @@ pub fn self_test_failure_code() -> u32 {
     let mut valid_module = AlignedFixture([0u64; 5]);
     let mut reversed_module = AlignedFixture([0u64; 5]);
     let mut empty_module = AlignedFixture([0u64; 5]);
+    let mut valid_indexed_framebuffer = AlignedFixture([0u64; 7]);
+    let mut short_indexed_palette = AlignedFixture([0u64; 7]);
+    let mut valid_rgb_framebuffer = AlignedFixture([0u64; 7]);
+    let mut short_rgb_framebuffer = AlignedFixture([0u64; 7]);
+    let mut valid_text_framebuffer = AlignedFixture([0u64; 6]);
+    let mut unknown_framebuffer = AlignedFixture([0u64; 6]);
 
     let valid_address = valid.0.as_mut_ptr() as usize;
     let reserved_address = bad_reserved.0.as_mut_ptr() as usize;
@@ -177,9 +183,17 @@ pub fn self_test_failure_code() -> u32 {
     let valid_module_address = valid_module.0.as_mut_ptr() as usize;
     let reversed_module_address = reversed_module.0.as_mut_ptr() as usize;
     let empty_module_address = empty_module.0.as_mut_ptr() as usize;
+    let indexed_framebuffer_address = valid_indexed_framebuffer.0.as_mut_ptr() as usize;
+    let short_palette_address = short_indexed_palette.0.as_mut_ptr() as usize;
+    let rgb_framebuffer_address = valid_rgb_framebuffer.0.as_mut_ptr() as usize;
+    let short_rgb_address = short_rgb_framebuffer.0.as_mut_ptr() as usize;
+    let text_framebuffer_address = valid_text_framebuffer.0.as_mut_ptr() as usize;
+    let unknown_framebuffer_address = unknown_framebuffer.0.as_mut_ptr() as usize;
     if [valid_address, reserved_address, end_size_address, missing_end_address,
         memory_map_address, valid_memory_map_address, module_address,
-        valid_module_address, reversed_module_address, empty_module_address]
+        valid_module_address, reversed_module_address, empty_module_address,
+        indexed_framebuffer_address, short_palette_address, rgb_framebuffer_address,
+        short_rgb_address, text_framebuffer_address, unknown_framebuffer_address]
         .iter().any(|address| *address > u32::MAX as usize || *address & 7 != 0)
     {
         return 10;
@@ -245,6 +259,31 @@ pub fn self_test_failure_code() -> u32 {
             write_unaligned(base.add(36).cast::<u32>(), 8);
         }
 
+        // Framebuffer fixtures cover every supported Multiboot2 layout and
+        // reject truncated type-specific payloads before consumers inspect them.
+        for (block, tag_size, framebuffer_type, palette_colors) in [
+            (&mut valid_indexed_framebuffer.0[..], 40u32, 0u8, 2u16),
+            (&mut short_indexed_palette.0[..], 40u32, 0u8, 3u16),
+            (&mut valid_rgb_framebuffer.0[..], 38u32, 1u8, 0u16),
+            (&mut short_rgb_framebuffer.0[..], 37u32, 1u8, 0u16),
+            (&mut valid_text_framebuffer.0[..], 32u32, 2u8, 0u16),
+            (&mut unknown_framebuffer.0[..], 32u32, 3u8, 0u16),
+        ] {
+            let base = block.as_mut_ptr().cast::<u8>();
+            let total_size = if tag_size == 32 { 48u32 } else { 56u32 };
+            write_unaligned(base.cast::<u32>(), total_size);
+            write_unaligned(base.add(4).cast::<u32>(), 0);
+            write_unaligned(base.add(8).cast::<u32>(), TAG_FRAMEBUFFER);
+            write_unaligned(base.add(12).cast::<u32>(), tag_size);
+            base.add(29).write_volatile(framebuffer_type);
+            if framebuffer_type == 0 {
+                write_unaligned(base.add(40).cast::<u16>(), palette_colors);
+            }
+            let end_offset = if tag_size == 32 { 40usize } else { 48usize };
+            write_unaligned(base.add(end_offset).cast::<u32>(), TAG_END);
+            write_unaligned(base.add(end_offset + 4).cast::<u32>(), 8);
+        }
+
         // A module command line must contain a NUL inside its declared tag.
         let module_base = unterminated_module.0.as_mut_ptr().cast::<u8>();
         write_unaligned(module_base.cast::<u32>(), 40);
@@ -288,6 +327,24 @@ pub fn self_test_failure_code() -> u32 {
         }
         if !matches!(validate(empty_module_address as u32), Err(BootInfoError::InvalidModuleRange)) {
             return 11;
+        }
+        if !matches!(validate(indexed_framebuffer_address as u32), Ok(summary) if summary.has_framebuffer) {
+            return 12;
+        }
+        if !matches!(validate(short_palette_address as u32), Err(BootInfoError::InvalidTagSize)) {
+            return 13;
+        }
+        if !matches!(validate(rgb_framebuffer_address as u32), Ok(summary) if summary.has_framebuffer) {
+            return 14;
+        }
+        if !matches!(validate(short_rgb_address as u32), Err(BootInfoError::InvalidTagSize)) {
+            return 15;
+        }
+        if !matches!(validate(text_framebuffer_address as u32), Ok(summary) if summary.has_framebuffer) {
+            return 16;
+        }
+        if !matches!(validate(unknown_framebuffer_address as u32), Err(BootInfoError::InvalidTagSize)) {
+            return 17;
         }
         0
     }
