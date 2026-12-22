@@ -801,25 +801,33 @@ pub(crate) fn finish_keyboard_set1_configuration(
 }
 
 pub fn configure_keyboard_set1() -> Result<(), KeyboardSet1ConfigureError> {
-    let mut command_failure = None;
-    // The final sequence byte restarts scanning and must be attempted even if
-    // an earlier command fails. Keep the negotiated prefix sourced from the
-    // public sequence constant so the documented protocol cannot drift from
-    // the commands actually sent.
-    for &command in KEYBOARD_SET1_INITIALIZATION_SEQUENCE
-        .iter()
-        .take(KEYBOARD_SET1_INITIALIZATION_SEQUENCE.len() - 1)
-    {
-        if let Err(error) = send_keyboard_command_byte(command) {
-            command_failure = Some((command, error));
-            break;
+    // Treat the complete negotiation and recovery sequence as one polling
+    // transaction. A local IRQ must not take ownership of controller output
+    // between command bytes while this routine is still waiting for replies.
+    let flags = unsafe { super::pic::irq_save_disable() };
+    let result = (|| {
+        let mut command_failure = None;
+        // The final sequence byte restarts scanning and must be attempted even if
+        // an earlier command fails. Keep the negotiated prefix sourced from the
+        // public sequence constant so the documented protocol cannot drift from
+        // the commands actually sent.
+        for &command in KEYBOARD_SET1_INITIALIZATION_SEQUENCE
+            .iter()
+            .take(KEYBOARD_SET1_INITIALIZATION_SEQUENCE.len() - 1)
+        {
+            if let Err(error) = send_keyboard_command_byte(command) {
+                command_failure = Some((command, error));
+                break;
+            }
         }
-    }
 
-    let restart_command =
-        KEYBOARD_SET1_INITIALIZATION_SEQUENCE[KEYBOARD_SET1_INITIALIZATION_SEQUENCE.len() - 1];
-    let restart = send_keyboard_command_byte(restart_command);
-    finish_keyboard_set1_configuration(command_failure, restart)
+        let restart_command =
+            KEYBOARD_SET1_INITIALIZATION_SEQUENCE[KEYBOARD_SET1_INITIALIZATION_SEQUENCE.len() - 1];
+        let restart = send_keyboard_command_byte(restart_command);
+        finish_keyboard_set1_configuration(command_failure, restart)
+    })();
+    unsafe { super::pic::irq_restore(flags); }
+    result
 }
 
 /// Two-byte identifier returned by a standard PS/2 keyboard after command F2.
@@ -925,23 +933,31 @@ fn read_keyboard_id_byte() -> Result<u8, KeyboardIdentifyFailure> {
 /// The F4 restart is attempted even if the query or response parsing fails.
 /// IRQ1 remains masked; this routine uses bounded polling only.
 pub fn identify_keyboard() -> Result<KeyboardId, KeyboardIdentifyError> {
-    // A timeout does not prove that F5 was rejected: the device may have
-    // accepted it while its ACK was lost. Always attempt F4 recovery.
-    if let Err(pause) = send_keyboard_command_byte(0xF5) {
+    // Keep pause, query, both response-byte reads and restart in one bounded
+    // local-IRQ critical section. Per-byte guards alone leave gaps in which an
+    // IRQ handler could consume the next identification byte.
+    let flags = unsafe { super::pic::irq_save_disable() };
+    let result = (|| {
+        // A timeout does not prove that F5 was rejected: the device may have
+        // accepted it while its ACK was lost. Always attempt F4 recovery.
+        if let Err(pause) = send_keyboard_command_byte(0xF5) {
+            let restart = send_keyboard_command_byte(0xF4);
+            return Err(recover_keyboard_after_pause_failure(pause, restart));
+        }
+
+        let identification = (|| -> Result<KeyboardId, KeyboardIdentifyFailure> {
+            send_keyboard_command_byte(0xF2).map_err(KeyboardIdentifyFailure::Command)?;
+            let prefix = read_keyboard_id_byte()?;
+            let code = read_keyboard_id_byte()?;
+            parse_keyboard_identification(prefix, code)
+                .ok_or(KeyboardIdentifyFailure::InvalidPrefix(prefix))
+        })();
+
         let restart = send_keyboard_command_byte(0xF4);
-        return Err(recover_keyboard_after_pause_failure(pause, restart));
-    }
-
-    let identification = (|| -> Result<KeyboardId, KeyboardIdentifyFailure> {
-        send_keyboard_command_byte(0xF2).map_err(KeyboardIdentifyFailure::Command)?;
-        let prefix = read_keyboard_id_byte()?;
-        let code = read_keyboard_id_byte()?;
-        parse_keyboard_identification(prefix, code)
-            .ok_or(KeyboardIdentifyFailure::InvalidPrefix(prefix))
+        finish_keyboard_identification(identification, restart)
     })();
-
-    let restart = send_keyboard_command_byte(0xF4);
-    finish_keyboard_identification(identification, restart)
+    unsafe { super::pic::irq_restore(flags); }
+    result
 }
 
 /// Enable the keyboard port, reset it, validate BAT and identify the device,
@@ -952,43 +968,51 @@ pub fn identify_keyboard() -> Result<KeyboardId, KeyboardIdentifyError> {
 /// returned identifier lets callers distinguish supported keyboard classes
 /// before a later, separately controlled IRQ activation stage.
 pub fn initialize_keyboard_device() -> Result<KeyboardId, KeyboardInitError> {
-    if unsafe { super::pic::is_masked(1) } != Some(true) {
-        return Err(KeyboardInitError::IrqNotMasked);
-    }
-    // Atomically consume the prepared state. A second caller cannot start
-    // another device transaction using the same controller preparation.
-    if KEYBOARD_LIFECYCLE.compare_exchange(
-        CONTROLLER_PREPARED,
-        KEYBOARD_INITIALIZING,
-        Ordering::AcqRel,
-        Ordering::Acquire,
-    ).is_err() {
-        return Err(KeyboardInitError::ControllerNotPrepared);
-    }
-
+    // Device initialization is a bounded, boot/control-path transaction. Keep
+    // IRQ1 delivery disabled across every controller poll and state transition;
+    // nested command guards preserve this outer IF state.
+    let flags = unsafe { super::pic::irq_save_disable() };
     let result = (|| {
-        enable_keyboard_port()?;
-        send_keyboard_command_byte(0xFF).map_err(KeyboardInitError::DeviceCommand)?;
-        wait_keyboard_bat()?;
+        if unsafe { super::pic::is_masked(1) } != Some(true) {
+            return Err(KeyboardInitError::IrqNotMasked);
+        }
+        // Atomically consume the prepared state. A second caller cannot start
+        // another device transaction using the same controller preparation.
+        if KEYBOARD_LIFECYCLE.compare_exchange(
+            CONTROLLER_PREPARED,
+            KEYBOARD_INITIALIZING,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        ).is_err() {
+            return Err(KeyboardInitError::ControllerNotPrepared);
+        }
 
-        let identification =
-            identify_keyboard().map_err(KeyboardInitError::Identification)?;
-        configure_keyboard_set1().map_err(KeyboardInitError::Set1Configuration)?;
-        Ok(identification)
+        let result = (|| {
+            enable_keyboard_port()?;
+            send_keyboard_command_byte(0xFF).map_err(KeyboardInitError::DeviceCommand)?;
+            wait_keyboard_bat()?;
+
+            let identification =
+                identify_keyboard().map_err(KeyboardInitError::Identification)?;
+            configure_keyboard_set1().map_err(KeyboardInitError::Set1Configuration)?;
+            Ok(identification)
+        })();
+
+        match result {
+            Ok(identifier) => {
+                KEYBOARD_LIFECYCLE.store(KEYBOARD_READY, Ordering::Release);
+                Ok(identifier)
+            }
+            Err(error) => {
+                // Hardware may be partially configured. Require a fresh controller
+                // preparation before any subsequent device-init attempt.
+                KEYBOARD_LIFECYCLE.store(CONTROLLER_UNPREPARED, Ordering::Release);
+                Err(error)
+            }
+        }
     })();
-
-    match result {
-        Ok(identifier) => {
-            KEYBOARD_LIFECYCLE.store(KEYBOARD_READY, Ordering::Release);
-            Ok(identifier)
-        }
-        Err(error) => {
-            // Hardware may be partially configured. Require a fresh controller
-            // preparation before any subsequent device-init attempt.
-            KEYBOARD_LIFECYCLE.store(CONTROLLER_UNPREPARED, Ordering::Release);
-            Err(error)
-        }
-    }
+    unsafe { super::pic::irq_restore(flags); }
+    result
 }
 
 /// Put the legacy controller into a quiescent, inspectable state.
