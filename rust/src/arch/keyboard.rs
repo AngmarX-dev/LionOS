@@ -1428,6 +1428,7 @@ pub enum AckProgress {
     UnexpectedData(u8),
 }
 
+#[must_use = "retain the ACK tracker until the device command exchange reaches a terminal state"]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CommandAckTracker {
     resend_count: u8,
@@ -1488,6 +1489,7 @@ pub enum CommandSequenceProgress {
 /// It performs no port I/O; the caller sends the current byte, waits with a
 /// bounded timeout, then feeds the response. Each accepted byte gets a fresh
 /// retry budget, and RESEND always refers to the same command byte.
+#[must_use = "retain the command sequence until every device command is acknowledged or fails"]
 #[derive(Clone, Copy, Debug)]
 pub struct DeviceCommandSequence<'a> {
     commands: &'a [u8],
