@@ -81,9 +81,13 @@ const _: [(); 1] = [(); tss_initialization_can_start(TSS_UNINITIALIZED) as usize
 const _: [(); 0] = [(); tss_initialization_can_start(TSS_INITIALIZING) as usize];
 const _: [(); 0] = [(); tss_initialization_can_start(TSS_ACTIVE) as usize];
 
-/// ESP0 must be a non-null, naturally aligned kernel stack pointer.
+/// ESP0 must be a non-null, 16-byte-aligned kernel stack top.
+///
+/// The kernel's stack allocator and Rust call ABI use 16-byte stack boundaries;
+/// keeping the privilege-transition entry aligned makes TSS-backed stacks obey
+/// the same invariant as scheduler-managed stacks.
 const fn kernel_stack_pointer_valid(stack_top: u32) -> bool {
-    stack_top != 0 && stack_top & 0x3 == 0
+    stack_top != 0 && stack_top & 0xF == 0
 }
 
 /// Runtime stack updates are accepted only after TR has been loaded.
@@ -92,8 +96,11 @@ const fn tss_stack_update_allowed(state: u8, stack_top: u32) -> bool {
 }
 
 const _: [(); 1] = [(); kernel_stack_pointer_valid(0x0010_0000) as usize];
+const _: [(); 1] = [(); kernel_stack_pointer_valid(0x0010_0010) as usize];
 const _: [(); 0] = [(); kernel_stack_pointer_valid(0) as usize];
 const _: [(); 0] = [(); kernel_stack_pointer_valid(0x0010_0001) as usize];
+// Four-byte alignment is insufficient for a kernel stack top.
+const _: [(); 0] = [(); kernel_stack_pointer_valid(0x0010_0004) as usize];
 const _: [(); 1] = [(); tss_stack_update_allowed(TSS_ACTIVE, 0x0010_0000) as usize];
 const _: [(); 0] = [(); tss_stack_update_allowed(TSS_UNINITIALIZED, 0x0010_0000) as usize];
 const _: [(); 0] = [(); tss_stack_update_allowed(TSS_INITIALIZING, 0x0010_0000) as usize];
