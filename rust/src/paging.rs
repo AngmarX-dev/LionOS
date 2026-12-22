@@ -20,6 +20,10 @@ const _: [(); 1] = [(); ((MMIO_BASE as u64
 
 const PRESENT: u64 = 1;
 const WRITABLE: u64 = 2;
+// Hardware may set Accessed (and, for PTEs, Dirty) while the mappings are in use.
+const ACCESSED: u64 = 1 << 5;
+const DIRTY: u64 = 1 << 6;
+const PTE_HARDWARE_FLAGS: u64 = ACCESSED | DIRTY;
 // Use the architectural PAE baseline (36 physical address bits) until CPUID
 // leaf 0x80000008 is wired into paging initialization. This deliberately
 // rejects higher MMIO addresses rather than emitting PTEs the CPU may not
@@ -369,10 +373,10 @@ pub fn self_test() -> bool {
         )
     };
     if null_entry != 0
-        || first_mapped_entry != identity_pte(PAGE_SIZE as u64)
-        || final_mapped_entry != identity_pte(final_physical)
-        || first_identity_pde != expected_first_pde
-        || final_identity_pde != expected_final_pde
+        || (first_mapped_entry & !PTE_HARDWARE_FLAGS) != identity_pte(PAGE_SIZE as u64)
+        || (final_mapped_entry & !PTE_HARDWARE_FLAGS) != identity_pte(final_physical)
+        || (first_identity_pde & !ACCESSED) != expected_first_pde
+        || (final_identity_pde & !ACCESSED) != expected_final_pde
         || first_pdpt_entry != expected_first_pdpt
         || final_pdpt_entry != expected_final_pdpt
     {
@@ -427,7 +431,8 @@ pub fn self_test() -> bool {
                 } else {
                     0
                 };
-                if actual != expected {
+                // The processor sets the PDE Accessed bit during page walks.
+                if (actual & !ACCESSED) != expected {
                     valid = false;
                     break;
                 }
