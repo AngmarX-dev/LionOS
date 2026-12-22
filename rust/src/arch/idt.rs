@@ -241,7 +241,12 @@ pub const fn interrupt_frame_address_is_within_stack(
     stack_bottom: u32,
     stack_top: u32,
 ) -> bool {
-    if stack_bottom >= stack_top || frame_address & 0x3 != 0 {
+    // Null cannot identify a valid kernel stack or an actual IRQ frame.
+    if stack_bottom == 0
+        || frame_address == 0
+        || stack_bottom >= stack_top
+        || frame_address & 0x3 != 0
+    {
         return false;
     }
     let Some(frame_end) = frame_address.checked_add(INTERRUPT_CONTEXT_FRAME_BYTES as u32) else {
@@ -252,6 +257,12 @@ pub const fn interrupt_frame_address_is_within_stack(
 
 // Compile-time boundary checks keep the frame-range arithmetic independently
 // testable even in the freestanding build, which does not run Rust unit tests.
+const _: [(); 0] = [(); interrupt_frame_address_is_within_stack(
+    0, 0, 0x2000,
+) as usize];
+const _: [(); 0] = [(); interrupt_frame_address_is_within_stack(
+    0x1000, 0, 0x2000,
+) as usize];
 const _: [(); 1] = [(); interrupt_frame_address_is_within_stack(
     0x1000, 0x1000, 0x2000,
 ) as usize];
