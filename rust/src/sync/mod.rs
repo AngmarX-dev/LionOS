@@ -166,6 +166,7 @@ impl<T: ?Sized> IrqSpinLockGuard<'_, T> {
     /// ordinary execution with interrupts unexpectedly disabled can stall
     /// the kernel; restoring flags before a protected handoff can reintroduce
     /// a scheduler race.
+    #[must_use = "the saved EFLAGS must be restored after the controlled context handoff"]
     pub unsafe fn unlock_keep_irqs_disabled(mut self) -> u32 {
         self.lock.held.store(false, Ordering::Release);
         self.released = true;
