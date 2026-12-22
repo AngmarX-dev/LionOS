@@ -17,6 +17,23 @@ const _: () = assert!(SCANCODE_QUEUE_CAPACITY.is_power_of_two());
 const _: () = assert!(SCANCODE_QUEUE_CAPACITY < 128);
 const QUEUE_MASK: u8 = SCANCODE_QUEUE_CAPACITY - 1;
 
+/// Convert wrapping producer/consumer counters into a validated ring occupancy.
+/// A distance larger than capacity cannot describe a valid queue snapshot.
+const fn queue_occupancy(head: u8, tail: u8) -> Option<u8> {
+    let pending = head.wrapping_sub(tail);
+    if pending <= SCANCODE_QUEUE_CAPACITY {
+        Some(pending)
+    } else {
+        None
+    }
+}
+
+const _: [(); 1] = [(); matches!(queue_occupancy(0, 0), Some(0)) as usize];
+const _: [(); 1] = [(); matches!(queue_occupancy(64, 0), Some(64)) as usize];
+const _: [(); 1] = [(); matches!(queue_occupancy(3, 255), Some(4)) as usize];
+const _: [(); 0] = [(); matches!(queue_occupancy(65, 0), None) as usize];
+const _: [(); 0] = [(); matches!(queue_occupancy(0, 1), None) as usize];
+
 static SCANCODES: [AtomicU8; SCANCODE_QUEUE_CAPACITY as usize] = [
     AtomicU8::new(0),
     AtomicU8::new(0),
@@ -136,7 +153,9 @@ pub fn pending_scancodes() -> u8 {
         let head = HEAD.load(Ordering::Acquire);
         let tail_after = TAIL.load(Ordering::Acquire);
         if tail_before == tail_after {
-            return head.wrapping_sub(tail_after);
+            if let Some(pending) = queue_occupancy(head, tail_after) {
+                return pending;
+            }
         }
         core::hint::spin_loop();
     }
