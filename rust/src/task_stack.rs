@@ -241,6 +241,53 @@ pub fn invariants_hold() -> bool {
     TASK_STACK_POOL.lock().invariants_hold()
 }
 
+/// Exercise corruption checks for generation history while the global pool is
+/// empty. Each malformed state is restored before the lock is released.
+pub fn metadata_corruption_self_test() -> bool {
+    let mut pool = TASK_STACK_POOL.lock();
+    if pool.in_use_count() != 0
+        || !pool.invariants_hold()
+        || pool.slots.iter().any(|slot| slot.generation != 0)
+    {
+        return false;
+    }
+
+    let original_generation = pool.next_generation;
+    let Some(next_generation) = original_generation.checked_add(1) else {
+        return false;
+    };
+
+    // A generation equal to next_generation was never issued.
+    pool.slots[0].generation = original_generation;
+    let unissued_generation_rejected = !pool.invariants_hold();
+
+    // A released generation remains part of history and may not be duplicated.
+    pool.next_generation = next_generation;
+    pool.slots[1].generation = original_generation;
+    let duplicate_history_rejected = !pool.invariants_hold();
+
+    // An allocated slot must never carry the reserved zero generation.
+    pool.slots[0] = Slot { in_use: true, generation: 0 };
+    pool.slots[1] = Slot::EMPTY;
+    pool.next_generation = original_generation;
+    let active_zero_generation_rejected = !pool.invariants_hold();
+
+    // Rolling the counter back must invalidate any previously issued identity.
+    pool.slots[0] = Slot { in_use: false, generation: original_generation };
+    let generation_rollback_rejected = !pool.invariants_hold();
+
+    pool.slots[0] = Slot::EMPTY;
+    pool.slots[1] = Slot::EMPTY;
+    pool.next_generation = original_generation;
+    let restored = pool.invariants_hold() && pool.in_use_count() == 0;
+
+    unissued_generation_rejected
+        && duplicate_history_rejected
+        && active_zero_generation_rejected
+        && generation_rollback_rejected
+        && restored
+}
+
 /// Exercise the allocator's terminal generation guard without consuming a
 /// generation or changing the live pool state. This must run before task stacks
 /// are allocated, while every slot is still empty.
