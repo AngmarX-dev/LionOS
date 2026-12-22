@@ -174,6 +174,17 @@ const _: [(); 1] = [(); mask_transition_matches(0xFF, 0xFE, 0, false, 0, 0, fals
 const _: [(); 1] = [(); mask_transition_matches(0xFF, 0xFF, 16, false, 0, 0, false) as usize];
 const _: [(); 1] = [(); mask_transition_matches(0xFF, 0xFF, 0, false, 0xFE, 0xFF, true) as usize];
 
+// Keep the cascade open while any slave IRQ remains enabled, including when
+// multiple slave lines are enabled and then masked in different orders.
+const _: [(); 1] = [(); mask_transition_matches(0xFF, 0xFF, 9, false, 0xFB, 0xFD, true) as usize];
+const _: [(); 1] = [(); mask_transition_matches(0xFB, 0xFD, 10, false, 0xFB, 0xF9, true) as usize];
+const _: [(); 1] = [(); mask_transition_matches(0xFB, 0xF9, 9, true, 0xFB, 0xFB, true) as usize];
+const _: [(); 1] = [(); mask_transition_matches(0xFB, 0xFB, 10, true, 0xFF, 0xFF, true) as usize];
+// Masking an unrelated master IRQ must preserve an active slave cascade.
+const _: [(); 1] = [(); mask_transition_matches(0xFA, 0xFD, 0, true, 0xFB, 0xFD, true) as usize];
+// The cascade itself cannot be masked until every slave line is masked.
+const _: [(); 1] = [(); mask_transition_matches(0xFB, 0xF9, 2, true, 0, 0, false) as usize];
+
 pub unsafe fn set_irq_mask(irq: u8, masked: bool) -> bool {
     let flags = irq_save_disable();
     let master = inb(MASTER_DATA);
