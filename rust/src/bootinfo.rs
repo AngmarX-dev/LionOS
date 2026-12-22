@@ -134,6 +134,7 @@ pub fn self_test_failure_code() -> u32 {
     let mut unterminated_module = AlignedFixture([0u64; 5]);
     let mut valid_module = AlignedFixture([0u64; 5]);
     let mut reversed_module = AlignedFixture([0u64; 5]);
+    let mut empty_module = AlignedFixture([0u64; 5]);
 
     let valid_address = valid.0.as_mut_ptr() as usize;
     let reserved_address = bad_reserved.0.as_mut_ptr() as usize;
@@ -144,9 +145,10 @@ pub fn self_test_failure_code() -> u32 {
     let module_address = unterminated_module.0.as_mut_ptr() as usize;
     let valid_module_address = valid_module.0.as_mut_ptr() as usize;
     let reversed_module_address = reversed_module.0.as_mut_ptr() as usize;
+    let empty_module_address = empty_module.0.as_mut_ptr() as usize;
     if [valid_address, reserved_address, end_size_address, missing_end_address,
         memory_map_address, valid_memory_map_address, module_address,
-        valid_module_address, reversed_module_address]
+        valid_module_address, reversed_module_address, empty_module_address]
         .iter().any(|address| *address > u32::MAX as usize || *address & 7 != 0)
     {
         return 10;
@@ -199,6 +201,7 @@ pub fn self_test_failure_code() -> u32 {
         for (block, start, end) in [
             (&mut valid_module.0[..], 0x0010_0000u32, 0x0010_1000u32),
             (&mut reversed_module.0[..], 0x0010_1000u32, 0x0010_0000u32),
+            (&mut empty_module.0[..], 0x0010_0000u32, 0x0010_0000u32),
         ] {
             let base = block.as_mut_ptr().cast::<u8>();
             write_unaligned(base.cast::<u32>(), 40);
@@ -251,6 +254,9 @@ pub fn self_test_failure_code() -> u32 {
         }
         if !matches!(validate(reversed_module_address as u32), Err(BootInfoError::InvalidModuleRange)) {
             return 9;
+        }
+        if !matches!(validate(empty_module_address as u32), Err(BootInfoError::InvalidModuleRange)) {
+            return 11;
         }
         0
     }
