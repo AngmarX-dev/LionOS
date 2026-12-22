@@ -140,6 +140,13 @@ const _: [(); 0] = [(); framebuffer_tag_layout_valid(1, 37, 0) as usize];
 const _: [(); 1] = [(); framebuffer_tag_layout_valid(2, 32, 0) as usize];
 const _: [(); 0] = [(); framebuffer_tag_layout_valid(2, 31, 0) as usize];
 const _: [(); 0] = [(); framebuffer_tag_layout_valid(3, 64, 0) as usize];
+// The indexed palette length is a u16 count followed by exactly three bytes
+// per color. Pin the largest representable count and its one-byte-short case.
+const _: [(); 1] = [(); framebuffer_tag_layout_valid(0, 34 + (u16::MAX as usize) * 3, u16::MAX) as usize];
+const _: [(); 0] = [(); framebuffer_tag_layout_valid(0, 33 + (u16::MAX as usize) * 3, u16::MAX) as usize];
+// A zero-color palette still requires the complete fixed indexed header.
+const _: [(); 1] = [(); framebuffer_tag_layout_valid(0, 34, 0) as usize];
+const _: [(); 0] = [(); framebuffer_tag_layout_valid(0, 33, 0) as usize];
 
 #[derive(Clone, Copy, Debug)]
 pub struct BootInfoSummary {
