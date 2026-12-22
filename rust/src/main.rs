@@ -16,6 +16,7 @@ mod scheduler_runtime;
 
 const MULTIBOOT2_BOOT_MAGIC: u32 = 0x36D7_6289;
 const SERIAL_COM1: u16 = 0x3F8;
+const PIT_TICK_HZ: u32 = 100;
 
 #[repr(align(16))]
 struct ContextTestStack([u32; 256]);
@@ -1311,7 +1312,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[WARN] PS/2 keyboard unavailable; polling safely remains disabled\n");
     }
 
-    if arch::pit::divisor_for_hz(100) != Some(11_932)
+    if arch::pit::divisor_for_hz(PIT_TICK_HZ) != Some(11_932)
         || arch::pit::divisor_for_hz(0).is_some()
         || arch::pit::divisor_for_hz(18).is_some()
         || arch::pit::divisor_for_hz(19) != Some(62_799)
@@ -1344,7 +1345,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[ OK ] PIT divisor boundaries and IRQ-line filtering validated\n");
-    match unsafe { arch::pit::init(100) } {
+    match unsafe { arch::pit::init(PIT_TICK_HZ) } {
         Some(11_932) => {
             serial_write("[ OK ] PIT channel 0 programmed for 100 Hz; IRQ0 remains masked\n");
         }
@@ -3323,7 +3324,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     unsafe { arch::idt::init(); }
     serial_write("[TRACE] IDT: refreshed before timer IRQ test\n");
 
-    if unsafe { arch::pit::init(100) } != Some(11_932) {
+    if unsafe { arch::pit::init(PIT_TICK_HZ) } != Some(11_932) {
         serial_write("[FAIL] PIT reprogramming before timer IRQ test failed\n");
         halt_forever();
     }
