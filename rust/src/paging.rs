@@ -272,10 +272,12 @@ fn mmio_page_table_boundary_self_test() -> bool {
     const RIGHT_PATTERN: u32 = 0x5249_4748;
 
     let Some(left_frame) = crate::memory::allocate_frame() else {
+        crate::serial_write("[TRACE] PAE boundary self-test failure 1\n");
         return false;
     };
     let Some(right_frame) = crate::memory::allocate_frame() else {
         crate::memory::free_frame(left_frame);
+        crate::serial_write("[TRACE] PAE boundary self-test failure 2\n");
         return false;
     };
 
@@ -285,6 +287,7 @@ fn mmio_page_table_boundary_self_test() -> bool {
     if !left_mapped {
         crate::memory::free_frame(right_frame);
         crate::memory::free_frame(left_frame);
+        crate::serial_write("[TRACE] PAE boundary self-test failure 3\n");
         return false;
     }
 
@@ -299,6 +302,7 @@ fn mmio_page_table_boundary_self_test() -> bool {
         if left_unmapped {
             crate::memory::free_frame(left_frame);
         }
+        crate::serial_write("[TRACE] PAE boundary self-test failure 4\n");
         return false;
     }
 
@@ -380,6 +384,7 @@ pub fn self_test() -> bool {
         || first_pdpt_entry != expected_first_pdpt
         || final_pdpt_entry != expected_final_pdpt
     {
+        crate::serial_write("[TRACE] PAE self-test failure 1\n");
         return false;
     }
 
@@ -404,6 +409,7 @@ pub fn self_test() -> bool {
         valid
     };
     if !pdpt_layout_valid {
+        crate::serial_write("[TRACE] PAE self-test failure 2\n");
         return false;
     }
 
@@ -444,19 +450,23 @@ pub fn self_test() -> bool {
         valid
     };
     if !hierarchy_valid {
+        crate::serial_write("[TRACE] PAE self-test failure 3\n");
         return false;
     }
 
     const TEST_VIRTUAL: u32 = MMIO_BASE;
     const PATTERN: u32 = 0x4C49_4F4E;
-    let Some(frame) = crate::memory::allocate_frame() else { return false; };
+    let Some(frame) = crate::memory::allocate_frame() else { crate::serial_write("[TRACE] PAE self-test failure 4\n");
+        return false; };
     let Some(replacement_frame) = crate::memory::allocate_frame() else {
         crate::memory::free_frame(frame);
+        crate::serial_write("[TRACE] PAE self-test failure 5\n");
         return false;
     };
     if !unsafe { map_kernel_page(TEST_VIRTUAL, frame as u64, WRITABLE as u32) } {
         crate::memory::free_frame(replacement_frame);
         crate::memory::free_frame(frame);
+        crate::serial_write("[TRACE] PAE self-test failure 6\n");
         return false;
     }
     unsafe {
