@@ -1642,7 +1642,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || handoff_flags_after & (1 << 9) != 0
         || !handoff_lock_released
     {
-        serial_write("[FAIL] IrqSpinLock handoff reopened IRQs or retained the lock\\n");
+        serial_write("[FAIL] IrqSpinLock handoff reopened IRQs or retained the lock\n");
         halt_forever();
     }
     // Restore only IF after validating that the guard released the lock while
@@ -1651,7 +1651,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     let handoff_restored_if = arch::context::capture_eflags() & (1 << 9) != 0;
     unsafe { asm!("cli", options(nomem, nostack)); }
     if !handoff_restored_if {
-        serial_write("[FAIL] IrqSpinLock handoff did not permit explicit IF restoration\\n");
+        serial_write("[FAIL] IrqSpinLock handoff did not permit explicit IF restoration\n");
         halt_forever();
     }
     serial_write("[ OK ] IrqSpinLock handoff releases lock and keeps local IRQs disabled\\n");
