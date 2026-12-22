@@ -423,13 +423,20 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] TSS accepted an invalid ESP0 update or changed state\n");
         halt_forever();
     }
-    if !arch::tss::set_kernel_stack(stack)
+    // Exercise a real ESP0 value transition and restore the bootstrap stack.
+    // The alternate value remains aligned and within the same bootstrap stack.
+    let alternate_stack = stack - 16;
+    if !arch::tss::set_kernel_stack(alternate_stack)
+        || arch::tss::kernel_stack() != alternate_stack
+        || !arch::tss::is_active()
+        || !arch::tss::set_kernel_stack(stack)
         || arch::tss::kernel_stack() != stack
+        || !arch::tss::is_active()
     {
-        serial_write("[FAIL] TSS rejected a valid ESP0 update\n");
+        serial_write("[FAIL] TSS failed to update and restore a valid ESP0 value\n");
         halt_forever();
     }
-    serial_write("[ OK ] TSS validates runtime ESP0 updates without corrupting the active stack\n");
+    serial_write("[ OK ] TSS updates ESP0 to an alternate stack value and restores the bootstrap stack\n");
     unsafe { arch::idt::init(); }
     serial_write("[TRACE] kernel: IDT setup returned\n");
     let architecture_ready = unsafe { arch::pic::init() };
