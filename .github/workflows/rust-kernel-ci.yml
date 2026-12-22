@@ -98,6 +98,7 @@ jobs:
           grep -F "[ OK ] Atomic SpinLock acquire/try_lock/release self-test passed" build/rust-serial.log
           grep -F "[ OK ] IRQ-safe SpinLock masks local IRQs and restores prior IF state" build/rust-serial.log
           grep -F "[ OK ] IRQ-safe SpinLock restores IF=1 after guard release" build/rust-serial.log
+          grep -F "[ OK ] IrqSpinLock failed try_lock restores previously enabled IF" build/rust-serial.log
           grep -F "[ OK ] Fixed-capacity scheduler lifecycle, capacity and stale-ID tests passed" build/rust-serial.log
           grep -F "[ OK ] Scheduler reaper rejects live tasks and permits reuse only after exit" build/rust-serial.log
           grep -F "[ OK ] Scheduler prepared-stack bounds, alignment, overflow and state tests passed" build/rust-serial.log
