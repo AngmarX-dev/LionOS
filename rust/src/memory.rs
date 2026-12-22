@@ -281,10 +281,10 @@ const _: [(); 1] = [(); frame_range_matches(usable_frame_range(0x10_0000, 0), 0,
 const _: [(); 1] = [(); frame_range_matches(reserved_frame_range(0x10_0000, 0), 0, 0) as usize];
 const _: [(); 1] = [(); frame_range_matches(usable_frame_range(0x1_0000_0000, 0x2000), 0, 0) as usize];
 const _: [(); 1] = [(); frame_range_matches(reserved_frame_range(0x1_0000_0000, 0x2000), 0, 0) as usize];
-// Ranges crossing 4 GiB are clipped to the final representable physical page;
-// neither conversion may wrap or expose a frame beyond MAX_FRAMES.
-const _: [(); 1] = [(); frame_range_matches(usable_frame_range(0xFFFF_F000, 0x2000), 65_535, 65_536) as usize];
-const _: [(); 1] = [(); frame_range_matches(reserved_frame_range(0xFFFF_FFFF, 2), 65_535, 65_536) as usize];
+// Ranges near 4 GiB are outside this allocator's 256 MiB physical
+// window and must not be mistaken for the final allocatable frame.
+const _: [(); 1] = [(); frame_range_matches(usable_frame_range(0xFFFF_F000, 0x2000), 0, 0) as usize];
+const _: [(); 1] = [(); frame_range_matches(reserved_frame_range(0xFFFF_FFFF, 2), 0, 0) as usize];
 // The allocator window is exclusive at 256 MiB even when firmware reports
 // a larger otherwise-valid available or reserved range.
 const _: [(); 1] = [(); frame_range_matches(usable_frame_range(0x0FFF_F000, 0x2000), 65_535, 65_536) as usize];
