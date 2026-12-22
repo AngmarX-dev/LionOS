@@ -195,7 +195,7 @@ fn reschedule_request_coalescing_self_test() -> bool {
 #[inline(never)]
 pub fn self_test() -> bool {
     if !invalid_block_frame_preserves_running_task_self_test() {
-        crate::serial_write("[FAIL] Scheduler preserves Running task state after an invalid block stack save\\n");
+        crate::serial_write("[FAIL] Scheduler preserves Running task state after an invalid block stack save\n");
         return false;
     }
     if !wake_rejects_unrestorable_task_self_test() {
