@@ -382,14 +382,20 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     // invalid bootstrap stack. These checks run before GDT installation, so
     // rejection must not claim the one-time initialization state.
     if arch::tss::is_active()
+        || arch::tss::kernel_stack() != 0
+        || arch::tss::set_kernel_stack(stack)
+        || arch::tss::kernel_stack() != 0
         || unsafe { arch::tss::init(0) }
         || unsafe { arch::tss::init(stack | 1) }
         || arch::tss::is_active()
+        || arch::tss::kernel_stack() != 0
+        || arch::tss::set_kernel_stack(stack)
+        || arch::tss::kernel_stack() != 0
     {
-        serial_write("[FAIL] TSS accepted invalid cold-start stack or changed its inactive state\n");
+        serial_write("[FAIL] TSS accepted inactive stack update or invalid cold-start stack\n");
         halt_forever();
     }
-    serial_write("[ OK ] TSS rejects invalid cold-start stacks without consuming initialization\n");
+    serial_write("[ OK ] TSS rejects inactive stack updates and invalid cold-start stacks\n");
     serial_write("[TRACE] kernel: entering GDT setup\n");
     unsafe { arch::gdt::init(); }
     serial_write("[TRACE] kernel: GDT setup returned\n");
