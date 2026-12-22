@@ -9,6 +9,7 @@ pub mod pit;
 pub mod tss;
 
 /// Install the kernel descriptor tables while maskable interrupts remain disabled.
+#[must_use = "GDT, TSS, IDT, and PIC initialization must succeed before interrupt delivery is enabled"]
 pub unsafe fn early_init(kernel_stack_top: u32) -> bool {
     crate::serial_write("[TRACE] early_init: entering GDT setup\n");
     gdt::init();
