@@ -358,7 +358,9 @@ impl Scheduler {
     }
 
     fn idle_frame_is_valid(idle: &IdleContext) -> bool {
-        idle.saved_esp != 0 && idle.saved_esp & 0x3 == 0
+        kernel_stack_bounds_valid(idle.stack_bottom, idle.stack_top)
+            && idle.saved_esp != 0
+            && idle.saved_esp & 0x3 == 0
             && idle.saved_esp.checked_add(INITIAL_CONTEXT_BYTES)
                 .map_or(false, |end| idle.saved_esp >= idle.stack_bottom && end <= idle.stack_top)
             && idle_context_eflags_valid(idle.eflags)
