@@ -246,7 +246,7 @@ const fn irq_mask_state_matches(
 
 // Slave-line state includes the master cascade gate, not just the slave bit.
 const _: [(); 1] = [(); irq_mask_state_matches(0xFF, 0xFE, 9, Some(true)) as usize];
-const _: [(); 1] = [(); irq_mask_state_matches(0xFB, 0xFE, 9, Some(false)) as usize];
+const _: [(); 1] = [(); irq_mask_state_matches(0xFB, 0xFC, 9, Some(false)) as usize];
 const _: [(); 1] = [(); irq_mask_state_matches(0xFB, 0xFF, 9, Some(true)) as usize];
 const _: [(); 1] = [(); irq_mask_state_matches(0xFE, 0xFF, 0, Some(false)) as usize];
 const _: [(); 1] = [(); irq_mask_state_matches(0xFF, 0xFF, 16, None) as usize];
