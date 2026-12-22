@@ -213,13 +213,52 @@ pub unsafe fn mask_irq(irq: u8) -> bool { set_irq_mask(irq, true) }
 #[must_use = "the IRQ unmask operation must be checked before relying on interrupt delivery"]
 pub unsafe fn unmask_irq(irq: u8) -> bool { set_irq_mask(irq, false) }
 
+/// Return whether a legacy IRQ is effectively masked by the 8259 pair.
+///
+/// A slave IRQ is blocked if either its own slave-mask bit is set or the
+/// master's cascade IRQ2 is masked. Checking only the slave data port can
+/// incorrectly report an enabled IRQ while the cascade prevents delivery.
+pub const fn irq_is_masked(master: u8, slave: u8, irq: u8) -> Option<bool> {
+    if irq >= 16 {
+        None
+    } else if irq < 8 {
+        Some(master & (1u8 << irq) != 0)
+    } else {
+        Some(
+            master & CASCADE_MASK != 0
+                || slave & (1u8 << (irq - 8)) != 0,
+        )
+    }
+}
+
+const fn irq_mask_state_matches(
+    master: u8,
+    slave: u8,
+    irq: u8,
+    expected: Option<bool>,
+) -> bool {
+    match (irq_is_masked(master, slave, irq), expected) {
+        (Some(actual), Some(wanted)) => actual == wanted,
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+// Slave-line state includes the master cascade gate, not just the slave bit.
+const _: [(); 1] = [(); irq_mask_state_matches(0xFF, 0xFE, 9, Some(true)) as usize];
+const _: [(); 1] = [(); irq_mask_state_matches(0xFB, 0xFE, 9, Some(false)) as usize];
+const _: [(); 1] = [(); irq_mask_state_matches(0xFB, 0xFF, 9, Some(true)) as usize];
+const _: [(); 1] = [(); irq_mask_state_matches(0xFE, 0xFF, 0, Some(false)) as usize];
+const _: [(); 1] = [(); irq_mask_state_matches(0xFF, 0xFF, 16, None) as usize];
+
 pub unsafe fn is_masked(irq: u8) -> Option<bool> {
     if irq >= 16 { return None; }
     let flags = irq_save_disable();
-    let value = if irq < 8 { inb(MASTER_DATA) & (1u8 << irq) != 0 }
-        else { inb(SLAVE_DATA) & (1u8 << (irq - 8)) != 0 };
+    let master = inb(MASTER_DATA);
+    let slave = if irq >= 8 { inb(SLAVE_DATA) } else { 0xFF };
+    let value = irq_is_masked(master, slave, irq);
     irq_restore(flags);
-    Some(value)
+    value
 }
 
 pub unsafe fn masks() -> (u8, u8) {
