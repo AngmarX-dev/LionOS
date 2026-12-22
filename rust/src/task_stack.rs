@@ -105,6 +105,17 @@ impl StackPool {
         if !slot.in_use || slot.generation != handle.generation {
             return false;
         }
+
+        // The safety contract guarantees that no CPU or saved context can
+        // still access this stack. Clear its contents before making the slot
+        // available so data from a retired task is not retained in the pool.
+        unsafe {
+            core::ptr::write_bytes(
+                self.storage[index].0.as_mut_ptr(),
+                0,
+                STACK_SIZE,
+            );
+        }
         slot.in_use = false;
         true
     }
