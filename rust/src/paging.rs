@@ -18,6 +18,19 @@ const ADDRESS_MASK: u64 = 0x0000_000F_FFFF_F000;
 // Present is set internally; U/S is forbidden; global is excluded because
 // CR4.PGE is not enabled by init and accepting it would imply unsupported semantics.
 const FLAGS_MASK: u64 = 0x01A;
+
+// Keep virtual page zero absent in the identity map so null-pointer
+// dereferences fault instead of silently accessing physical address zero.
+const fn identity_pte(physical_address: u64) -> u64 {
+    if physical_address == 0 {
+        0
+    } else {
+        physical_address | PRESENT | WRITABLE
+    }
+}
+const _: [(); 1] = [(); (identity_pte(0) == 0) as usize];
+const _: [(); 1] = [(); (identity_pte(PAGE_SIZE as u64)
+    == (PAGE_SIZE as u64 | PRESENT | WRITABLE)) as usize];
 const _: [(); 1] = [(); ((FLAGS_MASK & (1 << 0)) == 0) as usize];
 const _: [(); 1] = [(); ((FLAGS_MASK & (1 << 2)) == 0) as usize];
 const _: [(); 1] = [(); ((FLAGS_MASK & (1 << 8)) == 0) as usize];
@@ -136,7 +149,7 @@ pub unsafe fn init(pae_supported: bool) -> Result<(), PagingError> {
         let pt = core::ptr::addr_of_mut!(IDENTITY_PT).cast::<PageTable>().add(i);
         for page in 0..512 {
             let physical = ((i * 512 + page) as u64) * PAGE_SIZE as u64;
-            write_entry(table_ptr(pt), page, physical | PRESENT | WRITABLE);
+            write_entry(table_ptr(pt), page, identity_pte(physical));
         }
         let pd = core::ptr::addr_of_mut!(KERNEL_PD).cast::<PageTable>();
         write_entry(table_ptr(pd), i, (pt as u32 as u64 & ADDRESS_MASK) | PRESENT | WRITABLE);
@@ -309,6 +322,14 @@ fn mmio_page_table_boundary_self_test() -> bool {
 }
 
 pub fn self_test() -> bool {
+    // The first identity PTE must stay absent after paging activation.
+    let identity_table = unsafe {
+        core::ptr::addr_of_mut!(IDENTITY_PT).cast::<PageTable>()
+    };
+    if unsafe { table_ptr(identity_table).read_volatile() & PRESENT != 0 } {
+        return false;
+    }
+
     const TEST_VIRTUAL: u32 = MMIO_BASE;
     const PATTERN: u32 = 0x4C49_4F4E;
     let Some(frame) = crate::memory::allocate_frame() else { return false; };
