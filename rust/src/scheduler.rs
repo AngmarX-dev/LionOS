@@ -27,6 +27,22 @@ pub fn reschedule_pending() -> bool {
 }
 
 pub const MAX_TASKS: usize = 16;
+
+/// Validate a kernel stack interval before it can become scheduler-owned.
+/// A zero base is rejected so the null page can never be registered as a
+/// task or idle stack, even if a caller supplies otherwise aligned bounds.
+const fn kernel_stack_bounds_valid(bottom: u32, top: u32) -> bool {
+    bottom != 0
+        && bottom < top
+        && (bottom | top) & 0xF == 0
+        && top - bottom >= 256
+}
+
+const _: [(); 1] = [(); kernel_stack_bounds_valid(0x1000, 0x2000) as usize];
+const _: [(); 0] = [(); kernel_stack_bounds_valid(0, 0x1000) as usize];
+const _: [(); 0] = [(); kernel_stack_bounds_valid(0x1001, 0x2000) as usize];
+const _: [(); 0] = [(); kernel_stack_bounds_valid(0x1000, 0x1000) as usize];
+const _: [(); 0] = [(); kernel_stack_bounds_valid(0x1000, 0x10F0) as usize];
 pub const INITIAL_CONTEXT_BYTES: u32 = core::mem::size_of::<crate::arch::context::InitialStackFrame>() as u32;
 
 /// EFLAGS states unsupported by the current ring-0 cooperative switch ABI.
@@ -262,10 +278,7 @@ impl Scheduler {
         if self.idle_context.is_some() {
             return Err(SchedulerError::InvalidTransition);
         }
-        if stack_bottom >= stack_top
-            || stack_bottom & 0xF != 0
-            || stack_top & 0xF != 0
-            || stack_top - stack_bottom < 256
+        if !kernel_stack_bounds_valid(stack_bottom, stack_top)
             || saved_esp & 0x3 != 0
             || saved_esp.checked_add(INITIAL_CONTEXT_BYTES)
                 .map_or(true, |end| saved_esp < stack_bottom || end > stack_top)
@@ -368,11 +381,7 @@ impl Scheduler {
         if entry == 0 {
             return Err(SchedulerError::InvalidEntry);
         }
-        if stack_bottom >= stack_top
-            || stack_bottom & 0xF != 0
-            || stack_top & 0xF != 0
-            || stack_top - stack_bottom < 256
-        {
+        if !kernel_stack_bounds_valid(stack_bottom, stack_top) {
             return Err(SchedulerError::InvalidStack);
         }
 
@@ -945,9 +954,7 @@ impl Scheduler {
         // predicate is used before borrowing an IRQ frame, so reject malformed
         // intervals locally rather than relying on a separate diagnostic pass.
         if slot.state != TaskState::Running
-            || slot.stack_bottom >= slot.stack_top
-            || (slot.stack_bottom | slot.stack_top) & 0xF != 0
-            || slot.stack_top - slot.stack_bottom < 256
+            || !kernel_stack_bounds_valid(slot.stack_bottom, slot.stack_top)
         {
             return false;
         }
@@ -1058,9 +1065,7 @@ impl Scheduler {
         if self.idle_running && self.idle_context.is_none() { return false; }
         if let Some(idle) = self.idle_context {
             if !Self::idle_frame_is_valid(&idle)
-                || idle.stack_bottom >= idle.stack_top
-                || (idle.stack_bottom | idle.stack_top) & 0xF != 0
-                || idle.stack_top - idle.stack_bottom < 256
+                || !kernel_stack_bounds_valid(idle.stack_bottom, idle.stack_top)
                 || idle.saved_esp & 0x3 != 0
                 || idle.saved_esp.checked_add(INITIAL_CONTEXT_BYTES)
                     .map_or(true, |end| idle.saved_esp < idle.stack_bottom || end > idle.stack_top)
@@ -1100,9 +1105,7 @@ impl Scheduler {
                 return false;
             }
 
-            if slot.stack_bottom >= slot.stack_top
-                || (slot.stack_bottom | slot.stack_top) & 0xF != 0
-                || slot.stack_top - slot.stack_bottom < 256
+            if !kernel_stack_bounds_valid(slot.stack_bottom, slot.stack_top)
                 || !task_context_eflags_valid(slot.context.eflags)
             {
                 return false;
