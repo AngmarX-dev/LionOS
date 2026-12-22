@@ -137,6 +137,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                     serial_write(" bitmap bytes=");
                     serial_hex(stats.bitmap_bytes);
                     serial_write("\n");
+                    if !memory::invariants_hold() {
+                        serial_write("[FAIL] Physical frame allocator initial bitmap invariants failed\\n");
+                        halt_forever();
+                    }
                     let before = memory::free_frame_count();
                     match memory::allocate_frame() {
                         Some(frame) => {
@@ -145,7 +149,8 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                             serial_write("\n");
                             let allocated_count = memory::free_frame_count();
                             let allocation_decremented_count =
-                                before != 0 && allocated_count == before - 1;
+                                before != 0 && allocated_count == before - 1
+                                    && memory::invariants_hold();
                             // Neither an unallocated frame nor a frame inside
                             // the linked kernel image may be returned as free.
                             let unowned_frame_rejected =
@@ -154,7 +159,8 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                                 !memory::free_frame(0x0010_0000);
                             let freed = memory::free_frame(frame);
                             let free_restored_count = memory::free_frame_count() == before;
-                            let double_free_rejected = !memory::free_frame(frame);
+                            let double_free_rejected = !memory::free_frame(frame)
+                                && memory::invariants_hold();
                             let reinitialization_rejected = matches!(
                                 unsafe { memory::init(boot_info, info.total_size) },
                                 Err(memory::MemoryError::AlreadyInitialized)
