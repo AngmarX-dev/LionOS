@@ -35,7 +35,7 @@ const TAG_FRAMEBUFFER: u32 = 8;
 pub(crate) const fn aligned_tag_end(offset: usize, size: usize, limit: usize) -> usize {
     // Every Multiboot2 tag begins on an 8-byte boundary. Reject a corrupt
     // cursor instead of rounding it forward and potentially skipping bytes.
-    if offset & 7 != 0 || size < 8 {
+    if offset < 8 || offset & 7 != 0 || size < 8 {
         return 0;
     }
     let end = match offset.checked_add(size) {
@@ -53,6 +53,7 @@ pub(crate) const fn aligned_tag_end(offset: usize, size: usize, limit: usize) ->
     }
 }
 
+const _: [(); 0] = [(); aligned_tag_end(0, 8, 16)];
 const _: [(); 24] = [(); aligned_tag_end(8, 9, 24)];
 const _: [(); 16] = [(); aligned_tag_end(8, 8, 16)];
 const _: [(); 0] = [(); aligned_tag_end(8, 9, 17)];
