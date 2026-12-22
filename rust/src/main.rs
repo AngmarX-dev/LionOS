@@ -386,6 +386,13 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[TRACE] kernel: TSS setup returned\n");
+    // LTR is a one-time operation: a second initialization must be rejected
+    // before touching the already-busy descriptor or reloading TR.
+    if unsafe { arch::tss::init(stack) } {
+        serial_write("[FAIL] TSS accepted a duplicate initialization\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] TSS duplicate initialization rejected\n");
     unsafe { arch::idt::init(); }
     serial_write("[TRACE] kernel: IDT setup returned\n");
     let architecture_ready = unsafe { arch::pic::init() };
