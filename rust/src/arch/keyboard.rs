@@ -169,7 +169,11 @@ pub fn pending_scancodes() -> u8 {
     // report an occupancy larger than the ring. Retry if the consumer index
     // changed around the head sample; with a stable tail, the producer's
     // capacity check guarantees the sampled distance is within the ring.
-    loop {
+    //
+    // Keep this diagnostic snapshot bounded: a continuously active consumer
+    // must not make a caller spin indefinitely. Returning capacity on sustained
+    // contention is conservative because callers must not infer free slots.
+    for _ in 0..8 {
         let tail_before = TAIL.load(Ordering::Acquire);
         let head = HEAD.load(Ordering::Acquire);
         let tail_after = TAIL.load(Ordering::Acquire);
@@ -181,6 +185,7 @@ pub fn pending_scancodes() -> u8 {
         }
         core::hint::spin_loop();
     }
+    SCANCODE_QUEUE_CAPACITY
 }
 
 /// Total scancodes rejected because the bounded queue was full.
