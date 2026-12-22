@@ -307,16 +307,18 @@ pub fn self_test() -> bool {
         const LAST_MMIO_PAGE: u32 = 0xFFFF_F000;
         let last_page_mapped =
             map_kernel_page(LAST_MMIO_PAGE, frame as u64, WRITABLE as u32);
-        let last_page_round_trip = if last_page_mapped {
+        let (last_page_round_trip, last_page_unmapped) = if last_page_mapped {
             (LAST_MMIO_PAGE as *mut u32).write_volatile(!PATTERN);
             let last_observed = (LAST_MMIO_PAGE as *const u32).read_volatile();
-            let last_page_unmapped = unmap_kernel_page(LAST_MMIO_PAGE);
-            last_observed == !PATTERN && last_page_unmapped
+            let removed = unmap_kernel_page(LAST_MMIO_PAGE);
+            (last_observed == !PATTERN && removed, removed)
         } else {
-            false
+            (false, true)
         };
 
-        let freed = crate::memory::free_frame(frame);
+        // The frame backs both test virtual addresses. Do not recycle it if
+        // either PTE may still reference it after a failed teardown.
+        let freed = unmapped && last_page_unmapped && crate::memory::free_frame(frame);
         user_mapping_rejected && duplicate_mapping_rejected && unknown_flags_rejected
             && caller_present_rejected && global_flag_rejected && accessed_flag_rejected
             && dirty_flag_rejected && pat_flag_rejected && unaligned_frame_rejected
