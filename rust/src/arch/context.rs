@@ -98,6 +98,14 @@ const _: [(); 0] = [(); match initial_frame_address(0x1000, 0x1010) {
     Err(StackError::TooSmall) => 0,
     Err(_) => 1,
 }];
+const _: [(); 1] = [(); match initial_frame_address(0x1000, 0x1020) {
+    Ok(address) => (address == 0x1008) as usize,
+    Err(_) => 0,
+}];
+const _: [(); 1] = [(); match initial_frame_address(0xFFFF_FFD0, 0xFFFF_FFF0) {
+    Ok(address) => (address == 0xFFFF_FFD8) as usize,
+    Err(_) => 0,
+}];
 
 /// Construct a first-run stack frame for a task.
 ///
