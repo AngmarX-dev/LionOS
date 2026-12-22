@@ -1885,6 +1885,17 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             || arch::context::prepare_initial_stack(
                 test_stack_bottom, test_stack_top, 0x0010_4000, 0,
             ) != Err(arch::context::StackError::NullTrampoline)
+            // Invalid stack intervals must be rejected before the frame writer
+            // can touch the caller's buffer.
+            || arch::context::prepare_initial_stack(
+                test_stack_bottom, test_stack_bottom + 16, 0x0010_4000, 0x0010_5000,
+            ) != Err(arch::context::StackError::TooSmall)
+            || arch::context::prepare_initial_stack(
+                test_stack_bottom, test_stack_top - 1, 0x0010_4000, 0x0010_5000,
+            ) != Err(arch::context::StackError::MisalignedBounds)
+            || arch::context::prepare_initial_stack(
+                test_stack_top, test_stack_bottom, 0x0010_4000, 0x0010_5000,
+            ) != Err(arch::context::StackError::InvalidBounds)
             || test_stack_words.read() != 0xA5A5_A5A5
         {
             serial_write("[FAIL] Architecture initial-stack rejection/canary test failed\n");
