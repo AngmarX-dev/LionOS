@@ -952,7 +952,10 @@ impl Scheduler {
     /// interrupted task stack. It validates address arithmetic and ownership
     /// only; it does not dereference the range or make IRQ-frame switching safe.
     pub fn current_task_owns_stack_range(&self, start: u32, length: u32) -> bool {
-        if length == 0 {
+        // This predicate is used before borrowing an interrupt frame. Validate
+        // the complete scheduler/pool ownership graph first so a locally
+        // plausible current-slot range cannot mask unrelated metadata damage.
+        if length == 0 || !self.invariants_hold() {
             return false;
         }
         let Some(id) = self.current else { return false; };
