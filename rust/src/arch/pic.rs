@@ -175,6 +175,45 @@ const _: [(); 1] = [(); mask_transition_matches(0xFF, 0xFE, 0, false, 0, 0, fals
 const _: [(); 1] = [(); mask_transition_matches(0xFF, 0xFF, 16, false, 0, 0, false) as usize];
 const _: [(); 1] = [(); mask_transition_matches(0xFF, 0xFF, 0, false, 0xFE, 0xFF, true) as usize];
 
+// Starting from the fully masked state, every individual IRQ must be
+// unmaskable and maskable again without changing unrelated lines. This
+// includes the cascade line itself when no slave IRQ is enabled.
+const fn every_irq_round_trip_valid() -> bool {
+    let mut irq = 0u8;
+    while irq < 16 {
+        let Some((unmasked_master, unmasked_slave)) =
+            mask_transition(0xFF, 0xFF, irq, false)
+        else {
+            return false;
+        };
+        let expected_master = if irq >= 8 || irq == CASCADE_IRQ {
+            0xFB
+        } else {
+            0xFF & !(1u8 << irq)
+        };
+        let expected_slave = if irq >= 8 {
+            0xFF & !(1u8 << (irq - 8))
+        } else {
+            0xFF
+        };
+        if unmasked_master != expected_master || unmasked_slave != expected_slave {
+            return false;
+        }
+        let Some((masked_master, masked_slave)) =
+            mask_transition(unmasked_master, unmasked_slave, irq, true)
+        else {
+            return false;
+        };
+        if masked_master != 0xFF || masked_slave != 0xFF {
+            return false;
+        }
+        irq += 1;
+    }
+    true
+}
+
+const _: [(); 1] = [(); every_irq_round_trip_valid() as usize];
+
 // Keep the cascade open while any slave IRQ remains enabled, including when
 // multiple slave lines are enabled and then masked in different orders.
 const _: [(); 1] = [(); mask_transition_matches(0xFF, 0xFF, 9, false, 0xFB, 0xFD, true) as usize];
