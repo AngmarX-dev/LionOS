@@ -240,7 +240,10 @@ const fn reserved_frame_range(base: u64, length: u64) -> (usize, usize) {
     // Keep out-of-address-space regions out of the 32-bit frame index
     // conversion as well; they cannot overlap this allocator's window.
     if length == 0 || base >= 0x1_0000_0000 { return (0, 0); }
-    let end = base.saturating_add(length);
+    let end = match base.checked_add(length) {
+        Some(value) => value,
+        None => return (0, 0),
+    };
     let end = if end > 0x1_0000_0000 { 0x1_0000_0000 } else { end };
     let first = (base / PAGE_SIZE as u64) as usize;
     let rounded_end = end.saturating_add(PAGE_SIZE as u64 - 1);
