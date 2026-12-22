@@ -86,9 +86,19 @@ const fn kernel_stack_pointer_valid(stack_top: u32) -> bool {
     stack_top != 0 && stack_top & 0x3 == 0
 }
 
+/// Runtime stack updates are accepted only after TR has been loaded.
+const fn tss_stack_update_allowed(state: u8, stack_top: u32) -> bool {
+    state == TSS_ACTIVE && kernel_stack_pointer_valid(stack_top)
+}
+
 const _: [(); 1] = [(); kernel_stack_pointer_valid(0x0010_0000) as usize];
 const _: [(); 0] = [(); kernel_stack_pointer_valid(0) as usize];
 const _: [(); 0] = [(); kernel_stack_pointer_valid(0x0010_0001) as usize];
+const _: [(); 1] = [(); tss_stack_update_allowed(TSS_ACTIVE, 0x0010_0000) as usize];
+const _: [(); 0] = [(); tss_stack_update_allowed(TSS_UNINITIALIZED, 0x0010_0000) as usize];
+const _: [(); 0] = [(); tss_stack_update_allowed(TSS_INITIALIZING, 0x0010_0000) as usize];
+const _: [(); 0] = [(); tss_stack_update_allowed(TSS_ACTIVE, 0) as usize];
+const _: [(); 0] = [(); tss_stack_update_allowed(TSS_ACTIVE, 0x0010_0001) as usize];
 
 /// Install the TSS descriptor and load TR. The initial ESP0 is the bootstrap stack.
 /// Returns false without modifying the TSS when the supplied stack pointer is invalid.
@@ -126,6 +136,22 @@ pub unsafe fn init(kernel_stack_top: u32) -> bool {
     true
 }
 
+/// Update ESP0 for the next privilege transition on the bootstrap CPU.
+///
+/// The caller must provide the top of the kernel stack belonging to the
+/// execution context that will receive a ring transition. This global TSS is
+/// currently BSP-only; SMP requires one TSS per logical CPU.
+pub fn set_kernel_stack(kernel_stack_top: u32) -> bool {
+    if !tss_stack_update_allowed(TSS_STATE.load(Ordering::Acquire), kernel_stack_top) {
+        return false;
+    }
+    unsafe {
+        core::ptr::write_volatile(core::ptr::addr_of_mut!(TSS.esp0), kernel_stack_top);
+    }
+    true
+}
+
+/// Return the currently configured ring-transition stack pointer.
 pub fn kernel_stack() -> u32 {
     unsafe { core::ptr::read_volatile(core::ptr::addr_of!(TSS.esp0)) }
 }
