@@ -57,7 +57,9 @@ pub fn initial_frame_address(
     stack_bottom: u32,
     stack_top: u32,
 ) -> Result<u32, StackError> {
-    if stack_bottom >= stack_top {
+    // A null stack base is never a valid kernel stack, even when the
+    // caller supplies an otherwise ordered and aligned interval.
+    if stack_bottom == 0 || stack_bottom >= stack_top {
         return Err(StackError::InvalidBounds);
     }
     if (stack_bottom | stack_top) & 0xF != 0 {
