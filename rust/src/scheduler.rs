@@ -1195,9 +1195,41 @@ impl Scheduler {
         }
     }
 
+    /// Verify that a retired TaskId cannot become valid when its slot is reused.
+    ///
+    /// This metadata-only test uses the unchecked selector and never executes
+    /// either caller-owned stack. Reaping therefore follows a simulated task
+    /// retirement with no CPU context referencing the registered stack.
+    fn stale_task_id_rejected_after_slot_reuse_self_test() -> bool {
+        let mut scheduler = Self::new();
+        let stale = match scheduler.create_task(0x1000, 0x2000, 0x3000) {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        if unsafe { scheduler.select_next_unchecked() } != Ok(stale)
+            || !scheduler.exit_current()
+            || unsafe { scheduler.reap_exited(stale) }.is_err()
+        {
+            return false;
+        }
+
+        let replacement = match scheduler.create_task(0x1100, 0x4000, 0x5000) {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        replacement.slot == stale.slot
+            && replacement.generation != stale.generation
+            && scheduler.state(replacement) == Some(TaskState::Ready)
+            && scheduler.state(stale).is_none()
+            && scheduler.context(stale).is_none()
+            && scheduler.stack_bounds(stale).is_none()
+            && scheduler.invariants_hold()
+    }
+
     /// Verify generation exhaustion for both direct and stack-pool task creation.
     /// The pooled path must reject before allocating or publishing any stack.
     pub fn generation_exhaustion_self_test() -> bool {
+        if !Self::stale_task_id_rejected_after_slot_reuse_self_test() { return false; }
         let mut scheduler = Self::new();
         scheduler.next_generation = u64::MAX - 1;
 
