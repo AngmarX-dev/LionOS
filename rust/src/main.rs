@@ -3595,10 +3595,29 @@ fn task_stack_handle_ownership_self_test() -> bool {
     ) && !task_stack::owns_task_stack(
         first.handle, first.bottom, first.top - 16,
     );
+    // This stack has never been attached to a task, so it is safe for the
+    // test to dirty its complete range before exercising the release path.
+    unsafe {
+        core::ptr::write_bytes(
+            first.bottom as *mut u8,
+            0xA5,
+            task_stack::STACK_SIZE,
+        );
+    }
     let first_released = unsafe {
         task_stack::release_reaped_task_stack(first.handle)
     };
-    if !first_is_owned || !first_released || !task_stack::invariants_hold() {
+    let mut released_stack_is_zeroed = first_released;
+    for offset in 0..task_stack::STACK_SIZE {
+        let byte = unsafe {
+            core::ptr::read_volatile((first.bottom as *const u8).add(offset))
+        };
+        if byte != 0 {
+            released_stack_is_zeroed = false;
+            break;
+        }
+    }
+    if !first_is_owned || !released_stack_is_zeroed || !task_stack::invariants_hold() {
         return false;
     }
 
