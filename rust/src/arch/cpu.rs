@@ -159,29 +159,9 @@ const _: [(); 1] = [(); topology_enumeration_complete(32, true) as usize];
 const _: [(); 0] = [(); topology_enumeration_complete(1, true) as usize];
 const _: [(); 0] = [(); topology_enumeration_complete(2, false) as usize];
 
-/// Map defined CPUID topology domain identifiers to their architectural order.
-/// Keep this mapping explicit: the identifier is not itself a hierarchy rank.
-const fn topology_domain_rank(level_type: u8) -> u8 {
-    match level_type {
-        1 => 1, // Logical processor / SMT
-        2 => 2, // Core
-        3 => 3, // Module
-        4 => 4, // Tile
-        5 => 5, // Die
-        6 => 6, // Die group
-        _ => 0,
-    }
-}
-
-/// Valid domains must progress strictly from the narrower to wider hierarchy.
-const fn topology_level_order_valid(previous_level_type: u8, current_level_type: u8) -> bool {
-    let previous_rank = topology_domain_rank(previous_level_type);
-    let current_rank = topology_domain_rank(current_level_type);
-    current_rank != 0 && (previous_level_type == 0 || previous_rank < current_rank)
-}
-
 /// Intel requires the logical-processor and core domains at subleaves 0 and 1.
-/// Extended topology may then add higher domains in architectural order.
+/// For leaf 0x1F, later subleaf indices define hierarchy order; the numeric
+/// domain identifiers are descriptive and must not be treated as rank values.
 const fn topology_hierarchy_level_valid(
     subleaf: u32,
     previous_level_type: u8,
@@ -194,9 +174,7 @@ const fn topology_hierarchy_level_valid(
     if subleaf == 1 {
         return previous_level_type == 1 && current_level_type == 2;
     }
-    extended_domains
-        && topology_v2_level_type_valid(current_level_type)
-        && topology_level_order_valid(previous_level_type, current_level_type)
+    extended_domains && topology_v2_level_type_valid(current_level_type)
 }
 
 const _: [(); 1] = [(); topology_hierarchy_level_valid(0, 0, 1, true) as usize];
@@ -204,15 +182,10 @@ const _: [(); 1] = [(); topology_hierarchy_level_valid(1, 1, 2, true) as usize];
 const _: [(); 0] = [(); topology_hierarchy_level_valid(0, 0, 2, true) as usize];
 const _: [(); 0] = [(); topology_hierarchy_level_valid(1, 1, 3, true) as usize];
 const _: [(); 1] = [(); topology_hierarchy_level_valid(2, 2, 5, true) as usize];
+const _: [(); 1] = [(); topology_hierarchy_level_valid(2, 5, 4, true) as usize];
+const _: [(); 1] = [(); topology_hierarchy_level_valid(3, 4, 3, true) as usize];
 const _: [(); 0] = [(); topology_hierarchy_level_valid(2, 2, 3, false) as usize];
-const _: [(); 0] = [(); topology_hierarchy_level_valid(2, 5, 4, true) as usize];
-
-const _: [(); 1] = [(); topology_level_order_valid(0, 1) as usize];
-const _: [(); 1] = [(); topology_level_order_valid(1, 2) as usize];
-const _: [(); 1] = [(); topology_level_order_valid(0, 2) as usize];
-const _: [(); 0] = [(); topology_level_order_valid(1, 1) as usize];
-const _: [(); 0] = [(); topology_level_order_valid(2, 2) as usize];
-const _: [(); 0] = [(); topology_level_order_valid(2, 1) as usize];
+const _: [(); 0] = [(); topology_hierarchy_level_valid(2, 2, 7, true) as usize];
 
 /// CPUID leaf 0xB defines only SMT (1) and core (2) level types.
 const fn topology_level_type_valid(level_type: u8) -> bool {
@@ -476,21 +449,15 @@ pub fn self_test() -> bool {
         && topology_enumeration_complete(32, true)
         && !topology_enumeration_complete(1, true)
         && !topology_enumeration_complete(2, false)
-        && topology_level_order_valid(0, 1)
-        && topology_level_order_valid(1, 2)
-        && topology_level_order_valid(0, 2)
-        && !topology_level_order_valid(1, 1)
-        && !topology_level_order_valid(2, 2)
-        && !topology_level_order_valid(2, 1)
-        && topology_domain_rank(6) == 6
-        && topology_domain_rank(7) == 0
         && topology_hierarchy_level_valid(0, 0, 1, true)
         && topology_hierarchy_level_valid(1, 1, 2, true)
         && !topology_hierarchy_level_valid(0, 0, 2, true)
         && !topology_hierarchy_level_valid(1, 1, 3, true)
         && topology_hierarchy_level_valid(2, 2, 5, true)
-        && !topology_hierarchy_level_valid(2, 5, 4, true)
+        && topology_hierarchy_level_valid(2, 5, 4, true)
+        && topology_hierarchy_level_valid(3, 4, 3, true)
         && !topology_hierarchy_level_valid(2, 2, 3, false)
+        && !topology_hierarchy_level_valid(2, 2, 7, true)
         && topology_level_type_valid(1)
         && topology_level_type_valid(2)
         && !topology_level_type_valid(0)
