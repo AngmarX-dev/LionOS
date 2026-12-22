@@ -95,6 +95,58 @@ extern "C" fn no_current_reschedule_task_entry() {
     unsafe { NO_CURRENT_RESCHEDULE_PHASE = 1; }
 }
 
+/// A rejected stack save must leave the Running task and its prior ESP intact.
+/// A subsequent valid block/wake proves the same task remains usable.
+fn invalid_block_frame_preserves_running_task_self_test() -> bool {
+    if crate::scheduler::reschedule_pending() {
+        return false;
+    }
+
+    let mut scheduler = crate::scheduler::Scheduler::new();
+    let stack_bottom = 0x2000;
+    let stack_top = 0x3000;
+    let valid_esp = stack_top - crate::scheduler::INITIAL_CONTEXT_BYTES;
+    let task = match scheduler.create_task(0x1000, stack_bottom, stack_top) {
+        Ok(id) => id,
+        Err(_) => return false,
+    };
+    if unsafe { scheduler.set_initial_stack(task, valid_esp) }.is_err()
+        || scheduler.select_next() != Ok(task)
+    {
+        return false;
+    }
+
+    let original = match scheduler.context(task) {
+        Some(context) => context,
+        None => return false,
+    };
+    let invalid_esp = stack_bottom - crate::scheduler::INITIAL_CONTEXT_BYTES;
+    if scheduler.block_current_with_stack(invalid_esp)
+        != Err(crate::scheduler::SchedulerError::InvalidStack)
+    {
+        return false;
+    }
+    let unchanged = scheduler.current() == Some(task)
+        && scheduler.state(task) == Some(crate::scheduler::TaskState::Running)
+        && scheduler.context(task).map_or(false, |context| {
+            context.esp == original.esp
+                && context.eip == original.eip
+                && context.eflags == original.eflags
+        })
+        && scheduler.invariants_hold();
+    if !unchanged || scheduler.block_current_with_stack(valid_esp) != Ok(task) {
+        return false;
+    }
+
+    scheduler.state(task) == Some(crate::scheduler::TaskState::Blocked)
+        && scheduler.saved_stack_is_valid(task)
+        && scheduler.wake(task)
+        && scheduler.state(task) == Some(crate::scheduler::TaskState::Ready)
+        && crate::scheduler::take_reschedule_request()
+        && !crate::scheduler::reschedule_pending()
+        && scheduler.invariants_hold()
+}
+
 /// A blocked task without a complete saved frame must remain blocked and
 /// must not publish a deferred reschedule request when a wake is attempted.
 fn wake_rejects_unrestorable_task_self_test() -> bool {
@@ -142,6 +194,10 @@ fn reschedule_request_coalescing_self_test() -> bool {
 
 #[inline(never)]
 pub fn self_test() -> bool {
+    if !invalid_block_frame_preserves_running_task_self_test() {
+        crate::serial_write("[FAIL] Scheduler preserves Running task state after an invalid block stack save\\n");
+        return false;
+    }
     if !wake_rejects_unrestorable_task_self_test() {
         crate::serial_write("[FAIL] Scheduler refuses to wake tasks without a saved stack frame\n");
         return false;
