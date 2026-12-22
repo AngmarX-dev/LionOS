@@ -500,8 +500,13 @@ fn frame_validation_self_test() -> bool {
     let misaligned = (frame_ptr as *const u8)
         .wrapping_add(1)
         .cast::<InterruptContextFrame>();
+    // This aligned address can represent the frame start in 32-bit mode,
+    // but the 52-byte frame would extend beyond the final addressable byte.
+    // The validator must reject its span before attempting any memory read.
+    let wrapping_span = 0xFFFF_FFD0u32 as usize as *const InterruptContextFrame;
     unsafe { validate_stack_frame_ptr(core::ptr::null()) }.is_none()
         && unsafe { validate_stack_frame_ptr(misaligned) }.is_none()
+        && unsafe { validate_stack_frame_ptr(wrapping_span) }.is_none()
 }
 
 #[repr(C, packed)]
