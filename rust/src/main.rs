@@ -1624,6 +1624,38 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] Nested IrqSpinLock restores IF only after the outer guard drops\n");
 
+    // Scheduler handoff releases shared state without reopening local IRQ
+    // delivery. Verify that the saved IF can be restored only after the
+    // caller has completed its controlled context transition.
+    static IRQ_LOCK_HANDOFF_TEST: sync::IrqSpinLock<u32> = sync::IrqSpinLock::new(0);
+    unsafe { asm!("sti", options(nomem, nostack)); }
+    let handoff_flags_before = arch::context::capture_eflags();
+    let handoff_saved_flags = {
+        let mut guard = IRQ_LOCK_HANDOFF_TEST.lock();
+        *guard = 0x4841_4E44;
+        unsafe { guard.unlock_keep_irqs_disabled() }
+    };
+    let handoff_flags_after = arch::context::capture_eflags();
+    let handoff_lock_released = !IRQ_LOCK_HANDOFF_TEST.is_locked();
+    if handoff_flags_before & (1 << 9) == 0
+        || handoff_saved_flags & (1 << 9) == 0
+        || handoff_flags_after & (1 << 9) != 0
+        || !handoff_lock_released
+    {
+        serial_write("[FAIL] IrqSpinLock handoff reopened IRQs or retained the lock\\n");
+        halt_forever();
+    }
+    // Restore only IF after validating that the guard released the lock while
+    // keeping interrupts masked; the test then returns to the kernel's CLI state.
+    unsafe { asm!("sti", options(nomem, nostack)); }
+    let handoff_restored_if = arch::context::capture_eflags() & (1 << 9) != 0;
+    unsafe { asm!("cli", options(nomem, nostack)); }
+    if !handoff_restored_if {
+        serial_write("[FAIL] IrqSpinLock handoff did not permit explicit IF restoration\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] IrqSpinLock handoff releases lock and keeps local IRQs disabled\\n");
+
     let mut scheduler = scheduler::Scheduler::new();
     let task_a = match scheduler.create_task(0x0010_1000, 0x0020_0000, 0x0020_1000) {
         Ok(id) => id,
