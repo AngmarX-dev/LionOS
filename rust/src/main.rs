@@ -123,13 +123,13 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     match unsafe { bootinfo::validate(boot_info) } {
         Ok(info) => {
             serial_write("[ OK ] Multiboot2 information block validated\n");
-    // The physical allocator must reject frame operations until its boot map
-    // has been fully validated and published by memory::init.
-    if memory::allocate_frame().is_some() || memory::free_frame(0x0010_0000) {
-        serial_write("[FAIL] Physical frame allocator accepted an operation before initialization\n");
-        halt_forever();
-    }
-    serial_write("[ OK ] Physical frame allocator rejects allocation and release before initialization\n");
+            // The physical allocator must reject frame operations until its boot map
+            // has been fully validated and published by memory::init.
+            if memory::allocate_frame().is_some() || memory::free_frame(0x0010_0000) {
+                serial_write("[FAIL] Physical frame allocator accepted an operation before initialization\n");
+                halt_forever();
+            }
+            serial_write("[ OK ] Physical frame allocator rejects allocation and release before initialization\n");
             serial_write("       total bytes: "); serial_hex(info.total_size); serial_write("\n");
             serial_write("       tags: "); serial_hex(info.tag_count); serial_write("\n");
             serial_write("       memory map entries: "); serial_hex(info.memory_map_entries); serial_write("\n");
