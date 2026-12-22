@@ -297,8 +297,13 @@ pub unsafe fn begin_irq(irq: u8) -> Option<IrqCompletion> {
     let flags = irq_save_disable();
     let spurious = if irq == 7 || irq == 15 {
         let command = if irq == 7 { MASTER_COMMAND } else { SLAVE_COMMAND };
+        // OCW3 selects the ISR for command-port reads. Restore the normal IRR
+        // selection immediately so this diagnostic probe does not leak PIC
+        // command-register state into later interrupt-controller code.
         outb(command, 0x0B);
-        inb(command) & 0x80 == 0
+        let in_service = inb(command);
+        outb(command, 0x0A);
+        in_service & 0x80 == 0
     } else { false };
 
     if spurious {
