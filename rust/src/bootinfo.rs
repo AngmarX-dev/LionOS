@@ -76,9 +76,9 @@ pub(crate) const fn module_command_line_terminated(command_line: &[u8]) -> bool 
     false
 }
 
-/// A Multiboot2 module must describe a non-reversed physical range.
+/// A Multiboot2 module must describe a non-empty, forward physical range.
 pub(crate) const fn module_range_valid(start: u32, end: u32) -> bool {
-    end >= start
+    end > start
 }
 
 const _: [(); 1] = [(); memory_map_layout_valid(40, 24, 0) as usize];
@@ -87,7 +87,7 @@ const _: [(); 0] = [(); memory_map_layout_valid(39, 24, 0) as usize];
 const _: [(); 1] = [(); module_command_line_terminated(&[0]) as usize];
 const _: [(); 0] = [(); module_command_line_terminated(&[b'm', b'o', b'd']) as usize];
 const _: [(); 1] = [(); module_range_valid(0x0010_0000, 0x0010_1000) as usize];
-const _: [(); 1] = [(); module_range_valid(0x0010_0000, 0x0010_0000) as usize];
+const _: [(); 0] = [(); module_range_valid(0x0010_0000, 0x0010_0000) as usize];
 const _: [(); 0] = [(); module_range_valid(0x0010_1000, 0x0010_0000) as usize];
 
 #[derive(Clone, Copy, Debug)]
