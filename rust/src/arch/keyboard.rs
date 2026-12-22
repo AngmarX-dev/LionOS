@@ -10,6 +10,8 @@ use core::arch::asm;
 use core::sync::atomic::{AtomicU32, AtomicU8, Ordering};
 
 pub const SCANCODE_QUEUE_CAPACITY: u8 = 64;
+const SCANCODE_SNAPSHOT_RETRY_LIMIT: u8 = 8;
+const _: () = assert!(SCANCODE_SNAPSHOT_RETRY_LIMIT > 0);
 // The ring uses a bit mask for indexing and wrapping u8 counters for distance.
 // Keep the capacity power-of-two and below half the counter range so occupancy
 // remains unambiguous across counter wraparound.
@@ -173,7 +175,7 @@ pub fn pending_scancodes() -> u8 {
     // Keep this diagnostic snapshot bounded: a continuously active consumer
     // must not make a caller spin indefinitely. Returning capacity on sustained
     // contention is conservative because callers must not infer free slots.
-    for _ in 0..8 {
+    for _ in 0..SCANCODE_SNAPSHOT_RETRY_LIMIT {
         let tail_before = TAIL.load(Ordering::Acquire);
         let head = HEAD.load(Ordering::Acquire);
         let tail_after = TAIL.load(Ordering::Acquire);
