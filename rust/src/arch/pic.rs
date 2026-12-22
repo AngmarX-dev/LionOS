@@ -257,6 +257,49 @@ const _: [(); 1] = [(); irq_mask_state_matches(0xFB, 0x7F, 15, Some(false)) as u
 const _: [(); 1] = [(); irq_mask_state_matches(0xFB, 0xFF, 15, Some(true)) as usize];
 const _: [(); 1] = [(); irq_mask_state_matches(0xFF, 0xFF, u8::MAX, None) as usize];
 
+// Exhaustively verify the pure mask-state query over every possible PIC
+// mask byte. Master IRQs depend only on the master byte; slave IRQs also
+// depend on whether the master cascade gate is closed.
+const fn irq_mask_truth_table_valid() -> bool {
+    let mut irq = 0u8;
+    while irq < 8 {
+        let mut master = 0u16;
+        while master <= u8::MAX as u16 {
+            let expected = master as u8 & (1u8 << irq) != 0;
+            match irq_is_masked(master as u8, 0xA5, irq) {
+                Some(actual) if actual == expected => {}
+                _ => return false,
+            }
+            master += 1;
+        }
+        irq += 1;
+    }
+
+    let mut slave_irq = 8u8;
+    while slave_irq < 16 {
+        let mut slave = 0u16;
+        while slave <= u8::MAX as u16 {
+            // Exercise both possible states of the master cascade gate.
+            let mut cascade_closed = false;
+            while !cascade_closed {
+                let master = if cascade_closed { 0xFF } else { 0xFB };
+                let expected = cascade_closed
+                    || slave as u8 & (1u8 << (slave_irq - 8)) != 0;
+                match irq_is_masked(master, slave as u8, slave_irq) {
+                    Some(actual) if actual == expected => {}
+                    _ => return false,
+                }
+                cascade_closed = true;
+            }
+            slave += 1;
+        }
+        slave_irq += 1;
+    }
+    true
+}
+
+const _: [(); 1] = [(); irq_mask_truth_table_valid() as usize];
+
 pub unsafe fn is_masked(irq: u8) -> Option<bool> {
     if irq >= 16 { return None; }
     let flags = irq_save_disable();
