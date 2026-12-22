@@ -151,6 +151,14 @@ pub fn set_kernel_stack(kernel_stack_top: u32) -> bool {
     true
 }
 
+/// Report whether the processor task register has been initialized by this module.
+///
+/// Acquire ordering pairs with the release publication at the end of `init`,
+/// so callers observing `true` also observe the installed TSS contents.
+pub fn is_active() -> bool {
+    TSS_STATE.load(Ordering::Acquire) == TSS_ACTIVE
+}
+
 /// Return the currently configured ring-transition stack pointer.
 pub fn kernel_stack() -> u32 {
     unsafe { core::ptr::read_volatile(core::ptr::addr_of!(TSS.esp0)) }
