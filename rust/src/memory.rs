@@ -96,6 +96,11 @@ const fn eligible_free_bits(
     bitmap_word: u32,
     allocated_word: u32,
 ) -> u32 {
+    // Reject indices outside the tracked bitmap even when this helper is
+    // exercised independently of the allocator's bounded scan loop.
+    if word_index >= BITMAP_WORDS || first_frame >= MAX_FRAMES {
+        return 0;
+    }
     let first_word = first_frame / 32;
     if word_index < first_word {
         return 0;
@@ -132,6 +137,7 @@ const _: [(); 1] = [(); (eligible_free_bits(8, FIRST_ALLOCATABLE_FRAME, 0, 1) ==
 // remains eligible, while a boundary at or beyond MAX_FRAMES exposes none.
 const _: [(); 1] = [(); (eligible_free_bits(BITMAP_WORDS - 1, MAX_FRAMES - 1, 0, 0) == 0x8000_0000) as usize];
 const _: [(); 1] = [(); (eligible_free_bits(BITMAP_WORDS - 1, MAX_FRAMES, 0, 0) == 0) as usize];
+const _: [(); 1] = [(); (eligible_free_bits(BITMAP_WORDS, MAX_FRAMES - 1, 0, 0) == 0) as usize];
 const _: [(); 1] = [(); (eligible_free_bits(BITMAP_WORDS - 1, usize::MAX, 0, 0) == 0) as usize];
 
 #[inline]
