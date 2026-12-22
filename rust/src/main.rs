@@ -3621,10 +3621,33 @@ fn task_stack_handle_ownership_self_test() -> bool {
         return false;
     }
 
+    // Simulate stale bytes appearing in a free slot after release. The
+    // allocation path must independently clear the complete stack before
+    // publishing it to a new owner.
+    unsafe {
+        core::ptr::write_bytes(
+            first.bottom as *mut u8,
+            0x5A,
+            task_stack::STACK_SIZE,
+        );
+    }
     let second = match task_stack::allocate_task_stack() {
         Some(bounds) => bounds,
         None => return false,
     };
+    let mut reallocated_stack_is_zeroed = true;
+    for offset in 0..task_stack::STACK_SIZE {
+        let byte = unsafe {
+            core::ptr::read_volatile((second.bottom as *const u8).add(offset))
+        };
+        if byte != 0 {
+            reallocated_stack_is_zeroed = false;
+            break;
+        }
+    }
+    if !reallocated_stack_is_zeroed {
+        return false;
+    }
     // The allocator must reuse the released slot with a fresh generation.
     // A stale handle must not be able to release the new owner's stack.
     let generations_isolated = first.handle != second.handle
