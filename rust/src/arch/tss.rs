@@ -18,10 +18,35 @@ struct TaskStateSegment {
 }
 
 // The 32-bit architectural TSS layout is consumed directly by the CPU.
-// Pin the descriptor size and fields used during privilege transitions.
+// Pin every architectural field offset so edits cannot silently corrupt the
+// descriptor layout used by privilege transitions and hardware task state.
 const _: [(); 104] = [(); size_of::<TaskStateSegment>()];
+const _: [(); 0] = [(); core::mem::offset_of!(TaskStateSegment, previous_task)];
 const _: [(); 4] = [(); core::mem::offset_of!(TaskStateSegment, esp0)];
 const _: [(); 8] = [(); core::mem::offset_of!(TaskStateSegment, ss0)];
+const _: [(); 12] = [(); core::mem::offset_of!(TaskStateSegment, esp1)];
+const _: [(); 16] = [(); core::mem::offset_of!(TaskStateSegment, ss1)];
+const _: [(); 20] = [(); core::mem::offset_of!(TaskStateSegment, esp2)];
+const _: [(); 24] = [(); core::mem::offset_of!(TaskStateSegment, ss2)];
+const _: [(); 28] = [(); core::mem::offset_of!(TaskStateSegment, cr3)];
+const _: [(); 32] = [(); core::mem::offset_of!(TaskStateSegment, eip)];
+const _: [(); 36] = [(); core::mem::offset_of!(TaskStateSegment, eflags)];
+const _: [(); 40] = [(); core::mem::offset_of!(TaskStateSegment, eax)];
+const _: [(); 44] = [(); core::mem::offset_of!(TaskStateSegment, ecx)];
+const _: [(); 48] = [(); core::mem::offset_of!(TaskStateSegment, edx)];
+const _: [(); 52] = [(); core::mem::offset_of!(TaskStateSegment, ebx)];
+const _: [(); 56] = [(); core::mem::offset_of!(TaskStateSegment, esp)];
+const _: [(); 60] = [(); core::mem::offset_of!(TaskStateSegment, ebp)];
+const _: [(); 64] = [(); core::mem::offset_of!(TaskStateSegment, esi)];
+const _: [(); 68] = [(); core::mem::offset_of!(TaskStateSegment, edi)];
+const _: [(); 72] = [(); core::mem::offset_of!(TaskStateSegment, es)];
+const _: [(); 76] = [(); core::mem::offset_of!(TaskStateSegment, cs)];
+const _: [(); 80] = [(); core::mem::offset_of!(TaskStateSegment, ss)];
+const _: [(); 84] = [(); core::mem::offset_of!(TaskStateSegment, ds)];
+const _: [(); 88] = [(); core::mem::offset_of!(TaskStateSegment, fs)];
+const _: [(); 92] = [(); core::mem::offset_of!(TaskStateSegment, gs)];
+const _: [(); 96] = [(); core::mem::offset_of!(TaskStateSegment, ldt_selector)];
+const _: [(); 100] = [(); core::mem::offset_of!(TaskStateSegment, trap)];
 const _: [(); 102] = [(); core::mem::offset_of!(TaskStateSegment, io_map_base)];
 
 impl TaskStateSegment {
