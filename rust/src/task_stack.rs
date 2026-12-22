@@ -266,6 +266,18 @@ pub fn metadata_corruption_self_test() -> bool {
     pool.slots[1].generation = original_generation;
     let duplicate_history_rejected = !pool.invariants_hold();
 
+    // Every public ownership operation must fail closed while metadata is
+    // corrupt. A rejected release must not scrub or otherwise mutate storage.
+    let probe = StackHandle { index: 0, generation: original_generation };
+    let probe_bottom = pool.storage[0].0.as_ptr() as u32;
+    let probe_top = probe_bottom.wrapping_add(STACK_SIZE as u32);
+    pool.storage[0].0[0] = 0xA5;
+    let corrupted_pool_operations_rejected = pool.allocate().is_none()
+        && !pool.owns(probe, probe_bottom, probe_top)
+        && unsafe { !pool.release_reaped(probe) }
+        && pool.storage[0].0[0] == 0xA5;
+    pool.storage[0].0[0] = 0;
+
     // An allocated slot must never carry the reserved zero generation.
     pool.slots[0] = Slot { in_use: true, generation: 0 };
     pool.slots[1] = Slot::EMPTY;
@@ -283,6 +295,7 @@ pub fn metadata_corruption_self_test() -> bool {
 
     unissued_generation_rejected
         && duplicate_history_rejected
+        && corrupted_pool_operations_rejected
         && active_zero_generation_rejected
         && generation_rollback_rejected
         && restored
