@@ -164,6 +164,15 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                                 !memory::free_frame(frame + memory::PAGE_SIZE);
                             let reserved_kernel_frame_rejected =
                                 !memory::free_frame(0x0010_0000);
+                            // Reject malformed and out-of-window physical
+                            // addresses before they can affect allocator state.
+                            let invalid_addresses_rejected =
+                                !memory::free_frame(0)
+                                    && !memory::free_frame(frame + 1)
+                                    && !memory::free_frame(0x000F_F000)
+                                    && !memory::free_frame(0x1000_0000)
+                                    && memory::free_frame_count() == allocated_count
+                                    && memory::invariants_hold();
                             let freed = memory::free_frame(frame);
                             let free_restored_count = memory::free_frame_count() == before;
                             let double_free_rejected = !memory::free_frame(frame)
@@ -177,6 +186,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                                 || !allocation_decremented_count
                                 || !unowned_frame_rejected
                                 || !reserved_kernel_frame_rejected
+                                || !invalid_addresses_rejected
                                 || !freed
                                 || !free_restored_count
                                 || !double_free_rejected
