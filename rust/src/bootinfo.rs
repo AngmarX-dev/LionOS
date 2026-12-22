@@ -118,6 +118,15 @@ pub(crate) const fn framebuffer_tag_layout_valid(
 const _: [(); 1] = [(); memory_map_layout_valid(40, 24, 0) as usize];
 const _: [(); 0] = [(); memory_map_layout_valid(40, 24, 1) as usize];
 const _: [(); 0] = [(); memory_map_layout_valid(39, 24, 0) as usize];
+// Empty maps are structurally valid, but payloads must contain whole
+// entries. Firmware may extend the version-zero entry beyond its 24-byte
+// required prefix; a larger stride is valid when the tag size matches it.
+const _: [(); 1] = [(); memory_map_layout_valid(16, 24, 0) as usize];
+const _: [(); 1] = [(); memory_map_layout_valid(48, 32, 0) as usize];
+const _: [(); 0] = [(); memory_map_layout_valid(47, 32, 0) as usize];
+const _: [(); 0] = [(); memory_map_layout_valid(48, 32, 1) as usize];
+const _: [(); 0] = [(); memory_map_layout_valid(48, 23, 0) as usize];
+const _: [(); 0] = [(); memory_map_layout_valid(15, 24, 0) as usize];
 const _: [(); 1] = [(); module_command_line_terminated(&[0]) as usize];
 const _: [(); 0] = [(); module_command_line_terminated(&[b'm', b'o', b'd']) as usize];
 const _: [(); 1] = [(); module_range_valid(0x0010_0000, 0x0010_1000) as usize];
