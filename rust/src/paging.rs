@@ -213,6 +213,61 @@ pub unsafe fn unmap_kernel_page(virtual_address: u32) -> bool {
     asm!("invlpg [{0:e}]", in(reg) virtual_address, options(nostack, preserves_flags));
     true
 }
+/// Verify that adjacent virtual pages on opposite sides of a 2 MiB
+/// page-table boundary resolve to independent physical frames.
+fn mmio_page_table_boundary_self_test() -> bool {
+    const LEFT_VIRTUAL: u32 = MMIO_BASE + 0x001F_F000;
+    const RIGHT_VIRTUAL: u32 = MMIO_BASE + 0x0020_0000;
+    const LEFT_PATTERN: u32 = 0x4C45_4654;
+    const RIGHT_PATTERN: u32 = 0x5249_4748;
+
+    let Some(left_frame) = crate::memory::allocate_frame() else {
+        return false;
+    };
+    let Some(right_frame) = crate::memory::allocate_frame() else {
+        crate::memory::free_frame(left_frame);
+        return false;
+    };
+
+    let left_mapped = unsafe {
+        map_kernel_page(LEFT_VIRTUAL, left_frame as u64, WRITABLE as u32)
+    };
+    if !left_mapped {
+        crate::memory::free_frame(right_frame);
+        crate::memory::free_frame(left_frame);
+        return false;
+    }
+
+    let right_mapped = unsafe {
+        map_kernel_page(RIGHT_VIRTUAL, right_frame as u64, WRITABLE as u32)
+    };
+    if !right_mapped {
+        unsafe { unmap_kernel_page(LEFT_VIRTUAL); }
+        crate::memory::free_frame(right_frame);
+        crate::memory::free_frame(left_frame);
+        return false;
+    }
+
+    let (left_observed, right_observed, left_unmapped, right_unmapped) = unsafe {
+        (LEFT_VIRTUAL as *mut u32).write_volatile(LEFT_PATTERN);
+        (RIGHT_VIRTUAL as *mut u32).write_volatile(RIGHT_PATTERN);
+        let left = (LEFT_VIRTUAL as *const u32).read_volatile();
+        let right = (RIGHT_VIRTUAL as *const u32).read_volatile();
+        let left_removed = unmap_kernel_page(LEFT_VIRTUAL);
+        let right_removed = unmap_kernel_page(RIGHT_VIRTUAL);
+        (left, right, left_removed, right_removed)
+    };
+
+    let right_freed = crate::memory::free_frame(right_frame);
+    let left_freed = crate::memory::free_frame(left_frame);
+    left_observed == LEFT_PATTERN
+        && right_observed == RIGHT_PATTERN
+        && left_unmapped
+        && right_unmapped
+        && right_freed
+        && left_freed
+}
+
 pub fn self_test() -> bool {
     const TEST_VIRTUAL: u32 = MMIO_BASE;
     const PATTERN: u32 = 0x4C49_4F4E;
@@ -264,5 +319,6 @@ pub fn self_test() -> bool {
             && unaligned_virtual_rejected && duplicate_unmap_rejected
             && invalid_unmap_rejected && observed == PATTERN && unmapped
             && last_page_round_trip && freed
+            && mmio_page_table_boundary_self_test()
     }
 }
