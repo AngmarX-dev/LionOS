@@ -351,35 +351,29 @@ pub fn self_test() -> bool {
     // absent, the first usable page maps to itself, and the final tracked
     // page still maps the top of the 256 MiB window.
     let (null_entry, first_mapped_entry, final_mapped_entry,
-        first_identity_pde, final_identity_pde, first_pdpt_entry, final_pdpt_entry) = unsafe {
+        first_identity_pde, final_identity_pde) = unsafe {
         let identity_tables = core::ptr::addr_of_mut!(IDENTITY_PT).cast::<PageTable>();
         let first_table = identity_tables;
         let final_table = identity_tables.add(IDENTITY_PT_COUNT - 1);
         let page_directories = core::ptr::addr_of_mut!(KERNEL_PD).cast::<PageTable>();
         let first_directory = page_directories;
         let final_directory = page_directories.add(3);
-        let pdpt = core::ptr::addr_of_mut!(PAGE_ROOT.0).cast::<u64>();
         (
             table_ptr(first_table).read_volatile(),
             table_ptr(first_table).add(1).read_volatile(),
             table_ptr(final_table).add(511).read_volatile(),
             table_ptr(first_directory).read_volatile(),
             table_ptr(first_directory).add(IDENTITY_PT_COUNT - 1).read_volatile(),
-            pdpt.read_volatile(),
-            pdpt.add(3).read_volatile(),
         )
     };
     let final_physical = ((IDENTITY_PT_COUNT * 512 - 1) as u64)
         * PAGE_SIZE as u64;
-    let (expected_first_pde, expected_final_pde, expected_first_pdpt, expected_final_pdpt) = unsafe {
+    let (expected_first_pde, expected_final_pde) = unsafe {
         let identity_tables = core::ptr::addr_of_mut!(IDENTITY_PT).cast::<PageTable>();
-        let page_directories = core::ptr::addr_of_mut!(KERNEL_PD).cast::<PageTable>();
         (
             (identity_tables as u32 as u64 & ADDRESS_MASK) | PRESENT | WRITABLE,
             (identity_tables.add(IDENTITY_PT_COUNT - 1) as u32 as u64 & ADDRESS_MASK)
                 | PRESENT | WRITABLE,
-            (page_directories as u32 as u64 & ADDRESS_MASK) | PRESENT,
-            (page_directories.add(3) as u32 as u64 & ADDRESS_MASK) | PRESENT,
         )
     };
     let identity_failure_mask =
@@ -388,11 +382,7 @@ pub fn self_test() -> bool {
         | (((final_mapped_entry & !PTE_HARDWARE_FLAGS) != identity_pte(final_physical)) as u32) << 2
         | (((first_identity_pde & !ACCESSED) != expected_first_pde) as u32) << 3
         | (((final_identity_pde & !ACCESSED) != expected_final_pde) as u32) << 4
-        // QEMU's legacy PAE page walker may set bit 5 in a present PDPTE
-        // while walking the identity map. Intel defines this bit as reserved
-        // in PAE PDPTEs, so tolerate only this emulator-side mutation here.
-        | (((first_pdpt_entry & !ACCESSED) != expected_first_pdpt) as u32) << 5
-        | ((final_pdpt_entry != expected_final_pdpt) as u32) << 6;
+        // PDPT entries are checked once in the complete PDPT audit below.
     if identity_failure_mask != 0 {
         crate::serial_write("[TRACE] PAE identity mismatch mask: ");
         crate::serial_hex(identity_failure_mask);
@@ -406,11 +396,7 @@ pub fn self_test() -> bool {
         crate::serial_hex(first_identity_pde as u32);
         crate::serial_write(" final_pde=");
         crate::serial_hex(final_identity_pde as u32);
-        crate::serial_write(" pdpt0=");
-        crate::serial_hex(first_pdpt_entry as u32);
-        crate::serial_write(" pdpt3=");
-        crate::serial_hex(final_pdpt_entry as u32);
-        crate::serial_write("\\n");
+        crate::serial_write("\n");
         return report_failure(1);
     }
 
