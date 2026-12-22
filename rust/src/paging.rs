@@ -340,6 +340,13 @@ fn mmio_page_table_boundary_self_test() -> bool {
 }
 
 pub fn self_test() -> bool {
+    // Temporary boot diagnostics identify which PAE invariant rejects the live hierarchy.
+    let report_failure = |stage: u32| {
+        crate::serial_write("[TRACE] PAE self-test stage failed: ");
+        crate::serial_hex(stage);
+        crate::serial_write("\n");
+        false
+    };
     // Validate the identity-map edges after paging activation: null stays
     // absent, the first usable page maps to itself, and the final tracked
     // page still maps the top of the 256 MiB window.
@@ -383,7 +390,7 @@ pub fn self_test() -> bool {
         || first_pdpt_entry != expected_first_pdpt
         || final_pdpt_entry != expected_final_pdpt
     {
-        return false;
+        return report_failure(1);
     }
 
     // Validate the complete four-entry PDPT. Only PD0 (identity map)
@@ -407,7 +414,7 @@ pub fn self_test() -> bool {
         valid
     };
     if !pdpt_layout_valid {
-        return false;
+        return report_failure(2);
     }
 
     // Audit every directory entry, not only the edge samples above. The
@@ -447,20 +454,20 @@ pub fn self_test() -> bool {
         valid
     };
     if !hierarchy_valid {
-        return false;
+        return report_failure(3);
     }
 
     const TEST_VIRTUAL: u32 = MMIO_BASE;
     const PATTERN: u32 = 0x4C49_4F4E;
-    let Some(frame) = crate::memory::allocate_frame() else { return false; };
+    let Some(frame) = crate::memory::allocate_frame() else { return report_failure(4); };
     let Some(replacement_frame) = crate::memory::allocate_frame() else {
         crate::memory::free_frame(frame);
-        return false;
+        return report_failure(5);
     };
     if !unsafe { map_kernel_page(TEST_VIRTUAL, frame as u64, WRITABLE as u32) } {
         crate::memory::free_frame(replacement_frame);
         crate::memory::free_frame(frame);
-        return false;
+        return report_failure(6);
     }
     unsafe {
         (TEST_VIRTUAL as *mut u32).write_volatile(PATTERN);
@@ -546,6 +553,9 @@ pub fn self_test() -> bool {
             && backing_observed == PATTERN && unmapped
             && remap_round_trip && last_page_round_trip
             && replacement_frame_freed && freed
-            && mmio_page_table_boundary_self_test()
+            && {
+                let boundary_valid = mmio_page_table_boundary_self_test();
+                if !boundary_valid { report_failure(7) } else { true }
+            }
     }
 }
