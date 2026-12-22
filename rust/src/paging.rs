@@ -388,7 +388,10 @@ pub fn self_test() -> bool {
         | (((final_mapped_entry & !PTE_HARDWARE_FLAGS) != identity_pte(final_physical)) as u32) << 2
         | (((first_identity_pde & !ACCESSED) != expected_first_pde) as u32) << 3
         | (((final_identity_pde & !ACCESSED) != expected_final_pde) as u32) << 4
-        | ((first_pdpt_entry != expected_first_pdpt) as u32) << 5
+        // QEMU's legacy PAE page walker may set bit 5 in a present PDPTE
+        // while walking the identity map. Intel defines this bit as reserved
+        // in PAE PDPTEs, so tolerate only this emulator-side mutation here.
+        | (((first_pdpt_entry & !ACCESSED) != expected_first_pdpt) as u32) << 5
         | ((final_pdpt_entry != expected_final_pdpt) as u32) << 6;
     if identity_failure_mask != 0 {
         crate::serial_write("[TRACE] PAE identity mismatch mask: ");
@@ -424,7 +427,16 @@ pub fn self_test() -> bool {
             } else {
                 0
             };
-            if pdpt.add(index).read_volatile() != expected {
+            let actual = pdpt.add(index).read_volatile();
+            // QEMU currently sets bit 5 in present legacy-PAE PDPTEs during
+            // page walks. Normalize that single bit for the runtime audit;
+            // every other bit, including all other reserved bits, stays strict.
+            let normalized_actual = if expected & PRESENT != 0 {
+                actual & !ACCESSED
+            } else {
+                actual
+            };
+            if normalized_actual != expected {
                 valid = false;
                 break;
             }
