@@ -1419,6 +1419,7 @@ const _: [(); 1] = [(); device_response_matches(0xFF, 0xFF, 2) as usize];
 ///
 /// The tracker does not perform I/O. It bounds RESEND retries and leaves
 /// retransmission, timeout handling, and controller routing to the caller.
+#[must_use = "handle every ACK tracker transition before sending another device command"]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AckProgress {
     Acknowledged,
@@ -1473,6 +1474,7 @@ impl CommandAckTracker {
 }
 
 /// Progress of a multi-byte device command sequence.
+#[must_use = "handle every command-sequence transition before advancing the device protocol"]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CommandSequenceProgress {
     Accepted { index: usize, next_command: u8 },
