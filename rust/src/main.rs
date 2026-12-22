@@ -280,12 +280,12 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     for allocation in stack_allocations.iter().flatten() {
         if !unsafe { task_stack::release_reaped_task_stack(allocation.handle) } {
-            serial_write("[FAIL] Kernel task stack pool release failed\\n");
+            serial_write("[FAIL] Kernel task stack pool release failed\n");
             halt_forever();
         }
     }
     if !task_stack::invariants_hold() || task_stack::in_use_count() != 0 {
-        serial_write("[FAIL] Kernel task stack pool release invariants failed\\n");
+        serial_write("[FAIL] Kernel task stack pool release invariants failed\n");
         halt_forever();
     }
     let released_stack_is_zeroed = unsafe {
@@ -295,7 +295,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         })
     };
     if !released_stack_is_zeroed {
-        serial_write("[FAIL] Kernel task stack release did not scrub every byte\\n");
+        serial_write("[FAIL] Kernel task stack release did not scrub every byte\n");
         halt_forever();
     }
     let reused_stack = match task_stack::allocate_task_stack() {
