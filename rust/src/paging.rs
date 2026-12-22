@@ -299,15 +299,24 @@ pub fn self_test() -> bool {
     const TEST_VIRTUAL: u32 = MMIO_BASE;
     const PATTERN: u32 = 0x4C49_4F4E;
     let Some(frame) = crate::memory::allocate_frame() else { return false; };
+    let Some(replacement_frame) = crate::memory::allocate_frame() else {
+        crate::memory::free_frame(frame);
+        return false;
+    };
     if !unsafe { map_kernel_page(TEST_VIRTUAL, frame as u64, WRITABLE as u32) } {
-        crate::memory::free_frame(frame); return false;
+        crate::memory::free_frame(replacement_frame);
+        crate::memory::free_frame(frame);
+        return false;
     }
     unsafe {
         (TEST_VIRTUAL as *mut u32).write_volatile(PATTERN);
-        // Rejected requests must not replace the live kernel mapping.
+        // Rejected requests must not replace the live kernel mapping, even
+        // when the attempted replacement points at a different owned frame.
         let user_mapping_rejected = !map_kernel_page(TEST_VIRTUAL, frame as u64, 1 << 2);
         let duplicate_mapping_rejected =
             !map_kernel_page(TEST_VIRTUAL, frame as u64, WRITABLE as u32);
+        let different_frame_replacement_rejected =
+            !map_kernel_page(TEST_VIRTUAL, replacement_frame as u64, WRITABLE as u32);
         let unknown_flags_rejected = !map_kernel_page(TEST_VIRTUAL, frame as u64, 1 << 31);
         let caller_present_rejected = !map_kernel_page(TEST_VIRTUAL, frame as u64, PRESENT as u32);
         let global_flag_rejected = !map_kernel_page(TEST_VIRTUAL, frame as u64, 1 << 8);
@@ -340,14 +349,16 @@ pub fn self_test() -> bool {
 
         // The frame backs both test virtual addresses. Do not recycle it if
         // either PTE may still reference it after a failed teardown.
+        let replacement_frame_freed = crate::memory::free_frame(replacement_frame);
         let freed = unmapped && last_page_unmapped && crate::memory::free_frame(frame);
         user_mapping_rejected && duplicate_mapping_rejected && unknown_flags_rejected
+            && different_frame_replacement_rejected
             && caller_present_rejected && global_flag_rejected && accessed_flag_rejected
             && dirty_flag_rejected && pat_flag_rejected && unaligned_frame_rejected
             && null_physical_page_rejected && out_of_range_frame_rejected
             && unaligned_virtual_rejected && duplicate_unmap_rejected
             && invalid_unmap_rejected && observed == PATTERN && unmapped
-            && last_page_round_trip && freed
+            && last_page_round_trip && replacement_frame_freed && freed
             && mmio_page_table_boundary_self_test()
     }
 }
