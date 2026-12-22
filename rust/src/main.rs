@@ -207,10 +207,29 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                             let frame_reuse_verified = recycled_frame == second_frame
                                 && memory::free_frame_count() == two_allocations_count
                                 && memory::invariants_hold();
+                            // Release the original allocation while the recycled
+                            // frame is still owned. A subsequent allocation may
+                            // reuse the released slot, but must not alias the live
+                            // recycled allocation.
+                            let freed = memory::free_frame(frame);
+                            let first_free_count_restored =
+                                memory::free_frame_count() == allocated_count;
+                            let probe_frame = match memory::allocate_frame() {
+                                Some(value) => value,
+                                None => {
+                                    serial_write("[FAIL] Physical frame ownership probe allocation failed\n");
+                                    halt_forever();
+                                }
+                            };
+                            let live_recycled_frame_preserved = probe_frame != recycled_frame
+                                && memory::free_frame_count() == two_allocations_count
+                                && memory::invariants_hold();
+                            let probe_frame_freed = memory::free_frame(probe_frame);
+                            let probe_free_count_restored =
+                                memory::free_frame_count() == allocated_count;
                             let recycled_frame_freed = memory::free_frame(recycled_frame);
                             let recycled_free_count_restored =
-                                memory::free_frame_count() == allocated_count;
-                            let freed = memory::free_frame(frame);
+                                memory::free_frame_count() == before;
                             let free_restored_count = memory::free_frame_count() == before;
                             let double_free_rejected = !memory::free_frame(frame)
                                 && memory::invariants_hold();
