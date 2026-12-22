@@ -386,11 +386,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || unsafe { arch::tss::init(stack | 1) }
         || arch::tss::is_active()
     {
-        serial_write("[FAIL] TSS accepted invalid cold-start stack or changed its inactive state\\n");
+        serial_write("[FAIL] TSS accepted invalid cold-start stack or changed its inactive state\n");
         halt_forever();
     }
-    serial_write("[ OK ] TSS rejects invalid cold-start stacks without consuming initialization\\n");
-    serial_write("[TRACE] kernel: entering GDT setup\\n");
+    serial_write("[ OK ] TSS rejects invalid cold-start stacks without consuming initialization\n");
+    serial_write("[TRACE] kernel: entering GDT setup\n");
     unsafe { arch::gdt::init(); }
     serial_write("[TRACE] kernel: GDT setup returned\n");
     if !unsafe { arch::tss::init(stack) } {
