@@ -67,6 +67,17 @@ pub(crate) const fn memory_map_layout_valid(size: usize, entry_size: usize, entr
         && (size - 16) % entry_size == 0
 }
 
+/// Reject memory-map entries with a nonzero reserved field or an overflowing
+/// physical range. A malformed available entry must never expand allocator RAM.
+pub(crate) const fn memory_map_entry_valid(base: u64, length: u64, reserved: u32) -> bool {
+    reserved == 0 && base.checked_add(length).is_some()
+}
+
+const _: [(); 1] = [(); memory_map_entry_valid(0x1000, 0x2000, 0) as usize];
+const _: [(); 0] = [(); memory_map_entry_valid(0x1000, 0x2000, 1) as usize];
+const _: [(); 0] = [(); memory_map_entry_valid(u64::MAX - 0xFFF, 0x2000, 0) as usize];
+const _: [(); 1] = [(); memory_map_entry_valid(0x1000, 0, 0) as usize];
+
 pub(crate) const fn module_command_line_terminated(command_line: &[u8]) -> bool {
     let mut index = 0usize;
     while index < command_line.len() {
@@ -422,6 +433,17 @@ pub unsafe fn validate(address: u32) -> Result<BootInfoSummary, BootInfoError> {
                 let entry_version = read_unaligned(tag.add(12).cast::<u32>());
                 if !memory_map_layout_valid(size, entry_size, entry_version) {
                     return Err(BootInfoError::InvalidMemoryMap);
+                }
+                let mut entry_offset = 16usize;
+                while entry_offset < size {
+                    let entry = tag.add(entry_offset);
+                    let region_base = read_unaligned(entry.cast::<u64>());
+                    let region_length = read_unaligned(entry.add(8).cast::<u64>());
+                    let reserved = read_unaligned(entry.add(20).cast::<u32>());
+                    if !memory_map_entry_valid(region_base, region_length, reserved) {
+                        return Err(BootInfoError::InvalidMemoryMap);
+                    }
+                    entry_offset += entry_size;
                 }
                 memory_map_entries = memory_map_entries.saturating_add(((size - 16) / entry_size) as u32);
             }
