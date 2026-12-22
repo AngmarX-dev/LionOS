@@ -548,6 +548,16 @@ extern "C" fn timer_reschedule_task_entry() {
 }
 
 fn timer_reschedule_task_a_entry() {
+    // Only IRQ0 is the PIT channel-0 timer source. Other legacy IRQ numbers
+    // must not advance the tick counter or publish scheduler work.
+    let ticks_before = crate::arch::pit::ticks();
+    crate::arch::pit::handle_irq(1);
+    if crate::arch::pit::ticks() != ticks_before
+        || crate::scheduler::reschedule_pending()
+    {
+        halt_forever();
+    }
+
     crate::arch::pit::handle_irq(0);
     if !crate::scheduler::reschedule_pending()
         || crate::arch::pit::ticks()
