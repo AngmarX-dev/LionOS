@@ -1016,6 +1016,11 @@ impl Scheduler {
     /// allocated. Runtime exit code may use it to save the final stack pointer
     /// during the switch away from the task, then reap only from another stack.
     pub(crate) fn current_saved_esp_ptr(&mut self) -> Option<*mut u32> {
+        // A raw ESP-slot pointer is consumed by the architecture switch path.
+        // Validate the complete task/stack ownership graph before exposing it.
+        if !self.invariants_hold() {
+            return None;
+        }
         let id = self.current?;
         let index = self.index_of(id).ok()?;
         if self.slots[index].state != TaskState::Running {
@@ -1033,6 +1038,11 @@ impl Scheduler {
     /// active and must not mutate or reap its owner until the stack switch has
     /// completed.
     pub(crate) fn current_execution_saved_esp_ptr(&mut self) -> Option<*mut u32> {
+        // The returned pointer may target either a task slot or the idle frame.
+        // Validate both ownership domains before allowing an assembly handoff.
+        if !self.invariants_hold() {
+            return None;
+        }
         if let Some(id) = self.current {
             let index = self.index_of(id).ok()?;
             if self.slots[index].state != TaskState::Running {
