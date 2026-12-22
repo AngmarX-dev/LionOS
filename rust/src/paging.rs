@@ -181,7 +181,10 @@ pub unsafe fn init(pae_supported: bool) -> Result<(), PagingError> {
         write_entry(table_ptr(pd), MMIO_FIRST_PDE + i, (pt as u32 as u64 & ADDRESS_MASK) | PRESENT | WRITABLE);
     }
     let pd_base = core::ptr::addr_of_mut!(KERNEL_PD).cast::<PageTable>();
-    for i in 0..4 {
+    // Publish only the directories currently backed by mappings:
+    // PD0 contains the identity map and PD3 contains the MMIO window.
+    // Keep PD1 and PD2 absent in the PDPT, matching the audited layout.
+    for i in [0usize, 3usize] {
         let pd = pd_base.add(i);
         write_entry(pdpt, i, (pd as u32 as u64 & ADDRESS_MASK) | PRESENT);
     }
@@ -272,12 +275,10 @@ fn mmio_page_table_boundary_self_test() -> bool {
     const RIGHT_PATTERN: u32 = 0x5249_4748;
 
     let Some(left_frame) = crate::memory::allocate_frame() else {
-        crate::serial_write("[TRACE] PAE boundary self-test failure 1\n");
         return false;
     };
     let Some(right_frame) = crate::memory::allocate_frame() else {
         crate::memory::free_frame(left_frame);
-        crate::serial_write("[TRACE] PAE boundary self-test failure 2\n");
         return false;
     };
 
@@ -287,7 +288,6 @@ fn mmio_page_table_boundary_self_test() -> bool {
     if !left_mapped {
         crate::memory::free_frame(right_frame);
         crate::memory::free_frame(left_frame);
-        crate::serial_write("[TRACE] PAE boundary self-test failure 3\n");
         return false;
     }
 
@@ -302,7 +302,6 @@ fn mmio_page_table_boundary_self_test() -> bool {
         if left_unmapped {
             crate::memory::free_frame(left_frame);
         }
-        crate::serial_write("[TRACE] PAE boundary self-test failure 4\n");
         return false;
     }
 
@@ -384,7 +383,6 @@ pub fn self_test() -> bool {
         || first_pdpt_entry != expected_first_pdpt
         || final_pdpt_entry != expected_final_pdpt
     {
-        crate::serial_write("[TRACE] PAE self-test failure 1\n");
         return false;
     }
 
@@ -409,7 +407,6 @@ pub fn self_test() -> bool {
         valid
     };
     if !pdpt_layout_valid {
-        crate::serial_write("[TRACE] PAE self-test failure 2\n");
         return false;
     }
 
@@ -450,23 +447,19 @@ pub fn self_test() -> bool {
         valid
     };
     if !hierarchy_valid {
-        crate::serial_write("[TRACE] PAE self-test failure 3\n");
         return false;
     }
 
     const TEST_VIRTUAL: u32 = MMIO_BASE;
     const PATTERN: u32 = 0x4C49_4F4E;
-    let Some(frame) = crate::memory::allocate_frame() else { crate::serial_write("[TRACE] PAE self-test failure 4\n");
-        return false; };
+    let Some(frame) = crate::memory::allocate_frame() else { return false; };
     let Some(replacement_frame) = crate::memory::allocate_frame() else {
         crate::memory::free_frame(frame);
-        crate::serial_write("[TRACE] PAE self-test failure 5\n");
         return false;
     };
     if !unsafe { map_kernel_page(TEST_VIRTUAL, frame as u64, WRITABLE as u32) } {
         crate::memory::free_frame(replacement_frame);
         crate::memory::free_frame(frame);
-        crate::serial_write("[TRACE] PAE self-test failure 6\n");
         return false;
     }
     unsafe {
