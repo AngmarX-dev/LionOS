@@ -31,9 +31,9 @@ static mut TIMER_TASK_BASE_TICKS: u32 = 0;
 
 
 #[repr(align(16))]
-struct RuntimeIdleStack([u32; 256]);
+struct RuntimeIdleStack([u32; 2048]);
 
-static mut RUNTIME_IDLE_STACK: RuntimeIdleStack = RuntimeIdleStack([0; 256]);
+static mut RUNTIME_IDLE_STACK: RuntimeIdleStack = RuntimeIdleStack([0; 2048]);
 
 /// A request raised while no task owns the CPU must remain pending until
 /// the first dispatched task reaches a safe point and consumes it.
