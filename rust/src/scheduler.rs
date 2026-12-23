@@ -28,6 +28,10 @@ pub fn reschedule_pending() -> bool {
 
 pub const MAX_TASKS: usize = 16;
 
+// TaskId stores its slot in u8 and scheduler selection assumes a non-empty
+// table. Keep the table capacity representable before any slot index is cast.
+const _: [(); 1] = [(); (MAX_TASKS > 0 && MAX_TASKS <= (u8::MAX as usize + 1)) as usize];
+
 /// Validate a kernel stack interval before it can become scheduler-owned.
 /// A zero base is rejected so the null page can never be registered as a
 /// task or idle stack, even if a caller supplies otherwise aligned bounds.
