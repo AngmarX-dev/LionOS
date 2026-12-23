@@ -634,15 +634,32 @@ fn frame_validation_self_test() -> bool {
         return false;
     }
 
-    let misaligned = (frame_ptr as *const u8)
+    // Every non-zero byte offset must be rejected before the packed frame
+    // can be interpreted. The ABI guarantees only four-byte frame alignment.
+    let misaligned_one = (frame_ptr as *const u8)
         .wrapping_add(1)
         .cast::<InterruptContextFrame>();
-    // This aligned address can represent the frame start in 32-bit mode,
-    // but the 52-byte frame would extend beyond the final addressable byte.
-    // The validator must reject its span before attempting any memory read.
+    let misaligned_two = (frame_ptr as *const u8)
+        .wrapping_add(2)
+        .cast::<InterruptContextFrame>();
+    let misaligned_three = (frame_ptr as *const u8)
+        .wrapping_add(3)
+        .cast::<InterruptContextFrame>();
+    // A frame whose final byte falls outside the owner interval must fail for
+    // every truncated tail, not merely the one-byte-short boundary.
+    let short_by_two = frame_top - 2;
+    let short_by_three = frame_top - 3;
+    // This aligned address can represent a frame start in 32-bit mode, but
+    // its complete 52-byte span would wrap past the final addressable byte.
     let wrapping_span = 0xFFFF_FFD0u32 as usize as *const InterruptContextFrame;
     unsafe { validate_stack_frame_ptr_in_bounds(core::ptr::null(), frame_bottom, frame_top) }.is_none()
-        && unsafe { validate_stack_frame_ptr_in_bounds(misaligned, frame_bottom, frame_top) }.is_none()
+        && unsafe { validate_stack_frame_ptr_in_bounds(misaligned_one, frame_bottom, frame_top) }.is_none()
+        && unsafe { validate_stack_frame_ptr_in_bounds(misaligned_two, frame_bottom, frame_top) }.is_none()
+        && unsafe { validate_stack_frame_ptr_in_bounds(misaligned_three, frame_bottom, frame_top) }.is_none()
+        && unsafe { validate_stack_frame_ptr_in_bounds(frame_ptr, frame_bottom, frame_bottom) }.is_none()
+        && unsafe { validate_stack_frame_ptr_in_bounds(frame_ptr, 0, frame_top) }.is_none()
+        && unsafe { validate_stack_frame_ptr_in_bounds(frame_ptr, frame_bottom, frame_top - 2) }.is_none()
+        && unsafe { validate_stack_frame_ptr_in_bounds(frame_ptr, frame_bottom, frame_top - 3) }.is_none()
         && unsafe { validate_stack_frame_ptr_in_bounds(wrapping_span, 0xFFFF_F000, 0xFFFF_FFFF) }.is_none()
 }
 
@@ -749,6 +766,7 @@ pub(crate) unsafe fn init() {
     crate::serial_write("[ OK ] IDT raw IRQ-frame validation covers all PIC vectors and malformed frames\n");
     crate::serial_write("[ OK ] IDT IRQ-frame validation enforces complete owning-stack bounds\n");
     crate::serial_write("[ OK ] IRQ-frame raw-pointer validator checks trusted stack bounds before dereference\n");
+    crate::serial_write("[ OK ] IRQ-frame bounds reject all unaligned offsets and degenerate owner ranges\n");
     if !exception_frame_validation_self_test() {
         crate::serial_write("[FAIL] IDT raw exception-frame validation self-test failed\n");
         crate::halt_forever();

@@ -67,7 +67,8 @@ it; before scheduler activation it uses the linker-exported bootstrap stack
 interval. If scheduler metadata indicates an active task or idle context but
 its stack bounds fail validation, IRQ entry now halts instead of silently
 falling back to the bootstrap interval. IRQ, scheduler-runtime and boot self-test serial messages use real newline escapes; CI scans every Rust source file under `src/` and rejects literal backslash-n text in `serial_write` diagnostics. A dedicated runtime resolver self-test now independently checks the three ownership states: bootstrap resolves to no scheduler-owned interval, a Running task resolves to its registered task bounds, and a dispatched idle context resolves to its idle bounds. A registered-but-dormant idle context remains classified as bootstrap ownership. The validator tests exact-fit, truncated, shifted and reversed
-ranges. Rust-side stack-range parameters use names distinct from the linker-exported
+ranges, rejects every non-zero byte alignment offset, and covers empty/zero-base
+owner intervals plus two- and three-byte truncated tails. Rust-side stack-range parameters use names distinct from the linker-exported
 `stack_bottom` and `stack_top` symbols, avoiding Rust item-shadowing errors. The
 IRQ frame validation self-test now uses the same trusted-stack-bounded raw-pointer
 validator as production entry; the older unbounded raw-pointer validator was
