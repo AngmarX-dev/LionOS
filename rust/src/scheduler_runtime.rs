@@ -882,6 +882,44 @@ extern "C" fn idle_runtime_task_entry() {
     unsafe { IDLE_RUNTIME_TASK_PHASE = 2; }
 }
 
+/// Idle-context safe point invoked after HLT returns from an interrupt.
+///
+/// IRQ handlers only publish a coalesced request. Once the interrupt frame has
+/// returned to the dedicated idle stack, this routine may safely dispatch a
+/// Ready task without switching stacks from interrupt context. If no task is
+/// runnable, the idle context remains active and returns to HLT.
+#[no_mangle]
+pub extern "C" fn lionos_idle_safe_point() {
+    let mut scheduler = SCHEDULER.lock();
+    if scheduler.current().is_some() {
+        halt_forever();
+    }
+    if !scheduler.idle_is_running() || !crate::scheduler::take_reschedule_request() {
+        return;
+    }
+
+    let idle_saved_esp = match scheduler.current_execution_saved_esp_ptr() {
+        Some(pointer) => pointer,
+        None => halt_forever(),
+    };
+    let plan = match scheduler.plan_next_runnable() {
+        Ok(plan) => plan,
+        Err(crate::scheduler::SchedulerError::NoRunnableTask) => return,
+        Err(_) => halt_forever(),
+    };
+    let next_saved_esp = plan.saved_esp();
+    if scheduler.commit_dispatch_plan(plan).is_err() {
+        halt_forever();
+    }
+
+    // Keep IF disabled between publishing the Running task and switching away
+    // from the idle stack. The destination context restores its own EFLAGS.
+    let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
+    unsafe {
+        context::switch_stack(&mut *idle_saved_esp, next_saved_esp, flags);
+    }
+}
+
 /// Consume a deferred reschedule request at a task safe point.
 ///
 /// The current task is made Ready while its saved-ESP slot remains stable.
