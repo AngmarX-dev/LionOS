@@ -1349,12 +1349,41 @@ impl Scheduler {
 
             // Wake is a state transition plus a deferred request, never a
             // context switch. The safe-point selector performs dispatch later.
-            scheduler.select_next_runnable() == Ok(task)
-                && scheduler.current == Some(task)
-                && scheduler.state(task) == Some(TaskState::Running)
-                && !scheduler.wake(task)
-                && reschedule_pending()
-                && scheduler.invariants_hold()
+            let valid_wake_preserved_deferred_dispatch =
+                scheduler.select_next_runnable() == Ok(task)
+                    && scheduler.current == Some(task)
+                    && scheduler.state(task) == Some(TaskState::Running)
+                    && !scheduler.wake(task)
+                    && reschedule_pending()
+                    && scheduler.invariants_hold();
+            if !valid_wake_preserved_deferred_dispatch
+                || !take_reschedule_request()
+                || reschedule_pending()
+            {
+                return false;
+            }
+
+            // A Blocked task with no saved stack frame is not safely
+            // resumable. Reject wake without publishing a deferred dispatch.
+            let mut unprepared_scheduler = Self::new();
+            let unprepared = match unprepared_scheduler.create_task(
+                0x1100, 0x4000, 0x5000,
+            ) {
+                Ok(id) => id,
+                Err(_) => return false,
+            };
+            if unsafe { unprepared_scheduler.select_next_unchecked() } != Ok(unprepared)
+                || !unprepared_scheduler.block_current()
+                || unprepared_scheduler.state(unprepared) != Some(TaskState::Blocked)
+                || unprepared_scheduler.saved_stack_is_valid(unprepared)
+                || unprepared_scheduler.wake(unprepared)
+                || reschedule_pending()
+                || unprepared_scheduler.state(unprepared) != Some(TaskState::Blocked)
+                || !unprepared_scheduler.invariants_hold()
+            {
+                return false;
+            }
+            true
         })();
         let _ = take_reschedule_request();
         if pending_before {
