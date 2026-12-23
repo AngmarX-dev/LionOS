@@ -88,11 +88,9 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
 
-          paths = (
-              Path("src/arch/idt.rs"),
-              Path("src/scheduler_runtime.rs"),
-              Path("src/main.rs"),
-          )
+          paths = sorted(Path("src").rglob("*.rs"))
+          if not paths:
+              raise SystemExit("no Rust source files found under src/")
           offenders = []
           for path in paths:
               for number, line in enumerate(path.read_text().splitlines(), 1):
