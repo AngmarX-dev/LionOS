@@ -1594,6 +1594,37 @@ impl Scheduler {
         {
             return false;
         }
+
+        // A still-registered idle context may be rebuilt at a different
+        // valid frame address after a plan was issued. The old proposal must
+        // not commit against the replacement frame, even on the same
+        // Scheduler instance and within the same stack allocation.
+        let mut changed_idle_scheduler = Self::new();
+        if unsafe {
+            changed_idle_scheduler.register_idle_context(0xE000, 0xF000, 0xEFE8, 0x202)
+        }.is_err() {
+            return false;
+        }
+        let changed_idle_plan = match changed_idle_scheduler.plan_idle_dispatch() {
+            Ok(plan) => plan,
+            Err(_) => return false,
+        };
+        changed_idle_scheduler.idle_context = Some(IdleContext {
+            saved_esp: 0xEFD8,
+            stack_bottom: 0xE000,
+            stack_top: 0xF000,
+            eflags: 0x202,
+        });
+        if !changed_idle_scheduler.invariants_hold()
+            || changed_idle_scheduler.commit_idle_dispatch_plan(changed_idle_plan)
+                != Err(SchedulerError::InvalidTransition)
+            || changed_idle_scheduler.idle_running
+            || changed_idle_scheduler.current.is_some()
+            || changed_idle_scheduler.idle_context.map_or(true, |idle| idle.saved_esp != 0xEFD8)
+            || !changed_idle_scheduler.invariants_hold()
+        {
+            return false;
+        }
         true
     }
 
