@@ -350,6 +350,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[ OK ] Kernel task stack pool rejects stale handles after slot reuse\n");
+    if !task_stack::cross_slot_ownership_self_test() {
+        serial_write("[FAIL] Kernel task stack pool accepted cross-slot ownership substitution\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Kernel task stack pool rejects cross-slot handles and mixed allocation bounds\n");
     for index in 0..task_stack::STACK_CAPACITY {
         let allocation = match task_stack::allocate_task_stack() {
             Some(value) => value,

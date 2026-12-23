@@ -247,6 +247,48 @@ pub fn invariants_hold() -> bool {
     TASK_STACK_POOL.lock().invariants_hold()
 }
 
+/// Prove a live handle authenticates only its own slot and exact bounds.
+///
+/// Two simultaneously live allocations must not be interchangeable: a valid
+/// generation paired with another slot's address range is not an ownership
+/// proof. The test restores the pool to its prior empty state before returning.
+pub fn cross_slot_ownership_self_test() -> bool {
+    let mut pool = TASK_STACK_POOL.lock();
+    if pool.in_use_count() != 0 || !pool.invariants_hold() {
+        return false;
+    }
+
+    let Some(first) = pool.allocate() else { return false; };
+    let Some(second) = pool.allocate() else {
+        let released = unsafe { pool.release_reaped(first.handle) };
+        return released && pool.in_use_count() == 0 && pool.invariants_hold();
+    };
+
+    let allocations_are_distinct = first.handle.index != second.handle.index
+        && first.handle.generation != second.handle.generation
+        && first.bottom != second.bottom
+        && first.top != second.top;
+    let exact_ownership_accepted = pool.owns(first.handle, first.bottom, first.top)
+        && pool.owns(second.handle, second.bottom, second.top);
+    let cross_slot_substitution_rejected =
+        !pool.owns(first.handle, second.bottom, second.top)
+            && !pool.owns(second.handle, first.bottom, first.top);
+    let mixed_interval_substitution_rejected =
+        !pool.owns(first.handle, first.bottom, second.top)
+            && !pool.owns(second.handle, second.bottom, first.top);
+
+    let second_released = unsafe { pool.release_reaped(second.handle) };
+    let first_released = unsafe { pool.release_reaped(first.handle) };
+    allocations_are_distinct
+        && exact_ownership_accepted
+        && cross_slot_substitution_rejected
+        && mixed_interval_substitution_rejected
+        && second_released
+        && first_released
+        && pool.in_use_count() == 0
+        && pool.invariants_hold()
+}
+
 /// Exercise corruption checks for generation history while the global pool is
 /// empty. Each malformed state is restored before the lock is released.
 pub fn metadata_corruption_self_test() -> bool {
