@@ -470,17 +470,19 @@ impl InterruptContextSnapshot {
 
         let mut frame = self.frame;
         frame.saved_esp = destination_saved_esp;
-        destination.frame = frame;
-
-        KernelIrqFrame::validate_stack_frame_in_bounds(
-            &destination.frame,
+        // Validate the complete candidate while it is still local. A failed
+        // validation must never leave a partially materialized destination.
+        let irq = KernelIrqFrame::validate_stack_frame_in_bounds(
+            &frame,
             self.irq,
             owner_stack_start,
             owner_stack_end,
-        )?;
+        )?.irq();
+        destination.frame = frame;
+
         Some(ValidatedInterruptContextRestoreFrame {
             restore: destination,
-            irq: self.irq,
+            irq,
             owner_stack_start,
             owner_stack_end,
         })
@@ -531,7 +533,7 @@ fn validated_interrupt_frame_saved_esp(frame_address: usize) -> Option<u32> {
 
 /// Whether the architectural exception stub receives a CPU-pushed error code.
 ///
-/// Keep this list synchronized with ISR_ERROR declarations in rust/boot/boot.asm.
+/// Keep this list synchronized with ISR_ERROR declarations in boot/boot.asm.
 const fn exception_vector_has_error_code(vector: u32) -> bool {
     match vector {
         8 | 10 | 11 | 12 | 13 | 14 | 17 | 21 | 29 | 30 => true,
@@ -796,8 +798,18 @@ fn frame_validation_self_test() -> bool {
     forged_source.source_frame_address = restore_address.wrapping_add(4);
     let before_forged_attempt = restore;
     if forged_source.materialize_on_stack(&mut restore, restore_bottom, restore_top).is_some()
+        || restore.frame.edi != before_forged_attempt.frame.edi
+        || restore.frame.esi != before_forged_attempt.frame.esi
+        || restore.frame.ebp != before_forged_attempt.frame.ebp
         || restore.frame.saved_esp != before_forged_attempt.frame.saved_esp
+        || restore.frame.ebx != before_forged_attempt.frame.ebx
+        || restore.frame.edx != before_forged_attempt.frame.edx
+        || restore.frame.ecx != before_forged_attempt.frame.ecx
+        || restore.frame.eax != before_forged_attempt.frame.eax
+        || restore.frame.vector != before_forged_attempt.frame.vector
+        || restore.frame.error_code != before_forged_attempt.frame.error_code
         || restore.frame.eip != before_forged_attempt.frame.eip
+        || restore.frame.cs != before_forged_attempt.frame.cs
         || restore.frame.eflags != before_forged_attempt.frame.eflags
     {
         return false;
@@ -1087,7 +1099,7 @@ pub(crate) unsafe fn init() {
         crate::halt_forever();
     }
     crate::serial_write("[ OK ] IDT raw IRQ-frame validation covers all PIC vectors and malformed frames\n");
-    crate::serial_write("[ OK ] IDT IRQ snapshots materialize rebased restore frames inside trusted destination stacks\n");
+    crate::serial_write("[ OK ] IDT IRQ snapshots validate complete restore images before atomic in-place materialization\n");
     crate::serial_write("[ OK ] IDT validated IRQ frames can be copied into independent owned snapshots\n");
     crate::serial_write("[ OK ] IDT IRQ-frame validation enforces complete owning-stack bounds\n");
     crate::serial_write("[ OK ] IRQ-frame raw-pointer validator checks trusted stack bounds before dereference\n");
