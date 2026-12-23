@@ -139,6 +139,43 @@ impl<T: ?Sized> IrqSpinLock<T> {
     pub fn is_locked(&self) -> bool { self.held.load(Ordering::Relaxed) }
 }
 
+/// Exercise IRQ-lock acquisition, non-blocking contention, and controlled release.
+///
+/// The test preserves the caller's original IF state and performs all lock
+/// transitions with local interrupts disabled, so it is safe during boot.
+pub(crate) fn irq_spin_lock_self_test() -> bool {
+    let original_flags = unsafe { irq_save_disable() };
+    let result = (|| {
+        let lock = IrqSpinLock::new(0u32);
+        if lock.is_locked() {
+            return false;
+        }
+
+        let mut guard = lock.lock();
+        *guard = 0x51A7;
+        if !lock.is_locked() || lock.try_lock().is_some() || !lock.is_locked() {
+            return false;
+        }
+        drop(guard);
+        if lock.is_locked() || *lock.lock() != 0x51A7 {
+            return false;
+        }
+
+        let guard = match lock.try_lock() {
+            Some(guard) => guard,
+            None => return false,
+        };
+        if !lock.is_locked() || *guard != 0x51A7 {
+            return false;
+        }
+        let saved_flags = unsafe { guard.unlock_keep_irqs_disabled() };
+        !lock.is_locked() && !interrupts_were_enabled(saved_flags)
+    })();
+
+    unsafe { irq_restore(original_flags); }
+    result
+}
+
 /// Save the caller's interrupt-enable state and disable local maskable IRQs.
 #[inline]
 unsafe fn irq_save_disable() -> u32 {
