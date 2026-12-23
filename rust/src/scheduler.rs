@@ -1383,6 +1383,44 @@ impl Scheduler {
             {
                 return false;
             }
+
+            // Reuse a retired slot and ensure an old generation cannot wake
+            // the replacement task or publish a spurious reschedule request.
+            let mut reuse_scheduler = Self::new();
+            let stale = match reuse_scheduler.create_task(0x1200, 0x6000, 0x7000) {
+                Ok(id) => id,
+                Err(_) => return false,
+            };
+            if unsafe { reuse_scheduler.set_initial_stack(stale, 0x6FE8) }.is_err()
+                || reuse_scheduler.select_next_runnable() != Ok(stale)
+                || !reuse_scheduler.block_current()
+                || !reuse_scheduler.wake(stale)
+                || !take_reschedule_request()
+                || reuse_scheduler.select_next_runnable() != Ok(stale)
+                || !reuse_scheduler.exit_current()
+                || unsafe { reuse_scheduler.reap_exited(stale) }.is_err()
+            {
+                return false;
+            }
+            let replacement = match reuse_scheduler.create_task(
+                0x1300, 0x8000, 0x9000,
+            ) {
+                Ok(id) => id,
+                Err(_) => return false,
+            };
+            if !replacement.shares_slot_with(stale)
+                || replacement == stale
+                || unsafe { reuse_scheduler.set_initial_stack(replacement, 0x8FE8) }.is_err()
+                || reuse_scheduler.select_next_runnable() != Ok(replacement)
+                || !reuse_scheduler.block_current()
+                || reuse_scheduler.wake(stale)
+                || reschedule_pending()
+                || reuse_scheduler.state(stale).is_some()
+                || reuse_scheduler.state(replacement) != Some(TaskState::Blocked)
+                || !reuse_scheduler.invariants_hold()
+            {
+                return false;
+            }
             true
         })();
         let _ = take_reschedule_request();
