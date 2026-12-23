@@ -756,12 +756,9 @@ fn block_wake_task_b_entry() {
     unsafe { BLOCK_WAKE_TASK_B_PHASE = 1; }
 }
 
-/// Exercise the real idle-stack-to-task handoff and subsequent task resume.
+/// Exercise idle dispatch, task-return handoff, and stack reclamation on idle.
 fn idle_to_task_handoff_self_test() -> bool {
-    unsafe {
-        IDLE_RUNTIME_TASK_ESP = 0;
-        IDLE_RUNTIME_TASK_PHASE = 0;
-    }
+    unsafe { IDLE_RUNTIME_TASK_PHASE = 0; }
 
     let stack_bottom = unsafe { core::ptr::addr_of_mut!(RUNTIME_IDLE_STACK.0) as *mut u32 as u32 };
     let stack_top = stack_bottom + core::mem::size_of::<RuntimeIdleStack>() as u32;
@@ -776,15 +773,10 @@ fn idle_to_task_handoff_self_test() -> bool {
         Ok(saved_esp) => saved_esp,
         Err(_) => return false,
     };
-    unsafe {
-        let frame = idle_esp as *mut context::InitialStackFrame;
-        (*frame).eflags = 0x202;
-    }
 
+    let stacks_in_use_before = crate::task_stack::in_use_count();
     let mut scheduler = SCHEDULER.lock();
-    if unsafe {
-        scheduler.register_idle_context(stack_bottom, stack_top, idle_esp, 0x202)
-    }.is_err() {
+    if unsafe { scheduler.register_idle_context(stack_bottom, stack_top, idle_esp, 0x202) }.is_err() {
         return false;
     }
     let idle_plan = match scheduler.plan_idle_dispatch() {
@@ -800,86 +792,45 @@ fn idle_to_task_handoff_self_test() -> bool {
         Ok(id) => id,
         Err(_) => return false,
     };
-    let idle_saved_esp = match scheduler.current_execution_saved_esp_ptr() {
-        Some(pointer) if unsafe { *pointer } == idle_esp => pointer,
-        _ => return false,
-    };
     if !scheduler.invariants_hold() {
         return false;
     }
     let bootstrap_flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
     unsafe { context::switch_stack(&mut BOOTSTRAP_ESP, idle_esp, bootstrap_flags); }
 
-    if unsafe { IDLE_RUNTIME_TASK_PHASE != 1 } {
-        return false;
-    }
-    {
-        let scheduler = SCHEDULER.lock();
-        if scheduler.current() != Some(task) || scheduler.idle_is_running() {
-            return false;
-        }
-    }
-    {
-        let mut scheduler = SCHEDULER.lock();
-        if scheduler.yield_current_with_stack(unsafe { IDLE_RUNTIME_TASK_ESP }) != Ok(task)
-            || scheduler.state(task) != Some(crate::scheduler::TaskState::Ready)
-            || !scheduler.invariants_hold()
-        {
-            return false;
-        }
-    }
-    if !dispatch_task(task, unsafe { &mut BOOTSTRAP_ESP }) {
-        return false;
-    }
-
-    let idle_saved_esp_after_switch = unsafe { *idle_saved_esp };
     let mut scheduler = SCHEDULER.lock();
-    let idle = match scheduler.idle_context() {
-        Some(idle) => idle,
-        None => return false,
-    };
     let valid = unsafe { IDLE_RUNTIME_TASK_PHASE == 2 }
         && scheduler.current().is_none()
-        && scheduler.state(task) == Some(crate::scheduler::TaskState::Exited)
+        && scheduler.state(task).is_none()
+        && scheduler.idle_context().is_none()
         && !scheduler.idle_is_running()
-        && idle.saved_esp() == idle_saved_esp_after_switch
-        && idle_saved_esp_after_switch >= stack_bottom
-        && idle_saved_esp_after_switch
-            .checked_add(context::size_of_initial_frame())
-            .map_or(false, |end| end <= stack_top)
-        && scheduler.invariants_hold();
-    if !valid || unsafe { scheduler.reap_exited(task) }.is_err() {
-        return false;
+        && scheduler.invariants_hold()
+        && crate::task_stack::in_use_count() == stacks_in_use_before;
+    if !valid {
+        crate::serial_write("[FAIL] Idle task return/reap handoff left invalid scheduler or stack state\\n");
     }
-    scheduler.state(task).is_none() && scheduler.invariants_hold()
+    valid
 }
 
-/// First-run idle test entry: dispatch a newly runnable task from the idle stack.
+/// Idle test entry: dispatch from idle, then return to bootstrap after reaping.
 extern "C" fn idle_runtime_entry() -> ! {
+    crate::scheduler::request_reschedule();
+    lionos_idle_safe_point();
+
+    unsafe { IDLE_RUNTIME_TASK_PHASE = 2; }
     let mut scheduler = SCHEDULER.lock();
     let idle_saved_esp = match scheduler.current_execution_saved_esp_ptr() {
         Some(pointer) => pointer,
         None => halt_forever(),
     };
-    let plan = match scheduler.plan_next_runnable() {
-        Ok(plan) => plan,
-        Err(_) => halt_forever(),
-    };
-    let next_saved_esp = plan.saved_esp();
-    if scheduler.commit_dispatch_plan(plan).is_err() {
-        halt_forever();
-    }
     let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
-    unsafe { context::switch_stack(&mut *idle_saved_esp, next_saved_esp, flags); }
+    unsafe { context::switch_stack(&mut *idle_saved_esp, BOOTSTRAP_ESP, flags); }
     halt_forever()
 }
 
+/// First-run task returns normally; the architecture trampoline retires it.
 extern "C" fn idle_runtime_task_entry() {
     unsafe { IDLE_RUNTIME_TASK_PHASE = 1; }
-    if !yield_to_bootstrap(unsafe { &mut IDLE_RUNTIME_TASK_ESP }) {
-        halt_forever();
-    }
-    unsafe { IDLE_RUNTIME_TASK_PHASE = 2; }
 }
 
 /// Idle-context safe point invoked after HLT returns from an interrupt.
@@ -890,33 +841,43 @@ extern "C" fn idle_runtime_task_entry() {
 /// runnable, the idle context remains active and returns to HLT.
 #[no_mangle]
 pub extern "C" fn lionos_idle_safe_point() {
-    let mut scheduler = SCHEDULER.lock();
-    if scheduler.current().is_some() || !scheduler.invariants_hold() {
-        halt_forever();
-    }
-    if !scheduler.idle_is_running() || !crate::scheduler::take_reschedule_request() {
-        return;
-    }
+    loop {
+        let mut scheduler = SCHEDULER.lock();
+        if scheduler.current().is_some()
+            || !scheduler.idle_is_running()
+            || !scheduler.invariants_hold()
+        {
+            halt_forever();
+        }
 
-    let idle_saved_esp = match scheduler.current_execution_saved_esp_ptr() {
-        Some(pointer) => pointer,
-        None => halt_forever(),
-    };
-    let plan = match scheduler.plan_next_runnable() {
-        Ok(plan) => plan,
-        Err(crate::scheduler::SchedulerError::NoRunnableTask) => return,
-        Err(_) => halt_forever(),
-    };
-    let next_saved_esp = plan.saved_esp();
-    if scheduler.commit_dispatch_plan(plan).is_err() {
-        halt_forever();
-    }
+        // This function is executing on the dedicated idle stack. Any task
+        // retired by lionos_task_returned has already switched away, so its
+        // stack can now be safely reclaimed before another dispatch.
+        if unsafe { scheduler.reap_all_exited() }.is_err() {
+            halt_forever();
+        }
+        if !crate::scheduler::take_reschedule_request() {
+            return;
+        }
 
-    // Keep IF disabled between publishing the Running task and switching away
-    // from the idle stack. The destination context restores its own EFLAGS.
-    let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
-    unsafe {
-        context::switch_stack(&mut *idle_saved_esp, next_saved_esp, flags);
+        let idle_saved_esp = match scheduler.current_execution_saved_esp_ptr() {
+            Some(pointer) => pointer,
+            None => halt_forever(),
+        };
+        let plan = match scheduler.plan_next_runnable() {
+            Ok(plan) => plan,
+            Err(crate::scheduler::SchedulerError::NoRunnableTask) => return,
+            Err(_) => halt_forever(),
+        };
+        let next_saved_esp = plan.saved_esp();
+        if scheduler.commit_dispatch_plan(plan).is_err() {
+            halt_forever();
+        }
+
+        // Keep IF disabled between publishing the Running task and switching
+        // away from idle. A returning task resumes this loop on the idle stack.
+        let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
+        unsafe { context::switch_stack(&mut *idle_saved_esp, next_saved_esp, flags); }
     }
 }
 
@@ -1038,14 +999,25 @@ pub extern "C" fn lionos_task_returned() -> ! {
         Some(pointer) => pointer,
         None => halt_forever(),
     };
-    if !scheduler.exit_current() {
-        halt_forever();
+
+    if scheduler.idle_context().is_some() && !scheduler.idle_is_running() {
+        let idle_esp = match scheduler.exit_current_to_idle() {
+            Ok(esp) => esp,
+            Err(_) => halt_forever(),
+        };
+        // The idle safe point reaps this task after the switch has completed,
+        // then dispatches another Ready task if one remains.
+        crate::scheduler::request_reschedule();
+        let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
+        unsafe { context::switch_stack(&mut *saved_esp, idle_esp, flags); }
+    } else {
+        if !scheduler.exit_current() {
+            halt_forever();
+        }
+        let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
+        unsafe { context::switch_stack(&mut *saved_esp, BOOTSTRAP_ESP, flags); }
     }
-    let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
-    unsafe {
-        context::switch_stack(&mut *saved_esp, BOOTSTRAP_ESP, flags);
-    }
-    // A retired task must never resume through its return trampoline.
+
     halt_forever()
 }
 
