@@ -89,6 +89,42 @@ jobs:
           grep -F "[ OK ] IRQ vectors 0x20-0x2F connected to normalized Rust dispatch stubs" build/rust-serial.log
           grep -F "cld ; Rust exception ABI: clear direction flag before entering Rust." rust/boot/boot.asm
           grep -F "cld ; Rust IRQ ABI: clear direction flag before entering Rust." rust/boot/boot.asm
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          source = Path("rust/boot/boot.asm").read_text()
+          match = re.search(
+              r"^lionos_idle_entry_trampoline:\\n(?P<body>.*?)(?=^section\\s)",
+              source,
+              re.MULTILINE | re.DOTALL,
+          )
+          if match is None:
+              raise SystemExit("idle trampoline label or following section is missing")
+
+          instructions = []
+          for line in match.group("body").splitlines():
+              line = line.split(";", 1)[0].strip()
+              if not line or line.startswith(".") or line.endswith(":"):
+                  continue
+              mnemonic = line.split(None, 1)[0].lower()
+              if mnemonic in {"sti", "hlt", "cli", "call", "jmp"}:
+                  instructions.append(line.lower())
+
+          expected = [
+              "sti",
+              "hlt",
+              "cli",
+              "call lionos_idle_safe_point",
+              "jmp .idle_loop",
+          ]
+          if instructions != expected:
+              raise SystemExit(
+                  "idle trampoline instruction sequence changed: "
+                  f"expected {expected!r}, got {instructions!r}"
+              )
+          print("[ OK ] Idle trampoline preserves the atomic STI/HLT wakeup protocol")
+          PY
           grep -F "[ OK ] PIC master/slave EOI ordering self-test passed" build/rust-serial.log
           grep -F "[ OK ] PIC IRQ mask API preserves flags and slave cascade invariants" build/rust-serial.log
           grep -F "[ OK ] PIT channel 0 programmed at the configured boot frequency; IRQ0 remains masked" build/rust-serial.log
