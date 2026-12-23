@@ -87,6 +87,25 @@ fn allocation_is_set(frame: usize) -> bool {
     unsafe { (ALLOCATED_BITMAP[frame / 32] & (1u32 << (frame % 32))) != 0 }
 }
 
+/// A frame may be released only when both allocator bitmaps agree that it is
+/// currently reserved and explicitly owned by an outstanding allocation.
+const fn frame_release_is_valid(bitmap_word: u32, allocated_word: u32, bit: u32) -> bool {
+    if bit >= 32 {
+        return false;
+    }
+    let mask = 1u32 << bit;
+    bitmap_word & mask != 0 && allocated_word & mask != 0
+}
+
+// The release predicate rejects every inconsistent ownership combination,
+// accepts a live allocation, and safely handles the highest bit in a word.
+const _: [(); 1] = [(); frame_release_is_valid(1, 1, 0) as usize];
+const _: [(); 0] = [(); frame_release_is_valid(0, 0, 0) as usize];
+const _: [(); 0] = [(); frame_release_is_valid(1, 0, 0) as usize];
+const _: [(); 0] = [(); frame_release_is_valid(0, 1, 0) as usize];
+const _: [(); 1] = [(); frame_release_is_valid(0x8000_0000, 0x8000_0000, 31) as usize];
+const _: [(); 0] = [(); frame_release_is_valid(u32::MAX, u32::MAX, 32) as usize];
+
 /// Return free bits in one bitmap word without exposing frames below the
 /// runtime allocation boundary. Keeping this arithmetic pure makes the
 /// boundary behavior testable without touching global allocator state.
@@ -622,7 +641,13 @@ pub fn free_frame(address: u32) -> bool {
     unsafe {
         // A set free/reserved bit alone does not prove allocation ownership:
         // only frames handed out by allocate_frame may be returned.
-        if !bit_is_set(frame) || !allocation_is_set(frame) { return false; }
+        let word_index = frame / 32;
+        let bitmap_word = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[word_index]));
+        let allocated_word =
+            core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[word_index]));
+        if !frame_release_is_valid(bitmap_word, allocated_word, (frame % 32) as u32) {
+            return false;
+        }
         clear_allocated(frame);
         mark_free(frame);
     }
