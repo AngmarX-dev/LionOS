@@ -1213,7 +1213,7 @@ pub extern "C" fn lionos_irq_handler(frame: *const InterruptContextFrame) {
     let bounds = match scheduler_owner {
         Some((owner, bounds)) => {
             if !crate::scheduler_runtime::active_irq_stack_owner_is_live(&owner, bounds) {
-                crate::serial_write("[IRQ] active stack owner identity is no longer live\\n");
+                crate::serial_write("[IRQ] active stack owner identity is no longer live\n");
                 crate::halt_forever();
             }
             Some(bounds)
