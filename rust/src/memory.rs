@@ -603,6 +603,10 @@ pub fn allocate_frame() -> Option<u32> {
 }
 
 /// Return a previously allocated frame to the allocator.
+///
+/// The result must be checked: `false` means the address was not a live frame
+/// owned by this allocator and no allocator state was changed.
+#[must_use = "check whether the physical frame was actually released"]
 pub fn free_frame(address: u32) -> bool {
     let _allocator_guard = ALLOCATOR_LOCK.lock();
     let initialized =
