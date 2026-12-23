@@ -1570,6 +1570,30 @@ impl Scheduler {
         {
             return false;
         }
+
+        // Once idle execution has been committed and then safely unregistered,
+        // a previously issued plan must not resurrect the removed stack.
+        let mut retired_idle_scheduler = Self::new();
+        if unsafe {
+            retired_idle_scheduler.register_idle_context(0xE000, 0xF000, 0xEFE8, 0x202)
+        }.is_err() {
+            return false;
+        }
+        let retired_idle_plan = match retired_idle_scheduler.plan_idle_dispatch() {
+            Ok(plan) => plan,
+            Err(_) => return false,
+        };
+        if retired_idle_scheduler.commit_idle_dispatch_plan(retired_idle_plan) != Ok(0xEFE8)
+            || unsafe { retired_idle_scheduler.unregister_idle_context() }.is_err()
+            || retired_idle_scheduler.idle_context.is_some()
+            || retired_idle_scheduler.idle_running
+            || retired_idle_scheduler.commit_idle_dispatch_plan(retired_idle_plan)
+                != Err(SchedulerError::InvalidTransition)
+            || retired_idle_scheduler.current.is_some()
+            || !retired_idle_scheduler.invariants_hold()
+        {
+            return false;
+        }
         true
     }
 
