@@ -320,29 +320,41 @@ pub fn stale_handle_reuse_self_test() -> bool {
     }
 
     let Some(first) = pool.allocate() else { return false; };
-    if !unsafe { pool.release_reaped(first.handle) } {
+    let index = first.handle.index as usize;
+    let probe_offsets = [0, STACK_SIZE / 2, STACK_SIZE - 1];
+
+    // Dirty the beginning, middle, and final byte before release. The release
+    // path must scrub the complete allocation before making the slot reusable.
+    for offset in probe_offsets {
+        pool.storage[index].0[offset] = 0xA5;
+    }
+    let first_release_scrubbed = unsafe { pool.release_reaped(first.handle) }
+        && pool.storage[index].0.iter().all(|byte| *byte == 0);
+    if !first_release_scrubbed {
         return false;
     }
 
     let Some(replacement) = pool.allocate() else { return false; };
-    let index = replacement.handle.index as usize;
     let replacement_was_zeroed = first.handle.index == replacement.handle.index
         && first.handle.generation != replacement.handle.generation
-        && pool.storage[index].0[0] == 0
+        && pool.storage[index].0.iter().all(|byte| *byte == 0)
         && pool.owns(replacement.handle, replacement.bottom, replacement.top);
 
-    // If the stale handle is accidentally accepted, this marker is scrubbed
-    // and the replacement allocation is silently returned to the free pool.
-    pool.storage[index].0[0] = 0xA5;
+    // A stale release must neither scrub nor free the replacement allocation.
+    for offset in probe_offsets {
+        pool.storage[index].0[offset] = 0x5A;
+    }
     let stale_release_rejected = unsafe { !pool.release_reaped(first.handle) }
-        && pool.storage[index].0[0] == 0xA5
+        && probe_offsets.iter().all(|offset| pool.storage[index].0[*offset] == 0x5A)
         && pool.owns(replacement.handle, replacement.bottom, replacement.top)
         && pool.in_use_count() == 1;
 
     let replacement_released = unsafe { pool.release_reaped(replacement.handle) };
+    let replacement_release_scrubbed = pool.storage[index].0.iter().all(|byte| *byte == 0);
     replacement_was_zeroed
         && stale_release_rejected
         && replacement_released
+        && replacement_release_scrubbed
         && pool.in_use_count() == 0
         && pool.invariants_hold()
 }
