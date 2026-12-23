@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=75" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=76" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -35,6 +35,9 @@
 | 6 | User mode and system-call ABI | **Not started** | User address-space policy, privilege transition and syscall contract |
 | 7 | Remaining kernel drivers, storage and networking | **Not started** | Driver and I/O subsystem migration |
 | 8 | Physical-hardware validation and release hardening | **Not started** | Validate beyond QEMU; document supported hardware and release criteria |
+
+
+The PIT self-test failure diagnostic now uses the same actual newline escape as the other serial messages; this fixes the CI source-format check without changing interrupt behavior.
 
 The QEMU PIT runtime check no longer assumes the polling loop can stop between exactly two 100 Hz timer edges. Under emulator scheduling delays, multiple genuine ticks may arrive before CLI; the test now accepts any positive elapsed count while still requiring IRQ0 to be remasked and the active stack/request checks to pass.
 

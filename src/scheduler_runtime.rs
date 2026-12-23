@@ -1321,7 +1321,7 @@ fn wait_for_one_hardware_pit_tick() -> bool {
     if !remasked || !tick_delivered {
         crate::serial_write("[FAIL] Runtime PIT self-test timed out or failed to remask IRQ0; ticks observed=");
         crate::serial_hex(elapsed_ticks);
-        crate::serial_write("\\n");
+        crate::serial_write("\n");
         return false;
     }
     true
