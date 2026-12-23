@@ -274,6 +274,12 @@ fn active_irq_stack_bounds_resolution_self_test() -> bool {
     let pooled_identity_matches = pooled_identity.as_ref().map_or(false, |owner| {
         active_irq_stack_owner_is_live(owner, pooled_bounds)
     });
+    // A live generation is insufficient if a caller substitutes a nearby
+    // interval. The pool must confirm the exact allocation bounds as well.
+    let forged_pooled_bounds_rejected = pooled_identity.as_ref().map_or(false, |owner| {
+        let forged_bounds = (pooled_bounds.0.saturating_add(16), pooled_bounds.1);
+        !active_irq_stack_owner_is_live(owner, forged_bounds)
+    });
     // This scheduler is synthetic and has never run on the allocated stack;
     // the test itself remains on the bootstrap stack, so reaping is safe.
     let pooled_task_exited = pooled_scheduler.exit_current();
@@ -281,6 +287,7 @@ fn active_irq_stack_bounds_resolution_self_test() -> bool {
         pooled_scheduler.reap_exited(pooled_task)
     }.is_ok();
     if !pooled_identity_matches
+        || !forged_pooled_bounds_rejected
         || !pooled_task_exited
         || !pooled_task_reaped
         || pooled_identity.as_ref().map_or(true, |owner| {
