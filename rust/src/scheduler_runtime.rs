@@ -172,6 +172,53 @@ fn wake_rejects_unrestorable_task_self_test() -> bool {
         && scheduler.invariants_hold()
 }
 
+/// Wake is valid only for Blocked tasks. Attempts against Ready, Running,
+/// or Exited tasks must leave both task state and the deferred request bit alone.
+fn wake_rejects_non_blocked_task_self_test() -> bool {
+    if crate::scheduler::reschedule_pending() {
+        return false;
+    }
+
+    let mut scheduler = crate::scheduler::Scheduler::new();
+    let stack_bottom = 0x4000;
+    let stack_top = 0x5000;
+    let saved_esp = stack_top - crate::scheduler::INITIAL_CONTEXT_BYTES;
+    let task = match scheduler.create_task(0x1100, stack_bottom, stack_top) {
+        Ok(id) => id,
+        Err(_) => return false,
+    };
+    if unsafe { scheduler.set_initial_stack(task, saved_esp) }.is_err() {
+        return false;
+    }
+
+    // A Ready task is already runnable; wake must not duplicate the request.
+    if scheduler.wake(task)
+        || scheduler.state(task) != Some(crate::scheduler::TaskState::Ready)
+        || crate::scheduler::reschedule_pending()
+        || scheduler.select_next_unchecked() != Ok(task)
+    {
+        return false;
+    }
+
+    // A Running task cannot be woken, and the failed call must not alter
+    // current-task ownership or request another dispatch.
+    if scheduler.wake(task)
+        || scheduler.current() != Some(task)
+        || scheduler.state(task) != Some(crate::scheduler::TaskState::Running)
+        || crate::scheduler::reschedule_pending()
+        || scheduler.exit_current_with_stack(saved_esp) != Ok(task)
+    {
+        return false;
+    }
+
+    // Exited tasks are awaiting reaping, not eligible for a wake transition.
+    !scheduler.wake(task)
+        && scheduler.current().is_none()
+        && scheduler.state(task) == Some(crate::scheduler::TaskState::Exited)
+        && !crate::scheduler::reschedule_pending()
+        && scheduler.invariants_hold()
+}
+
 /// Verify that asynchronous reschedule requests coalesce into one pending bit.
 /// Multiple timer ticks before a safe point must not create a queue of switches.
 fn reschedule_request_coalescing_self_test() -> bool {
@@ -202,6 +249,10 @@ pub fn self_test() -> bool {
     }
     if !wake_rejects_unrestorable_task_self_test() {
         crate::serial_write("[FAIL] Scheduler refuses to wake tasks without a saved stack frame\n");
+        return false;
+    }
+    if !wake_rejects_non_blocked_task_self_test() {
+        crate::serial_write("[FAIL] Scheduler wake rejects non-Blocked task states without side effects\\n");
         return false;
     }
     if !reschedule_request_survives_without_current_task_self_test() {
