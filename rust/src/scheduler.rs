@@ -1291,6 +1291,54 @@ impl Scheduler {
             && scheduler.invariants_hold()
     }
 
+    /// Verify a batch reap retires every exited caller-owned task exactly once.
+    ///
+    /// The test uses synthetic stack addresses and metadata-only selection;
+    /// no task stack is executed or dereferenced by the scheduler test.
+    pub fn reap_all_exited_self_test() -> bool {
+        let mut scheduler = Self::new();
+        let specs = [
+            (0x1000, 0x2000, 0x3000, 0x2FE8),
+            (0x1100, 0x4000, 0x5000, 0x4FE8),
+            (0x1200, 0x6000, 0x7000, 0x6FE8),
+        ];
+        let mut ids = [None; 3];
+
+        for (index, (entry, bottom, top, saved_esp)) in specs.iter().copied().enumerate() {
+            let id = match scheduler.create_task(entry, bottom, top) {
+                Ok(id) => id,
+                Err(_) => return false,
+            };
+            if unsafe { scheduler.set_initial_stack(id, saved_esp) }.is_err() {
+                return false;
+            }
+            ids[index] = Some(id);
+        }
+
+        // Retire each task through the normal state transition. The unchecked
+        // selector is metadata-only and never transfers execution to a stack.
+        for expected in ids.iter().flatten().copied() {
+            if unsafe { scheduler.select_next_unchecked() } != Ok(expected)
+                || !scheduler.exit_current()
+                || !scheduler.invariants_hold()
+            {
+                return false;
+            }
+        }
+
+        let reaped = unsafe { scheduler.reap_all_exited() };
+        reaped == Ok(specs.len())
+            && scheduler.slots.iter().all(|slot| slot.state == TaskState::Empty)
+            && ids.iter().flatten().all(|id| {
+                scheduler.state(*id).is_none()
+                    && scheduler.context(*id).is_none()
+                    && scheduler.stack_bounds(*id).is_none()
+            })
+            && scheduler.current.is_none()
+            && scheduler.invariants_hold()
+            && unsafe { scheduler.reap_all_exited() } == Ok(0)
+    }
+
     /// Verify dispatch proposals are rejected after their saved frame changes,
     /// and that a successfully committed proposal cannot be replayed.
     pub fn dispatch_plan_revalidation_self_test() -> bool {
