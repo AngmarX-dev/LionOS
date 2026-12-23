@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=3" alt="Kernel migration progress: 4 of 8 milestones complete (50%)" width="720">
+  <img src="assets/kernel-progress-clean.svg?v=4" alt="Kernel migration progress bar" width="600"> <img src="https://img.shields.io/badge/50%25-238636?style=flat" alt="50% complete">
 </p>
 
 <p align="center">
