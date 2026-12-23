@@ -19,6 +19,20 @@ const _: [(); 1] = [(); interrupts_were_enabled(0x0000_0202) as usize];
 const _: [(); 0] = [(); interrupts_were_enabled(0x0000_0002) as usize];
 const _: [(); 1] = [(); interrupts_were_enabled(0xFFFF_FFFF) as usize];
 
+/// Prove that no EFLAGS bit other than IF can request interrupt restoration.
+const fn interrupt_enable_flag_isolated() -> bool {
+    let mut bit = 0u32;
+    while bit < u32::BITS {
+        if interrupts_were_enabled(1u32 << bit) != (bit == 9) {
+            return false;
+        }
+        bit += 1;
+    }
+    !interrupts_were_enabled(0) && interrupts_were_enabled(u32::MAX)
+}
+
+const _: [(); 1] = [(); interrupt_enable_flag_isolated() as usize];
+
 pub struct SpinLock<T: ?Sized> {
     held: AtomicBool,
     value: UnsafeCell<T>,
