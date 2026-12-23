@@ -1473,12 +1473,49 @@ impl Scheduler {
             Ok(plan) => plan,
             Err(_) => return false,
         };
-        replay_scheduler.commit_dispatch_plan(replay_plan) == Ok(replay_task)
-            && replay_scheduler.commit_dispatch_plan(replay_plan)
-                == Err(SchedulerError::InvalidTransition)
-            && replay_scheduler.current == Some(replay_task)
-            && replay_scheduler.state(replay_task) == Some(TaskState::Running)
-            && replay_scheduler.invariants_hold()
+        if replay_scheduler.commit_dispatch_plan(replay_plan) != Ok(replay_task)
+            || replay_scheduler.commit_dispatch_plan(replay_plan)
+                != Err(SchedulerError::InvalidTransition)
+            || replay_scheduler.current != Some(replay_task)
+            || replay_scheduler.state(replay_task) != Some(TaskState::Running)
+            || !replay_scheduler.invariants_hold()
+        {
+            return false;
+        }
+
+        // Even identical task IDs and stack metadata must not let a dispatch
+        // proposal created by one Scheduler instance commit on another.
+        let mut source_scheduler = Self::new();
+        let source_task = match source_scheduler.create_task(0x1200, 0x6000, 0x7000) {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        if unsafe { source_scheduler.set_initial_stack(source_task, 0x6FE8) }.is_err() {
+            return false;
+        }
+        let foreign_plan = match source_scheduler.plan_next_runnable() {
+            Ok(plan) => plan,
+            Err(_) => return false,
+        };
+
+        let mut target_scheduler = Self::new();
+        let target_task = match target_scheduler.create_task(0x1200, 0x6000, 0x7000) {
+            Ok(id) if id == source_task => id,
+            _ => return false,
+        };
+        if unsafe { target_scheduler.set_initial_stack(target_task, 0x6FE8) }.is_err() {
+            return false;
+        }
+
+        target_scheduler.commit_dispatch_plan(foreign_plan)
+            == Err(SchedulerError::InvalidTransition)
+            && target_scheduler.current.is_none()
+            && target_scheduler.state(target_task) == Some(TaskState::Ready)
+            && target_scheduler.context(target_task).map_or(false, |context| context.esp == 0x6FE8)
+            && target_scheduler.invariants_hold()
+            && source_scheduler.current.is_none()
+            && source_scheduler.state(source_task) == Some(TaskState::Ready)
+            && source_scheduler.invariants_hold()
     }
 
     /// Distinguish an empty runnable set from corrupted scheduler metadata.
