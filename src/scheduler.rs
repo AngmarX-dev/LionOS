@@ -50,8 +50,11 @@ const _: [(); 0] = [(); kernel_stack_bounds_valid(0x1000, 0x10F0) as usize];
 pub const INITIAL_CONTEXT_BYTES: u32 = core::mem::size_of::<crate::arch::context::InitialStackFrame>() as u32;
 
 /// EFLAGS states unsupported by the current ring-0 cooperative switch ABI.
-/// Preserve arithmetic status and IF, but never restore debug/single-step,
-/// direction, privilege, nested-task, virtual-8086, or reserved states.
+///
+/// This is intentionally stricter than an interrupt return frame: cooperative
+/// switches resume at Rust ABI-safe points, so DF must be clear. An IRQ frame
+/// may capture DF=1 mid-instruction; its assembly entry clears DF for Rust and
+/// IRETD restores the original interrupted state.
 const TASK_CONTEXT_EFLAGS_FORBIDDEN: u32 =
     crate::arch::idt::EFLAGS_FORBIDDEN_KERNEL_RETURN
         | (1 << 8)  // TF

@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=28" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=29" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -75,8 +75,11 @@ owner intervals plus two- and three-byte truncated tails. Rust-side stack-range 
 IRQ frame validation self-test now uses the same trusted-stack-bounded raw-pointer
 validator as production entry. The self-test independently rejects every bit in
 the forbidden kernel-return EFLAGS mask and representative non-ring-0/invalid CS
-selectors; CI requires the corresponding serial marker. The older unbounded
-raw-pointer validator was
+selectors; CI requires the corresponding serial marker. The IRQ return
+validator also explicitly accepts an interrupted DF=1 image: assembly clears DF
+before Rust and IRETD restores the interrupted flags. Cooperative task contexts
+retain the stricter DF=0 policy because they resume only at Rust-safe switch
+points. The older unbounded raw-pointer validator was
 removed so tests cannot accidentally exercise a weaker validation path. Exception-frame validation now also rejects unsupported privilege selectors and unsafe EFLAGS images before diagnostic fields are read; its self-test covers every installed vector, CPU-versus-synthetic error-code layout, ring-0 CS/EFLAGS policy, and malformed frame addresses. PIT IRQ0 tick/request publication remains coalesced without switching
 stacks in the handler. This validates
 the wake/handler-to-safe-point contract without enabling or delivering a

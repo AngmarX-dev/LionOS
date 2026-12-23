@@ -243,7 +243,12 @@ const _: [(); IRQ_FRAME_EIP_OFFSET] = [(); core::mem::offset_of!(InterruptContex
 const _: [(); IRQ_FRAME_CS_OFFSET] = [(); core::mem::offset_of!(InterruptContextFrame, cs)];
 const _: [(); IRQ_FRAME_EFLAGS_OFFSET] = [(); core::mem::offset_of!(InterruptContextFrame, eflags)];
 
-/// Validate the EFLAGS portion of a ring-0 IRETD image.
+/// Validate the privilege-sensitive EFLAGS portion of a ring-0 IRETD image.
+///
+/// DF is deliberately not forbidden here: IRQ entry executes CLD before
+/// calling Rust, while IRETD must restore the interrupted instruction's
+/// original flags. Cooperative task contexts use a stricter policy because
+/// they resume only at Rust ABI-safe switch points.
 pub const fn kernel_return_eflags_valid(eflags: u32) -> bool {
     eflags & 0x2 != 0 && eflags & EFLAGS_FORBIDDEN_KERNEL_RETURN == 0
 }
@@ -252,6 +257,8 @@ pub const fn kernel_return_eflags_valid(eflags: u32) -> bool {
 // Reject a missing architectural bit 1, IOPL, NT, VM, and reserved bits.
 const _: [(); 1] = [(); kernel_return_eflags_valid(0x0000_0002) as usize];
 const _: [(); 1] = [(); kernel_return_eflags_valid(0x0000_0202) as usize];
+// IRETD preserves DF even though IRQ entry clears it for the Rust handler.
+const _: [(); 1] = [(); kernel_return_eflags_valid(0x0000_0602) as usize];
 const _: [(); 0] = [(); kernel_return_eflags_valid(0x0000_0000) as usize];
 const _: [(); 0] = [(); kernel_return_eflags_valid(0x0000_3002) as usize];
 const _: [(); 0] = [(); kernel_return_eflags_valid(0x0000_4002) as usize];
@@ -634,6 +641,15 @@ fn frame_validation_self_test() -> bool {
     }
     frame.cs = 0x08;
 
+    // The IRQ stub clears DF before Rust but IRETD must restore the
+    // interrupted instruction's DF state. Do not apply the stricter
+    // cooperative-task EFLAGS policy to this live interrupt frame.
+    frame.eflags = 0x0000_0602;
+    if unsafe { validate_stack_frame_ptr_in_bounds(frame_ptr, frame_bottom, frame_top) }.is_none() {
+        return false;
+    }
+    frame.eflags = 0x0000_0202;
+
     // Exercise every bit in the forbidden EFLAGS mask independently. A
     // combined test can miss an accidentally omitted individual mask bit.
     let mut forbidden_bit = 0;
@@ -802,6 +818,7 @@ pub(crate) unsafe fn init() {
     }
     crate::serial_write("[ OK ] IDT exception-frame validation checks all vectors, error-code layouts, ring-0 CS/EFLAGS and malformed frames\n");
     crate::serial_write("[ OK ] IDT IRQ-frame validation rejects every forbidden EFLAGS bit and unsupported CS selector\n");
+    crate::serial_write("[ OK ] IDT IRQ-frame validation preserves interrupted DF across CLD and IRETD\n");
     crate::serial_write("[TRACE] IDT: begin initialization\n");
     let fallback = lionos_fatal_interrupt as *const () as usize as u32;
     let fallback_gate = IdtEntry::interrupt_gate(fallback);
