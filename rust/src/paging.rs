@@ -571,9 +571,6 @@ pub fn self_test() -> bool {
         // paging. Verify the PTE targets the frame supplied by the caller,
         // not merely that the virtual address is readable and writable.
         let backing_observed = (frame as *const u32).read_volatile();
-        let unmapped = unmap_kernel_page(TEST_VIRTUAL);
-        let duplicate_unmap_rejected = !unmap_kernel_page(TEST_VIRTUAL);
-        let invalid_unmap_rejected = !unmap_kernel_page(MMIO_BASE - PAGE_SIZE);
 
         // Corrupt a live PTE with a reserved high bit. Teardown must reject
         // it without clearing the evidence; restore the valid entry before
@@ -592,9 +589,15 @@ pub fn self_test() -> bool {
                 && test_pte.read_volatile() == malformed_test_pte;
         test_pte.write_volatile(valid_test_pte);
 
+        // Retire the valid mapping exactly once, then verify duplicate teardown
+        // is rejected. The following garbage-entry test starts from a truly
+        // vacant slot and must not overwrite its malformed metadata.
+        let unmapped = unmap_kernel_page(TEST_VIRTUAL);
+        let duplicate_unmap_rejected = !unmap_kernel_page(TEST_VIRTUAL);
+        let invalid_unmap_rejected = !unmap_kernel_page(MMIO_BASE - PAGE_SIZE);
+
         // A non-present entry containing garbage is not a free slot. Mapping
         // must reject it without overwriting the corrupted metadata.
-        let unmapped = unmap_kernel_page(TEST_VIRTUAL);
         let nonpresent_garbage = 1u64 << 40;
         test_pte.write_volatile(nonpresent_garbage);
         let malformed_empty_slot_rejected =
