@@ -14,14 +14,14 @@ use core::mem::size_of;
 /// Stack image consumed by `lionos_context_switch` when a task is first run.
 #[derive(Clone, Copy)]
 #[repr(C)]
-pub struct InitialStackFrame {
-    pub edi: u32,
-    pub esi: u32,
-    pub ebx: u32,
-    pub ebp: u32,
+pub(crate) struct InitialStackFrame {
+    pub(crate) edi: u32,
+    pub(crate) esi: u32,
+    pub(crate) ebx: u32,
+    pub(crate) ebp: u32,
     /// EFLAGS restored for this task; new tasks start with interrupts disabled.
-    pub eflags: u32,
-    pub return_address: u32,
+    pub(crate) eflags: u32,
+    pub(crate) return_address: u32,
 }
 
 // The NASM context-switch routine consumes six consecutive 32-bit words.
@@ -36,12 +36,12 @@ const _: [(); 16] = [(); core::mem::offset_of!(InitialStackFrame, eflags)];
 const _: [(); 20] = [(); core::mem::offset_of!(InitialStackFrame, return_address)];
 
 /// Byte size of the saved i686 context frame used by the switch assembly.
-pub const fn size_of_initial_frame() -> u32 {
+pub(crate) const fn size_of_initial_frame() -> u32 {
     size_of::<InitialStackFrame>() as u32
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum StackError {
+pub(crate) enum StackError {
     NullEntry,
     NullTrampoline,
     InvalidBounds,
@@ -53,7 +53,7 @@ pub enum StackError {
 ///
 /// The stack top must be 16-byte aligned, and the complete frame must fit
 /// inside the caller-owned stack interval.
-pub const fn initial_frame_address(
+pub(crate) const fn initial_frame_address(
     stack_bottom: u32,
     stack_top: u32,
 ) -> Result<u32, StackError> {
@@ -118,7 +118,7 @@ const _: [(); 1] = [(); match initial_frame_address(0xFFFF_FFD0, 0xFFFF_FFF0) {
 /// writable kernel memory exclusively owned by the new task. Both entry
 /// addresses must be valid executable kernel addresses. The entry uses the
 /// `extern "C" fn()` ABI and may return; the trampoline handles normal return.
-pub unsafe fn prepare_initial_stack(
+pub(crate) unsafe fn prepare_initial_stack(
     stack_bottom: u32,
     stack_top: u32,
     entry: u32,
@@ -159,7 +159,7 @@ extern "C" {
 /// task context to retain its original IF bit even if the scheduler temporarily
 /// disables local interrupts while updating shared state.
 #[inline]
-pub fn capture_eflags() -> u32 {
+pub(crate) fn capture_eflags() -> u32 {
     let flags: u32;
     unsafe {
         core::arch::asm!("pushfd", "pop {0:e}", out(reg) flags, options(nomem));
@@ -175,7 +175,7 @@ pub fn capture_eflags() -> u32 {
 /// # Safety
 /// The complete interval must be mapped, writable kernel memory exclusively
 /// owned by the idle context. The linked idle trampoline must be executable.
-pub unsafe fn prepare_idle_stack(
+pub(crate) unsafe fn prepare_idle_stack(
     stack_bottom: u32,
     stack_top: u32,
 ) -> Result<u32, StackError> {
@@ -197,12 +197,12 @@ pub unsafe fn prepare_idle_stack(
 }
 
 /// Address of the assembly idle-loop trampoline.
-pub fn idle_entry_trampoline() -> u32 {
+pub(crate) fn idle_entry_trampoline() -> u32 {
     core::ptr::addr_of!(lionos_idle_entry_trampoline) as u32
 }
 
 /// Address of the assembly first-run trampoline.
-pub fn task_entry_trampoline() -> u32 {
+pub(crate) fn task_entry_trampoline() -> u32 {
     core::ptr::addr_of!(lionos_task_entry_trampoline) as u32
 }
 
@@ -217,7 +217,7 @@ pub fn task_entry_trampoline() -> u32 {
 /// The caller must release all scheduler locks before switching stacks; a
 /// restored task may re-enable interrupts immediately through POPFD.
 /// The caller must enforce scheduler state and interrupt/locking invariants.
-pub unsafe fn switch_stack(
+pub(crate) unsafe fn switch_stack(
     current_saved_esp: &mut u32,
     next_saved_esp: u32,
     current_eflags: u32,
@@ -226,6 +226,6 @@ pub unsafe fn switch_stack(
 }
 
 /// Force the linker to resolve the assembly entry without executing it.
-pub fn abi_is_linked() -> bool {
+pub(crate) fn abi_is_linked() -> bool {
     lionos_context_switch as usize != 0
 }
