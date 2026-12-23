@@ -362,20 +362,22 @@ const _: [(); 0] = [(); interrupt_frame_address_is_within_stack(
 /// stack; callers must not retain this view beyond the current dispatch.
 /// Owned copy of a validated ring-0 interrupt register image.
 ///
-/// This is a staging snapshot, not a resumable context: `saved_esp`
-/// still identifies the original interrupted stack. A separate restore image
-/// must be materialized inside a trusted destination stack before resuming.
+/// This is a staging snapshot, not a resumable context. It retains the source
+/// frame address so a restore image cannot be relocated independently of the
+/// live stack data and original interrupted ESP.
 #[derive(Clone, Copy)]
 pub struct InterruptContextSnapshot {
     frame: InterruptContextFrame,
+    source_frame_address: usize,
     irq: u8,
 }
 
-/// An IRQ return image physically placed in a scheduler-owned destination stack.
+/// An IRQ return image materialized at its original interrupted-stack slot.
 ///
 /// This wrapper is deliberately distinct from both the source snapshot and the
-/// cooperative context-switch frame. Its 13-word layout is consumed only by
-/// the existing IRQ restore epilogue (POPAD; discard vector/error; IRETD).
+/// cooperative context-switch frame. Its 13-word layout matches the IRQ
+/// epilogue (POPAD; discard vector/error; IRETD); it does not migrate live stack
+/// data to another allocation.
 #[repr(transparent)]
 #[derive(Clone, Copy)]
 pub struct InterruptContextRestoreFrame {
@@ -430,14 +432,13 @@ impl InterruptContextSnapshot {
     /// Legacy PIC IRQ line associated with this snapshot.
     pub fn irq(&self) -> u8 { self.irq }
 
-    /// Materialize this snapshot inside a trusted destination stack interval.
+    /// Materialize this snapshot at its original interrupted-stack position.
     ///
-    /// The destination must already be a writable frame-sized slot in the
-    /// scheduler-owned stack. The copied saved-ESP word is rebased to the
-    /// destination frame's vector slot (base + 32), matching the value
-    /// PUSHAD would have recorded there. The method validates the resulting
-    /// image before returning it. It does not perform a stack switch, execute
-    /// IRETD, or authorize IRQ-originated scheduling.
+    /// The destination must be the exact source frame slot and its saved-ESP
+    /// value must still match that address. Copying only the 52-byte image to
+    /// another stack position would strand surrounding live stack data and is
+    /// rejected. This does not perform a stack switch, execute IRETD, or
+    /// authorize IRQ scheduling.
     pub fn materialize_on_stack<'a>(
         &self,
         destination: &'a mut InterruptContextRestoreFrame,
@@ -450,7 +451,14 @@ impl InterruptContextSnapshot {
         let destination_address = destination as *mut InterruptContextRestoreFrame as usize;
         let destination_saved_esp =
             validated_interrupt_frame_saved_esp(destination_address)?;
-        if destination_address > u32::MAX as usize
+        let source_saved_esp =
+            validated_interrupt_frame_saved_esp(self.source_frame_address)?;
+        // A 52-byte IRQ image cannot be moved to another stack slot by itself:
+        // locals and other live data remain at their original addresses.
+        // Require the exact source slot and its original PUSHAD saved-ESP value.
+        if destination_address != self.source_frame_address
+            || self.frame.saved_esp != source_saved_esp
+            || destination_address > u32::MAX as usize
             || !interrupt_frame_address_is_within_stack(
                 destination_address as u32,
                 owner_stack_start,
@@ -666,7 +674,11 @@ impl<'a> KernelIrqFrame<'a> {
     /// The copied `saved_esp` remains tied to the source stack; this does not
     /// create a resumable task context or authorize switching in the IRQ handler.
     pub fn snapshot(&self) -> InterruptContextSnapshot {
-        InterruptContextSnapshot { frame: *self.frame, irq: self.irq }
+        InterruptContextSnapshot {
+            frame: *self.frame,
+            source_frame_address: self.frame as *const InterruptContextFrame as usize,
+            irq: self.irq,
+        }
     }
 }
 
@@ -677,7 +689,8 @@ impl<'a> KernelIrqFrame<'a> {
 /// before the IDT is published. The local frame is valid, aligned kernel
 /// memory for the duration of each validation call.
 fn frame_validation_self_test() -> bool {
-    let mut frame = InterruptContextFrame {
+    let mut restore = InterruptContextRestoreFrame {
+        frame: InterruptContextFrame {
         edi: 0,
         esi: 0,
         ebp: 0,
@@ -691,32 +704,32 @@ fn frame_validation_self_test() -> bool {
         eip: 0x0010_0000,
         cs: 0x08,
         eflags: 0x0000_0202,
+        },
     };
-    let frame_ptr = &mut frame as *mut InterruptContextFrame;
+    let frame_ptr = &mut restore.frame as *mut InterruptContextFrame;
     let Some(expected_saved_esp) =
         validated_interrupt_frame_saved_esp(frame_ptr as usize)
     else {
         return false;
     };
-    frame.saved_esp = expected_saved_esp;
+    restore.frame.saved_esp = expected_saved_esp;
 
     // A validated IRQ can be copied into an owned staging value. The
     // snapshot must remain independent if the live interrupt frame changes.
     let snapshot = {
-        let Some(validated) = KernelIrqFrame::validate_stack_frame(&frame, 0) else {
+        let Some(validated) = KernelIrqFrame::validate_stack_frame(&restore.frame, 0) else {
             return false;
         };
         validated.snapshot()
     };
     if snapshot.irq() != 0 || snapshot.frame().saved_esp != expected_saved_esp
-        || snapshot.frame().eip != frame.eip || snapshot.frame().eflags != frame.eflags
+        || snapshot.frame().eip != restore.frame.eip || snapshot.frame().eflags != restore.frame.eflags
     {
         return false;
     }
 
-    // Materialization rebases the PUSHAD saved-ESP slot to a separate trusted
-    // stack frame and preserves every register/return field in the copy.
-    let mut restore = InterruptContextRestoreFrame { frame };
+    // Materialization preserves the source frame address and all register
+    // fields; it cannot relocate the live stack image.
     let restore_address = &mut restore as *mut InterruptContextRestoreFrame as usize;
     if restore_address > u32::MAX as usize {
         return false;
@@ -725,34 +738,82 @@ fn frame_validation_self_test() -> bool {
     let Some(restore_top) = restore_bottom.checked_add(INTERRUPT_CONTEXT_FRAME_BYTES as u32) else {
         return false;
     };
-    let Some(materialized) = snapshot.materialize_on_stack(
-        &mut restore,
-        restore_bottom,
-        restore_top,
-    ) else {
+    // The snapshot is materialized in place: the post-IRETD ESP must
+    // remain the original interrupted ESP so existing stack locals stay valid.
+    let materialized_ok = {
+        let Some(materialized) = snapshot.materialize_on_stack(
+            &mut restore,
+            restore_bottom,
+            restore_top,
+        ) else {
+            return false;
+        };
+        let restore_frame = materialized.frame();
+        materialized.irq() == snapshot.irq()
+            && materialized.owner_stack_bounds() == (restore_bottom, restore_top)
+            && materialized.stack_pointer() as u32 == restore_bottom
+            && (materialized.stack_pointer() as usize).checked_add(IRQ_RESTORE_EIP_OFFSET)
+                == Some(restore_bottom as usize + IRQ_FRAME_EIP_OFFSET)
+            && restore_frame.saved_esp == restore_bottom + IRQ_FRAME_VECTOR_OFFSET as u32
+            && restore_frame.edi == snapshot.frame().edi
+            && restore_frame.esi == snapshot.frame().esi
+            && restore_frame.ebp == snapshot.frame().ebp
+            && restore_frame.ebx == snapshot.frame().ebx
+            && restore_frame.edx == snapshot.frame().edx
+            && restore_frame.ecx == snapshot.frame().ecx
+            && restore_frame.eax == snapshot.frame().eax
+            && restore_frame.vector == snapshot.frame().vector
+            && restore_frame.error_code == snapshot.frame().error_code
+            && restore_frame.eip == snapshot.frame().eip
+            && restore_frame.cs == snapshot.frame().cs
+            && restore_frame.eflags == snapshot.frame().eflags
+    };
+    if !materialized_ok {
+        return false;
+    }
+
+    // A separate but otherwise valid stack allocation must be rejected:
+    // copying only the IRQ frame would not move the interrupted stack locals.
+    let mut relocated = restore;
+    let relocated_bottom = &mut relocated as *mut InterruptContextRestoreFrame as usize;
+    let Some(relocated_top) = relocated_bottom.checked_add(INTERRUPT_CONTEXT_FRAME_BYTES) else {
         return false;
     };
-    let restore_frame = materialized.frame();
-    if materialized.irq() != snapshot.irq()
-        || materialized.owner_stack_bounds() != (restore_bottom, restore_top)
-        || materialized.stack_pointer() as u32 != restore_bottom
-        || (materialized.stack_pointer() as usize).checked_add(IRQ_RESTORE_EIP_OFFSET) != Some(restore_bottom as usize + IRQ_FRAME_EIP_OFFSET)
-        || restore_frame.saved_esp != restore_bottom + IRQ_FRAME_VECTOR_OFFSET as u32
-        || restore_frame.edi != snapshot.frame().edi
-        || restore_frame.esi != snapshot.frame().esi
-        || restore_frame.ebp != snapshot.frame().ebp
-        || restore_frame.ebx != snapshot.frame().ebx
-        || restore_frame.edx != snapshot.frame().edx
-        || restore_frame.ecx != snapshot.frame().ecx
-        || restore_frame.eax != snapshot.frame().eax
-        || restore_frame.vector != snapshot.frame().vector
-        || restore_frame.error_code != snapshot.frame().error_code
-        || restore_frame.eip != snapshot.frame().eip
-        || restore_frame.cs != snapshot.frame().cs
-        || restore_frame.eflags != snapshot.frame().eflags
+    if relocated_bottom > u32::MAX as usize || relocated_top > u32::MAX as usize
+        || snapshot.materialize_on_stack(
+            &mut relocated,
+            relocated_bottom as u32,
+            relocated_top as u32,
+        ).is_some()
     {
         return false;
     }
+
+    // A structurally valid snapshot with a forged PUSHAD saved-ESP value
+    // must not become a restore image merely because its fields look valid.
+    let mut malformed_source = restore;
+    malformed_source.frame.saved_esp = expected_saved_esp.wrapping_add(4);
+    let malformed_snapshot = {
+        let Some(validated) = KernelIrqFrame::validate(&malformed_source.frame, 0) else {
+            return false;
+        };
+        validated.snapshot()
+    };
+    let malformed_bottom = &malformed_source as *const InterruptContextRestoreFrame as usize;
+    let Some(malformed_top) = malformed_bottom.checked_add(INTERRUPT_CONTEXT_FRAME_BYTES) else {
+        return false;
+    };
+    if malformed_bottom > u32::MAX as usize || malformed_top > u32::MAX as usize
+        || malformed_snapshot.materialize_on_stack(
+            &mut malformed_source,
+            malformed_bottom as u32,
+            malformed_top as u32,
+        ).is_some()
+    {
+        return false;
+    }
+
+    // Reject shifted, truncated and reversed destination ranges.
     if snapshot.materialize_on_stack(&mut restore, restore_bottom + 4, restore_top).is_some()
         || snapshot.materialize_on_stack(&mut restore, restore_bottom, restore_top - 1).is_some()
         || snapshot.materialize_on_stack(&mut restore, restore_top, restore_bottom).is_some()
@@ -760,10 +821,10 @@ fn frame_validation_self_test() -> bool {
         return false;
     }
 
-    let original_eax = frame.eax;
-    frame.eax = 0xA55A_3CC3;
+    let original_eax = restore.frame.eax;
+    restore.frame.eax = 0xA55A_3CC3;
     let snapshot_is_independent = snapshot.frame().eax == original_eax;
-    frame.eax = original_eax;
+    restore.frame.eax = original_eax;
     if !snapshot_is_independent { return false; }
 
     // A structurally valid frame is accepted only when the complete 52-byte
@@ -810,49 +871,49 @@ fn frame_validation_self_test() -> bool {
 
     // All sixteen remapped PIC vectors must resolve to their exact IRQ line.
     for irq in 0..LEGACY_PIC_IRQ_COUNT as u8 {
-        frame.vector = LEGACY_PIC_VECTOR_BASE + irq as u32;
+        restore.frame.vector = LEGACY_PIC_VECTOR_BASE + irq as u32;
         if unsafe { validate_stack_frame_ptr_in_bounds(frame_ptr, frame_bottom, frame_top) } != Some(irq) {
             return false;
         }
     }
 
-    frame.vector = LEGACY_PIC_VECTOR_BASE;
-    frame.saved_esp = expected_saved_esp.wrapping_add(4);
+    restore.frame.vector = LEGACY_PIC_VECTOR_BASE;
+    restore.frame.saved_esp = expected_saved_esp.wrapping_add(4);
     if unsafe { validate_stack_frame_ptr_in_bounds(frame_ptr, frame_bottom, frame_top) }.is_some() {
         return false;
     }
 
-    frame.saved_esp = expected_saved_esp;
-    frame.error_code = 1;
+    restore.frame.saved_esp = expected_saved_esp;
+    restore.frame.error_code = 1;
     if unsafe { validate_stack_frame_ptr_in_bounds(frame_ptr, frame_bottom, frame_top) }.is_some() {
         return false;
     }
 
-    frame.error_code = 0;
-    frame.vector = LEGACY_PIC_VECTOR_BASE + LEGACY_PIC_IRQ_COUNT as u32;
+    restore.frame.error_code = 0;
+    restore.frame.vector = LEGACY_PIC_VECTOR_BASE + LEGACY_PIC_IRQ_COUNT as u32;
     if unsafe { validate_stack_frame_ptr_in_bounds(frame_ptr, frame_bottom, frame_top) }.is_some() {
         return false;
     }
 
-    frame.vector = LEGACY_PIC_VECTOR_BASE;
+    restore.frame.vector = LEGACY_PIC_VECTOR_BASE;
     // Reject non-ring-0 selectors, including common user code selectors
-    // and arbitrary invalid values, before accepting an IRQ frame.
+    // and arbitrary invalid values, before accepting an IRQ restore.frame.
     for selector in [0x0000, 0x0010, 0x001B, 0x0023, 0xFFFF].iter().copied() {
-        frame.cs = selector;
+        restore.frame.cs = selector;
         if unsafe { validate_stack_frame_ptr_in_bounds(frame_ptr, frame_bottom, frame_top) }.is_some() {
             return false;
         }
     }
-    frame.cs = 0x08;
+    restore.frame.cs = 0x08;
 
     // The IRQ stub clears DF before Rust but IRETD must restore the
     // interrupted instruction's DF state. Do not apply the stricter
-    // cooperative-task EFLAGS policy to this live interrupt frame.
-    frame.eflags = 0x0000_0602;
+    // cooperative-task EFLAGS policy to this live interrupt restore.frame.
+    restore.frame.eflags = 0x0000_0602;
     if unsafe { validate_stack_frame_ptr_in_bounds(frame_ptr, frame_bottom, frame_top) }.is_none() {
         return false;
     }
-    frame.eflags = 0x0000_0202;
+    restore.frame.eflags = 0x0000_0202;
 
     // Exercise every bit in the forbidden EFLAGS mask independently. A
     // combined test can miss an accidentally omitted individual mask bit.
@@ -860,14 +921,14 @@ fn frame_validation_self_test() -> bool {
     while forbidden_bit < 32 {
         let flag = 1u32 << forbidden_bit;
         if EFLAGS_FORBIDDEN_KERNEL_RETURN & flag != 0 {
-            frame.eflags = 0x0000_0202 | flag;
+            restore.frame.eflags = 0x0000_0202 | flag;
             if unsafe { validate_stack_frame_ptr_in_bounds(frame_ptr, frame_bottom, frame_top) }.is_some() {
                 return false;
             }
         }
         forbidden_bit += 1;
     }
-    frame.eflags = 0x0000_0202;
+    restore.frame.eflags = 0x0000_0202;
 
     // Every non-zero byte offset must be rejected before the packed frame
     // can be interpreted. The ABI guarantees only four-byte frame alignment.
