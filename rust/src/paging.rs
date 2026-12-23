@@ -610,11 +610,15 @@ pub fn self_test() -> bool {
         // A successfully unmapped virtual page must be reusable. Remap the
         // same VA to a different owned frame and verify the new backing page.
         const REMAP_PATTERN: u32 = 0x5245_4D41;
+        const REMAP_FLAGS: u32 = WRITABLE as u32 | (1 << 3) | (1 << 4);
         let remapped = map_kernel_page(
             TEST_VIRTUAL,
             replacement_frame as u64,
-            WRITABLE as u32,
+            REMAP_FLAGS,
         );
+        let remap_flags_preserved = remapped
+            && (test_pte.read_volatile() & (PRESENT | FLAGS_MASK))
+                == (PRESENT | REMAP_FLAGS as u64);
         let (remap_round_trip, remap_unmapped) = if remapped {
             (TEST_VIRTUAL as *mut u32).write_volatile(REMAP_PATTERN);
             let remap_observed = (TEST_VIRTUAL as *const u32).read_volatile();
@@ -663,7 +667,7 @@ pub fn self_test() -> bool {
             && mapping_restored_after_malformed_rejection
             && malformed_empty_slot_rejected && observed == PATTERN
             && backing_observed == PATTERN && unmapped
-            && remap_round_trip && last_page_round_trip
+            && remap_flags_preserved && remap_round_trip && last_page_round_trip
             && replacement_frame_freed && freed
             && {
                 let boundary_valid = mmio_page_table_boundary_self_test();
