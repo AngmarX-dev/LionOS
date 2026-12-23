@@ -110,9 +110,12 @@ const _: [(); 0] = [(); tss_stack_update_allowed(TSS_ACTIVE, 0x0010_0001) as usi
 const _: [(); 0] = [(); tss_stack_update_allowed(TSS_ACTIVE, 0x0010_0004) as usize];
 
 /// Install the TSS descriptor and load TR. The initial ESP0 is the bootstrap stack.
+///
+/// This operation is crate-private so only the architecture bootstrap path can
+/// perform the one-time transition from an uninitialized TSS to an active one.
 /// Returns false without modifying the TSS when the supplied stack pointer is invalid.
 #[must_use = "TSS initialization must succeed before privilege transitions can rely on ESP0"]
-pub unsafe fn init(kernel_stack_top: u32) -> bool {
+pub(crate) unsafe fn init(kernel_stack_top: u32) -> bool {
     if !kernel_stack_pointer_valid(kernel_stack_top) {
         return false;
     }
