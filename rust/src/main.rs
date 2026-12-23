@@ -4095,12 +4095,44 @@ fn scheduler_pool_ownership_self_test() -> bool {
     // The final batch contains the external stack and the remaining pool
     // stack; only the pool-backed allocation is returned to the stack pool.
     let reaped = unsafe { scheduler.reap_all_exited() };
-    reaped == Ok(2)
-        && scheduler.state(external).is_none()
-        && scheduler.state(first).is_none()
-        && scheduler.state(second).is_none()
-        && task_stack::in_use_count() == 0
-        && scheduler.invariants_hold()
+    if reaped != Ok(2)
+        || scheduler.state(external).is_some()
+        || scheduler.state(first).is_some()
+        || scheduler.state(second).is_some()
+        || task_stack::in_use_count() != 0
+        || !scheduler.invariants_hold()
+        || unsafe { scheduler.reap_exited(external) } != Err(scheduler::SchedulerError::InvalidTask)
+    {
+        return false;
+    }
+
+    // Reuse a slot retired by the batch and ensure its old TaskId cannot
+    // affect the replacement's pool-backed stack ownership.
+    let replacement = match unsafe {
+        scheduler.create_task_with_pool_stack(scheduler_pool_test_entry as usize as u32)
+    } {
+        Ok(id) => id,
+        Err(_) => return false,
+    };
+    if !replacement.shares_slot_with(external)
+        || replacement == external
+        || scheduler.state(external).is_some()
+        || scheduler.state(replacement) != Some(scheduler::TaskState::Ready)
+        || unsafe { scheduler.reap_exited(external) } != Err(scheduler::SchedulerError::InvalidTask)
+        || task_stack::in_use_count() != 1
+        || !scheduler.saved_stack_is_valid(replacement)
+        || !scheduler.invariants_hold()
+        || scheduler.select_next_runnable() != Ok(replacement)
+        || !scheduler.exit_current()
+        || unsafe { scheduler.reap_exited(replacement) }.is_err()
+        || scheduler.state(replacement).is_some()
+        || task_stack::in_use_count() != 0
+        || !task_stack::invariants_hold()
+        || !scheduler.invariants_hold()
+    {
+        return false;
+    }
+    true
 }
 
 extern "C" fn scheduler_pool_test_entry() -> ! {
