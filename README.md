@@ -54,9 +54,15 @@ validates the complete frame within the task's registered stack before dispatch.
 
 Pool-backed task stacks, cooperative switching, task exit/reaping, idle
 handoff, block/wake transitions and deferred timer rescheduling are exercised
-by QEMU runtime self-tests. Production boot does not enable timer-driven
-preemption; interrupt-frame ownership for preemptive switching and SMP
-scheduling remain future work.
+by QEMU runtime self-tests. Production boot now registers the dedicated scheduler idle context after the
+runtime self-tests complete. Registration prepares the stack and scheduler
+metadata only: it does not dispatch idle, enable the PIT, or enable
+timer-driven preemption. The remaining production integration must prove the
+real boot-time idle/task handoff and interrupt wake path before scheduler
+activation can be considered complete.
+
+Interrupt-frame ownership for preemptive switching and SMP scheduling remain
+future work.
 
 The Rust Kernel CI builds the kernel, validates its Multiboot2 ELF, packages
 a GRUB ISO, boots QEMU and checks serial self-test markers. QEMU success does
@@ -64,6 +70,6 @@ not replace physical-hardware validation.
 
 ### Next milestone
 
-Finish the production scheduler-runtime startup path and validate the idle/task
-handoff from the real boot sequence without enabling unsafe preemption. Only
-after that should user-mode and syscall work begin.
+Complete the production idle/task handoff and safe interrupt wake path from the
+real boot sequence. Keep timer-driven preemption disabled until interrupt-frame
+ownership is explicitly implemented and validated.
