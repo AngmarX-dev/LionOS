@@ -28,6 +28,33 @@ const _: [(); 0] = [(); free_count_within_capacity(2, MAX_FRAMES - 1) as usize];
 const _: [(); 0] = [(); free_count_within_capacity(1, MAX_FRAMES) as usize];
 const _: [(); 0] = [(); free_count_within_capacity(0, FIRST_ALLOCATABLE_FRAME - 1) as usize];
 
+/// Compute the next free-frame count before changing either ownership bitmap.
+/// Invalid metadata and arithmetic overflow/underflow are rejected without mutation.
+const fn free_count_after_release(free_frames: u32, first_frame: usize) -> Option<u32> {
+    if !free_count_within_capacity(free_frames, first_frame)
+        || free_frames as usize >= MAX_FRAMES - first_frame
+    {
+        None
+    } else {
+        Some(free_frames + 1)
+    }
+}
+
+const fn free_count_after_reservation(free_frames: u32, first_frame: usize) -> Option<u32> {
+    if !free_count_within_capacity(free_frames, first_frame) || free_frames == 0 {
+        None
+    } else {
+        Some(free_frames - 1)
+    }
+}
+
+const _: [(); 1] = [(); (free_count_after_release(0, MAX_FRAMES - 1) == Some(1)) as usize];
+const _: [(); 0] = [(); free_count_after_release(1, MAX_FRAMES - 1).is_none() as usize];
+const _: [(); 0] = [(); free_count_after_release(0, MAX_FRAMES).is_none() as usize];
+const _: [(); 1] = [(); (free_count_after_reservation(1, MAX_FRAMES - 1) == Some(0)) as usize];
+const _: [(); 0] = [(); free_count_after_reservation(0, MAX_FRAMES - 1).is_none() as usize];
+const _: [(); 0] = [(); free_count_after_reservation(2, MAX_FRAMES - 1).is_none() as usize];
+
 // Keep the frame geometry and bitmap representation coupled at compile time.
 // A non-power-of-two page size breaks address masking; a truncated bitmap or
 // an out-of-window reserved boundary can otherwise invalidate frame indexing.
@@ -93,6 +120,7 @@ pub enum MemoryError {
     InvalidMemoryMap,
     InvalidModuleRange,
     AlreadyInitialized,
+    AccountingOverflow,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -234,23 +262,40 @@ unsafe fn clear_allocated(frame: usize) {
 }
 
 #[inline]
-unsafe fn mark_free(frame: usize) {
-    let mask = 1u32 << (frame % 32);
-    let word = &mut *core::ptr::addr_of_mut!(FRAME_BITMAP[frame / 32]);
-    if (*word & mask) != 0 {
-        *word &= !mask;
-        FREE_FRAMES = FREE_FRAMES.saturating_add(1);
-    }
-}
-
-#[inline]
-unsafe fn mark_used(frame: usize) {
+unsafe fn mark_free(frame: usize) -> bool {
     let mask = 1u32 << (frame % 32);
     let word = &mut *core::ptr::addr_of_mut!(FRAME_BITMAP[frame / 32]);
     if (*word & mask) == 0 {
-        *word |= mask;
-        FREE_FRAMES = FREE_FRAMES.saturating_sub(1);
+        return true;
     }
+
+    let first_frame = core::ptr::read_volatile(core::ptr::addr_of!(FIRST_RUNTIME_FRAME));
+    let Some(next_free_frames) = free_count_after_release(FREE_FRAMES, first_frame) else {
+        return false;
+    };
+
+    // Publish the count and bitmap together while the allocator lock is held.
+    *word &= !mask;
+    FREE_FRAMES = next_free_frames;
+    true
+}
+
+#[inline]
+unsafe fn mark_used(frame: usize) -> bool {
+    let mask = 1u32 << (frame % 32);
+    let word = &mut *core::ptr::addr_of_mut!(FRAME_BITMAP[frame / 32]);
+    if (*word & mask) != 0 {
+        return true;
+    }
+
+    let first_frame = core::ptr::read_volatile(core::ptr::addr_of!(FIRST_RUNTIME_FRAME));
+    let Some(next_free_frames) = free_count_after_reservation(FREE_FRAMES, first_frame) else {
+        return false;
+    };
+
+    *word |= mask;
+    FREE_FRAMES = next_free_frames;
+    true
 }
 
 /// Convert an available byte range into fully covered, allocatable frames.
@@ -337,14 +382,24 @@ const _: [(); 1] = [(); frame_range_matches(reserved_frame_range(0xFFFF_FFFF, 2)
 const _: [(); 1] = [(); frame_range_matches(usable_frame_range(0x0FFF_F000, 0x2000), 65_535, 65_536) as usize];
 const _: [(); 1] = [(); frame_range_matches(reserved_frame_range(0x0FFF_F000, 0x2000), 65_535, 65_536) as usize];
 
-unsafe fn release_usable_range(base: u64, length: u64) {
+unsafe fn release_usable_range(base: u64, length: u64) -> bool {
     let (first, last) = usable_frame_range(base, length);
-    for frame in first..last { mark_free(frame); }
+    for frame in first..last {
+        if !mark_free(frame) {
+            return false;
+        }
+    }
+    true
 }
 
-unsafe fn reserve_range(base: u64, length: u64) {
+unsafe fn reserve_range(base: u64, length: u64) -> bool {
     let (first, last) = reserved_frame_range(base, length);
-    for frame in first..last { mark_used(frame); }
+    for frame in first..last {
+        if !mark_used(frame) {
+            return false;
+        }
+    }
+    true
 }
 
 /// Validate the complete Multiboot2 block before changing allocator state.
@@ -495,8 +550,8 @@ pub unsafe fn init(boot_info: u32, total_size: u32) -> Result<MemoryStats, Memor
                 let region_base = read_unaligned(entry.cast::<u64>());
                 let region_length = read_unaligned(entry.add(8).cast::<u64>());
                 let region_type = read_unaligned(entry.add(16).cast::<u32>());
-                if region_type == 1 {
-                    release_usable_range(region_base, region_length);
+                if region_type == 1 && !release_usable_range(region_base, region_length) {
+                    return Err(MemoryError::AccountingOverflow);
                 }
                 entry_offset += entry_size;
             }
@@ -537,8 +592,8 @@ pub unsafe fn init(boot_info: u32, total_size: u32) -> Result<MemoryStats, Memor
                 let region_base = read_unaligned(entry.cast::<u64>());
                 let region_length = read_unaligned(entry.add(8).cast::<u64>());
                 let region_type = read_unaligned(entry.add(16).cast::<u32>());
-                if region_type != 1 {
-                    reserve_range(region_base, region_length);
+                if region_type != 1 && !reserve_range(region_base, region_length) {
+                    return Err(MemoryError::AccountingOverflow);
                 }
                 entry_offset += entry_size;
             }
@@ -557,8 +612,11 @@ pub unsafe fn init(boot_info: u32, total_size: u32) -> Result<MemoryStats, Memor
     // Reserving only the kernel image would leave any available-map pages in
     // the gap between 1 MiB and kernel_start counted as free even though
     // allocate_frame() intentionally refuses to return them.
-    reserve_range(0, kernel_end as u64);
-    reserve_range(boot_info as u64, total_size as u64);
+    if !reserve_range(0, kernel_end as u64)
+        || !reserve_range(boot_info as u64, total_size as u64)
+    {
+        return Err(MemoryError::AccountingOverflow);
+    }
 
     // Multiboot2 modules are outside the information block and must remain reserved.
     let mut tag_offset = 8usize;
@@ -582,7 +640,9 @@ pub unsafe fn init(boot_info: u32, total_size: u32) -> Result<MemoryStats, Memor
             }
             let module_start = module_start as u64;
             let module_end = module_end as u64;
-            reserve_range(module_start, module_end - module_start);
+            if !reserve_range(module_start, module_end - module_start) {
+                return Err(MemoryError::AccountingOverflow);
+            }
         }
         if kind == 0 { break; }
         // Keep module reservation traversal on the same bounded alignment
@@ -638,7 +698,9 @@ pub fn allocate_frame() -> Option<u32> {
                 let bit = available.trailing_zeros() as usize;
                 let frame = word_index * 32 + bit;
                 if frame >= first_runtime_frame && frame < MAX_FRAMES {
-                    mark_used(frame);
+                    if !mark_used(frame) {
+                        return None;
+                    }
                     mark_allocated(frame);
                     return Some((frame as u32) * PAGE_SIZE);
                 }
@@ -681,8 +743,10 @@ pub fn free_frame(address: u32) -> bool {
         if !frame_release_is_valid(bitmap_word, allocated_word, (frame % 32) as u32) {
             return false;
         }
+        if !mark_free(frame) {
+            return false;
+        }
         clear_allocated(frame);
-        mark_free(frame);
     }
     true
 }
