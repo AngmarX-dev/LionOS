@@ -12,6 +12,15 @@ use crate::bootinfo::{
 pub const PAGE_SIZE: u32 = 4096;
 const MAX_FRAMES: usize = 65_536; // 256 MiB identity-mapped physical window / 4 KiB
 const BITMAP_WORDS: usize = MAX_FRAMES / 32;
+
+// Keep the frame geometry and bitmap representation coupled at compile time.
+// A non-power-of-two page size breaks address masking; a truncated bitmap or
+// an out-of-window reserved boundary can otherwise invalidate frame indexing.
+const _: [(); 1] = [(); (PAGE_SIZE.is_power_of_two() && PAGE_SIZE == 4096) as usize];
+const _: [(); MAX_FRAMES] = [(); BITMAP_WORDS * 32];
+const _: [(); 1] = [(); (MAX_FRAMES > 0
+    && FIRST_ALLOCATABLE_FRAME < MAX_FRAMES
+    && MAX_FRAMES as u64 * PAGE_SIZE as u64 <= 0x1_0000_0000) as usize];
 const FIRST_ALLOCATABLE_FRAME: usize = 256; // Keep the first MiB reserved.
 static mut FIRST_RUNTIME_FRAME: usize = FIRST_ALLOCATABLE_FRAME;
 const TAG_MEMORY_MAP: u32 = 6;
