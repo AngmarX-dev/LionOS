@@ -843,6 +843,7 @@ fn frame_validation_self_test() -> bool {
             &mut relocated,
             relocated_bottom as u32,
             relocated_top as u32,
+            None,
         ) }.is_some()
     {
         return false;
@@ -899,6 +900,7 @@ fn frame_validation_self_test() -> bool {
             &mut malformed_source,
             malformed_bottom as u32,
             malformed_top as u32,
+            None,
         ) }.is_some()
     {
         return false;
