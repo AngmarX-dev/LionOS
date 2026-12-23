@@ -43,6 +43,26 @@ static mut IDLE_SWITCH_ACTIVE_ESP_SLOT: u32 = 0;
 static mut IDLE_SWITCH_TEST_RAN: u32 = 0;
 static mut IDLE_SWITCH_IF_ENABLED: u32 = 0;
 
+// Test-only adapter: synthetic frames in this boot self-test are local objects,
+// so their exact byte range is the trusted interval supplied to the production
+// bounded validator. Production IRQ entry obtains bounds from scheduler or
+// linker-owned stack metadata instead; it never uses this adapter.
+unsafe fn validate_test_irq_frame_ptr(
+    frame: *const arch::idt::InterruptContextFrame,
+) -> Option<u8> {
+    let start = frame as usize;
+    if start > u32::MAX as usize {
+        return None;
+    }
+    let end = start.checked_add(arch::idt::INTERRUPT_CONTEXT_FRAME_BYTES)?;
+    if end > u32::MAX as usize {
+        return None;
+    }
+    unsafe {
+        arch::idt::validate_stack_frame_ptr_in_bounds(frame, start as u32, end as u32)
+    }
+}
+
 unsafe fn outb(port: u16, value: u8) {
     asm!("out dx, al", in("dx") port, in("al") value, options(nomem, nostack, preserves_flags));
 }
@@ -3451,7 +3471,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     // Raw IRQ pointers must be rejected on numeric grounds before the
     // validator constructs a reference or reads any frame field.
     let raw_null_irq_frame_rejected = unsafe {
-        arch::idt::validate_stack_frame_ptr(core::ptr::null()).is_none()
+        validate_test_irq_frame_ptr(core::ptr::null()).is_none()
     };
     // Exception and IRQ stubs both use PUSHAD, so their normalized
     // frames must carry the same saved-ESP-to-vector relationship.
@@ -3492,19 +3512,19 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] Raw exception-frame address and vector validation passed\n");
     let raw_misaligned_irq_frame_rejected = unsafe {
-        arch::idt::validate_stack_frame_ptr(1usize as *const arch::idt::InterruptContextFrame)
+        validate_test_irq_frame_ptr(1usize as *const arch::idt::InterruptContextFrame)
             .is_none()
     };
     let raw_wrapping_irq_frame_rejected = unsafe {
-        arch::idt::validate_stack_frame_ptr(
+        validate_test_irq_frame_ptr(
             0xFFFF_FFD0usize as *const arch::idt::InterruptContextFrame,
         ).is_none()
     };
     let raw_valid_irq_frame_accepted = unsafe {
-        arch::idt::validate_stack_frame_ptr(&stack_layout_irq_frame) == Some(0)
+        validate_test_irq_frame_ptr(&stack_layout_irq_frame) == Some(0)
     };
     let raw_invalid_saved_esp_rejected = unsafe {
-        arch::idt::validate_stack_frame_ptr(&invalid_stack_layout_irq_frame).is_none()
+        validate_test_irq_frame_ptr(&invalid_stack_layout_irq_frame).is_none()
     };
     // Each copied frame has a different address, so rebuild its saved ESP
     // to point at that copy's own vector slot before testing its other fields.
@@ -3519,7 +3539,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     raw_forbidden_flags_frame.saved_esp = (&raw_forbidden_flags_frame as *const _
         as u32).checked_add(arch::idt::IRQ_FRAME_VECTOR_OFFSET as u32).unwrap_or(0);
     let raw_vector_identifies_irq = unsafe {
-        arch::idt::validate_stack_frame_ptr(&raw_wrong_vector_frame) == Some(1)
+        validate_test_irq_frame_ptr(&raw_wrong_vector_frame) == Some(1)
     };
     // Exercise vector-to-IRQ derivation through the raw-pointer entry point
     // for the complete remapped PIC range, plus values immediately outside it.
@@ -3532,7 +3552,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     for irq in 0..16u8 {
         raw_vector_sweep_frame.vector = 32 + irq as u32;
         if unsafe {
-            arch::idt::validate_stack_frame_ptr(&raw_vector_sweep_frame) != Some(irq)
+            validate_test_irq_frame_ptr(&raw_vector_sweep_frame) != Some(irq)
         } {
             all_raw_irq_vectors_validated = false;
             break;
@@ -3542,7 +3562,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         for vector in [31u32, 48, 255] {
             raw_vector_sweep_frame.vector = vector;
             if unsafe {
-                arch::idt::validate_stack_frame_ptr(&raw_vector_sweep_frame).is_some()
+                validate_test_irq_frame_ptr(&raw_vector_sweep_frame).is_some()
             } {
                 all_raw_irq_vectors_validated = false;
                 break;
@@ -3550,7 +3570,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         }
     }
     let raw_forbidden_flags_rejected = unsafe {
-        arch::idt::validate_stack_frame_ptr(&raw_forbidden_flags_frame).is_none()
+        validate_test_irq_frame_ptr(&raw_forbidden_flags_frame).is_none()
     };
     // Exercise every forbidden EFLAGS bit, including both IOPL bits, NT and VM.
     let mut all_forbidden_eflags_bits_rejected = true;
