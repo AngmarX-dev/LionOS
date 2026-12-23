@@ -680,7 +680,7 @@ impl Scheduler {
                 return Ok(id);
             }
         }
-        Err(SchedulerError::InvalidTransition)
+        Err(SchedulerError::NoRunnableTask)
     }
 
     /// Build a non-mutating dispatch proposal for the next runnable task.
@@ -1333,7 +1333,7 @@ impl Scheduler {
                 || scheduler.current.is_some()
                 || scheduler.state(task) != Some(TaskState::Blocked)
                 || !scheduler.invariants_hold()
-                || scheduler.select_next_runnable() != Err(SchedulerError::InvalidTransition)
+                || scheduler.select_next_runnable() != Err(SchedulerError::NoRunnableTask)
             {
                 return false;
             }
@@ -1372,6 +1372,18 @@ impl Scheduler {
                 Ok(id) => id,
                 Err(_) => return false,
             };
+            // A Ready task without a complete saved frame is not
+            // dispatchable. Selection reports an empty runnable set without
+            // changing its state or publishing a reschedule request.
+            if unprepared_scheduler.select_next_runnable()
+                    != Err(SchedulerError::NoRunnableTask)
+                || unprepared_scheduler.current.is_some()
+                || unprepared_scheduler.state(unprepared) != Some(TaskState::Ready)
+                || reschedule_pending()
+                || !unprepared_scheduler.invariants_hold()
+            {
+                return false;
+            }
             if unsafe { unprepared_scheduler.select_next_unchecked() } != Ok(unprepared)
                 || !unprepared_scheduler.block_current()
                 || unprepared_scheduler.state(unprepared) != Some(TaskState::Blocked)
