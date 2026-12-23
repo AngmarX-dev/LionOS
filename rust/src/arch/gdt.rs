@@ -7,6 +7,9 @@ pub const TSS_SELECTOR: u16 =
     (TSS_DESCRIPTOR_INDEX * core::mem::size_of::<u64>()) as u16;
 
 const GDT_ENTRY_COUNT: usize = 6;
+// A 32-bit TSS occupies bytes 0..=103; a shorter descriptor would expose
+// only a truncated architectural structure to the processor.
+const MIN_TSS_DESCRIPTOR_LIMIT: u32 = 103;
 const _: [(); 1] = [(); (TSS_DESCRIPTOR_INDEX < GDT_ENTRY_COUNT) as usize];
 const _: [(); 0x28] = [(); TSS_SELECTOR as usize];
 #[repr(C, packed)]
@@ -26,7 +29,11 @@ static mut GDT: [u64; GDT_ENTRY_COUNT] = [
 /// The 32-bit descriptor format has a 20-bit limit field. Reject larger
 /// limits instead of silently truncating them and describing a smaller TSS.
 const fn encode_tss_descriptor(base: u32, limit: u32) -> Option<u64> {
-    if base == 0 || limit > 0x000F_FFFF || base.checked_add(limit).is_none() {
+    if base == 0
+        || limit < MIN_TSS_DESCRIPTOR_LIMIT
+        || limit > 0x000F_FFFF
+        || base.checked_add(limit).is_none()
+    {
         return None;
     }
     Some(
@@ -55,7 +62,9 @@ const _: [(); 1] = [(); descriptor_matches(0xFFFF_0000, 0xFFFF, 0xFF00_89FF_0000
 const _: [(); 1] = [(); descriptor_matches(0x89AB_CDEF, 0x000A_BCDE, 0x890A_89AB_CDEF_BCDE) as usize];
 const _: [(); 1] = [(); (match encode_tss_descriptor(0, 0x67) { None => true, Some(_) => false }) as usize];
 const _: [(); 1] = [(); (match encode_tss_descriptor(0xFFFF_FFFF, 1) { None => true, Some(_) => false }) as usize];
-const _: [(); 1] = [(); (match encode_tss_descriptor(0xFFFF_FFFF, 0) { Some(_) => true, None => false }) as usize];
+const _: [(); 1] = [(); (match encode_tss_descriptor(0xFFFF_FFFF, 0) { None => true, Some(_) => false }) as usize];
+const _: [(); 1] = [(); (match encode_tss_descriptor(0x1234_5678, 0x66) { None => true, Some(_) => false }) as usize];
+const _: [(); 1] = [(); (match encode_tss_descriptor(0x1234_5678, 0x67) { Some(_) => true, None => false }) as usize];
 // The inclusive descriptor limit may end at the final 32-bit address, but
 // advancing the same range by one byte must be rejected rather than wrapping.
 const _: [(); 1] = [(); (match encode_tss_descriptor(0xFFFF_FF98, 0x67) { Some(_) => true, None => false }) as usize];
@@ -64,8 +73,8 @@ const _: [(); 1] = [(); (match encode_tss_descriptor(0x1234_5678, 0x10_0000) { N
 
 /// Install a 32-bit available TSS descriptor in GDT slot 5.
 ///
-/// Returns false when the requested limit cannot be represented by the
-/// architectural 20-bit descriptor field.
+/// Returns false when the requested limit cannot cover the complete 104-byte
+/// architectural TSS or cannot be represented by the 20-bit descriptor field.
 pub unsafe fn install_tss_descriptor(base: u32, limit: u32) -> bool {
     let descriptor = match encode_tss_descriptor(base, limit) {
         Some(descriptor) => descriptor,
