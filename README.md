@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=7" alt="Kernel migration progress bar" width="600" height="38" align="middle"> <img src="https://img.shields.io/badge/51%25-238636?style=flat" alt="51% complete" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=8" alt="Kernel migration progress bar" width="600" height="38" align="middle"> <img src="https://img.shields.io/badge/51%25-238636?style=flat" alt="51% complete" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -65,7 +65,8 @@ self-tests for both states and for the dormant/no-owner case. IRQ entry checks
 the complete normalized frame against those trusted bounds before dereferencing
 it; before scheduler activation it uses the linker-exported bootstrap stack
 interval. The validator tests exact-fit, truncated, shifted and reversed
-ranges. PIT IRQ0 tick/request publication remains coalesced without switching
+ranges. Rust-side stack-range parameters use names distinct from the linker-exported
+`stack_bottom` and `stack_top` symbols, avoiding Rust item-shadowing errors. PIT IRQ0 tick/request publication remains coalesced without switching
 stacks in the handler. This validates
 the wake/handler-to-safe-point contract without enabling or delivering a
 production PIT interrupt; the PIC remains masked. The public `create_task` runtime API now sets the deferred reschedule bit only after
