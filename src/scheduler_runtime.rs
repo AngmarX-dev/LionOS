@@ -1189,6 +1189,30 @@ extern "C" fn idle_runtime_entry() -> ! {
         }
     }
 
+    // A timer tick with no runnable task must be consumed without leaving
+    // idle or attempting a context switch. This is the ordinary idle case
+    // when the scheduler has no Ready task to dispatch.
+    let idle_stack_bottom =
+        unsafe { core::ptr::addr_of_mut!(RUNTIME_IDLE_STACK.0) as *mut u32 as u32 };
+    let idle_stack_top =
+        idle_stack_bottom + core::mem::size_of::<RuntimeIdleStack>() as u32;
+    let idle_ticks_before = crate::arch::pit::ticks();
+    crate::arch::pit::handle_irq(0);
+    if crate::arch::pit::ticks() != idle_ticks_before.wrapping_add(1)
+        || !crate::scheduler::reschedule_pending()
+        || active_irq_stack_bounds() != Ok(Some((idle_stack_bottom, idle_stack_top)))
+    {
+        halt_forever();
+    }
+    lionos_idle_safe_point();
+    if crate::scheduler::reschedule_pending()
+        || active_irq_stack_bounds() != Ok(Some((idle_stack_bottom, idle_stack_top)))
+        || !SCHEDULER.lock().idle_is_running()
+    {
+        halt_forever();
+    }
+    crate::serial_write("[ OK ] idle safe point consumes a timer request with no runnable task and remains on the idle stack\\n");
+
     // Wake a fully prepared Blocked task while idle owns the CPU. The wake
     // API must publish deferred work without switching away from this stack.
     let task = match unsafe { IDLE_RUNTIME_TASK_ID } {
