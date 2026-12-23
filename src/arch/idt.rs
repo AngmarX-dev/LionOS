@@ -842,7 +842,7 @@ pub extern "C" fn lionos_irq_handler(frame: *const InterruptContextFrame) {
     let scheduler_bounds = match crate::scheduler_runtime::active_irq_stack_bounds() {
         Ok(bounds) => bounds,
         Err(()) => {
-            crate::serial_write("[IRQ] active scheduler context has invalid stack ownership metadata\\n");
+            crate::serial_write("[IRQ] active scheduler context has invalid stack ownership metadata\n");
             crate::halt_forever();
         }
     };
