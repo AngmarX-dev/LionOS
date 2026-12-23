@@ -1234,9 +1234,18 @@ extern "C" fn idle_runtime_entry() -> ! {
     {
         halt_forever();
     }
-    unsafe {
-        core::arch::asm!("sti", "hlt", "cli", options(nomem, nostack));
+    // Use the same bounded interrupt-observation pattern as the boot-level
+    // PIT test. HLT is intentionally avoided here: the runtime self-test owns
+    // a synthetic stack handoff, and a missed wake would otherwise hang QEMU
+    // until the outer job timeout with no diagnostic context.
+    unsafe { core::arch::asm!("sti", options(nomem, nostack)); }
+    for _ in 0..100_000_000u32 {
+        if crate::arch::pit::ticks() != hardware_ticks_before {
+            break;
+        }
+        unsafe { core::arch::asm!("pause", options(nomem, nostack, preserves_flags)); }
     }
+    unsafe { core::arch::asm!("cli", options(nomem, nostack)); }
     let hardware_ticks_after = crate::arch::pit::ticks();
     let irq0_remasked = unsafe { crate::arch::pic::mask_irq(0) };
     if !irq0_remasked
@@ -1337,9 +1346,18 @@ extern "C" fn idle_runtime_task_entry() {
     {
         halt_forever();
     }
-    unsafe {
-        core::arch::asm!("sti", "hlt", "cli", options(nomem, nostack));
+    // Use the same bounded interrupt-observation pattern as the boot-level
+    // PIT test. HLT is intentionally avoided here: the runtime self-test owns
+    // a synthetic stack handoff, and a missed wake would otherwise hang QEMU
+    // until the outer job timeout with no diagnostic context.
+    unsafe { core::arch::asm!("sti", options(nomem, nostack)); }
+    for _ in 0..100_000_000u32 {
+        if crate::arch::pit::ticks() != hardware_ticks_before {
+            break;
+        }
+        unsafe { core::arch::asm!("pause", options(nomem, nostack, preserves_flags)); }
     }
+    unsafe { core::arch::asm!("cli", options(nomem, nostack)); }
     let hardware_ticks_after = crate::arch::pit::ticks();
     let irq0_remasked = unsafe { crate::arch::pic::mask_irq(0) };
     if !irq0_remasked
