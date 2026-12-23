@@ -883,6 +883,70 @@ pub extern "C" fn lionos_idle_safe_point() {
     }
 }
 
+/// Block the current task and hand execution to another runnable task or idle.
+///
+/// The current task's saved-ESP slot is captured before its state transition;
+/// the architecture switch fills that slot with the final live stack pointer.
+/// If no successor exists and no idle context is registered, the operation is
+/// rolled back by waking the same task, so the caller never strands the CPU.
+pub fn block_current_and_schedule() -> bool {
+    let mut scheduler = SCHEDULER.lock();
+    let blocked = match scheduler.current() {
+        Some(id) => id,
+        None => return false,
+    };
+    let blocked_saved_esp = match scheduler.current_saved_esp_ptr() {
+        Some(pointer) => pointer,
+        None => halt_forever(),
+    };
+    if !scheduler.block_current() {
+        halt_forever();
+    }
+
+    match scheduler.plan_next_runnable() {
+        Ok(plan) => {
+            let next_saved_esp = plan.saved_esp();
+            if scheduler.commit_dispatch_plan(plan).is_err() {
+                halt_forever();
+            }
+            let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
+            unsafe { context::switch_stack(&mut *blocked_saved_esp, next_saved_esp, flags); }
+            true
+        }
+        Err(crate::scheduler::SchedulerError::NoRunnableTask) => {
+            if scheduler.idle_context().is_some() {
+                let plan = match scheduler.plan_idle_dispatch() {
+                    Ok(plan) => plan,
+                    Err(_) => halt_forever(),
+                };
+                let idle_saved_esp = match scheduler.commit_idle_dispatch_plan(plan) {
+                    Ok(esp) => esp,
+                    Err(_) => halt_forever(),
+                };
+                let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
+                unsafe { context::switch_stack(&mut *blocked_saved_esp, idle_saved_esp, flags); }
+                true
+            } else {
+                // There is nowhere safe to hand off. Restore the task to Ready
+                // and immediately recommit it as Running without changing stacks.
+                if !scheduler.wake(blocked) {
+                    halt_forever();
+                }
+                crate::scheduler::take_reschedule_request();
+                let plan = match scheduler.plan_next_runnable() {
+                    Ok(plan) if plan.task() == blocked => plan,
+                    _ => halt_forever(),
+                };
+                if scheduler.commit_dispatch_plan(plan) != Ok(blocked) {
+                    halt_forever();
+                }
+                false
+            }
+        }
+        Err(_) => halt_forever(),
+    }
+}
+
 /// Consume a deferred reschedule request at a task safe point.
 ///
 /// The current task is made Ready while its saved-ESP slot remains stable.
