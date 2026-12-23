@@ -195,7 +195,7 @@ fn wake_rejects_non_blocked_task_self_test() -> bool {
     if scheduler.wake(task)
         || scheduler.state(task) != Some(crate::scheduler::TaskState::Ready)
         || crate::scheduler::reschedule_pending()
-        || scheduler.select_next_unchecked() != Ok(task)
+        || unsafe { scheduler.select_next_unchecked() } != Ok(task)
     {
         return false;
     }
@@ -252,7 +252,7 @@ pub fn self_test() -> bool {
         return false;
     }
     if !wake_rejects_non_blocked_task_self_test() {
-        crate::serial_write("[FAIL] Scheduler wake rejects non-Blocked task states without side effects\\n");
+        crate::serial_write("[FAIL] Scheduler wake rejects non-Blocked task states without side effects\n");
         return false;
     }
     if !reschedule_request_survives_without_current_task_self_test() {
