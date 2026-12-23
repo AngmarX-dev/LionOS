@@ -358,6 +358,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[ OK ] Scheduler task generation exhaustion is rejected before touching a full stack pool\n");
+    if !scheduler::Scheduler::current_task_cannot_be_reaped_self_test() {
+        serial_write("[FAIL] Scheduler allowed or mishandled reaping the active task\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler refuses to reap a task that still owns the CPU\n");
     if !scheduler::Scheduler::dispatch_plan_revalidation_self_test() {
         serial_write("[FAIL] Scheduler dispatch plan invalidation/replay guard failed\n");
         halt_forever();
