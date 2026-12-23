@@ -1083,7 +1083,17 @@ extern "C" fn idle_runtime_entry() -> ! {
         }
     }
 
-    crate::scheduler::request_reschedule();
+    // Exercise the same deferred request publication used by the PIT IRQ
+    // handler while this context is active on the dedicated idle stack. The
+    // handler itself does not switch stacks; the idle safe point owns dispatch.
+    let ticks_before = crate::arch::pit::ticks();
+    crate::arch::pit::handle_irq(0);
+    if crate::arch::pit::ticks() != ticks_before.wrapping_add(1)
+        || !crate::scheduler::reschedule_pending()
+    {
+        halt_forever();
+    }
+    crate::serial_write("[ OK ] PIT tick request reaches the idle-stack safe point before task dispatch\\n");
     lionos_idle_safe_point();
 
     unsafe { IDLE_RUNTIME_TASK_PHASE = 2; }
