@@ -48,12 +48,32 @@ const fn free_count_after_reservation(free_frames: u32, first_frame: usize) -> O
     }
 }
 
-const _: [(); 1] = [(); (free_count_after_release(0, MAX_FRAMES - 1) == Some(1)) as usize];
-const _: [(); 0] = [(); free_count_after_release(1, MAX_FRAMES - 1).is_none() as usize];
-const _: [(); 0] = [(); free_count_after_release(0, MAX_FRAMES).is_none() as usize];
-const _: [(); 1] = [(); (free_count_after_reservation(1, MAX_FRAMES - 1) == Some(0)) as usize];
-const _: [(); 0] = [(); free_count_after_reservation(0, MAX_FRAMES - 1).is_none() as usize];
-const _: [(); 0] = [(); free_count_after_reservation(2, MAX_FRAMES - 1).is_none() as usize];
+// Match the exact Option payloads in const context; Option equality is not
+// const-stable on every supported Rust toolchain.
+const _: [(); 1] = [(); match free_count_after_release(0, MAX_FRAMES - 1) {
+    Some(1) => 1,
+    _ => 0,
+}];
+const _: [(); 1] = [(); match free_count_after_release(1, MAX_FRAMES - 1) {
+    None => 1,
+    _ => 0,
+}];
+const _: [(); 1] = [(); match free_count_after_release(0, MAX_FRAMES) {
+    None => 1,
+    _ => 0,
+}];
+const _: [(); 1] = [(); match free_count_after_reservation(1, MAX_FRAMES - 1) {
+    Some(0) => 1,
+    _ => 0,
+}];
+const _: [(); 1] = [(); match free_count_after_reservation(0, MAX_FRAMES - 1) {
+    None => 1,
+    _ => 0,
+}];
+const _: [(); 1] = [(); match free_count_after_reservation(2, MAX_FRAMES - 1) {
+    None => 1,
+    _ => 0,
+}];
 
 // Keep the frame geometry and bitmap representation coupled at compile time.
 // A non-power-of-two page size breaks address masking; a truncated bitmap or
