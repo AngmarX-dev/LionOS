@@ -113,13 +113,22 @@ pub const fn deadline_after(start: u32, delay: u32) -> Option<u32> {
     }
 }
 
+/// Compare optional deadlines in const contexts without relying on const PartialEq.
+const fn deadline_matches(actual: Option<u32>, expected: Option<u32>) -> bool {
+    match (actual, expected) {
+        (None, None) => true,
+        (Some(actual), Some(expected)) => actual == expected,
+        _ => false,
+    }
+}
+
 /// Compile-time checks for valid delay bounds and counter wraparound.
-const _: [(); 1] = [(); matches!(deadline_after(10, 0), Some(10)) as usize];
-const _: [(); 1] = [(); matches!(deadline_after(10, 5), Some(15)) as usize];
-const _: [(); 1] = [(); matches!(deadline_after(u32::MAX, 1), Some(0)) as usize];
-const _: [(); 1] = [(); matches!(deadline_after(0, i32::MAX as u32), Some(i32::MAX as u32)) as usize];
-const _: [(); 1] = [(); matches!(deadline_after(0, i32::MAX as u32 + 1), None) as usize];
-const _: [(); 1] = [(); matches!(deadline_after(u32::MAX - 2, 5), Some(2)) as usize];
+const _: [(); 1] = [(); deadline_matches(deadline_after(10, 0), Some(10)) as usize];
+const _: [(); 1] = [(); deadline_matches(deadline_after(10, 5), Some(15)) as usize];
+const _: [(); 1] = [(); deadline_matches(deadline_after(u32::MAX, 1), Some(0)) as usize];
+const _: [(); 1] = [(); deadline_matches(deadline_after(0, i32::MAX as u32), Some(i32::MAX as u32)) as usize];
+const _: [(); 1] = [(); deadline_matches(deadline_after(0, i32::MAX as u32 + 1), None) as usize];
+const _: [(); 1] = [(); deadline_matches(deadline_after(u32::MAX - 2, 5), Some(2)) as usize];
 
 /// Return whether a wrapping tick counter has reached a deadline.
 ///
