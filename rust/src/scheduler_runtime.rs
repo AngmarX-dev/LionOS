@@ -73,6 +73,37 @@ pub fn initialize_idle_context() -> Result<(), crate::scheduler::SchedulerError>
     register_runtime_idle_context(&mut scheduler)
 }
 
+/// Retire the active idle context after execution has switched to another stack.
+///
+/// The runtime checks the live ESP before clearing the registration. Calling
+/// this while still executing on the idle stack is rejected, because that
+/// stack must remain registered for as long as it can still be resumed.
+pub fn retire_idle_context() -> Result<(), crate::scheduler::SchedulerError> {
+    let mut scheduler = SCHEDULER.lock();
+    let idle = scheduler.idle_context()
+        .ok_or(crate::scheduler::SchedulerError::InvalidTransition)?;
+    if !scheduler.idle_is_running() || scheduler.current().is_some() {
+        return Err(crate::scheduler::SchedulerError::InvalidTransition);
+    }
+
+    let stack_pointer: u32;
+    unsafe {
+        core::arch::asm!(
+            "mov {0:e}, esp",
+            out(reg) stack_pointer,
+            options(nomem, nostack, preserves_flags),
+        );
+    }
+    let (stack_bottom, stack_top) = idle.stack_bounds();
+    if stack_pointer >= stack_bottom && stack_pointer < stack_top {
+        return Err(crate::scheduler::SchedulerError::InvalidTransition);
+    }
+
+    // SAFETY: the live stack pointer is outside the idle stack interval, and
+    // the scheduler confirms idle is active with no task owning the CPU.
+    unsafe { scheduler.unregister_idle_context() }
+}
+
 /// Validate the runtime idle-stack initializer without transferring control.
 fn idle_context_initializer_self_test() -> bool {
     let mut scheduler = crate::scheduler::Scheduler::new();
@@ -985,7 +1016,7 @@ fn idle_to_task_handoff_self_test() -> bool {
     unsafe { context::switch_stack(&mut BOOTSTRAP_ESP, idle_esp, bootstrap_flags); }
 
     let mut scheduler = SCHEDULER.lock();
-    let idle_context_released = unsafe { scheduler.unregister_idle_context() }.is_ok();
+    let idle_context_released = retire_idle_context().is_ok();
     let valid = idle_context_released
         && unsafe { IDLE_RUNTIME_TASK_PHASE == 2 }
         && scheduler.current().is_none()
