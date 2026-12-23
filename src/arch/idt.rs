@@ -472,12 +472,10 @@ impl InterruptContextSnapshot {
         frame.saved_esp = destination_saved_esp;
         // Validate the complete candidate while it is still local. A failed
         // validation must never leave a partially materialized destination.
-        let irq = KernelIrqFrame::validate_stack_frame_in_bounds(
-            &frame,
-            self.irq,
-            owner_stack_start,
-            owner_stack_end,
-        )?.irq();
+        // The candidate is a local value, not yet stored at the destination
+        // address. Validate its IRQ/return fields independently; its saved-ESP
+        // relationship was checked against the real destination slot above.
+        let irq = KernelIrqFrame::validate(&frame, self.irq)?.irq();
         destination.frame = frame;
 
         Some(ValidatedInterruptContextRestoreFrame {
