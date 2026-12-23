@@ -588,6 +588,8 @@ pub fn self_test() -> bool {
             !unmap_kernel_page(TEST_VIRTUAL)
                 && test_pte.read_volatile() == malformed_test_pte;
         test_pte.write_volatile(valid_test_pte);
+        let mapping_restored_after_malformed_rejection =
+            test_pte.read_volatile() == valid_test_pte;
 
         // Retire the valid mapping exactly once, then verify duplicate teardown
         // is rejected. The following garbage-entry test starts from a truly
@@ -658,6 +660,7 @@ pub fn self_test() -> bool {
             && null_physical_page_rejected && out_of_range_frame_rejected
             && unaligned_virtual_rejected && duplicate_unmap_rejected
             && invalid_unmap_rejected && malformed_unmap_rejected
+            && mapping_restored_after_malformed_rejection
             && malformed_empty_slot_rejected && observed == PATTERN
             && backing_observed == PATTERN && unmapped
             && remap_round_trip && last_page_round_trip
