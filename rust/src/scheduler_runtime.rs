@@ -1011,7 +1011,9 @@ fn create_task_api_self_test() -> bool {
         Ok(id) if id != task && id.shares_slot_with(task) => id,
         _ => return false,
     };
-    if wake_task(task) {
+    // A stale generation must be rejected without publishing a spurious
+    // deferred reschedule request for the replacement task.
+    if wake_task(task) || crate::scheduler::reschedule_pending() {
         return false;
     }
     {
