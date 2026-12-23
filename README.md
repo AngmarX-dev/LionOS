@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=21" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=22" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -58,7 +58,7 @@ by QEMU runtime self-tests. The idle-stack path additionally wakes a fully prepa
 the public runtime API, verifies that the wake publishes a deferred request, and
 proves the live idle stack remains the IRQ owner while the task is Ready but has
 not yet been dispatched. The task is dispatched only after the idle safe point
-consumes that request. A separate idle test delivers a timer request with no Ready task and verifies that the safe point consumes it without leaving or corrupting the idle context.
+consumes that request. A separate idle test delivers a timer request with no Ready task and verifies that the safe point consumes it without leaving or corrupting the idle context. A hardware-backed QEMU test now unmasks PIT IRQ0 for one tick while the dedicated idle stack is active, verifies the real IDT/PIC handler retains idle stack ownership and publishes a deferred request, then remasks IRQ0 and consumes the request at the idle safe point.
 The task-to-task wake test consumes the successful wake notification before
 retrying the same wake, proving that a duplicate Blocked-to-Ready transition
 cannot publish a spurious request. Scheduler metadata now resolves the active

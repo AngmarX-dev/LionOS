@@ -1213,6 +1213,38 @@ extern "C" fn idle_runtime_entry() -> ! {
     }
     crate::serial_write("[ OK ] idle safe point consumes a timer request with no runnable task and remains on the idle stack\n");
 
+    // Deliver one real PIT interrupt while the dedicated idle stack owns the
+    // CPU. This exercises the complete IDT/PIC/IRQ-entry path, not only the
+    // direct handler helper used by the scheduler unit tests.
+    let hardware_ticks_before = crate::arch::pit::ticks();
+    if !unsafe { crate::arch::pic::unmask_irq(0) }
+        || unsafe { crate::arch::pic::is_masked(0) } != Some(false)
+    {
+        halt_forever();
+    }
+    unsafe {
+        core::arch::asm!("sti", "hlt", "cli", options(nomem, nostack));
+    }
+    let hardware_ticks_after = crate::arch::pit::ticks();
+    let irq0_remasked = unsafe { crate::arch::pic::mask_irq(0) };
+    if !irq0_remasked
+        || unsafe { crate::arch::pic::is_masked(0) } != Some(true)
+        || crate::arch::pit::ticks_since(hardware_ticks_before) != 1
+        || !crate::scheduler::reschedule_pending()
+        || active_irq_stack_bounds() != Ok(Some((idle_stack_bottom, idle_stack_top)))
+        || hardware_ticks_after != hardware_ticks_before.wrapping_add(1)
+    {
+        halt_forever();
+    }
+    lionos_idle_safe_point();
+    if crate::scheduler::reschedule_pending()
+        || active_irq_stack_bounds() != Ok(Some((idle_stack_bottom, idle_stack_top)))
+        || !SCHEDULER.lock().idle_is_running()
+    {
+        halt_forever();
+    }
+    crate::serial_write("[ OK ] hardware PIT IRQ entered on the active idle stack and deferred dispatch to its safe point\\n");
+
     // Wake a fully prepared Blocked task while idle owns the CPU. The wake
     // API must publish deferred work without switching away from this stack.
     let task = match unsafe { IDLE_RUNTIME_TASK_ID } {

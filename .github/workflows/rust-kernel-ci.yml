@@ -87,6 +87,7 @@ jobs:
           grep -F "[ OK ] IRQ-frame bounds reject all unaligned offsets and degenerate owner ranges" build/rust-serial.log
           grep -F "[ OK ] IRQ stack ownership selects the Running task over other Ready tasks and the active idle context" build/rust-serial.log
           grep -F "[ OK ] idle safe point consumes a timer request with no runnable task and remains on the idle stack" build/rust-serial.log
+          grep -F "[ OK ] hardware PIT IRQ entered on the active idle stack and deferred dispatch to its safe point" build/rust-serial.log
           grep -F "[ OK ] idle retains IRQ stack ownership while a woken task is Ready before the safe-point handoff" build/rust-serial.log
           python3 - <<'PY'
           from pathlib import Path
