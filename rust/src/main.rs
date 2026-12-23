@@ -4092,14 +4092,46 @@ fn scheduler_pool_ownership_self_test() -> bool {
         return false;
     }
 
-    // The final batch contains the external stack and the remaining pool
-    // stack; only the pool-backed allocation is returned to the stack pool.
+    // Add two more pool-backed tasks and retire them without individual
+    // reaping. The batch below must release three pool-owned stacks while
+    // also clearing the caller-owned external task in the same pass.
+    let batch_first = match unsafe {
+        scheduler.create_task_with_pool_stack(scheduler_pool_test_entry as usize as u32)
+    } {
+        Ok(id) => id,
+        Err(_) => return false,
+    };
+    let batch_second = match unsafe {
+        scheduler.create_task_with_pool_stack(scheduler_pool_test_entry as usize as u32)
+    } {
+        Ok(id) => id,
+        Err(_) => return false,
+    };
+    if task_stack::in_use_count() != 3
+        || scheduler.select_next_runnable() != Ok(batch_first)
+        || !scheduler.exit_current()
+        || scheduler.select_next_runnable() != Ok(batch_second)
+        || !scheduler.exit_current()
+        || scheduler.state(external) != Some(scheduler::TaskState::Exited)
+        || scheduler.state(second) != Some(scheduler::TaskState::Exited)
+        || scheduler.state(batch_first) != Some(scheduler::TaskState::Exited)
+        || scheduler.state(batch_second) != Some(scheduler::TaskState::Exited)
+        || !scheduler.invariants_hold()
+    {
+        return false;
+    }
+
+    // One batch must reclaim all three pool-owned stacks exactly once and
+    // retire the caller-owned stack without passing it to the pool allocator.
     let reaped = unsafe { scheduler.reap_all_exited() };
-    if reaped != Ok(2)
+    if reaped != Ok(4)
         || scheduler.state(external).is_some()
         || scheduler.state(first).is_some()
         || scheduler.state(second).is_some()
+        || scheduler.state(batch_first).is_some()
+        || scheduler.state(batch_second).is_some()
         || task_stack::in_use_count() != 0
+        || !task_stack::invariants_hold()
         || !scheduler.invariants_hold()
         || unsafe { scheduler.reap_exited(external) } != Err(scheduler::SchedulerError::InvalidTask)
     {
