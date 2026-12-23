@@ -1324,22 +1324,19 @@ const _: [(); 1] = [(); queue_loss_generation_matches(u32::MAX, u32::MAX) as usi
 const _: [(); 0] = [(); queue_loss_generation_matches(0, u32::MAX) as usize];
 const _: [(); 0] = [(); queue_loss_generation_matches(u32::MAX, 0) as usize];
 
-/// Pop and decode the next available key event from the keyboard input queue.
-///
-/// Prefix bytes and the Pause sequence are consumed internally; this returns
-/// None when the queue has no complete key transition. The caller owns the
-/// decoder state, so this API has an explicit single-consumer state lifetime.
-pub fn try_pop_key_event(decoder: &mut ScancodeDecoder) -> Option<KeyEvent> {
-    // Bound work per call even if the IRQ producer keeps replenishing the
-    // queue with prefixes or bytes invalidated by concurrent queue loss.
-    // The decoder retains its prefix/modifier state for the next call.
-    for _ in 0..SCANCODE_QUEUE_CAPACITY {
+/// Decode queued input while consuming from a caller-owned scancode budget.
+fn try_pop_key_event_with_budget(
+    decoder: &mut ScancodeDecoder,
+    remaining: &mut usize,
+) -> Option<KeyEvent> {
+    while *remaining != 0 {
         decoder.synchronize_after_queue_loss();
         let observed_dropped = decoder.observed_dropped;
         let byte = match try_pop_scancode() {
             Some(byte) => byte,
             None => return None,
         };
+        *remaining -= 1;
         let event = decoder.feed(byte);
 
         // A producer can overflow after the initial synchronization but
@@ -1357,16 +1354,27 @@ pub fn try_pop_key_event(decoder: &mut ScancodeDecoder) -> Option<KeyEvent> {
     None
 }
 
+/// Pop and decode the next available key event from the keyboard input queue.
+///
+/// Prefix bytes and the Pause sequence are consumed internally; this returns
+/// None when the queue has no complete key transition. The caller owns the
+/// decoder state, so this API has an explicit single-consumer state lifetime.
+/// Each call consumes at most one queue-capacity worth of scancode bytes.
+pub fn try_pop_key_event(decoder: &mut ScancodeDecoder) -> Option<KeyEvent> {
+    let mut remaining = SCANCODE_QUEUE_CAPACITY;
+    try_pop_key_event_with_budget(decoder, &mut remaining)
+}
+
 /// Pop the next printable US-ASCII character from the shared keyboard queue.
 ///
 /// Modifier transitions, releases, extended keys and non-text keys are
 /// consumed without producing a character. The caller must retain one
 /// decoder instance across calls so modifier state remains consistent.
-/// Each call examines at most one queue-capacity worth of key events; if no
-/// printable character is found within that budget, the caller can retry later.
+/// The entire call consumes at most one queue-capacity worth of scancode bytes.
 pub fn try_pop_ascii_character(decoder: &mut ScancodeDecoder) -> Option<u8> {
-    for _ in 0..SCANCODE_QUEUE_CAPACITY {
-        let event = try_pop_key_event(decoder)?;
+    let mut remaining = SCANCODE_QUEUE_CAPACITY;
+    while remaining != 0 {
+        let event = try_pop_key_event_with_budget(decoder, &mut remaining)?;
         if let Some(character) = key_event_to_ascii(event) {
             return Some(character);
         }
