@@ -389,7 +389,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[ OK ] Scheduler task generation exhaustion is rejected before touching a full stack pool\n");
-    serial_write("[ OK ] Scheduler resolves active IRQ stack bounds for Running tasks and the idle context\n");
+    serial_write("[ OK ] IRQ stack ownership selects the Running task over other Ready tasks and the active idle context\n");
     if !scheduler::Scheduler::block_wake_round_trip_self_test() {
         serial_write("[FAIL] Scheduler block/wake deferred-reschedule contract failed\n");
         halt_forever();

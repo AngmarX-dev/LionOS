@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=17" alt="Kernel migration progress bar" width="600" height="38" align="middle"> <img src="https://img.shields.io/badge/51%25-238636?style=flat" alt="51% complete" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=18" alt="Kernel migration progress bar" width="600" height="38" align="middle"> <img src="https://img.shields.io/badge/51%25-238636?style=flat" alt="51% complete" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -66,7 +66,7 @@ the complete normalized frame against those trusted bounds before dereferencing
 it; before scheduler activation it uses the linker-exported bootstrap stack
 interval. If scheduler metadata indicates an active task or idle context but
 its stack bounds fail validation, IRQ entry now halts instead of silently
-falling back to the bootstrap interval. IRQ, scheduler-runtime and boot self-test serial messages use real newline escapes; CI scans every Rust source file under `src/` and rejects literal backslash-n text in `serial_write` diagnostics. A dedicated runtime resolver self-test now independently checks the three ownership states: bootstrap resolves to no scheduler-owned interval, a Running task resolves to its registered task bounds, and a dispatched idle context resolves to its idle bounds. A registered-but-dormant idle context remains classified as bootstrap ownership. The validator tests exact-fit, truncated, shifted and reversed
+falling back to the bootstrap interval. IRQ, scheduler-runtime and boot self-test serial messages use real newline escapes; CI scans every Rust source file under `src/` and rejects literal backslash-n text in `serial_write` diagnostics. A dedicated runtime resolver self-test checks bootstrap, Running-task and idle ownership. It now creates two independently prepared tasks and proves IRQ bounds resolve to the selected Running task—not another Ready task's stack—while dormant idle remains bootstrap-owned and dispatched idle resolves to its own bounds. The validator tests exact-fit, truncated, shifted and reversed
 ranges, rejects every non-zero byte alignment offset, and covers empty/zero-base
 owner intervals plus two- and three-byte truncated tails. Rust-side stack-range parameters use names distinct from the linker-exported
 `stack_bottom` and `stack_top` symbols, avoiding Rust item-shadowing errors. The

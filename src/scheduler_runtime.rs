@@ -173,13 +173,24 @@ fn active_irq_stack_bounds_resolution_self_test() -> bool {
     }
 
     let mut task_scheduler = crate::scheduler::Scheduler::new();
-    let task = match task_scheduler.create_task(0x1000, 0x2000, 0x3000) {
+    let running_task = match task_scheduler.create_task(0x1000, 0x2000, 0x3000) {
         Ok(id) => id,
         Err(_) => return false,
     };
-    if unsafe { task_scheduler.set_initial_stack(task, 0x2FE8) }.is_err()
-        || task_scheduler.select_next_runnable() != Ok(task)
-        || active_irq_stack_bounds_from_scheduler(&task_scheduler) != Ok(Some((0x2000, 0x3000)))
+    let ready_task = match task_scheduler.create_task(0x1100, 0x4000, 0x5000) {
+        Ok(id) => id,
+        Err(_) => return false,
+    };
+    // Both tasks have valid saved frames, but only the selected task owns the
+    // CPU. IRQ bounds must never be inferred from another Ready task's stack.
+    if unsafe { task_scheduler.set_initial_stack(running_task, 0x2FE8) }.is_err()
+        || unsafe { task_scheduler.set_initial_stack(ready_task, 0x4FE8) }.is_err()
+        || task_scheduler.select_next_runnable() != Ok(running_task)
+        || task_scheduler.current() != Some(running_task)
+        || task_scheduler.state(ready_task) != Some(crate::scheduler::TaskState::Ready)
+        || active_irq_stack_bounds_from_scheduler(&task_scheduler)
+            != Ok(Some((0x2000, 0x3000)))
+        || !task_scheduler.invariants_hold()
     {
         return false;
     }
