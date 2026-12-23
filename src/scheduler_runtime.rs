@@ -445,7 +445,7 @@ fn reschedule_request_coalescing_self_test() -> bool {
 #[inline(never)]
 pub fn self_test() -> bool {
     if !active_irq_stack_bounds_resolution_self_test() {
-        crate::serial_write("[FAIL] IRQ stack ownership resolver bootstrap/task/idle test failed\\n");
+        crate::serial_write("[FAIL] IRQ stack ownership resolver bootstrap/task/idle test failed\n");
         return false;
     }
     if !idle_context_initializer_self_test() {
