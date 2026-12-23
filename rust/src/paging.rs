@@ -268,6 +268,20 @@ pub unsafe fn unmap_kernel_page(virtual_address: u32) -> bool {
     asm!("invlpg [{0:e}]", in(reg) virtual_address, options(nostack, preserves_flags));
     true
 }
+/// Release a frame owned by a paging self-test and report allocator failures.
+///
+/// Cleanup failures are never treated as successful test teardown: leaking a
+////// frame is safer than silently claiming that it returned to the allocator.
+fn release_self_test_frame(address: u32) -> bool {
+    let released = crate::memory::free_frame(address);
+    if !released {
+        crate::serial_write("[TRACE] PAE self-test could not release frame ");
+        crate::serial_hex(address);
+        crate::serial_write("\\n");
+    }
+    released
+}
+
 /// Verify that adjacent virtual pages on opposite sides of a 2 MiB
 /// page-table boundary resolve to independent physical frames.
 fn mmio_page_table_boundary_self_test() -> bool {
@@ -280,7 +294,7 @@ fn mmio_page_table_boundary_self_test() -> bool {
         return false;
     };
     let Some(right_frame) = crate::memory::allocate_frame() else {
-        crate::memory::free_frame(left_frame);
+        release_self_test_frame(left_frame);
         return false;
     };
 
@@ -288,7 +302,7 @@ fn mmio_page_table_boundary_self_test() -> bool {
         map_kernel_page(LEFT_VIRTUAL, left_frame as u64, WRITABLE as u32)
     };
     if !left_mapped {
-        crate::memory::free_frame(right_frame);
+        release_self_test_frame(right_frame);
         crate::memory::free_frame(left_frame);
         return false;
     }
@@ -477,11 +491,11 @@ pub fn self_test() -> bool {
     const PATTERN: u32 = 0x4C49_4F4E;
     let Some(frame) = crate::memory::allocate_frame() else { return report_failure(4); };
     let Some(replacement_frame) = crate::memory::allocate_frame() else {
-        crate::memory::free_frame(frame);
+        release_self_test_frame(frame);
         return report_failure(5);
     };
     if !unsafe { map_kernel_page(TEST_VIRTUAL, frame as u64, WRITABLE as u32) } {
-        crate::memory::free_frame(replacement_frame);
+        release_self_test_frame(replacement_frame);
         crate::memory::free_frame(frame);
         return report_failure(6);
     }
