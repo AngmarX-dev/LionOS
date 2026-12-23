@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=5" alt="Kernel migration progress bar" width="600" height="38" align="middle"> <img src="https://img.shields.io/badge/51%25-238636?style=flat" alt="51% complete" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=6" alt="Kernel migration progress bar" width="600" height="38" align="middle"> <img src="https://img.shields.io/badge/51%25-238636?style=flat" alt="51% complete" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -59,10 +59,14 @@ the public runtime API, verifies that the wake publishes a deferred request,
 and dispatches the task only after the idle safe point consumes that request.
 The task-to-task wake test consumes the successful wake notification before
 retrying the same wake, proving that a duplicate Blocked-to-Ready transition
-cannot publish a spurious request. The IRQ-frame validator also exposes an owning-stack-bounds
-check and tests exact-fit, truncated, shifted and reversed
-intervals. Actual interrupted-stack ownership is not yet wired into IRQ dispatch. PIT IRQ0 tick/request publication is also
-coalesced with idle work without switching stacks in the handler. This validates
+cannot publish a spurious request. Scheduler metadata now resolves the active
+stack bounds for either the sole Running task or the active idle context, with
+self-tests for both states and for the dormant/no-owner case. IRQ entry checks
+the complete normalized frame against those trusted bounds before dereferencing
+it; before scheduler activation it uses the linker-exported bootstrap stack
+interval. The validator tests exact-fit, truncated, shifted and reversed
+ranges. PIT IRQ0 tick/request publication remains coalesced without switching
+stacks in the handler. This validates
 the wake/handler-to-safe-point contract without enabling or delivering a
 production PIT interrupt; the PIC remains masked. The public `create_task` runtime API now sets the deferred reschedule bit only after
 stack allocation and initial-context preparation succeed. This notifies the idle
@@ -76,8 +80,9 @@ idle, enable the PIT, or enable timer-driven preemption. The remaining productio
 real boot-time idle/task handoff and interrupt wake path before scheduler
 activation can be considered complete.
 
-Interrupt-frame ownership for preemptive switching and SMP scheduling remain
-future work.
+IRQ entry now verifies frame ownership against the active task, idle or bootstrap
+stack, but switching from IRQ context, timer-driven preemption and SMP scheduling
+remain future work.
 
 The Rust Kernel CI builds the kernel, validates its Multiboot2 ELF, packages
 a GRUB ISO, boots QEMU and checks serial self-test markers. QEMU success does
