@@ -91,19 +91,18 @@ jobs:
           grep -F "cld ; Rust IRQ ABI: clear direction flag before entering Rust." rust/boot/boot.asm
           python3 - <<'PY'
           from pathlib import Path
-          import re
 
           source = Path("rust/boot/boot.asm").read_text()
-          match = re.search(
-              r"^lionos_idle_entry_trampoline:\\n(?P<body>.*?)(?=^section\\s)",
-              source,
-              re.MULTILINE | re.DOTALL,
-          )
-          if match is None:
-              raise SystemExit("idle trampoline label or following section is missing")
+          label = "lionos_idle_entry_trampoline:"
+          if label not in source:
+              raise SystemExit("idle trampoline label is missing")
+          start = source.index(label) + len(label)
+          end = source.find("\\nsection ", start)
+          if end < 0:
+              raise SystemExit("section boundary after idle trampoline is missing")
 
           instructions = []
-          for line in match.group("body").splitlines():
+          for line in source[start:end].splitlines():
               line = line.split(";", 1)[0].strip()
               if not line or line.startswith(".") or line.endswith(":"):
                   continue
