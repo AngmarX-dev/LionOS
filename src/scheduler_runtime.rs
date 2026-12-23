@@ -1186,6 +1186,44 @@ fn idle_to_task_handoff_self_test() -> bool {
     valid
 }
 
+/// Deliver exactly one hardware PIT tick without risking an unbounded HLT wait.
+///
+/// IRQ0 is remasked on every exit path. The bounded poll is used only by the
+/// synthetic runtime self-test; production timer-driven preemption stays off.
+fn wait_for_one_hardware_pit_tick() -> bool {
+    let ticks_before = crate::arch::pit::ticks();
+    let unmasked = unsafe { crate::arch::pic::unmask_irq(0) }
+        && unsafe { crate::arch::pic::is_masked(0) } == Some(false);
+    if !unmasked {
+        unsafe { crate::arch::pic::mask_irq(0); }
+        crate::serial_write("[FAIL] Runtime PIT self-test could not unmask IRQ0\n");
+        return false;
+    }
+
+    unsafe { core::arch::asm!("sti", options(nomem, nostack)); }
+    let mut observed_tick = false;
+    for _ in 0..100_000_000u32 {
+        if crate::arch::pit::ticks() != ticks_before {
+            observed_tick = true;
+            break;
+        }
+        unsafe { core::arch::asm!("pause", options(nomem, nostack, preserves_flags)); }
+    }
+    unsafe { core::arch::asm!("cli", options(nomem, nostack)); }
+
+    let ticks_after = crate::arch::pit::ticks();
+    let remasked = unsafe { crate::arch::pic::mask_irq(0) }
+        && unsafe { crate::arch::pic::is_masked(0) } == Some(true);
+    let exactly_one_tick = observed_tick
+        && crate::arch::pit::ticks_since(ticks_before) == 1
+        && ticks_after == ticks_before.wrapping_add(1);
+    if !remasked || !exactly_one_tick {
+        crate::serial_write("[FAIL] Runtime PIT self-test timed out, observed an unexpected tick count, or failed to remask IRQ0\n");
+        return false;
+    }
+    true
+}
+
 /// Idle test entry: dispatch from idle, then return to bootstrap after reaping.
 extern "C" fn idle_runtime_entry() -> ! {
     // Refuse to retire a context while this very stack is still executing.
@@ -1228,32 +1266,9 @@ extern "C" fn idle_runtime_entry() -> ! {
     // Deliver one real PIT interrupt while the dedicated idle stack owns the
     // CPU. This exercises the complete IDT/PIC/IRQ-entry path, not only the
     // direct handler helper used by the scheduler unit tests.
-    let hardware_ticks_before = crate::arch::pit::ticks();
-    if !unsafe { crate::arch::pic::unmask_irq(0) }
-        || unsafe { crate::arch::pic::is_masked(0) } != Some(false)
-    {
-        halt_forever();
-    }
-    // Use the same bounded interrupt-observation pattern as the boot-level
-    // PIT test. HLT is intentionally avoided here: the runtime self-test owns
-    // a synthetic stack handoff, and a missed wake would otherwise hang QEMU
-    // until the outer job timeout with no diagnostic context.
-    unsafe { core::arch::asm!("sti", options(nomem, nostack)); }
-    for _ in 0..100_000_000u32 {
-        if crate::arch::pit::ticks() != hardware_ticks_before {
-            break;
-        }
-        unsafe { core::arch::asm!("pause", options(nomem, nostack, preserves_flags)); }
-    }
-    unsafe { core::arch::asm!("cli", options(nomem, nostack)); }
-    let hardware_ticks_after = crate::arch::pit::ticks();
-    let irq0_remasked = unsafe { crate::arch::pic::mask_irq(0) };
-    if !irq0_remasked
-        || unsafe { crate::arch::pic::is_masked(0) } != Some(true)
-        || crate::arch::pit::ticks_since(hardware_ticks_before) != 1
+    if !wait_for_one_hardware_pit_tick()
         || !crate::scheduler::reschedule_pending()
         || active_irq_stack_bounds() != Ok(Some((idle_stack_bottom, idle_stack_top)))
-        || hardware_ticks_after != hardware_ticks_before.wrapping_add(1)
     {
         halt_forever();
     }
@@ -1340,30 +1355,7 @@ extern "C" fn idle_runtime_task_entry() {
 
     // Exercise the real IDT/PIC/IRQ-entry path while a Task—not Idle or the
     // bootstrap context—owns ESP. IRQ dispatch only records a deferred request.
-    let hardware_ticks_before = crate::arch::pit::ticks();
-    if !unsafe { crate::arch::pic::unmask_irq(0) }
-        || unsafe { crate::arch::pic::is_masked(0) } != Some(false)
-    {
-        halt_forever();
-    }
-    // Use the same bounded interrupt-observation pattern as the boot-level
-    // PIT test. HLT is intentionally avoided here: the runtime self-test owns
-    // a synthetic stack handoff, and a missed wake would otherwise hang QEMU
-    // until the outer job timeout with no diagnostic context.
-    unsafe { core::arch::asm!("sti", options(nomem, nostack)); }
-    for _ in 0..100_000_000u32 {
-        if crate::arch::pit::ticks() != hardware_ticks_before {
-            break;
-        }
-        unsafe { core::arch::asm!("pause", options(nomem, nostack, preserves_flags)); }
-    }
-    unsafe { core::arch::asm!("cli", options(nomem, nostack)); }
-    let hardware_ticks_after = crate::arch::pit::ticks();
-    let irq0_remasked = unsafe { crate::arch::pic::mask_irq(0) };
-    if !irq0_remasked
-        || unsafe { crate::arch::pic::is_masked(0) } != Some(true)
-        || crate::arch::pit::ticks_since(hardware_ticks_before) != 1
-        || hardware_ticks_after != hardware_ticks_before.wrapping_add(1)
+    if !wait_for_one_hardware_pit_tick()
         || !crate::scheduler::reschedule_pending()
         || active_irq_stack_bounds() != Ok(Some(task_stack_bounds))
     {
