@@ -79,6 +79,31 @@ const _: [(); 1] = [(); physical_page_address_valid(0x0000_000F_FFFF_F000) as us
 const _: [(); 0] = [(); physical_page_address_valid(1) as usize];
 const _: [(); 0] = [(); physical_page_address_valid(0x0000_0010_0000_0000) as usize];
 
+/// Accept only PTEs produced by map_kernel_page plus hardware Accessed/Dirty bits.
+/// Unexpected software or reserved bits indicate corrupted page-table metadata.
+const PTE_ENTRY_ALLOWED: u64 =
+    ADDRESS_MASK | FLAGS_MASK | PRESENT | ACCESSED | DIRTY;
+
+const fn kernel_pte_entry_valid(entry: u64) -> bool {
+    entry & PRESENT != 0
+        && entry & !PTE_ENTRY_ALLOWED == 0
+        && physical_page_address_valid(entry & ADDRESS_MASK)
+}
+
+const _: [(); 1] = [(); kernel_pte_entry_valid(0x0010_0000 | PRESENT | WRITABLE) as usize];
+const _: [(); 1] = [(); kernel_pte_entry_valid(
+    0x0010_0000 | PRESENT | WRITABLE | ACCESSED | DIRTY
+) as usize];
+const _: [(); 0] = [(); kernel_pte_entry_valid(0) as usize];
+const _: [(); 0] = [(); kernel_pte_entry_valid(0x0010_0000 | WRITABLE) as usize];
+const _: [(); 0] = [(); kernel_pte_entry_valid(
+    0x0010_0000 | PRESENT | WRITABLE | (1 << 8)
+) as usize];
+const _: [(); 0] = [(); kernel_pte_entry_valid(
+    0x0010_0000 | PRESENT | WRITABLE | (1 << 40)
+) as usize];
+const _: [(); 0] = [(); kernel_pte_entry_valid(PRESENT | WRITABLE) as usize];
+
 const _: [(); 1] = [(); kernel_pte_flags_supported(WRITABLE as u32) as usize];
 const _: [(); 0] = [(); kernel_pte_flags_supported(PRESENT as u32) as usize];
 const _: [(); 0] = [(); kernel_pte_flags_supported(1 << 2) as usize];
@@ -255,7 +280,9 @@ pub unsafe fn map_kernel_page(virtual_address: u32, physical_address: u64, flags
     let entry = table_ptr(pt).add(pt_index);
     // Do not silently replace a live mapping: the caller may still own and
     // use its backing frame, and overwriting it would lose the only VA record.
-    if entry.read_volatile() & PRESENT != 0 { return false; }
+    // A vacant slot must be entirely zero. Non-present garbage is still
+    // corrupted page-table state and must not be silently overwritten.
+    if entry.read_volatile() != 0 { return false; }
     entry.write_volatile(
         (physical_address & ADDRESS_MASK) | ((flags as u64) & FLAGS_MASK) | PRESENT,
     );
@@ -282,9 +309,9 @@ pub unsafe fn unmap_kernel_page(virtual_address: u32) -> bool {
     }
     let pt = core::ptr::addr_of_mut!(MMIO_PT).cast::<PageTable>().add(table_index);
     let entry = table_ptr(pt).add(pt_index);
-    // Treat an absent PTE as an invalid teardown request. This catches
-    // double-unmap bugs instead of reporting success for a no-op.
-    if entry.read_volatile() & PRESENT == 0 { return false; }
+    // Refuse to clear absent or malformed entries. In particular, do not
+    // hide reserved-bit corruption by treating any PRESENT bit as a valid map.
+    if !kernel_pte_entry_valid(entry.read_volatile()) { return false; }
     entry.write_volatile(0);
     asm!("invlpg [{0:e}]", in(reg) virtual_address, options(nostack, preserves_flags));
     true
