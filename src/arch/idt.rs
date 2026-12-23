@@ -466,6 +466,30 @@ impl<'a> KernelIrqFrame<'a> {
         Self::validate(frame, irq)
     }
 
+    /// Validate an IRQ frame against the trusted bounds of its owning stack.
+    ///
+    /// The caller must obtain the half-open stack interval from scheduler or
+    /// boot-stack metadata for the context interrupted by this IRQ. This
+    /// rejects structurally valid frames that belong to a different stack.
+    pub fn validate_stack_frame_in_bounds(
+        frame: &'a InterruptContextFrame,
+        irq: u8,
+        stack_bottom: u32,
+        stack_top: u32,
+    ) -> Option<Self> {
+        let address = frame as *const InterruptContextFrame as usize;
+        if address > u32::MAX as usize
+            || !interrupt_frame_address_is_within_stack(
+                address as u32,
+                stack_bottom,
+                stack_top,
+            )
+        {
+            return None;
+        }
+        Self::validate_stack_frame(frame, irq)
+    }
+
 
     /// Legacy PIC IRQ line represented by this frame.
     pub fn irq(&self) -> u8 {
@@ -507,6 +531,30 @@ fn frame_validation_self_test() -> bool {
         return false;
     };
     frame.saved_esp = expected_saved_esp;
+
+    // A structurally valid frame is accepted only when the complete 52-byte
+    // image is contained by the caller-supplied owning-stack interval.
+    let frame_address = frame_ptr as usize;
+    if frame_address > u32::MAX as usize {
+        return false;
+    }
+    let frame_bottom = frame_address as u32;
+    let Some(frame_top) = frame_bottom.checked_add(INTERRUPT_CONTEXT_FRAME_BYTES as u32) else {
+        return false;
+    };
+    if KernelIrqFrame::validate_stack_frame_in_bounds(&frame, 0, frame_bottom, frame_top).is_none()
+        || KernelIrqFrame::validate_stack_frame_in_bounds(
+            &frame, 0, frame_bottom + 4, frame_top,
+        ).is_some()
+        || KernelIrqFrame::validate_stack_frame_in_bounds(
+            &frame, 0, frame_bottom, frame_top - 1,
+        ).is_some()
+        || KernelIrqFrame::validate_stack_frame_in_bounds(
+            &frame, 0, frame_bottom, frame_top + 4,
+        ).is_some()
+    {
+        return false;
+    }
 
     // All sixteen remapped PIC vectors must resolve to their exact IRQ line.
     for irq in 0..LEGACY_PIC_IRQ_COUNT as u8 {
@@ -659,6 +707,7 @@ pub(crate) unsafe fn init() {
         crate::halt_forever();
     }
     crate::serial_write("[ OK ] IDT raw IRQ-frame validation covers all PIC vectors and malformed frames\n");
+    crate::serial_write("[ OK ] IDT IRQ-frame validation enforces complete owning-stack bounds\n");
     if !exception_frame_validation_self_test() {
         crate::serial_write("[FAIL] IDT raw exception-frame validation self-test failed\n");
         crate::halt_forever();
