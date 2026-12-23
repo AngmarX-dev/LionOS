@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=4" alt="Kernel migration progress bar" width="600" height="38" align="middle"> <img src="https://img.shields.io/badge/50%25-238636?style=flat" alt="50% complete" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=4" alt="Kernel migration progress bar" width="600" height="38" align="middle"> <img src="https://img.shields.io/badge/51%25-238636?style=flat" alt="51% complete" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -17,10 +17,10 @@
   <img src="https://img.shields.io/badge/environment-no__std-orange" alt="no_std">
 </p>
 
-> **How this progress is measured:** the bar counts only the eight migration
-> milestones listed below. A milestone is green only when its core implementation
-> is present in this branch; partially implemented work is shown separately and
-> is not rounded up into the completed count. This is a kernel-migration measure,
+> **How this progress is measured:** the bar is an approximate, weighted estimate
+> of kernel migration implementation, boot integration, and validation. The roadmap
+> below tracks eight major milestones; partial work contributes only a fraction
+> and is not treated as a completed milestone. This is a kernel-only estimate,
 > not a claim that the entire operating system is finished.
 
 ## Migration roadmap
