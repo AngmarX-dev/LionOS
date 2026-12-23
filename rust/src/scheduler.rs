@@ -1301,8 +1301,9 @@ impl Scheduler {
             (0x1000, 0x2000, 0x3000, 0x2FE8),
             (0x1100, 0x4000, 0x5000, 0x4FE8),
             (0x1200, 0x6000, 0x7000, 0x6FE8),
+            (0x1300, 0x8000, 0x9000, 0x8FE8),
         ];
-        let mut ids = [None; 3];
+        let mut ids = [None; 4];
 
         for (index, (entry, bottom, top, saved_esp)) in specs.iter().copied().enumerate() {
             let id = match scheduler.create_task(entry, bottom, top) {
@@ -1315,9 +1316,9 @@ impl Scheduler {
             ids[index] = Some(id);
         }
 
-        // Retire each task through the normal state transition. The unchecked
-        // selector is metadata-only and never transfers execution to a stack.
-        for expected in ids.iter().flatten().copied() {
+        // Retire only the first three tasks. The fourth remains Ready so the
+        // batch operation must preserve live, non-Exited scheduler records.
+        for expected in ids[..3].iter().flatten().copied() {
             if unsafe { scheduler.select_next_unchecked() } != Ok(expected)
                 || !scheduler.exit_current()
                 || !scheduler.invariants_hold()
@@ -1326,10 +1327,17 @@ impl Scheduler {
             }
         }
 
+        let survivor = match ids[3] {
+            Some(id) => id,
+            None => return false,
+        };
         let reaped = unsafe { scheduler.reap_all_exited() };
-        reaped == Ok(specs.len())
-            && scheduler.slots.iter().all(|slot| slot.state == TaskState::Empty)
-            && ids.iter().flatten().all(|id| {
+        reaped == Ok(3)
+            && scheduler.slots.iter().filter(|slot| slot.state == TaskState::Empty).count() == 3
+            && scheduler.state(survivor) == Some(TaskState::Ready)
+            && scheduler.saved_stack_is_valid(survivor)
+            && scheduler.stack_bounds(survivor) == Some((0x8000, 0x9000))
+            && ids[..3].iter().flatten().all(|id| {
                 scheduler.state(*id).is_none()
                     && scheduler.context(*id).is_none()
                     && scheduler.stack_bounds(*id).is_none()
@@ -1337,6 +1345,8 @@ impl Scheduler {
             && scheduler.current.is_none()
             && scheduler.invariants_hold()
             && unsafe { scheduler.reap_all_exited() } == Ok(0)
+            && scheduler.state(survivor) == Some(TaskState::Ready)
+            && scheduler.invariants_hold()
     }
 
     /// Verify dispatch proposals are rejected after their saved frame changes,
