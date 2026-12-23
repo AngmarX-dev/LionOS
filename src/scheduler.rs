@@ -252,6 +252,9 @@ pub struct Scheduler {
     // Preserve each slot's last issued TaskId generation after reaping. Without
     // this history, a corrupted allocator rollback could recreate a stale ID.
     generation_history: [u64; MAX_TASKS],
+    // Distinguish a never-used slot from corruption that erases a retired
+    // slot's generation history back to the zero sentinel.
+    generation_issued: [bool; MAX_TASKS],
     idle_context: Option<IdleContext>,
     idle_running: bool,
 }
@@ -264,6 +267,7 @@ impl Scheduler {
             current: None,
             next_generation: 1,
             generation_history: [0; MAX_TASKS],
+            generation_issued: [false; MAX_TASKS],
             idle_context: None,
             idle_running: false,
         }
@@ -429,6 +433,7 @@ impl Scheduler {
             .ok_or(SchedulerError::GenerationExhausted)?;
         self.next_generation = next_generation;
         self.generation_history[index] = generation;
+        self.generation_issued[index] = true;
 
         let id = TaskId { slot: index as u8, generation };
         self.slots[index] = TaskSlot {
@@ -491,6 +496,7 @@ impl Scheduler {
                     // rollback failed. A later reap_all_exited() can retry.
                     self.next_generation = rollback_next_generation;
                     self.generation_history[rollback_index] = rollback_generation;
+                    self.generation_issued[rollback_index] = true;
                     self.slots[rollback_index] = TaskSlot {
                         generation: rollback_generation,
                         state: TaskState::Exited,
@@ -1229,11 +1235,14 @@ impl Scheduler {
         // cursor; active records must match their slot's historical identity.
         for index in 0..MAX_TASKS {
             let generation = self.generation_history[index];
-            if generation >= self.next_generation
+            let issued = self.generation_issued[index];
+            if (issued && generation == 0)
+                || (!issued && generation != 0)
+                || generation >= self.next_generation
                 || (generation != 0
                     && self.generation_history[..index].iter().any(|prior| *prior == generation))
                 || (self.slots[index].state != TaskState::Empty
-                    && self.slots[index].generation != generation)
+                    && (!issued || self.slots[index].generation != generation))
             {
                 return false;
             }
@@ -2019,7 +2028,59 @@ impl Scheduler {
         scheduler.cursor = MAX_TASKS;
         let invalid_cursor_rejected = !scheduler.invariants_hold();
         scheduler.cursor = original_cursor;
-        invalid_cursor_rejected && scheduler.invariants_hold()
+        if !invalid_cursor_rejected || !scheduler.invariants_hold() {
+            return false;
+        }
+
+        // An empty slot that was previously used must not be mistaken for a
+        // never-used slot if corruption erases its retained generation.
+        let mut history_scheduler = Self::new();
+        let retired = match history_scheduler.create_task(0x1200, 0x6000, 0x7000) {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        if unsafe { history_scheduler.set_initial_stack(retired, 0x6FE8) }.is_err()
+            || history_scheduler.select_next_runnable() != Ok(retired)
+            || !history_scheduler.exit_current()
+            || unsafe { history_scheduler.reap_exited(retired) }.is_err()
+        {
+            return false;
+        }
+        let retired_index = retired.slot as usize;
+        if history_scheduler.state(retired).is_some()
+            || !history_scheduler.generation_issued[retired_index]
+            || history_scheduler.generation_history[retired_index] != retired.generation
+            || !history_scheduler.invariants_hold()
+        {
+            return false;
+        }
+        history_scheduler.generation_history[retired_index] = 0;
+        let erased_history_rejected = !history_scheduler.invariants_hold();
+        history_scheduler.generation_history[retired_index] = retired.generation;
+        if !erased_history_rejected || !history_scheduler.invariants_hold() {
+            return false;
+        }
+
+        // Conversely, a nonzero historical generation must never be accepted
+        // if its issued marker is cleared or if it aliases another slot.
+        history_scheduler.generation_issued[retired_index] = false;
+        let missing_issued_marker_rejected = !history_scheduler.invariants_hold();
+        history_scheduler.generation_issued[retired_index] = true;
+        if !missing_issued_marker_rejected || !history_scheduler.invariants_hold() {
+            return false;
+        }
+
+        let replacement = match history_scheduler.create_task(0x1210, 0x8000, 0x9000) {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        if !replacement.shares_slot_with(retired)
+            || replacement.generation == retired.generation
+            || !history_scheduler.invariants_hold()
+        {
+            return false;
+        }
+        true
     }
 
     /// Distinguish an empty runnable set from corrupted scheduler metadata.

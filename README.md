@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=71" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=72" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -35,6 +35,8 @@
 | 6 | User mode and system-call ABI | **Not started** | User address-space policy, privilege transition and syscall contract |
 | 7 | Remaining kernel drivers, storage and networking | **Not started** | Driver and I/O subsystem migration |
 | 8 | Physical-hardware validation and release hardening | **Not started** | Validate beyond QEMU; document supported hardware and release criteria |
+
+The scheduler now tracks whether each slot has ever issued a TaskId independently from its retained generation value. This distinguishes a never-used slot from a retired slot whose history was corrupted back to zero; invariants reject erased history and inconsistent issued markers, with regression coverage after task reaping.
 
 ### Current implementation
 
