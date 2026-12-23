@@ -957,7 +957,7 @@ pub(crate) unsafe fn init() {
         crate::halt_forever();
     }
     crate::serial_write("[ OK ] IDT raw IRQ-frame validation covers all PIC vectors and malformed frames\n");
-    crate::serial_write("[ OK ] IDT IRQ snapshots materialize rebased restore frames inside trusted destination stacks\\n");
+    crate::serial_write("[ OK ] IDT IRQ snapshots materialize rebased restore frames inside trusted destination stacks\n");
     crate::serial_write("[ OK ] IDT validated IRQ frames can be copied into independent owned snapshots\n");
     crate::serial_write("[ OK ] IDT IRQ-frame validation enforces complete owning-stack bounds\n");
     crate::serial_write("[ OK ] IRQ-frame raw-pointer validator checks trusted stack bounds before dereference\n");
