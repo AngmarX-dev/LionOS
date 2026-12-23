@@ -763,6 +763,25 @@ fn frame_validation_self_test() -> bool {
         };
         validated.snapshot_for_task_stack(first_owner.handle)
     };
+
+    // A different simultaneously-live pool slot must not be accepted as the
+    // owner of a snapshot, even though its generation and bounds are valid.
+    let Some(other_owner) = crate::task_stack::allocate_task_stack() else {
+        unsafe { crate::task_stack::release_reaped_task_stack(first_owner.handle); }
+        return false;
+    };
+    let before_cross_slot_materialization = restore.frame;
+    let cross_slot_materialization_rejected = unsafe {
+        owner_bound_snapshot.materialize_on_stack(
+            &mut restore,
+            other_owner.bottom,
+            other_owner.top,
+            Some(other_owner.handle),
+        )
+    }.is_none() && restore.frame == before_cross_slot_materialization;
+    let other_owner_released = unsafe {
+        crate::task_stack::release_reaped_task_stack(other_owner.handle)
+    };
     let released_owner = unsafe { crate::task_stack::release_reaped_task_stack(first_owner.handle) };
     let Some(replacement_owner) = crate::task_stack::allocate_task_stack() else { return false; };
     let same_slot_address_reused = first_owner.bottom == replacement_owner.bottom
@@ -787,7 +806,8 @@ fn frame_validation_self_test() -> bool {
     let replacement_released = unsafe {
         crate::task_stack::release_reaped_task_stack(replacement_owner.handle)
     };
-    if !released_owner || !same_slot_address_reused || !stale_snapshot_rejected
+    if !other_owner_released || !cross_slot_materialization_rejected
+        || !released_owner || !same_slot_address_reused || !stale_snapshot_rejected
         || !stale_materialization_rejected || !replacement_released {
         return false;
     }
