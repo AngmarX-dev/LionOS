@@ -271,7 +271,7 @@ pub unsafe fn unmap_kernel_page(virtual_address: u32) -> bool {
 /// Release a frame owned by a paging self-test and report allocator failures.
 ///
 /// Cleanup failures are never treated as successful test teardown: leaking a
-////// frame is safer than silently claiming that it returned to the allocator.
+/// frame is safer than silently claiming that it returned to the allocator.
 fn release_self_test_frame(address: u32) -> bool {
     let released = crate::memory::free_frame(address);
     if !released {
