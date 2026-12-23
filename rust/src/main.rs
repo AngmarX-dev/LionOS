@@ -319,6 +319,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[ OK ] Kernel task stack pool rejects unissued, duplicate, zero and rolled-back generations\n");
+    if !task_stack::stale_handle_reuse_self_test() {
+        serial_write("[FAIL] Kernel task stack pool accepted a stale handle after slot reuse\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Kernel task stack pool rejects stale handles after slot reuse\n");
     for index in 0..task_stack::STACK_CAPACITY {
         let allocation = match task_stack::allocate_task_stack() {
             Some(value) => value,
