@@ -214,6 +214,17 @@ const _: [(); 1] = [(); topology_level_type_valid(2) as usize];
 const _: [(); 0] = [(); topology_level_type_valid(0) as usize];
 const _: [(); 0] = [(); topology_level_type_valid(3) as usize];
 
+/// A non-terminating topology level must report at least one logical processor.
+/// EBX[15:0] is not used to derive topology, but zero marks the subleaf invalid.
+const fn topology_level_count_valid(ebx: u32) -> bool {
+    (ebx & 0xFFFF) != 0 && ebx & 0xFFFF_0000 == 0
+}
+
+const _: [(); 1] = [(); topology_level_count_valid(1) as usize];
+const _: [(); 1] = [(); topology_level_count_valid(0xFFFF) as usize];
+const _: [(); 0] = [(); topology_level_count_valid(0) as usize];
+const _: [(); 0] = [(); topology_level_count_valid(0x0001_0001) as usize];
+
 /// Validate the CPUID 0xB/0x1F x2APIC-ID shift field.
 const fn topology_shift_valid(shift: u8) -> bool {
     // EAX[4:0] is the complete architectural shift field.
@@ -315,6 +326,7 @@ fn enumerate_topology_leaf(
         }
 
         if !topology_reserved_bits_valid(topology.eax, topology.ebx, topology.ecx)
+            || !topology_level_count_valid(topology.ebx)
             || !topology_level_number_valid(subleaf, reported_level_number)
             || !valid_order
             || !topology_shift_valid(shift)
@@ -504,6 +516,10 @@ pub fn self_test() -> bool {
         && topology_shift_order_valid(4, 4)
         && !topology_shift_order_valid(4, 3)
         && topology_reserved_bits_valid(0x1F, 0xFFFF, 0x0201)
+        && topology_level_count_valid(1)
+        && topology_level_count_valid(0xFFFF)
+        && !topology_level_count_valid(0)
+        && !topology_level_count_valid(0x0001_0001)
         && !topology_reserved_bits_valid(0x20, 1, 0x0100)
         && !topology_reserved_bits_valid(0, 0x0001_0000, 0x0100)
         && !topology_reserved_bits_valid(0, 1, 0x0001_0100)
