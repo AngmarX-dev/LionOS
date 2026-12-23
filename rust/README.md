@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=4" alt="Kernel migration progress bar" width="600"> <img src="https://img.shields.io/badge/50%25-238636?style=flat" alt="50% complete">
+  <img src="assets/kernel-progress-clean.svg?v=4" alt="Kernel migration progress bar" width="600" height="38" align="middle"> <img src="https://img.shields.io/badge/50%25-238636?style=flat" alt="50% complete" height="38" align="middle">
 </p>
 
 <p align="center">
