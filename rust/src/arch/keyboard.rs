@@ -1362,8 +1362,11 @@ pub fn try_pop_key_event(decoder: &mut ScancodeDecoder) -> Option<KeyEvent> {
 /// Modifier transitions, releases, extended keys and non-text keys are
 /// consumed without producing a character. The caller must retain one
 /// decoder instance across calls so modifier state remains consistent.
+/// Each call examines at most one queue-capacity worth of key events; if no
+/// printable character is found within that budget, the caller can retry later.
 pub fn try_pop_ascii_character(decoder: &mut ScancodeDecoder) -> Option<u8> {
-    while let Some(event) = try_pop_key_event(decoder) {
+    for _ in 0..SCANCODE_QUEUE_CAPACITY {
+        let event = try_pop_key_event(decoder)?;
         if let Some(character) = key_event_to_ascii(event) {
             return Some(character);
         }
