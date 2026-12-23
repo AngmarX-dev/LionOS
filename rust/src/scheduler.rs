@@ -1836,6 +1836,43 @@ impl Scheduler {
             return false;
         }
 
+        // Prepare a valid saved frame so corruption of the saved ESP can
+        // be tested independently from an uninitialized task context.
+        let valid_esp = 0x5000 - INITIAL_CONTEXT_BYTES;
+        if unsafe { scheduler.set_initial_stack(second, valid_esp) }.is_err()
+            || !scheduler.invariants_hold()
+        {
+            return false;
+        }
+
+        // A saved context frame must remain aligned and fully contained in
+        // its owning stack interval.
+        scheduler.slots[second_index].context.esp = valid_esp + 1;
+        let misaligned_saved_stack_rejected = !scheduler.invariants_hold();
+        scheduler.slots[second_index].context.esp = valid_esp;
+        if !misaligned_saved_stack_rejected || !scheduler.invariants_hold() {
+            return false;
+        }
+
+        // EFLAGS reserved/forbidden bits must never enter a dispatchable
+        // task context, even when its stack frame is otherwise valid.
+        let original_eflags = scheduler.slots[second_index].context.eflags;
+        scheduler.slots[second_index].context.eflags = original_eflags | 0x400;
+        let forbidden_eflags_rejected = !scheduler.invariants_hold();
+        scheduler.slots[second_index].context.eflags = original_eflags;
+        if !forbidden_eflags_rejected || !scheduler.invariants_hold() {
+            return false;
+        }
+
+        // The stack interval itself must remain non-empty and non-overflowing.
+        let original_top = scheduler.slots[second_index].stack_top;
+        scheduler.slots[second_index].stack_top = scheduler.slots[second_index].stack_bottom;
+        let malformed_bounds_rejected = !scheduler.invariants_hold();
+        scheduler.slots[second_index].stack_top = original_top;
+        if !malformed_bounds_rejected || !scheduler.invariants_hold() {
+            return false;
+        }
+
         // The round-robin cursor is trusted indexing metadata and must be
         // rejected before any scheduler operation can use it.
         let original_cursor = scheduler.cursor;
