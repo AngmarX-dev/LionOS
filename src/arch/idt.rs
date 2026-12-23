@@ -360,12 +360,71 @@ pub struct InterruptContextSnapshot {
     irq: u8,
 }
 
+/// An IRQ return image physically placed in a scheduler-owned destination stack.
+///
+/// This wrapper is deliberately distinct from both the source snapshot and the
+/// cooperative context-switch frame. Its 13-word layout is consumed only by
+/// the existing IRQ restore epilogue (POPAD; discard vector/error; IRETD).
+#[repr(transparent)]
+#[derive(Clone, Copy)]
+pub struct InterruptContextRestoreFrame {
+    frame: InterruptContextFrame,
+}
+
+impl InterruptContextRestoreFrame {
+    /// Materialized ring-0 return image at its destination-stack address.
+    pub fn frame(&self) -> &InterruptContextFrame { &self.frame }
+}
+
 impl InterruptContextSnapshot {
     /// Original register and return-state image copied from the validated IRQ.
     pub fn frame(&self) -> &InterruptContextFrame { &self.frame }
 
     /// Legacy PIC IRQ line associated with this snapshot.
     pub fn irq(&self) -> u8 { self.irq }
+
+    /// Materialize this snapshot inside a trusted destination stack interval.
+    ///
+    /// The destination must already be a writable frame-sized slot in the
+    /// scheduler-owned stack. The copied saved-ESP word is rebased to the
+    /// destination frame's vector slot (base + 32), matching the value
+    /// PUSHAD would have recorded there. The method validates the resulting
+    /// image before returning it. It does not perform a stack switch, execute
+    /// IRETD, or authorize IRQ-originated scheduling.
+    pub fn materialize_on_stack<'a>(
+        &self,
+        destination: &'a mut InterruptContextRestoreFrame,
+        owner_stack_start: u32,
+        owner_stack_end: u32,
+    ) -> Option<&'a InterruptContextRestoreFrame> {
+        if !self.frame.is_valid_kernel_irq(self.irq) {
+            return None;
+        }
+        let destination_address = destination as *mut InterruptContextRestoreFrame as usize;
+        let destination_saved_esp =
+            validated_interrupt_frame_saved_esp(destination_address)?;
+        if destination_address > u32::MAX as usize
+            || !interrupt_frame_address_is_within_stack(
+                destination_address as u32,
+                owner_stack_start,
+                owner_stack_end,
+            )
+        {
+            return None;
+        }
+
+        let mut frame = self.frame;
+        frame.saved_esp = destination_saved_esp;
+        destination.frame = frame;
+
+        KernelIrqFrame::validate_stack_frame_in_bounds(
+            &destination.frame,
+            self.irq,
+            owner_stack_start,
+            owner_stack_end,
+        )?;
+        Some(destination)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -591,15 +650,60 @@ fn frame_validation_self_test() -> bool {
 
     // A validated IRQ can be copied into an owned staging value. The
     // snapshot must remain independent if the live interrupt frame changes.
-    let Some(validated) = KernelIrqFrame::validate_stack_frame(&frame, 0) else {
-        return false;
+    let snapshot = {
+        let Some(validated) = KernelIrqFrame::validate_stack_frame(&frame, 0) else {
+            return false;
+        };
+        validated.snapshot()
     };
-    let snapshot = validated.snapshot();
     if snapshot.irq() != 0 || snapshot.frame().saved_esp != expected_saved_esp
         || snapshot.frame().eip != frame.eip || snapshot.frame().eflags != frame.eflags
     {
         return false;
     }
+
+    // Materialization rebases the PUSHAD saved-ESP slot to a separate trusted
+    // stack frame and preserves every register/return field in the copy.
+    let mut restore = InterruptContextRestoreFrame { frame };
+    let restore_address = &mut restore as *mut InterruptContextRestoreFrame as usize;
+    if restore_address > u32::MAX as usize {
+        return false;
+    }
+    let restore_bottom = restore_address as u32;
+    let Some(restore_top) = restore_bottom.checked_add(INTERRUPT_CONTEXT_FRAME_BYTES as u32) else {
+        return false;
+    };
+    let Some(materialized) = snapshot.materialize_on_stack(
+        &mut restore,
+        restore_bottom,
+        restore_top,
+    ) else {
+        return false;
+    };
+    let restore_frame = materialized.frame();
+    if restore_frame.saved_esp != restore_bottom + IRQ_FRAME_VECTOR_OFFSET as u32
+        || restore_frame.edi != snapshot.frame().edi
+        || restore_frame.esi != snapshot.frame().esi
+        || restore_frame.ebp != snapshot.frame().ebp
+        || restore_frame.ebx != snapshot.frame().ebx
+        || restore_frame.edx != snapshot.frame().edx
+        || restore_frame.ecx != snapshot.frame().ecx
+        || restore_frame.eax != snapshot.frame().eax
+        || restore_frame.vector != snapshot.frame().vector
+        || restore_frame.error_code != snapshot.frame().error_code
+        || restore_frame.eip != snapshot.frame().eip
+        || restore_frame.cs != snapshot.frame().cs
+        || restore_frame.eflags != snapshot.frame().eflags
+    {
+        return false;
+    }
+    if snapshot.materialize_on_stack(&mut restore, restore_bottom + 4, restore_top).is_some()
+        || snapshot.materialize_on_stack(&mut restore, restore_bottom, restore_top - 1).is_some()
+        || snapshot.materialize_on_stack(&mut restore, restore_top, restore_bottom).is_some()
+    {
+        return false;
+    }
+
     let original_eax = frame.eax;
     frame.eax = 0xA55A_3CC3;
     let snapshot_is_independent = snapshot.frame().eax == original_eax;
@@ -853,6 +957,7 @@ pub(crate) unsafe fn init() {
         crate::halt_forever();
     }
     crate::serial_write("[ OK ] IDT raw IRQ-frame validation covers all PIC vectors and malformed frames\n");
+    crate::serial_write("[ OK ] IDT IRQ snapshots materialize rebased restore frames inside trusted destination stacks\\n");
     crate::serial_write("[ OK ] IDT validated IRQ frames can be copied into independent owned snapshots\n");
     crate::serial_write("[ OK ] IDT IRQ-frame validation enforces complete owning-stack bounds\n");
     crate::serial_write("[ OK ] IRQ-frame raw-pointer validator checks trusted stack bounds before dereference\n");
