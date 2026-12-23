@@ -1333,7 +1333,7 @@ impl Scheduler {
         };
         let reaped = unsafe { scheduler.reap_all_exited() };
         reaped == Ok(3)
-            && scheduler.slots.iter().filter(|slot| slot.state == TaskState::Empty).count() == 3
+            && scheduler.slots.iter().filter(|slot| slot.state == TaskState::Empty).count() == MAX_TASKS - 1
             && scheduler.state(survivor) == Some(TaskState::Ready)
             && scheduler.saved_stack_is_valid(survivor)
             && scheduler.stack_bounds(survivor) == Some((0x8000, 0x9000))
