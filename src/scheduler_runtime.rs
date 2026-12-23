@@ -1243,7 +1243,7 @@ extern "C" fn idle_runtime_entry() -> ! {
     {
         halt_forever();
     }
-    crate::serial_write("[ OK ] hardware PIT IRQ entered on the active idle stack and deferred dispatch to its safe point\\n");
+    crate::serial_write("[ OK ] hardware PIT IRQ entered on the active idle stack and deferred dispatch to its safe point\n");
 
     // Wake a fully prepared Blocked task while idle owns the CPU. The wake
     // API must publish deferred work without switching away from this stack.
