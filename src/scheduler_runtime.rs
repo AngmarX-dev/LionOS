@@ -998,11 +998,22 @@ fn block_wake_task_b_entry() {
             halt_forever();
         }
     }
-    // A duplicate wake must be rejected without changing the pending state.
-    if wake_task(task_a) || !crate::scheduler::reschedule_pending() {
+    // Consume the first wake notification so a duplicate wake can be
+    // checked for a spurious new request rather than hiding behind the bit
+    // already set by the successful transition.
+    if !crate::scheduler::take_reschedule_request()
+        || crate::scheduler::reschedule_pending()
+    {
+        halt_forever();
+    }
+    // A duplicate wake must be rejected and must not republish a request.
+    if wake_task(task_a) || crate::scheduler::reschedule_pending() {
         halt_forever();
     }
 
+    // Request a scheduling point independently: the duplicate wake above
+    // must not be the event that makes task A runnable a second time.
+    crate::scheduler::request_reschedule();
     if !reschedule_if_requested()
         || crate::scheduler::reschedule_pending()
     {
