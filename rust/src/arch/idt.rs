@@ -80,7 +80,7 @@ pub(crate) unsafe fn validate_stack_frame_ptr(
     if frame.is_null() {
         return None;
     }
-    let expected_saved_esp = validated_irq_frame_saved_esp(frame as usize)?;
+    let expected_saved_esp = validated_interrupt_frame_saved_esp(frame as usize)?;
     // The IRQ entry contract guarantees this complete frame is readable for
     // the duration of this call. Read its vector only after the numeric range
     // and alignment checks, then validate the entire frame through one borrow.
@@ -352,7 +352,7 @@ const _: [(); 0] = [(); interrupt_frame_pointer_is_representable(
     0xFFFF_FFCDusize,
 ) as usize];
 
-fn validated_irq_frame_saved_esp(frame_address: usize) -> Option<u32> {
+fn validated_interrupt_frame_saved_esp(frame_address: usize) -> Option<u32> {
     let expected_saved_esp = frame_address.checked_add(IRQ_FRAME_VECTOR_OFFSET)?;
     if !interrupt_frame_pointer_is_representable(frame_address)
         || expected_saved_esp > u32::MAX as usize
@@ -375,12 +375,16 @@ fn validated_irq_frame_saved_esp(frame_address: usize) -> Option<u32> {
 pub(crate) unsafe fn validate_exception_frame_ptr<'a>(
     frame: *const InterruptContextFrame,
 ) -> Option<&'a InterruptContextFrame> {
-    if frame.is_null() || !interrupt_frame_pointer_is_representable(frame as usize) {
+    if frame.is_null() {
         return None;
     }
+    let expected_saved_esp =
+        validated_interrupt_frame_saved_esp(frame as usize)?;
     // The safety contract guarantees readability after numeric validation.
     let frame_ref = unsafe { &*frame };
-    if frame_ref.vector as usize >= EXCEPTION_VECTOR_COUNT {
+    if frame_ref.saved_esp != expected_saved_esp
+        || frame_ref.vector as usize >= EXCEPTION_VECTOR_COUNT
+    {
         return None;
     }
     Some(frame_ref)
@@ -408,7 +412,7 @@ impl<'a> KernelIrqFrame<'a> {
         frame: &'a InterruptContextFrame,
         irq: u8,
     ) -> Option<Self> {
-        let expected_saved_esp = validated_irq_frame_saved_esp(
+        let expected_saved_esp = validated_interrupt_frame_saved_esp(
             frame as *const InterruptContextFrame as usize,
         )?;
         if frame.saved_esp != expected_saved_esp {
@@ -453,7 +457,7 @@ fn frame_validation_self_test() -> bool {
     };
     let frame_ptr = &mut frame as *mut InterruptContextFrame;
     let Some(expected_saved_esp) =
-        validated_irq_frame_saved_esp(frame_ptr as usize)
+        validated_interrupt_frame_saved_esp(frame_ptr as usize)
     else {
         return false;
     };
@@ -509,6 +513,63 @@ fn frame_validation_self_test() -> bool {
         && unsafe { validate_stack_frame_ptr(wrapping_span) }.is_none()
 }
 
+/// Verify every installed exception vector and reject a frame whose
+/// PUSHAD saved-ESP field does not point at the normalized vector word.
+fn exception_frame_validation_self_test() -> bool {
+    let mut frame = InterruptContextFrame {
+        edi: 0,
+        esi: 0,
+        ebp: 0,
+        saved_esp: 0,
+        ebx: 0,
+        edx: 0,
+        ecx: 0,
+        eax: 0,
+        vector: 0,
+        error_code: 0,
+        eip: 0x0010_0000,
+        cs: 0x08,
+        eflags: 0x0000_0202,
+    };
+    let frame_ptr = &mut frame as *mut InterruptContextFrame;
+    let Some(expected_saved_esp) =
+        validated_interrupt_frame_saved_esp(frame_ptr as usize)
+    else {
+        return false;
+    };
+    frame.saved_esp = expected_saved_esp;
+
+    for vector in 0..EXCEPTION_VECTOR_COUNT as u32 {
+        frame.vector = vector;
+        if unsafe { validate_exception_frame_ptr(frame_ptr) }
+            .map_or(true, |validated| validated.vector != vector)
+        {
+            return false;
+        }
+    }
+
+    frame.vector = EXCEPTION_VECTOR_COUNT as u32;
+    if unsafe { validate_exception_frame_ptr(frame_ptr) }.is_some() {
+        return false;
+    }
+
+    frame.vector = 14;
+    frame.saved_esp = expected_saved_esp.wrapping_add(4);
+    if unsafe { validate_exception_frame_ptr(frame_ptr) }.is_some() {
+        return false;
+    }
+
+    let misaligned = (frame_ptr as *const u8)
+        .wrapping_add(1)
+        .cast::<InterruptContextFrame>();
+    let wrapping_span = 0xFFFF_FFD0u32 as usize as *const InterruptContextFrame;
+    unsafe {
+        validate_exception_frame_ptr(core::ptr::null()).is_none()
+            && validate_exception_frame_ptr(misaligned).is_none()
+            && validate_exception_frame_ptr(wrapping_span).is_none()
+    }
+}
+
 #[repr(C, packed)]
 struct Idtr { limit: u16, base: u32 }
 
@@ -543,6 +604,11 @@ pub unsafe fn init() {
         crate::halt_forever();
     }
     crate::serial_write("[ OK ] IDT raw IRQ-frame validation covers all PIC vectors and malformed frames\n");
+    if !exception_frame_validation_self_test() {
+        crate::serial_write("[FAIL] IDT raw exception-frame validation self-test failed\n");
+        crate::halt_forever();
+    }
+    crate::serial_write("[ OK ] IDT raw exception-frame validation covers all exception vectors and malformed frames\n");
     crate::serial_write("[TRACE] IDT: begin initialization\n");
     let fallback = lionos_fatal_interrupt as *const () as usize as u32;
     let fallback_gate = IdtEntry::interrupt_gate(fallback);
