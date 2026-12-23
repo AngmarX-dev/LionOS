@@ -1332,19 +1332,48 @@ impl Scheduler {
             None => return false,
         };
         let reaped = unsafe { scheduler.reap_all_exited() };
-        reaped == Ok(3)
-            && scheduler.slots.iter().filter(|slot| slot.state == TaskState::Empty).count() == MAX_TASKS - 1
-            && scheduler.state(survivor) == Some(TaskState::Ready)
-            && scheduler.saved_stack_is_valid(survivor)
-            && scheduler.stack_bounds(survivor) == Some((0x8000, 0x9000))
-            && ids[..3].iter().flatten().all(|id| {
+        if reaped != Ok(3)
+            || scheduler.slots.iter().filter(|slot| slot.state == TaskState::Empty).count()
+                != MAX_TASKS - 1
+            || scheduler.state(survivor) != Some(TaskState::Ready)
+            || !scheduler.saved_stack_is_valid(survivor)
+            || scheduler.stack_bounds(survivor) != Some((0x8000, 0x9000))
+            || !ids[..3].iter().flatten().all(|id| {
                 scheduler.state(*id).is_none()
                     && scheduler.context(*id).is_none()
                     && scheduler.stack_bounds(*id).is_none()
             })
-            && scheduler.current.is_none()
-            && scheduler.invariants_hold()
-            && unsafe { scheduler.reap_all_exited() } == Ok(0)
+            || scheduler.current.is_some()
+            || !scheduler.invariants_hold()
+            || unsafe { scheduler.reap_all_exited() } != Ok(0)
+            || scheduler.state(survivor) != Some(TaskState::Ready)
+            || !scheduler.invariants_hold()
+        {
+            return false;
+        }
+
+        // Reuse the first reclaimed slot and prove its new generation cannot
+        // be reached or reaped through any stale ID from the completed batch.
+        let replacement = match scheduler.create_task(0x1400, 0xA000, 0xB000) {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        if unsafe { scheduler.set_initial_stack(replacement, 0xAFE8) }.is_err() {
+            return false;
+        }
+        let stale = match ids[0] {
+            Some(id) => id,
+            None => return false,
+        };
+        replacement.shares_slot_with(stale)
+            && replacement != stale
+            && scheduler.state(stale).is_none()
+            && scheduler.context(stale).is_none()
+            && scheduler.stack_bounds(stale).is_none()
+            && unsafe { scheduler.reap_exited(stale) } == Err(SchedulerError::InvalidTask)
+            && scheduler.state(replacement) == Some(TaskState::Ready)
+            && scheduler.saved_stack_is_valid(replacement)
+            && scheduler.stack_bounds(replacement) == Some((0xA000, 0xB000))
             && scheduler.state(survivor) == Some(TaskState::Ready)
             && scheduler.invariants_hold()
     }
