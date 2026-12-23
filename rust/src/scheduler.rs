@@ -1257,15 +1257,26 @@ impl Scheduler {
             Ok(id) => id,
             Err(_) => return false,
         };
-        // A retired identity must not affect the replacement task when
-        // callers attempt a delayed wake using the stale generation.
+        // Give the replacement a complete synthetic frame and block it.
+        // This is metadata-only: the test never dispatches this stack.
+        let replacement_esp = 0x5000 - INITIAL_CONTEXT_BYTES;
+        if unsafe { scheduler.set_initial_stack(replacement, replacement_esp) }.is_err()
+            || unsafe { scheduler.select_next_unchecked() } != Ok(replacement)
+            || scheduler.block_current_with_stack(replacement_esp) != Ok(replacement)
+        {
+            return false;
+        }
+
+        // A retired identity must not wake the blocked replacement or publish
+        // a deferred reschedule request using the stale generation.
         let reschedule_pending_before = reschedule_pending();
         let stale_wake_rejected = !scheduler.wake(stale);
         stale_wake_rejected
             && reschedule_pending() == reschedule_pending_before
             && replacement.slot == stale.slot
             && replacement.generation != stale.generation
-            && scheduler.state(replacement) == Some(TaskState::Ready)
+            && scheduler.current().is_none()
+            && scheduler.state(replacement) == Some(TaskState::Blocked)
             && scheduler.state(stale).is_none()
             && scheduler.context(stale).is_none()
             && scheduler.stack_bounds(stale).is_none()
