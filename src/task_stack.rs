@@ -372,7 +372,7 @@ pub fn metadata_corruption_self_test() -> bool {
     let retired_index = retired.handle.index as usize;
     let retired_released = unsafe { pool.release_reaped(retired.handle) };
     let history_before_corruption = pool.slots[retired_index].generation;
-    let erased_history_rejected = retired_released
+    let history_preserved_after_release = retired_released
         && history_before_corruption == retired.handle.generation
         && pool.slots[retired_index].generation_issued
         && pool.invariants_hold();
@@ -386,6 +386,9 @@ pub fn metadata_corruption_self_test() -> bool {
         rejected
     };
     let restored_retired_history = pool.invariants_hold();
+    // Self-tests must not consume a production allocator generation.
+    pool.slots[retired_index] = Slot::EMPTY;
+    pool.next_generation = original_generation;
 
     // Exhaustion is a permanent fail-closed condition: checked_add must stop
     // allocation before touching a slot, consuming a generation or exposing
@@ -410,7 +413,7 @@ pub fn metadata_corruption_self_test() -> bool {
         && active_zero_generation_rejected
         && generation_rollback_rejected
         && generation_exhaustion_rejected
-        && erased_history_rejected
+        && history_preserved_after_release
         && zeroed_retired_history_rejected
         && missing_marker_rejected
         && restored_retired_history
