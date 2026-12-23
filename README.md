@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=35" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=36" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -113,9 +113,6 @@ not replace physical-hardware validation.
 ### Next milestone
 
 Complete the production idle/task handoff and integrate a safe interrupt-frame
-save/restore protocol. The cooperative switch boundary receives trusted destination-stack bounds from every runtime handoff and verifies complete six-word frame containment before dereference. Runtime call sites snapshot those bounds before consuming the scheduler lock guard, preserving the lock's ownership and IRQ protocol. Its self-test rejects null, misaligned, out-of-range and 32-bit-wrapping frame pointers. This is not an IRQ-frame conversion and does not enable timer-driven preemption.
-memory-backed destination frame immediately before the assembly handoff; this
-is not an IRQ-frame conversion and does not enable timer-driven preemption. QEMU now exercises real PIT IRQ entry on both active Task
-and Idle stacks, but the IRQ handler still defers scheduling until a safe point.
+save/restore protocol. The cooperative switch boundary receives trusted destination-stack bounds from every runtime handoff and verifies complete six-word frame containment before dereference. Runtime call sites snapshot those bounds before consuming the scheduler lock guard, preserving the lock's ownership and IRQ protocol. Its self-test rejects null, misaligned, out-of-range and 32-bit-wrapping frame pointers. QEMU exercises real PIT IRQ entry on both active Task and Idle stacks, but the IRQ handler still defers scheduling until a safe point. These checks do not convert an IRQ frame into a resumable task context and do not enable timer-driven preemption.
 Keep timer-driven preemption disabled until frame ownership, restoration and the
 interrupt-to-scheduler handoff are implemented and tested.
