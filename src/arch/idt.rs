@@ -789,6 +789,19 @@ fn frame_validation_self_test() -> bool {
         return false;
     }
 
+    // A snapshot with corrupted private source identity must not be accepted
+    // at the real destination address. Rejection must leave the destination
+    // frame unchanged.
+    let mut forged_source = snapshot;
+    forged_source.source_frame_address = restore_address.wrapping_add(4);
+    let before_forged_attempt = restore;
+    if forged_source.materialize_on_stack(&mut restore, restore_bottom, restore_top).is_some()
+        || restore.frame.saved_esp != before_forged_attempt.frame.saved_esp
+        || restore.frame.eip != before_forged_attempt.frame.eip
+        || restore.frame.eflags != before_forged_attempt.frame.eflags
+    {
+        return false;
+    }
     // A structurally valid snapshot with a forged PUSHAD saved-ESP value
     // must not become a restore image merely because its fields look valid.
     let mut malformed_source = restore;
