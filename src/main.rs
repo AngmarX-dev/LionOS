@@ -3420,10 +3420,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
 
 
     if !arch::context::abi_is_linked() {
-        serial_write("[FAIL] i686 context-switch assembly ABI symbol is missing\n");
+        serial_write("[FAIL] i686 context-switch ABI or saved-frame contract self-test failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] i686 context-switch ABI symbol and 24-byte EFLAGS-preserving initial stack frame validated\n");
+    serial_write("[ OK ] i686 context-switch ABI validates memory-backed target frames and cooperative EFLAGS before switching\n");
 
     if !task_stack_handle_ownership_self_test() {
         serial_write("[FAIL] Task stack handle ownership/generation self-test failed\n");

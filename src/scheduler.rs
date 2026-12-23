@@ -56,16 +56,10 @@ pub const INITIAL_CONTEXT_BYTES: u32 = core::mem::size_of::<crate::arch::context
 /// may capture DF=1 mid-instruction; its assembly entry clears DF for Rust and
 /// IRETD restores the original interrupted state.
 const TASK_CONTEXT_EFLAGS_FORBIDDEN: u32 =
-    crate::arch::idt::EFLAGS_FORBIDDEN_KERNEL_RETURN
-        | (1 << 8)  // TF
-        | (1 << 10) // DF: Rust ABI requires forward string operations
-        | (1 << 16) // RF
-        | (1 << 18) // AC
-        | (1 << 19) // VIF
-        | (1 << 20); // VIP
+    crate::arch::context::COOPERATIVE_EFLAGS_FORBIDDEN;
 
 const fn task_context_eflags_valid(eflags: u32) -> bool {
-    eflags & 0x2 != 0 && eflags & TASK_CONTEXT_EFLAGS_FORBIDDEN == 0
+    crate::arch::context::cooperative_eflags_valid(eflags)
 }
 
 const fn idle_context_eflags_valid(eflags: u32) -> bool {

@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=29" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=30" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -44,7 +44,12 @@ are out of scope.
 
 The i686 context-switch primitive saves EDI, ESI, EBX and EBP plus the
 task's pre-critical-section EFLAGS snapshot, then resumes via the saved return
-address. Initial stack construction writes a six-word (24-byte) frame with
+address. Immediately before entering NASM, the Rust boundary now revalidates
+the outgoing EFLAGS snapshot and reads the selected six-word target frame from
+its scheduler-owned stack, rejecting a null return address or any EFLAGS state
+forbidden at a cooperative Rust ABI boundary. The forbidden-mask definition is
+shared with scheduler metadata validation, preventing the dispatch policy and
+the final assembly boundary from drifting apart. Initial stack construction writes a six-word (24-byte) frame with
 the task entry in EBX and an assembly trampoline as the return address. The
 trampoline inherits the 16-byte-aligned stack top after the context restore
 consumes all six frame words; its CALL instructions then provide the i686
@@ -106,7 +111,9 @@ not replace physical-hardware validation.
 ### Next milestone
 
 Complete the production idle/task handoff and integrate a safe interrupt-frame
-save/restore protocol. QEMU now exercises real PIT IRQ entry on both active Task
+save/restore protocol. The cooperative switch boundary now checks the actual
+memory-backed destination frame immediately before the assembly handoff; this
+is not an IRQ-frame conversion and does not enable timer-driven preemption. QEMU now exercises real PIT IRQ entry on both active Task
 and Idle stacks, but the IRQ handler still defers scheduling until a safe point.
 Keep timer-driven preemption disabled until frame ownership, restoration and the
 interrupt-to-scheduler handoff are implemented and tested.

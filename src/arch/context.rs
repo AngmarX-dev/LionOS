@@ -35,6 +35,84 @@ const _: [(); 12] = [(); core::mem::offset_of!(InitialStackFrame, ebp)];
 const _: [(); 16] = [(); core::mem::offset_of!(InitialStackFrame, eflags)];
 const _: [(); 20] = [(); core::mem::offset_of!(InitialStackFrame, return_address)];
 
+/// EFLAGS bits forbidden at cooperative Rust ABI switch points.
+///
+/// Unlike an interrupt return image, a cooperative context resumes at a
+/// compiler-generated call boundary and must not carry single-step, direction,
+/// resume, alignment-check, or virtual-interrupt state into Rust code.
+pub(crate) const COOPERATIVE_EFLAGS_FORBIDDEN: u32 =
+    crate::arch::idt::EFLAGS_FORBIDDEN_KERNEL_RETURN
+        | (1 << 8)  // TF
+        | (1 << 10) // DF
+        | (1 << 16) // RF
+        | (1 << 18) // AC
+        | (1 << 19) // VIF
+        | (1 << 20); // VIP
+
+pub(crate) const fn cooperative_eflags_valid(eflags: u32) -> bool {
+    eflags & 0x2 != 0 && eflags & COOPERATIVE_EFLAGS_FORBIDDEN == 0
+}
+
+fn saved_frame_contents_valid(frame: &InitialStackFrame) -> bool {
+    frame.return_address != 0 && cooperative_eflags_valid(frame.eflags)
+}
+
+/// Validate a saved frame immediately before the assembly stack switch.
+///
+/// # Safety
+/// saved_esp must point to a complete, readable InitialStackFrame in mapped
+/// kernel memory. The owning scheduler must already have checked that the
+/// complete frame belongs to the stack selected for dispatch.
+unsafe fn saved_frame_pointer_valid(saved_esp: u32) -> bool {
+    if saved_esp == 0 || saved_esp & 0x3 != 0
+        || saved_esp.checked_add(size_of::<InitialStackFrame>() as u32 - 1).is_none()
+    {
+        return false;
+    }
+    // SAFETY: guaranteed by this helper's caller after scheduler stack-range
+    // and ownership validation; the arithmetic above rejects 32-bit wrap.
+    let frame = unsafe { (saved_esp as *const InitialStackFrame).read() };
+    saved_frame_contents_valid(&frame)
+}
+
+/// Exercise the memory-backed switch-frame contract with a local stack image.
+pub(crate) fn saved_frame_validation_self_test() -> bool {
+    let mut frame = InitialStackFrame {
+        edi: 0, esi: 0, ebx: 0, ebp: 0, eflags: 0x202, return_address: 0x1000,
+    };
+    let frame_address = &frame as *const InitialStackFrame as usize;
+    if frame_address > u32::MAX as usize
+        || !unsafe { saved_frame_pointer_valid(frame_address as u32) }
+    {
+        return false;
+    }
+    frame.return_address = 0;
+    if saved_frame_contents_valid(&frame)
+        || unsafe { saved_frame_pointer_valid(frame_address as u32) }
+    {
+        return false;
+    }
+    frame.return_address = 0x1000;
+    let mut bit = 0;
+    while bit < 32 {
+        let flag = 1u32 << bit;
+        if COOPERATIVE_EFLAGS_FORBIDDEN & flag != 0 {
+            frame.eflags = 0x202 | flag;
+            if saved_frame_contents_valid(&frame)
+                || unsafe { saved_frame_pointer_valid(frame_address as u32) }
+            {
+                return false;
+            }
+        }
+        bit += 1;
+    }
+    frame.eflags = 0x202;
+    unsafe { saved_frame_pointer_valid(frame_address as u32) }
+        && cooperative_eflags_valid(0x2)
+        && cooperative_eflags_valid(0x202)
+        && !cooperative_eflags_valid(0x402)
+}
+
 /// Byte size of the saved i686 context frame used by the switch assembly.
 pub(crate) const fn size_of_initial_frame() -> u32 {
     size_of::<InitialStackFrame>() as u32
@@ -222,10 +300,16 @@ pub(crate) unsafe fn switch_stack(
     next_saved_esp: u32,
     current_eflags: u32,
 ) {
+    // Revalidate both sides of the cooperative ABI at the final Rust boundary.
+    if !cooperative_eflags_valid(current_eflags)
+        || !unsafe { saved_frame_pointer_valid(next_saved_esp) }
+    {
+        crate::halt_forever();
+    }
     lionos_context_switch(current_saved_esp as *mut u32, next_saved_esp, current_eflags);
 }
 
 /// Force the linker to resolve the assembly entry without executing it.
 pub(crate) fn abi_is_linked() -> bool {
-    lionos_context_switch as usize != 0
+    lionos_context_switch as usize != 0 && saved_frame_validation_self_test()
 }
