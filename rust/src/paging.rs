@@ -277,7 +277,7 @@ fn release_self_test_frame(address: u32) -> bool {
     if !released {
         crate::serial_write("[TRACE] PAE self-test could not release frame ");
         crate::serial_hex(address);
-        crate::serial_write("\\n");
+        crate::serial_write("\n");
     }
     released
 }
@@ -303,7 +303,7 @@ fn mmio_page_table_boundary_self_test() -> bool {
     };
     if !left_mapped {
         release_self_test_frame(right_frame);
-        crate::memory::free_frame(left_frame);
+        release_self_test_frame(left_frame);
         return false;
     }
 
@@ -314,9 +314,9 @@ fn mmio_page_table_boundary_self_test() -> bool {
         // Never return a frame to the allocator while a live PTE may still
         // reference it. A failed teardown is a safe leak, not use-after-free.
         let left_unmapped = unsafe { unmap_kernel_page(LEFT_VIRTUAL) };
-        crate::memory::free_frame(right_frame);
+        release_self_test_frame(right_frame);
         if left_unmapped {
-            crate::memory::free_frame(left_frame);
+            release_self_test_frame(left_frame);
         }
         return false;
     }
@@ -343,8 +343,8 @@ fn mmio_page_table_boundary_self_test() -> bool {
     };
 
     // A frame is reusable only after its virtual mapping is confirmed absent.
-    let right_freed = right_unmapped && crate::memory::free_frame(right_frame);
-    let left_freed = left_unmapped && crate::memory::free_frame(left_frame);
+    let right_freed = right_unmapped && release_self_test_frame(right_frame);
+    let left_freed = left_unmapped && release_self_test_frame(left_frame);
     left_observed == LEFT_PATTERN
         && right_observed == RIGHT_PATTERN
         && left_backing_observed == LEFT_PATTERN
@@ -496,7 +496,7 @@ pub fn self_test() -> bool {
     };
     if !unsafe { map_kernel_page(TEST_VIRTUAL, frame as u64, WRITABLE as u32) } {
         release_self_test_frame(replacement_frame);
-        crate::memory::free_frame(frame);
+        release_self_test_frame(frame);
         return report_failure(6);
     }
     unsafe {
@@ -571,8 +571,8 @@ pub fn self_test() -> bool {
         // Do not recycle the replacement frame if a failed remap teardown
         // could leave a live PTE referencing it.
         let replacement_frame_freed =
-            remap_unmapped && crate::memory::free_frame(replacement_frame);
-        let freed = unmapped && last_page_unmapped && crate::memory::free_frame(frame);
+            remap_unmapped && release_self_test_frame(replacement_frame);
+        let freed = unmapped && last_page_unmapped && release_self_test_frame(frame);
         user_mapping_rejected && duplicate_mapping_rejected && unknown_flags_rejected
             && different_frame_replacement_rejected
             && caller_present_rejected && global_flag_rejected && accessed_flag_rejected
