@@ -394,6 +394,9 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[ OK ] Scheduler dispatch plans reject changed frames and replayed commits\n");
+    if !scheduler::Scheduler::metadata_corruption_self_test() {
+        panic!("Scheduler metadata corruption self-test failed");
+    }
     if !scheduler::Scheduler::dispatch_planning_error_self_test() {
         serial_write("[FAIL] Scheduler dispatch planning error classification failed\n");
         halt_forever();

@@ -1792,6 +1792,59 @@ impl Scheduler {
         true
     }
 
+    /// Verify that scheduler-wide invariants fail closed on corrupted task metadata.
+    pub fn metadata_corruption_self_test() -> bool {
+        let mut scheduler = Self::new();
+        let first = match scheduler.create_task(0x1000, 0x2000, 0x3000) {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        let second = match scheduler.create_task(0x1100, 0x4000, 0x5000) {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        if !scheduler.invariants_hold() {
+            return false;
+        }
+
+        // Live generations must be unique even when both slots are otherwise
+        // valid and the allocator's next generation remains ahead of them.
+        let second_index = second.slot as usize;
+        scheduler.slots[second_index].generation = first.generation;
+        let duplicate_generation_rejected = !scheduler.invariants_hold();
+        scheduler.slots[second_index].generation = second.generation;
+        if !duplicate_generation_rejected || !scheduler.invariants_hold() {
+            return false;
+        }
+
+        // Two live task stacks may never overlap, including when corruption
+        // changes only one endpoint while leaving each interval well-formed.
+        let original_bottom = scheduler.slots[second_index].stack_bottom;
+        scheduler.slots[second_index].stack_bottom = 0x2800;
+        let overlapping_stack_rejected = !scheduler.invariants_hold();
+        scheduler.slots[second_index].stack_bottom = original_bottom;
+        if !overlapping_stack_rejected || !scheduler.invariants_hold() {
+            return false;
+        }
+
+        // A live slot cannot claim a generation that the allocator has not
+        // issued yet; restoring the authentic value must recover validity.
+        scheduler.slots[second_index].generation = scheduler.next_generation;
+        let future_generation_rejected = !scheduler.invariants_hold();
+        scheduler.slots[second_index].generation = second.generation;
+        if !future_generation_rejected || !scheduler.invariants_hold() {
+            return false;
+        }
+
+        // The round-robin cursor is trusted indexing metadata and must be
+        // rejected before any scheduler operation can use it.
+        let original_cursor = scheduler.cursor;
+        scheduler.cursor = MAX_TASKS;
+        let invalid_cursor_rejected = !scheduler.invariants_hold();
+        scheduler.cursor = original_cursor;
+        invalid_cursor_rejected && scheduler.invariants_hold()
+    }
+
     /// Distinguish an empty runnable set from corrupted scheduler metadata.
     pub fn dispatch_planning_error_self_test() -> bool {
         let mut scheduler = Self::new();
