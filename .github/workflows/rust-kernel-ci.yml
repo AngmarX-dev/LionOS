@@ -83,6 +83,7 @@ jobs:
           grep -F "[ OK ] 8259 PIC remapped to vectors 0x20-0x2F; all IRQ lines masked" build/rust-serial.log
           grep -F "[ OK ] IRQ vectors 0x20-0x2F connected to normalized Rust dispatch stubs" build/rust-serial.log
           grep -F "[ OK ] IDT IRQ-frame validation enforces complete owning-stack bounds" build/rust-serial.log
+          grep -F "[ OK ] IDT IRQ-frame validation rejects every forbidden EFLAGS bit and unsupported CS selector" build/rust-serial.log
           grep -F "[ OK ] IRQ-frame raw-pointer validator checks trusted stack bounds before dereference" build/rust-serial.log
           grep -F "[ OK ] IRQ-frame bounds reject all unaligned offsets and degenerate owner ranges" build/rust-serial.log
           grep -F "[ OK ] IRQ stack ownership selects the Running task over other Ready tasks and the active idle context" build/rust-serial.log

@@ -624,16 +624,30 @@ fn frame_validation_self_test() -> bool {
     }
 
     frame.vector = LEGACY_PIC_VECTOR_BASE;
-    frame.cs = 0x10;
-    if unsafe { validate_stack_frame_ptr_in_bounds(frame_ptr, frame_bottom, frame_top) }.is_some() {
-        return false;
+    // Reject non-ring-0 selectors, including common user code selectors
+    // and arbitrary invalid values, before accepting an IRQ frame.
+    for selector in [0x0000, 0x0010, 0x001B, 0x0023, 0xFFFF].iter().copied() {
+        frame.cs = selector;
+        if unsafe { validate_stack_frame_ptr_in_bounds(frame_ptr, frame_bottom, frame_top) }.is_some() {
+            return false;
+        }
     }
-
     frame.cs = 0x08;
-    frame.eflags = 0x0000_3002;
-    if unsafe { validate_stack_frame_ptr_in_bounds(frame_ptr, frame_bottom, frame_top) }.is_some() {
-        return false;
+
+    // Exercise every bit in the forbidden EFLAGS mask independently. A
+    // combined test can miss an accidentally omitted individual mask bit.
+    let mut forbidden_bit = 0;
+    while forbidden_bit < 32 {
+        let flag = 1u32 << forbidden_bit;
+        if EFLAGS_FORBIDDEN_KERNEL_RETURN & flag != 0 {
+            frame.eflags = 0x0000_0202 | flag;
+            if unsafe { validate_stack_frame_ptr_in_bounds(frame_ptr, frame_bottom, frame_top) }.is_some() {
+                return false;
+            }
+        }
+        forbidden_bit += 1;
     }
+    frame.eflags = 0x0000_0202;
 
     // Every non-zero byte offset must be rejected before the packed frame
     // can be interpreted. The ABI guarantees only four-byte frame alignment.
@@ -787,6 +801,7 @@ pub(crate) unsafe fn init() {
         crate::halt_forever();
     }
     crate::serial_write("[ OK ] IDT exception-frame validation checks all vectors, error-code layouts, ring-0 CS/EFLAGS and malformed frames\n");
+    crate::serial_write("[ OK ] [ OK ] IDT IRQ-frame validation rejects every forbidden EFLAGS bit and unsupported CS selector\n");
     crate::serial_write("[TRACE] IDT: begin initialization\n");
     let fallback = lionos_fatal_interrupt as *const () as usize as u32;
     let fallback_gate = IdtEntry::interrupt_gate(fallback);
