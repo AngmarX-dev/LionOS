@@ -1037,6 +1037,30 @@ impl Scheduler {
             )
     }
 
+    /// Return trusted bounds for the stack currently executing kernel code.
+    ///
+    /// This covers either the sole Running task or the registered idle context.
+    /// Bootstrap execution is deliberately excluded so its bounds must be
+    /// supplied by the architecture entry code instead.
+    pub fn active_stack_bounds(&self) -> Option<(u32, u32)> {
+        if !self.invariants_hold() {
+            return None;
+        }
+        if let Some(id) = self.current {
+            let index = self.index_of(id).ok()?;
+            let slot = &self.slots[index];
+            if slot.state != TaskState::Running {
+                return None;
+            }
+            return Some((slot.stack_bottom, slot.stack_top));
+        }
+        if self.idle_running {
+            let idle = self.idle_context?;
+            return Some((idle.stack_bottom, idle.stack_top));
+        }
+        None
+    }
+
     /// Validate an IRQ frame against both the normalized IRQ ABI and the
     /// currently Running task's registered stack.
     ///
@@ -1258,6 +1282,45 @@ impl Scheduler {
             }
             None => running_count == 0,
         }
+    }
+
+    /// Active stack metadata must resolve to exactly one execution owner.
+    fn active_stack_bounds_self_test() -> bool {
+        let mut task_scheduler = Self::new();
+        let task = match task_scheduler.create_task(0x1000, 0x2000, 0x3000) {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        if unsafe { task_scheduler.set_initial_stack(task, 0x2FE8) }.is_err()
+            || task_scheduler.active_stack_bounds().is_some()
+            || task_scheduler.select_next_runnable() != Ok(task)
+            || task_scheduler.active_stack_bounds() != Some((0x2000, 0x3000))
+            || !task_scheduler.invariants_hold()
+        {
+            return false;
+        }
+
+        let mut idle_scheduler = Self::new();
+        if unsafe {
+            idle_scheduler.register_idle_context(0x6000, 0x7000, 0x6FE8, 0x202)
+        }.is_err()
+            || idle_scheduler.active_stack_bounds().is_some()
+        {
+            return false;
+        }
+        let idle_plan = match idle_scheduler.plan_idle_dispatch() {
+            Ok(plan) => plan,
+            Err(_) => return false,
+        };
+        if unsafe { idle_scheduler.commit_idle_dispatch_plan(idle_plan) }.is_err()
+            || idle_scheduler.current().is_some()
+            || !idle_scheduler.idle_is_running()
+            || idle_scheduler.active_stack_bounds() != Some((0x6000, 0x7000))
+            || !idle_scheduler.invariants_hold()
+        {
+            return false;
+        }
+        true
     }
 
     /// Verify that a retired TaskId cannot become valid when its slot is reused.
@@ -2000,7 +2063,11 @@ impl Scheduler {
     /// Verify generation exhaustion for both direct and stack-pool task creation.
     /// The pooled path must reject before allocating or publishing any stack.
     pub fn generation_exhaustion_self_test() -> bool {
-        if !Self::stale_task_id_rejected_after_slot_reuse_self_test() { return false; }
+        if !Self::stale_task_id_rejected_after_slot_reuse_self_test()
+            || !Self::active_stack_bounds_self_test()
+        {
+            return false;
+        }
         let mut scheduler = Self::new();
         scheduler.next_generation = u64::MAX - 1;
 
