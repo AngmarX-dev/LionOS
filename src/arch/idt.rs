@@ -853,7 +853,7 @@ pub extern "C" fn lionos_irq_handler(frame: *const InterruptContextFrame) {
     let (owner_stack_start, owner_stack_end) = match bounds {
         Some(bounds) => bounds,
         None => {
-            crate::serial_write("[IRQ] no trusted stack bounds for interrupt frame\\n");
+            crate::serial_write("[IRQ] no trusted stack bounds for interrupt frame\n");
             crate::halt_forever();
         }
     };

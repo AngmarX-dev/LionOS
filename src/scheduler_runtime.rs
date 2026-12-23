@@ -1158,7 +1158,7 @@ fn idle_to_task_handoff_self_test() -> bool {
         && scheduler.invariants_hold()
         && crate::task_stack::in_use_count() == stacks_in_use_before;
     if !valid {
-        crate::serial_write("[FAIL] Idle task return/reap handoff left invalid scheduler or stack state\\n");
+        crate::serial_write("[FAIL] Idle task return/reap handoff left invalid scheduler or stack state\n");
     }
     valid
 }
@@ -1200,7 +1200,7 @@ extern "C" fn idle_runtime_entry() -> ! {
     {
         halt_forever();
     }
-    crate::serial_write("[ OK ] idle-stack task wake and PIT tick requests reach the deferred safe point\\n");
+    crate::serial_write("[ OK ] idle-stack task wake and PIT tick requests reach the deferred safe point\n");
     lionos_idle_safe_point();
 
     unsafe { IDLE_RUNTIME_TASK_PHASE = 2; }

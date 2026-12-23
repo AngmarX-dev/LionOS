@@ -85,6 +85,26 @@ jobs:
           grep -F "[ OK ] IDT IRQ-frame validation enforces complete owning-stack bounds" build/rust-serial.log
           grep -F "[ OK ] IRQ-frame raw-pointer validator checks trusted stack bounds before dereference" build/rust-serial.log
           grep -F "[ OK ] Scheduler resolves active IRQ stack bounds for Running tasks and the idle context" build/rust-serial.log
+          python3 - <<'PY'
+          from pathlib import Path
+
+          paths = (
+              Path("src/arch/idt.rs"),
+              Path("src/scheduler_runtime.rs"),
+              Path("src/main.rs"),
+          )
+          offenders = []
+          for path in paths:
+              for number, line in enumerate(path.read_text().splitlines(), 1):
+                  if "serial_write" in line and r'\\n' in line:
+                      offenders.append(f"{path}:{number}: {line.strip()}")
+          if offenders:
+              raise SystemExit(
+                  "serial_write contains literal backslash-n output:\\n"
+                  + "\\n".join(offenders)
+              )
+          print("[ OK ] Rust serial diagnostics use real newline escapes")
+          PY
           grep -F "cld ; Rust exception ABI: clear direction flag before entering Rust." boot/boot.asm
           grep -F "cld ; Rust IRQ ABI: clear direction flag before entering Rust." boot/boot.asm
           python3 - <<'PY'

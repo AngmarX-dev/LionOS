@@ -394,7 +394,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] Scheduler block/wake deferred-reschedule contract failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] Scheduler block/wake lifecycle defers dispatch until a safe point\\n");
+    serial_write("[ OK ] Scheduler block/wake lifecycle defers dispatch until a safe point\n");
     if !scheduler::Scheduler::current_task_cannot_be_reaped_self_test() {
         serial_write("[FAIL] Scheduler allowed or mishandled reaping the active task\n");
         halt_forever();
@@ -419,10 +419,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         panic!("Scheduler metadata corruption self-test failed");
     }
     if !scheduler::Scheduler::runnable_task_count_self_test() {
-        serial_write("[FAIL] Scheduler runnable task count included an invalid task state\\n");
+        serial_write("[FAIL] Scheduler runnable task count included an invalid task state\n");
         halt_forever();
     }
-    serial_write("[ OK ] Scheduler runnable task count includes only restorable Ready tasks\\n");
+    serial_write("[ OK ] Scheduler runnable task count includes only restorable Ready tasks\n");
     if !scheduler::Scheduler::dispatch_planning_error_self_test() {
         serial_write("[FAIL] Scheduler dispatch planning error classification failed\n");
         halt_forever();
