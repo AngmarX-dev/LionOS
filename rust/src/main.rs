@@ -364,7 +364,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] Scheduler task generation exhaustion is rejected before touching a full stack pool\n");
     if !scheduler::Scheduler::block_wake_round_trip_self_test() {
-        serial_write("[FAIL] Scheduler block/wake deferred-reschedule contract failed\\n");
+        serial_write("[FAIL] Scheduler block/wake deferred-reschedule contract failed\n");
         halt_forever();
     }
     serial_write("[ OK ] Scheduler block/wake lifecycle defers dispatch until a safe point\\n");
