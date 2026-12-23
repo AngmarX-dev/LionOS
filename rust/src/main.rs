@@ -369,10 +369,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] Scheduler batch reaping retires all exited tasks exactly once\n");
     if !scheduler::Scheduler::reap_all_exited_preflight_self_test() {
-        serial_write("[FAIL] Scheduler batch reaper mutated task slots after a failed preflight\\n");
+        serial_write("[FAIL] Scheduler batch reaper mutated task slots after a failed preflight\n");
         halt_forever();
     }
-    serial_write("[ OK ] Scheduler batch reaper preflight rejects corruption without partial cleanup\\n");
+    serial_write("[ OK ] Scheduler batch reaper preflight rejects corruption without partial cleanup\n");
     if !scheduler::Scheduler::dispatch_plan_revalidation_self_test() {
         serial_write("[FAIL] Scheduler dispatch plan invalidation/replay guard failed\n");
         halt_forever();
