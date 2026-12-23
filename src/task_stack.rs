@@ -23,10 +23,17 @@ struct StackStorage([u8; STACK_SIZE]);
 struct Slot {
     in_use: bool,
     generation: u64,
+    // Preserve whether this slot has ever issued a handle, even after release.
+    // This detects corruption that erases a retired generation to the zero sentinel.
+    generation_issued: bool,
 }
 
 impl Slot {
-    const EMPTY: Self = Self { in_use: false, generation: 0 };
+    const EMPTY: Self = Self {
+        in_use: false,
+        generation: 0,
+        generation_issued: false,
+    };
 }
 
 /// Opaque identity for one allocation from the task stack pool.
@@ -80,7 +87,7 @@ impl StackPool {
         // Do not consume a generation until all fallible validation succeeds.
         // Never expose stale data from a previous task using this slot.
         unsafe { core::ptr::write_bytes(storage.as_mut_ptr(), 0, STACK_SIZE); }
-        self.slots[index] = Slot { in_use: true, generation };
+        self.slots[index] = Slot { in_use: true, generation, generation_issued: true };
         self.next_generation = next_generation;
         Some(StackBounds {
             bottom: bottom as u32,
@@ -165,7 +172,9 @@ impl StackPool {
             // slots retain their last generation, so validate those values too:
             // a stale handle must never become current after counter rollback.
             if slot.generation >= self.next_generation
-                || (slot.in_use && slot.generation == 0)
+                || (slot.generation_issued && slot.generation == 0)
+                || (!slot.generation_issued && slot.generation != 0)
+                || (slot.in_use && !slot.generation_issued)
             {
                 return false;
             }
@@ -342,18 +351,41 @@ pub fn metadata_corruption_self_test() -> bool {
     pool.storage[0].0[0] = 0;
 
     // An allocated slot must never carry the reserved zero generation.
-    pool.slots[0] = Slot { in_use: true, generation: 0 };
+    pool.slots[0] = Slot { in_use: true, generation: 0, generation_issued: true };
     pool.slots[1] = Slot::EMPTY;
     pool.next_generation = original_generation;
     let active_zero_generation_rejected = !pool.invariants_hold();
 
     // Rolling the counter back must invalidate any previously issued identity.
-    pool.slots[0] = Slot { in_use: false, generation: original_generation };
+    pool.slots[0] = Slot { in_use: false, generation: original_generation, generation_issued: true };
     let generation_rollback_rejected = !pool.invariants_hold();
 
     pool.slots[0] = Slot::EMPTY;
     pool.slots[1] = Slot::EMPTY;
     pool.next_generation = original_generation;
+
+    // A released slot must retain evidence that its nonzero generation was
+    // issued. Erasing only the generation or only its issued marker is corruption.
+    let Some(retired) = pool.allocate() else {
+        return false;
+    };
+    let retired_index = retired.handle.index as usize;
+    let retired_released = unsafe { pool.release_reaped(retired.handle) };
+    let history_before_corruption = pool.slots[retired_index].generation;
+    let erased_history_rejected = retired_released
+        && history_before_corruption == retired.handle.generation
+        && pool.slots[retired_index].generation_issued
+        && pool.invariants_hold();
+    pool.slots[retired_index].generation = 0;
+    let zeroed_retired_history_rejected = !pool.invariants_hold();
+    pool.slots[retired_index].generation = history_before_corruption;
+    let missing_marker_rejected = {
+        pool.slots[retired_index].generation_issued = false;
+        let rejected = !pool.invariants_hold();
+        pool.slots[retired_index].generation_issued = true;
+        rejected
+    };
+    let restored_retired_history = pool.invariants_hold();
 
     // Exhaustion is a permanent fail-closed condition: checked_add must stop
     // allocation before touching a slot, consuming a generation or exposing
@@ -378,6 +410,10 @@ pub fn metadata_corruption_self_test() -> bool {
         && active_zero_generation_rejected
         && generation_rollback_rejected
         && generation_exhaustion_rejected
+        && erased_history_rejected
+        && zeroed_retired_history_rejected
+        && missing_marker_rejected
+        && restored_retired_history
         && restored
 }
 
