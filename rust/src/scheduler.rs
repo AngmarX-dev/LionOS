@@ -1507,7 +1507,7 @@ impl Scheduler {
             return false;
         }
 
-        target_scheduler.commit_dispatch_plan(foreign_plan)
+        let foreign_plan_rejected = target_scheduler.commit_dispatch_plan(foreign_plan)
             == Err(SchedulerError::InvalidTransition)
             && target_scheduler.current.is_none()
             && target_scheduler.state(target_task) == Some(TaskState::Ready)
@@ -1515,7 +1515,62 @@ impl Scheduler {
             && target_scheduler.invariants_hold()
             && source_scheduler.current.is_none()
             && source_scheduler.state(source_task) == Some(TaskState::Ready)
-            && source_scheduler.invariants_hold()
+            && source_scheduler.invariants_hold();
+        if !foreign_plan_rejected {
+            return false;
+        }
+
+        // An idle fallback proposal becomes stale if a task becomes runnable
+        // before commit. The failed commit must leave both execution domains
+        // untouched so the caller can prepare a normal task dispatch instead.
+        let mut idle_scheduler = Self::new();
+        if unsafe {
+            idle_scheduler.register_idle_context(0x8000, 0x9000, 0x8FE8, 0x202)
+        }.is_err() {
+            return false;
+        }
+        let idle_plan = match idle_scheduler.plan_idle_dispatch() {
+            Ok(plan) => plan,
+            Err(_) => return false,
+        };
+        let runnable_task = match idle_scheduler.create_task(0x1300, 0xA000, 0xB000) {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        if unsafe { idle_scheduler.set_initial_stack(runnable_task, 0xAFE8) }.is_err()
+            || idle_scheduler.commit_idle_dispatch_plan(idle_plan)
+                != Err(SchedulerError::InvalidTransition)
+            || idle_scheduler.current.is_some()
+            || idle_scheduler.idle_running
+            || idle_scheduler.state(runnable_task) != Some(TaskState::Ready)
+            || !idle_scheduler.invariants_hold()
+        {
+            return false;
+        }
+
+        // Idle proposals are also bound to the Scheduler instance that
+        // created them, even when another instance has identical idle metadata.
+        let mut idle_source = Self::new();
+        if unsafe { idle_source.register_idle_context(0xC000, 0xD000, 0xCFE8, 0x202) }.is_err() {
+            return false;
+        }
+        let foreign_idle_plan = match idle_source.plan_idle_dispatch() {
+            Ok(plan) => plan,
+            Err(_) => return false,
+        };
+        let mut idle_target = Self::new();
+        if unsafe { idle_target.register_idle_context(0xC000, 0xD000, 0xCFE8, 0x202) }.is_err()
+            || idle_target.commit_idle_dispatch_plan(foreign_idle_plan)
+                != Err(SchedulerError::InvalidTransition)
+            || idle_target.idle_running
+            || idle_target.current.is_some()
+            || !idle_target.invariants_hold()
+            || idle_source.idle_running
+            || !idle_source.invariants_hold()
+        {
+            return false;
+        }
+        true
     }
 
     /// Distinguish an empty runnable set from corrupted scheduler metadata.
