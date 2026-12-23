@@ -357,6 +357,13 @@ pub fn stale_handle_reuse_self_test() -> bool {
         && pool.storage[index].0.iter().all(|byte| *byte == 0)
         && pool.owns(replacement.handle, replacement.bottom, replacement.top);
 
+    // The slot deliberately reuses the exact same address range. Bounds alone
+    // are therefore insufficient identity: the released generation must not
+    // authenticate the replacement allocation at that same address.
+    let stale_ownership_rejected =
+        !pool.owns(first.handle, replacement.bottom, replacement.top)
+        && pool.owns(replacement.handle, first.bottom, first.top);
+
     // A stale release must neither scrub nor free the replacement allocation.
     for offset in probe_offsets {
         pool.storage[index].0[offset] = 0x5A;
@@ -369,6 +376,7 @@ pub fn stale_handle_reuse_self_test() -> bool {
     let replacement_released = unsafe { pool.release_reaped(replacement.handle) };
     let replacement_release_scrubbed = pool.storage[index].0.iter().all(|byte| *byte == 0);
     replacement_was_zeroed
+        && stale_ownership_rejected
         && stale_release_rejected
         && replacement_released
         && replacement_release_scrubbed
