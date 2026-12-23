@@ -404,11 +404,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         let _ = unsafe { task_stack::release_reaped_task_stack(allocation.handle) };
     }
     if !exhaustion_preserved_state {
-        serial_write("[FAIL] Kernel task stack pool exhaustion mutated or invalidated a live allocation\\n");
+        serial_write("[FAIL] Kernel task stack pool exhaustion mutated or invalidated a live allocation\n");
         halt_forever();
     }
-    serial_write("[ OK ] Kernel task stack pool exhaustion preserves all live handles, bounds and stack contents\\n");
-
+    serial_write("[ OK ] Kernel task stack pool exhaustion preserves all live handles, bounds and stack contents\n");
 
     // Run the scheduler generation preflight while the backing stack pool is
     // completely full. This proves exhaustion is detected before allocation.
