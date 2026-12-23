@@ -59,7 +59,9 @@ the public runtime API, verifies that the wake publishes a deferred request,
 and dispatches the task only after the idle safe point consumes that request.
 The task-to-task wake test consumes the successful wake notification before
 retrying the same wake, proving that a duplicate Blocked-to-Ready transition
-cannot publish a spurious request. PIT IRQ0 tick/request publication is also
+cannot publish a spurious request. The IRQ-frame validator also exposes an
+owning-stack-bounds check and tests exact-fit, truncated, shifted and oversized
+intervals; actual interrupted-stack ownership is not yet wired into IRQ dispatch. PIT IRQ0 tick/request publication is also
 coalesced with idle work without switching stacks in the handler. This validates
 the wake/handler-to-safe-point contract without enabling or delivering a
 production PIT interrupt; the PIC remains masked. The public `create_task` runtime API now sets the deferred reschedule bit only after
