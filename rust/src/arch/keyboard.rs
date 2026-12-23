@@ -1361,7 +1361,7 @@ fn try_pop_key_event_with_budget(
 /// decoder state, so this API has an explicit single-consumer state lifetime.
 /// Each call consumes at most one queue-capacity worth of scancode bytes.
 pub fn try_pop_key_event(decoder: &mut ScancodeDecoder) -> Option<KeyEvent> {
-    let mut remaining = SCANCODE_QUEUE_CAPACITY;
+    let mut remaining = SCANCODE_QUEUE_CAPACITY as usize;
     try_pop_key_event_with_budget(decoder, &mut remaining)
 }
 
@@ -1372,7 +1372,7 @@ pub fn try_pop_key_event(decoder: &mut ScancodeDecoder) -> Option<KeyEvent> {
 /// decoder instance across calls so modifier state remains consistent.
 /// The entire call consumes at most one queue-capacity worth of scancode bytes.
 pub fn try_pop_ascii_character(decoder: &mut ScancodeDecoder) -> Option<u8> {
-    let mut remaining = SCANCODE_QUEUE_CAPACITY;
+    let mut remaining = SCANCODE_QUEUE_CAPACITY as usize;
     while remaining != 0 {
         let event = try_pop_key_event_with_budget(decoder, &mut remaining)?;
         if let Some(character) = key_event_to_ascii(event) {
