@@ -9,6 +9,12 @@ use crate::sync::IrqSpinLock;
 pub const STACK_SIZE: usize = 4096;
 pub const STACK_CAPACITY: usize = 16;
 
+// StackHandle stores its slot index in u8; keep the pool capacity within
+// that representable range and preserve the alignment/size assumptions used
+// by scheduler stack validation and the i686 context-switch ABI.
+const _: [(); 1] = [(); (STACK_CAPACITY > 0 && STACK_CAPACITY <= (u8::MAX as usize + 1)) as usize];
+const _: [(); 1] = [(); (STACK_SIZE >= 256 && STACK_SIZE % 16 == 0) as usize];
+
 #[derive(Clone, Copy)]
 #[repr(align(16))]
 struct StackStorage([u8; STACK_SIZE]);
