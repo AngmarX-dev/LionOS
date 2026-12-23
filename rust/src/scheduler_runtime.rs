@@ -668,12 +668,12 @@ fn timer_reschedule_task_b_entry() {
     unsafe { TIMER_TASK_B_PHASE = 1; }
 }
 
-/// Exercise a real Blocked -> Ready wakeup and deferred task-to-task handoff.
+/// Exercise the runtime block helper across a Blocked -> Ready wakeup.
 ///
-/// Task A blocks and transfers its live stack to task B. B wakes A, attaches
-/// A's saved stack pointer, and requests rescheduling. The safe point switches
-/// back to A; both tasks then return through the normal exit trampoline so
-/// their stacks are reaped only after execution has left them.
+/// Task A blocks through block_current_and_schedule and transfers its live
+/// stack to task B. B wakes A and requests deferred rescheduling. The safe
+/// point switches back to A; both tasks then return through the normal exit
+/// trampoline so their stacks are reaped only after execution has left them.
 fn block_wake_handoff_self_test() -> bool {
     unsafe {
         BOOTSTRAP_ESP = 0;
@@ -773,27 +773,22 @@ extern "C" fn block_wake_task_entry() {
 }
 
 fn block_wake_task_a_entry() {
-    let task_b = match unsafe { BLOCK_WAKE_TASK_B_ID } {
-        Some(id) => id,
-        None => halt_forever(),
-    };
-    let saved_esp = {
-        let mut scheduler = SCHEDULER.lock();
-        let saved_esp = match scheduler.current_saved_esp_ptr() {
-            Some(pointer) => pointer,
-            None => halt_forever(),
-        };
-        if scheduler.current().is_none() || !scheduler.block_current() {
-            halt_forever();
-        }
-        saved_esp
-    };
-
-    // The architecture switch writes A's live ESP directly into its stable
-    // scheduler slot before B can wake it.
-    if !dispatch_task(task_b, unsafe { &mut *saved_esp }) {
+    if !block_current_and_schedule() {
         halt_forever();
     }
+
+    // The runtime helper must resume A only after B has woken it and the
+    // deferred safe point has committed A as the current Running task.
+    let scheduler = SCHEDULER.lock();
+    let task_a = unsafe { BLOCK_WAKE_TASK_A_ID };
+    if task_a.is_none()
+        || scheduler.current() != task_a
+        || scheduler.state(task_a.unwrap()) != Some(crate::scheduler::TaskState::Running)
+        || !scheduler.invariants_hold()
+    {
+        halt_forever();
+    }
+    drop(scheduler);
     unsafe { BLOCK_WAKE_TASK_A_PHASE = 1; }
 }
 
