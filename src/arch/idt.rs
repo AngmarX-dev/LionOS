@@ -73,22 +73,6 @@ const _: [(); 1] = [(); match legacy_irq_from_vector(47) {
     None => false,
 } as usize];
 
-/// Validate a raw IRQ frame without allowing its borrow to escape.
-///
-/// Numeric checks reject null, misaligned, wrapping, and non-32-bit frame
-/// addresses before a reference is created. They do not prove that the memory
-/// is mapped, initialized, or readable.
-///
-/// # Safety
-/// The caller must guarantee that any pointer which passes the numeric
-/// nullness, alignment, address-width, and frame-span checks refers to a
-/// complete mapped, initialized, readable frame that is not mutably aliased
-/// for the duration of this call. Pointers rejected by those checks are never
-/// dereferenced, so null, misaligned, wrapping, and out-of-range values may be
-/// supplied to exercise the fail-closed validation path. The IRQ entry path
-/// satisfies the readable-frame requirement because its normalized frame
-/// resides on the interrupted stack. No reference or frame lifetime escapes
-/// this function.
 /// Validate a raw IRQ frame only after proving it belongs to a trusted stack.
 ///
 /// # Safety
@@ -128,24 +112,6 @@ pub(crate) unsafe fn validate_stack_frame_ptr_in_bounds(
         owner_stack_start,
         owner_stack_end,
     ).map(|validated| validated.irq())
-}
-
-pub(crate) unsafe fn validate_stack_frame_ptr(
-    frame: *const InterruptContextFrame,
-) -> Option<u8> {
-    if frame.is_null() {
-        return None;
-    }
-    let expected_saved_esp = validated_interrupt_frame_saved_esp(frame as usize)?;
-    // The IRQ entry contract guarantees this complete frame is readable for
-    // the duration of this call. Read its vector only after the numeric range
-    // and alignment checks, then validate the entire frame through one borrow.
-    let frame_ref = unsafe { &*frame };
-    if frame_ref.saved_esp != expected_saved_esp {
-        return None;
-    }
-    let irq = legacy_irq_from_vector(frame_ref.vector)?;
-    KernelIrqFrame::validate(frame_ref, irq).map(|validated| validated.irq())
 }
 
 #[repr(C, packed)]
@@ -633,38 +599,38 @@ fn frame_validation_self_test() -> bool {
     // All sixteen remapped PIC vectors must resolve to their exact IRQ line.
     for irq in 0..LEGACY_PIC_IRQ_COUNT as u8 {
         frame.vector = LEGACY_PIC_VECTOR_BASE + irq as u32;
-        if unsafe { validate_stack_frame_ptr(frame_ptr) } != Some(irq) {
+        if unsafe { validate_stack_frame_ptr_in_bounds(frame_ptr, frame_bottom, frame_top) } != Some(irq) {
             return false;
         }
     }
 
     frame.vector = LEGACY_PIC_VECTOR_BASE;
     frame.saved_esp = expected_saved_esp.wrapping_add(4);
-    if unsafe { validate_stack_frame_ptr(frame_ptr) }.is_some() {
+    if unsafe { validate_stack_frame_ptr_in_bounds(frame_ptr, frame_bottom, frame_top) }.is_some() {
         return false;
     }
 
     frame.saved_esp = expected_saved_esp;
     frame.error_code = 1;
-    if unsafe { validate_stack_frame_ptr(frame_ptr) }.is_some() {
+    if unsafe { validate_stack_frame_ptr_in_bounds(frame_ptr, frame_bottom, frame_top) }.is_some() {
         return false;
     }
 
     frame.error_code = 0;
     frame.vector = LEGACY_PIC_VECTOR_BASE + LEGACY_PIC_IRQ_COUNT as u32;
-    if unsafe { validate_stack_frame_ptr(frame_ptr) }.is_some() {
+    if unsafe { validate_stack_frame_ptr_in_bounds(frame_ptr, frame_bottom, frame_top) }.is_some() {
         return false;
     }
 
     frame.vector = LEGACY_PIC_VECTOR_BASE;
     frame.cs = 0x10;
-    if unsafe { validate_stack_frame_ptr(frame_ptr) }.is_some() {
+    if unsafe { validate_stack_frame_ptr_in_bounds(frame_ptr, frame_bottom, frame_top) }.is_some() {
         return false;
     }
 
     frame.cs = 0x08;
     frame.eflags = 0x0000_3002;
-    if unsafe { validate_stack_frame_ptr(frame_ptr) }.is_some() {
+    if unsafe { validate_stack_frame_ptr_in_bounds(frame_ptr, frame_bottom, frame_top) }.is_some() {
         return false;
     }
 
@@ -675,9 +641,9 @@ fn frame_validation_self_test() -> bool {
     // but the 52-byte frame would extend beyond the final addressable byte.
     // The validator must reject its span before attempting any memory read.
     let wrapping_span = 0xFFFF_FFD0u32 as usize as *const InterruptContextFrame;
-    unsafe { validate_stack_frame_ptr(core::ptr::null()) }.is_none()
-        && unsafe { validate_stack_frame_ptr(misaligned) }.is_none()
-        && unsafe { validate_stack_frame_ptr(wrapping_span) }.is_none()
+    unsafe { validate_stack_frame_ptr_in_bounds(core::ptr::null(), frame_bottom, frame_top) }.is_none()
+        && unsafe { validate_stack_frame_ptr_in_bounds(misaligned, frame_bottom, frame_top) }.is_none()
+        && unsafe { validate_stack_frame_ptr_in_bounds(wrapping_span, 0xFFFF_F000, 0xFFFF_FFFF) }.is_none()
 }
 
 /// Verify every installed exception vector and reject a frame whose
