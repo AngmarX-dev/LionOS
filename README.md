@@ -31,7 +31,7 @@
 | 2 | Descriptor tables and interrupt foundation | <span style="color:#238636">**Complete**</span> | GDT/TSS/IDT, exception and IRQ dispatch, PIC/PIT |
 | 3 | Physical memory and paging | <span style="color:#238636">**Complete**</span> | Physical frame allocation and PAE paging |
 | 4 | Kernel synchronization primitives | <span style="color:#238636">**Complete**</span> | Atomic / IRQ-safe spin locks |
-| 5 | Task lifecycle and scheduler runtime | **In progress** | Fixed-capacity scheduler, generation-checked IDs, owned stacks, cooperative context switching, task exit/reaping, idle handoff, block/wake and deferred timer rescheduling have QEMU self-test coverage. The idle-stack test wakes a fully prepared Blocked task through the public runtime API, verifies the deferred request, and dispatches it only at the idle safe point; it also exercises coalesced PIT tick/request publication. The public runtime task-creation API now publishes a coalesced reschedule request after a task's initial stack is fully prepared, so an active idle safe point will not overlook newly Ready work. The runtime self-test checks this notification and verifies stale task IDs cannot publish a second request. Production boot integration and safe interrupt-frame ownership for preemption remain unfinished. |
+| 5 | Task lifecycle and scheduler runtime | **In progress** | Fixed-capacity scheduler, generation-checked IDs, owned stacks, cooperative context switching, task exit/reaping, idle handoff, block/wake and deferred timer rescheduling have QEMU self-test coverage. The idle-stack test wakes a fully prepared Blocked task through the public runtime API, verifies the deferred request, and dispatches it only at the idle safe point; the task-to-task wake test also proves a duplicate wake cannot republish a consumed request. PIT tick/request publication is exercised as a coalesced event. The public runtime task-creation API now publishes a coalesced reschedule request after a task's initial stack is fully prepared, so an active idle safe point will not overlook newly Ready work. The runtime self-test checks this notification and verifies stale task IDs cannot publish a second request. Production boot integration and safe interrupt-frame ownership for preemption remain unfinished. |
 | 6 | User mode and system-call ABI | **Not started** | User address-space policy, privilege transition and syscall contract |
 | 7 | Remaining kernel drivers, storage and networking | **Not started** | Driver and I/O subsystem migration |
 | 8 | Physical-hardware validation and release hardening | **Not started** | Validate beyond QEMU; document supported hardware and release criteria |
@@ -57,8 +57,10 @@ handoff, block/wake transitions and deferred timer rescheduling are exercised
 by QEMU runtime self-tests. The idle-stack path additionally wakes a fully prepared Blocked task through
 the public runtime API, verifies that the wake publishes a deferred request,
 and dispatches the task only after the idle safe point consumes that request.
-It also invokes the PIT IRQ0 handler's deferred tick/request publication,
-coalescing both events without switching stacks in the handler. This validates
+The task-to-task wake test consumes the successful wake notification before
+retrying the same wake, proving that a duplicate Blocked-to-Ready transition
+cannot publish a spurious request. PIT IRQ0 tick/request publication is also
+coalesced with idle work without switching stacks in the handler. This validates
 the wake/handler-to-safe-point contract without enabling or delivering a
 production PIT interrupt; the PIC remains masked. The public `create_task` runtime API now sets the deferred reschedule bit only after
 stack allocation and initial-context preparation succeed. This notifies the idle
