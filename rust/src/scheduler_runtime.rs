@@ -898,19 +898,19 @@ pub extern "C" fn lionos_idle_safe_point() {
 /// prepared before this function returns. Its stack is reclaimed only after
 /// the task exits and execution has moved to another stack.
 ///
-/// # Safety
-/// `entry` must be executable kernel code with the `extern "C" fn()`
-/// task-entry ABI. It may return normally; the architecture return trampoline
-/// will retire it and defer stack reclamation to a safe stack.
-pub unsafe fn create_task(
+/// Create a kernel task with a stack owned by the runtime stack pool.
+///
+/// The function-pointer type enforces the kernel task-entry ABI. The task is
+/// published as Ready only after its initial architecture context is prepared.
+/// Its stack is reclaimed after the task exits and execution moves elsewhere.
+pub fn create_task(
     entry: extern "C" fn(),
 ) -> Result<crate::scheduler::TaskId, crate::scheduler::SchedulerError> {
     let mut scheduler = SCHEDULER.lock();
-    let task = scheduler.create_task_with_pool_stack(entry as usize as u32)?;
-    if !scheduler.invariants_hold() {
-        // Preserve the registered stack ownership for diagnosis/recovery.
-        return Err(crate::scheduler::SchedulerError::InvalidTransition);
-    }
+    // A typed function pointer satisfies the entry-address contract; the
+    // scheduler method remains unsafe because it stores and prepares the raw
+    // 32-bit address consumed by the architecture context-switch ABI.
+    let task = unsafe { scheduler.create_task_with_pool_stack(entry as usize as u32)? };
     Ok(task)
 }
 
@@ -919,7 +919,7 @@ pub unsafe fn create_task(
 fn create_task_api_self_test() -> bool {
     unsafe { RUNTIME_CREATE_TASK_PHASE = 0; }
     let stacks_before = crate::task_stack::in_use_count();
-    let task = match unsafe { create_task(runtime_created_task_entry) } {
+    let task = match create_task(runtime_created_task_entry) {
         Ok(id) => id,
         Err(_) => return false,
     };
