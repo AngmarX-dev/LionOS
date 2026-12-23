@@ -2304,6 +2304,8 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         arch::context::switch_stack(
             &mut CONTEXT_SWITCH_BOOTSTRAP_ESP,
             switch_test_esp,
+            test_stack_bottom,
+            test_stack_top,
             bootstrap_flags,
         );
         if CONTEXT_SWITCH_TEST_RAN != 1
@@ -3778,9 +3780,13 @@ extern "C" fn context_switch_test_task() -> ! {
     unsafe {
         CONTEXT_SWITCH_TEST_RAN = 1;
         let task_flags = arch::context::capture_eflags();
+        let (stack_bottom, stack_top) =
+            arch::idt::bootstrap_stack_bounds().unwrap_or_else(|| halt_forever());
         arch::context::switch_stack(
             &mut CONTEXT_SWITCH_TASK_ESP,
             CONTEXT_SWITCH_BOOTSTRAP_ESP,
+            stack_bottom,
+            stack_top,
             task_flags,
         );
     }
@@ -3801,9 +3807,13 @@ extern "C" fn idle_context_handoff_probe() -> ! {
         if saved_esp_slot.is_null() {
             halt_forever();
         }
+        let (stack_bottom, stack_top) =
+            arch::idt::bootstrap_stack_bounds().unwrap_or_else(|| halt_forever());
         arch::context::switch_stack(
             &mut *saved_esp_slot,
             IDLE_SWITCH_BOOTSTRAP_ESP,
+            stack_bottom,
+            stack_top,
             task_flags,
         );
     }
@@ -3896,6 +3906,8 @@ fn idle_context_handoff_self_test(stack_bottom: u32, stack_limit: u32) -> bool {
         arch::context::switch_stack(
             &mut IDLE_SWITCH_BOOTSTRAP_ESP,
             initial_esp,
+            stack_bottom,
+            stack_limit,
             bootstrap_flags,
         );
         IDLE_SWITCH_ACTIVE_ESP_SLOT = 0;

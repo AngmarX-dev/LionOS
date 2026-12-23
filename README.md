@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=32" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=33" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -114,7 +114,7 @@ not replace physical-hardware validation.
 ### Next milestone
 
 Complete the production idle/task handoff and integrate a safe interrupt-frame
-save/restore protocol. The cooperative switch boundary now checks the actual
+save/restore protocol. The cooperative switch boundary now receives trusted destination-stack bounds and verifies complete six-word frame containment before dereference, alongside outgoing EFLAGS validation. Its self-test rejects null, misaligned, out-of-range and 32-bit-wrapping frame pointers. This is not an IRQ-frame conversion and does not enable timer-driven preemption.
 memory-backed destination frame immediately before the assembly handoff; this
 is not an IRQ-frame conversion and does not enable timer-driven preemption. QEMU now exercises real PIT IRQ entry on both active Task
 and Idle stacks, but the IRQ handler still defers scheduling until a safe point.

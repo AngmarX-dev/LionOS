@@ -9,7 +9,7 @@ extern "C" {
 }
 
 /// Resolve the linker-owned bootstrap stack interval before scheduler startup.
-fn bootstrap_stack_bounds() -> Option<(u32, u32)> {
+pub(crate) fn bootstrap_stack_bounds() -> Option<(u32, u32)> {
     let bottom = core::ptr::addr_of!(stack_bottom) as usize;
     let top = core::ptr::addr_of!(stack_top) as usize;
     if bottom > u32::MAX as usize || top > u32::MAX as usize || bottom >= top {

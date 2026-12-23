@@ -57,20 +57,34 @@ fn saved_frame_contents_valid(frame: &InitialStackFrame) -> bool {
     frame.return_address != 0 && cooperative_eflags_valid(frame.eflags)
 }
 
-/// Validate a saved frame immediately before the assembly stack switch.
-///
-/// # Safety
-/// saved_esp must point to a complete, readable InitialStackFrame in mapped
-/// kernel memory. The owning scheduler must already have checked that the
-/// complete frame belongs to the stack selected for dispatch.
-unsafe fn saved_frame_pointer_valid(saved_esp: u32) -> bool {
+fn saved_frame_address_in_stack(saved_esp: u32, stack_bottom: u32, stack_top: u32) -> bool {
     if saved_esp == 0 || saved_esp & 0x3 != 0
-        || saved_esp.checked_add(size_of::<InitialStackFrame>() as u32 - 1).is_none()
+        || stack_bottom == 0 || stack_bottom >= stack_top
     {
         return false;
     }
-    // SAFETY: guaranteed by this helper's caller after scheduler stack-range
-    // and ownership validation; the arithmetic above rejects 32-bit wrap.
+    let Some(frame_end) = saved_esp.checked_add(size_of::<InitialStackFrame>() as u32) else {
+        return false;
+    };
+    saved_esp >= stack_bottom && frame_end <= stack_top
+}
+
+/// Validate a saved frame immediately before the assembly stack switch.
+///
+/// # Safety
+/// The complete destination interval must be mapped readable kernel memory
+/// owned by the destination context. Numeric containment is checked before
+/// the frame is read.
+unsafe fn saved_frame_pointer_valid(
+    saved_esp: u32,
+    stack_bottom: u32,
+    stack_top: u32,
+) -> bool {
+    if !saved_frame_address_in_stack(saved_esp, stack_bottom, stack_top) {
+        return false;
+    }
+    // SAFETY: the caller guarantees that the destination stack interval is
+    // mapped and readable; numeric containment was checked immediately above.
     let frame = unsafe { (saved_esp as *const InitialStackFrame).read() };
     saved_frame_contents_valid(&frame)
 }
@@ -81,8 +95,17 @@ pub(crate) fn saved_frame_validation_self_test() -> bool {
         edi: 0, esi: 0, ebx: 0, ebp: 0, eflags: 0x202, return_address: 0x1000,
     };
     let frame_address = &frame as *const InitialStackFrame as usize;
-    if frame_address > u32::MAX as usize
-        || !unsafe { saved_frame_pointer_valid(frame_address as u32) }
+    let Some(frame_top) = frame_address.checked_add(size_of::<InitialStackFrame>()) else {
+        return false;
+    };
+    if frame_address == 0 || frame_top > u32::MAX as usize
+        || !unsafe {
+            saved_frame_pointer_valid(
+                frame_address as u32,
+                frame_address as u32,
+                frame_top as u32,
+            )
+        }
     {
         return false;
     }
@@ -91,9 +114,22 @@ pub(crate) fn saved_frame_validation_self_test() -> bool {
     // to read a frame. The final case is aligned but its 24-byte extent wraps
     // the 32-bit address space, so alignment-only validation is insufficient.
     let malformed_pointer_shapes_rejected = unsafe {
-        !saved_frame_pointer_valid(0)
-            && !saved_frame_pointer_valid((frame_address as u32).wrapping_add(1))
-            && !saved_frame_pointer_valid(u32::MAX - 7)
+        !saved_frame_pointer_valid(0, frame_address as u32, frame_top as u32)
+            && !saved_frame_pointer_valid(
+                (frame_address as u32).wrapping_add(1),
+                frame_address as u32,
+                frame_top as u32,
+            )
+            && !saved_frame_pointer_valid(
+                u32::MAX - 7,
+                u32::MAX - 31,
+                u32::MAX,
+            )
+            && !saved_frame_pointer_valid(
+                frame_address as u32,
+                frame_address as u32 + 4,
+                frame_top as u32,
+            )
     };
     if !malformed_pointer_shapes_rejected {
         return false;
@@ -101,7 +137,7 @@ pub(crate) fn saved_frame_validation_self_test() -> bool {
 
     frame.return_address = 0;
     if saved_frame_contents_valid(&frame)
-        || unsafe { saved_frame_pointer_valid(frame_address as u32) }
+        || unsafe { saved_frame_pointer_valid(frame_address as u32, frame_address as u32, frame_top as u32) }
     {
         return false;
     }
@@ -112,7 +148,7 @@ pub(crate) fn saved_frame_validation_self_test() -> bool {
         if COOPERATIVE_EFLAGS_FORBIDDEN & flag != 0 {
             frame.eflags = 0x202 | flag;
             if saved_frame_contents_valid(&frame)
-                || unsafe { saved_frame_pointer_valid(frame_address as u32) }
+                || unsafe { saved_frame_pointer_valid(frame_address as u32, frame_address as u32, frame_top as u32) }
             {
                 return false;
             }
@@ -120,7 +156,7 @@ pub(crate) fn saved_frame_validation_self_test() -> bool {
         bit += 1;
     }
     frame.eflags = 0x202;
-    let restored_frame_valid = unsafe { saved_frame_pointer_valid(frame_address as u32) };
+    let restored_frame_valid = unsafe { saved_frame_pointer_valid(frame_address as u32, frame_address as u32, frame_top as u32) };
     restored_frame_valid
         && malformed_pointer_shapes_rejected
         && cooperative_eflags_valid(0x2)
@@ -302,9 +338,10 @@ pub(crate) fn task_entry_trampoline() -> u32 {
 /// Switch from the current kernel stack to a previously prepared stack.
 ///
 /// # Safety
-/// Both stack pointers must refer to valid, writable kernel stack memory.
-/// `next_saved_esp` must point to a complete six-word frame matching
-/// `InitialStackFrame`. The current stack slot must remain alive and writable.
+/// The destination stack interval must be mapped, readable, writable kernel
+/// memory exclusively owned by the destination context. The complete
+/// `InitialStackFrame` at `next_saved_esp` must fit inside the supplied bounds.
+/// The current stack slot must remain alive and writable.
 /// `current_eflags` must be a snapshot captured while executing this task,
 /// before entering any scheduler critical section that may disable IRQs.
 /// The caller must release all scheduler locks before switching stacks; a
@@ -313,11 +350,13 @@ pub(crate) fn task_entry_trampoline() -> u32 {
 pub(crate) unsafe fn switch_stack(
     current_saved_esp: &mut u32,
     next_saved_esp: u32,
+    next_stack_bottom: u32,
+    next_stack_top: u32,
     current_eflags: u32,
 ) {
     // Revalidate both sides of the cooperative ABI at the final Rust boundary.
     if !cooperative_eflags_valid(current_eflags)
-        || !unsafe { saved_frame_pointer_valid(next_saved_esp) }
+        || !unsafe { saved_frame_pointer_valid(next_saved_esp, next_stack_bottom, next_stack_top) }
     {
         crate::halt_forever();
     }
