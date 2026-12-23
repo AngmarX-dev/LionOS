@@ -3379,11 +3379,13 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     let raw_null_irq_frame_rejected = unsafe {
         arch::idt::validate_stack_frame_ptr(core::ptr::null()).is_none()
     };
-    // Exception frames share the same 52-byte normalized prefix, but have
-    // their own vector validation and do not carry the IRQ PUSHAD ESP check.
+    // Exception and IRQ stubs both use PUSHAD, so their normalized
+    // frames must carry the same saved-ESP-to-vector relationship.
     let mut valid_exception_frame = arch::idt::InterruptContextFrame {
         vector: 14, ..valid_irq_frame
     };
+    valid_exception_frame.saved_esp = (&valid_exception_frame as *const _
+        as u32).checked_add(arch::idt::IRQ_FRAME_VECTOR_OFFSET as u32).unwrap_or(0);
     let raw_null_exception_frame_rejected = unsafe {
         arch::idt::validate_exception_frame_ptr(core::ptr::null()).is_none()
     };
