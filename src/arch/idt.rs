@@ -1211,16 +1211,13 @@ pub extern "C" fn lionos_irq_handler(frame: *const InterruptContextFrame) {
         }
     };
     let bounds = match scheduler_owner {
-        Some((crate::scheduler::ActiveStackOwner::Task {
-            stack_handle: Some(handle), ..
-        }, bounds)) => {
-            if !crate::task_stack::owns_task_stack(handle, bounds.0, bounds.1) {
-                crate::serial_write("[IRQ] active task stack generation is no longer live\n");
+        Some((owner, bounds)) => {
+            if !crate::scheduler_runtime::active_irq_stack_owner_is_live(&owner, bounds) {
+                crate::serial_write("[IRQ] active stack owner identity is no longer live\\n");
                 crate::halt_forever();
             }
             Some(bounds)
         }
-        Some((_, bounds)) => Some(bounds),
         None => bootstrap_stack_bounds(),
     };
     let (owner_stack_start, owner_stack_end) = match bounds {

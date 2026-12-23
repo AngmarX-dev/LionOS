@@ -51,6 +51,22 @@ pub(crate) fn active_irq_stack_owner(
     active_irq_stack_owner_from_scheduler(&scheduler)
 }
 
+/// Revalidate pool-backed IRQ ownership after the scheduler snapshot lock is released.
+/// Caller-owned task stacks and the dedicated idle stack have separate lifetime rules.
+pub(crate) fn active_irq_stack_owner_is_live(
+    owner: &crate::scheduler::ActiveStackOwner,
+    bounds: (u32, u32),
+) -> bool {
+    match owner {
+        crate::scheduler::ActiveStackOwner::Task {
+            stack_handle: Some(handle), ..
+        } => crate::task_stack::owns_task_stack(*handle, bounds.0, bounds.1),
+        crate::scheduler::ActiveStackOwner::Task {
+            stack_handle: None, ..
+        } | crate::scheduler::ActiveStackOwner::Idle => true,
+    }
+}
+
 /// Compatibility bounds-only resolver used by runtime diagnostics.
 fn active_irq_stack_bounds_from_scheduler(
     scheduler: &crate::scheduler::Scheduler,
@@ -248,18 +264,16 @@ fn active_irq_stack_bounds_resolution_self_test() -> bool {
         return false;
     }
     let pooled_owner = active_irq_stack_owner_from_scheduler(&pooled_scheduler);
-    let pooled_identity_matches = match pooled_owner {
-        Ok(Some((
-            crate::scheduler::ActiveStackOwner::Task {
-                id,
-                stack_handle: Some(handle),
-            },
-            bounds,
-        ))) if id == pooled_task && bounds == pooled_bounds => {
-            crate::task_stack::owns_task_stack(handle, bounds.0, bounds.1)
-        }
-        _ => false,
+    let pooled_identity = match pooled_owner {
+        Ok(Some((owner @ crate::scheduler::ActiveStackOwner::Task {
+            id,
+            stack_handle: Some(_),
+        }, bounds))) if id == pooled_task && bounds == pooled_bounds => Some(owner),
+        _ => None,
     };
+    let pooled_identity_matches = pooled_identity.as_ref().map_or(false, |owner| {
+        active_irq_stack_owner_is_live(owner, pooled_bounds)
+    });
     // This scheduler is synthetic and has never run on the allocated stack;
     // the test itself remains on the bootstrap stack, so reaping is safe.
     let pooled_task_exited = pooled_scheduler.exit_current();
@@ -269,6 +283,9 @@ fn active_irq_stack_bounds_resolution_self_test() -> bool {
     if !pooled_identity_matches
         || !pooled_task_exited
         || !pooled_task_reaped
+        || pooled_identity.as_ref().map_or(true, |owner| {
+            active_irq_stack_owner_is_live(owner, pooled_bounds)
+        })
         || crate::task_stack::in_use_count() != stacks_before
         || !crate::task_stack::invariants_hold()
         || !pooled_scheduler.invariants_hold()
