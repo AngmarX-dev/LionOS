@@ -1044,6 +1044,19 @@ fn idle_to_task_handoff_self_test() -> bool {
 
 /// Idle test entry: dispatch from idle, then return to bootstrap after reaping.
 extern "C" fn idle_runtime_entry() -> ! {
+    // Refuse to retire a context while this very stack is still executing.
+    {
+        let mut scheduler = SCHEDULER.lock();
+        if retire_runtime_idle_context(&mut scheduler)
+            != Err(crate::scheduler::SchedulerError::InvalidTransition)
+            || !scheduler.idle_is_running()
+            || scheduler.idle_context().is_none()
+            || !scheduler.invariants_hold()
+        {
+            halt_forever();
+        }
+    }
+
     crate::scheduler::request_reschedule();
     lionos_idle_safe_point();
 
