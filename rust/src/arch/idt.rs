@@ -388,6 +388,24 @@ const _: [(); 1] = [(); exception_error_code_layout_valid(29, 1) as usize];
 const _: [(); 1] = [(); exception_error_code_layout_valid(30, 1) as usize];
 const _: [(); 0] = [(); exception_error_code_layout_valid(31, 1) as usize];
 
+/// Exhaustively verify the synthetic-versus-CPU error-code contract for all
+/// architecturally installed exception vectors.
+const fn exception_error_code_layout_is_exhaustive() -> bool {
+    let mut vector = 0;
+    while vector < EXCEPTION_VECTOR_COUNT as u32 {
+        let has_cpu_error_code = exception_vector_has_error_code(vector);
+        if !exception_error_code_layout_valid(vector, 0)
+            || exception_error_code_layout_valid(vector, 1) != has_cpu_error_code
+        {
+            return false;
+        }
+        vector += 1;
+    }
+    true
+}
+
+const _: [(); 1] = [(); exception_error_code_layout_is_exhaustive() as usize];
+
 /// Validate the numeric shape of a raw exception frame before borrowing it.
 ///
 /// This rejects null, misaligned, wrapping, and out-of-range addresses, then
@@ -568,27 +586,20 @@ fn exception_frame_validation_self_test() -> bool {
 
     for vector in 0..EXCEPTION_VECTOR_COUNT as u32 {
         frame.vector = vector;
+        frame.error_code = 0;
         if unsafe { validate_exception_frame_ptr(frame_ptr) }
             .map_or(true, |validated| validated.vector != vector)
         {
             return false;
         }
-    }
 
-    // Vectors without a CPU-pushed error code must retain the synthetic zero.
-    frame.vector = 0;
-    frame.error_code = 1;
-    if unsafe { validate_exception_frame_ptr(frame_ptr) }.is_some() {
-        return false;
-    }
-
-    // Error-code vectors preserve the CPU-provided word, including nonzero values.
-    frame.vector = 14;
-    frame.error_code = 0x0000_0005;
-    if unsafe { validate_exception_frame_ptr(frame_ptr) }
-        .map_or(true, |validated| validated.error_code != 0x0000_0005)
-    {
-        return false;
+        // A nonzero word is valid exactly when the CPU pushes an error code
+        // for this vector; synthetic-error stubs must keep their zero word.
+        frame.error_code = 1;
+        let accepted = unsafe { validate_exception_frame_ptr(frame_ptr) }.is_some();
+        if accepted != exception_vector_has_error_code(vector) {
+            return false;
+        }
     }
     frame.error_code = 0;
 
