@@ -101,6 +101,26 @@ pub const fn elapsed_ticks(start: u32, end: u32) -> u32 {
     end.wrapping_sub(start)
 }
 
+/// Construct a wrapping tick deadline from a start tick and delay.
+///
+/// Delays larger than i32::MAX are rejected because the signed-difference
+/// deadline comparison cannot distinguish them unambiguously from past times.
+pub const fn deadline_after(start: u32, delay: u32) -> Option<u32> {
+    if delay > i32::MAX as u32 {
+        None
+    } else {
+        Some(start.wrapping_add(delay))
+    }
+}
+
+/// Compile-time checks for valid delay bounds and counter wraparound.
+const _: [(); 1] = [(); matches!(deadline_after(10, 0), Some(10)) as usize];
+const _: [(); 1] = [(); matches!(deadline_after(10, 5), Some(15)) as usize];
+const _: [(); 1] = [(); matches!(deadline_after(u32::MAX, 1), Some(0)) as usize];
+const _: [(); 1] = [(); matches!(deadline_after(0, i32::MAX as u32), Some(i32::MAX as u32)) as usize];
+const _: [(); 1] = [(); matches!(deadline_after(0, i32::MAX as u32 + 1), None) as usize];
+const _: [(); 1] = [(); matches!(deadline_after(u32::MAX - 2, 5), Some(2)) as usize];
+
 /// Return whether a wrapping tick counter has reached a deadline.
 ///
 /// This signed-difference comparison is valid when deadlines are scheduled
