@@ -1292,8 +1292,72 @@ extern "C" fn idle_runtime_entry() -> ! {
     halt_forever()
 }
 
-/// First-run task returns normally; the architecture trampoline retires it.
+/// First-run task validates real hardware IRQ delivery on its own stack,
+/// then returns normally through the architecture task-exit trampoline.
 extern "C" fn idle_runtime_task_entry() {
+    // The task's initial frame enables IF. Disable interrupts before changing
+    // the PIC mask so the one-tick test has a deterministic observation window.
+    unsafe { core::arch::asm!("cli", options(nomem, nostack)); }
+    let task = match unsafe { IDLE_RUNTIME_TASK_ID } {
+        Some(id) => id,
+        None => halt_forever(),
+    };
+    let task_stack_bounds = match active_irq_stack_bounds() {
+        Ok(Some(bounds)) => bounds,
+        _ => halt_forever(),
+    };
+    {
+        let scheduler = SCHEDULER.lock();
+        if scheduler.current() != Some(task)
+            || scheduler.state(task) != Some(crate::scheduler::TaskState::Running)
+            || scheduler.active_stack_bounds() != Some(task_stack_bounds)
+            || !scheduler.invariants_hold()
+        {
+            halt_forever();
+        }
+    }
+
+    // Exercise the real IDT/PIC/IRQ-entry path while a Task—not Idle or the
+    // bootstrap context—owns ESP. IRQ dispatch only records a deferred request.
+    let hardware_ticks_before = crate::arch::pit::ticks();
+    if !unsafe { crate::arch::pic::unmask_irq(0) }
+        || unsafe { crate::arch::pic::is_masked(0) } != Some(false)
+    {
+        halt_forever();
+    }
+    unsafe {
+        core::arch::asm!("sti", "hlt", "cli", options(nomem, nostack));
+    }
+    let hardware_ticks_after = crate::arch::pit::ticks();
+    let irq0_remasked = unsafe { crate::arch::pic::mask_irq(0) };
+    if !irq0_remasked
+        || unsafe { crate::arch::pic::is_masked(0) } != Some(true)
+        || crate::arch::pit::ticks_since(hardware_ticks_before) != 1
+        || hardware_ticks_after != hardware_ticks_before.wrapping_add(1)
+        || !crate::scheduler::reschedule_pending()
+        || active_irq_stack_bounds() != Ok(Some(task_stack_bounds))
+    {
+        halt_forever();
+    }
+
+    // Consume the request only after IRETD has returned to the task's own
+    // stack. With no competing task, round-robin selects this same task.
+    if reschedule_if_requested()
+        || crate::scheduler::reschedule_pending()
+        || active_irq_stack_bounds() != Ok(Some(task_stack_bounds))
+    {
+        halt_forever();
+    }
+    {
+        let scheduler = SCHEDULER.lock();
+        if scheduler.current() != Some(task)
+            || scheduler.state(task) != Some(crate::scheduler::TaskState::Running)
+            || !scheduler.invariants_hold()
+        {
+            halt_forever();
+        }
+    }
+    crate::serial_write("[ OK ] hardware PIT IRQ entered on the active Task stack and deferred dispatch to its safe point\\n");
     unsafe { IDLE_RUNTIME_TASK_PHASE = 1; }
 }
 
