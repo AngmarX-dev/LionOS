@@ -1112,6 +1112,31 @@ impl Scheduler {
     pub fn state(&self, id: TaskId) -> Option<TaskState> {
         self.index_of(id).ok().map(|index| self.slots[index].state)
     }
+    /// Count tasks that are Ready and have a complete, restorable stack frame.
+    ///
+    /// Returns None when scheduler metadata or stack ownership is inconsistent.
+    /// This is a diagnostic snapshot; callers must still use the dispatch planner
+    /// under the scheduler lock before performing a context switch.
+    pub fn runnable_task_count(&self) -> Option<usize> {
+        if !self.invariants_hold() {
+            return None;
+        }
+
+        let mut count = 0usize;
+        for (index, slot) in self.slots.iter().enumerate() {
+            if slot.state != TaskState::Ready {
+                continue;
+            }
+            let id = TaskId {
+                slot: index as u8,
+                generation: slot.generation,
+            };
+            if self.saved_stack_is_valid(id) {
+                count += 1;
+            }
+        }
+        Some(count)
+    }
     pub fn context(&self, id: TaskId) -> Option<TaskContext> {
         self.index_of(id).ok().map(|index| self.slots[index].context)
     }
