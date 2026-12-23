@@ -9,6 +9,17 @@ use crate::arch::context;
 use crate::scheduler::SchedulerLock;
 
 static SCHEDULER: SchedulerLock = SchedulerLock::new();
+
+/// Return trusted bounds for the context currently executing on the CPU.
+///
+/// The scheduler lock disables local interrupts while the ownership metadata
+/// is inspected. A missing result means bootstrap code owns the CPU or
+/// scheduler metadata is not in a valid active state; the architecture layer
+/// handles the bootstrap stack separately.
+pub(crate) fn active_irq_stack_bounds() -> Option<(u32, u32)> {
+    let scheduler = SCHEDULER.lock();
+    scheduler.active_stack_bounds()
+}
 static mut BOOTSTRAP_ESP: u32 = 0;
 static mut TASK_A_ESP: u32 = 0;
 static mut TASK_B_ESP: u32 = 0;
