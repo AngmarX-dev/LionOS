@@ -799,7 +799,9 @@ fn idle_to_task_handoff_self_test() -> bool {
     unsafe { context::switch_stack(&mut BOOTSTRAP_ESP, idle_esp, bootstrap_flags); }
 
     let mut scheduler = SCHEDULER.lock();
-    let valid = unsafe { IDLE_RUNTIME_TASK_PHASE == 2 }
+    let idle_context_released = unsafe { scheduler.unregister_idle_context() }.is_ok();
+    let valid = idle_context_released
+        && unsafe { IDLE_RUNTIME_TASK_PHASE == 2 }
         && scheduler.current().is_none()
         && scheduler.state(task).is_none()
         && scheduler.idle_context().is_none()
