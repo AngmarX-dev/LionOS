@@ -4122,11 +4122,20 @@ fn scheduler_pool_ownership_self_test() -> bool {
         Ok(id) => id,
         Err(_) => return false,
     };
-    let stale_pool_id_rejected = pool_replacement.shares_slot_with(first)
+    // Put both replacements in Exited state before trying the stale ID.
+    // This exercises the dangerous case: a slot-only lookup would otherwise
+    // release the replacement's live pool allocation.
+    let replacements_exited = scheduler.select_next_runnable() == Ok(replacement)
+        && scheduler.exit_current()
+        && scheduler.select_next_runnable() == Ok(pool_replacement)
+        && scheduler.exit_current();
+    let stale_pool_id_rejected = replacements_exited
+        && pool_replacement.shares_slot_with(first)
         && pool_replacement != first
+        && scheduler.state(pool_replacement) == Some(scheduler::TaskState::Exited)
         && unsafe { scheduler.reap_exited(first) }
             == Err(scheduler::SchedulerError::InvalidTask)
-        && scheduler.state(pool_replacement) == Some(scheduler::TaskState::Ready)
+        && scheduler.state(pool_replacement) == Some(scheduler::TaskState::Exited)
         && task_stack::in_use_count() == 2
         && scheduler.saved_stack_is_valid(pool_replacement)
         && scheduler.invariants_hold();
@@ -4134,18 +4143,14 @@ fn scheduler_pool_ownership_self_test() -> bool {
         || !replacement.shares_slot_with(external)
         || replacement == external
         || scheduler.state(external).is_some()
-        || scheduler.state(replacement) != Some(scheduler::TaskState::Ready)
+        || scheduler.state(replacement) != Some(scheduler::TaskState::Exited)
         || unsafe { scheduler.reap_exited(external) } != Err(scheduler::SchedulerError::InvalidTask)
         || task_stack::in_use_count() != 2
         || !scheduler.saved_stack_is_valid(replacement)
         || !scheduler.invariants_hold()
-        || scheduler.select_next_runnable() != Ok(replacement)
-        || !scheduler.exit_current()
         || unsafe { scheduler.reap_exited(replacement) }.is_err()
         || scheduler.state(replacement).is_some()
         || task_stack::in_use_count() != 1
-        || scheduler.select_next_runnable() != Ok(pool_replacement)
-        || !scheduler.exit_current()
         || unsafe { scheduler.reap_exited(pool_replacement) }.is_err()
         || scheduler.state(pool_replacement).is_some()
         || task_stack::in_use_count() != 0
