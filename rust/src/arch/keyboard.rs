@@ -1330,7 +1330,10 @@ const _: [(); 0] = [(); queue_loss_generation_matches(u32::MAX, 0) as usize];
 /// None when the queue has no complete key transition. The caller owns the
 /// decoder state, so this API has an explicit single-consumer state lifetime.
 pub fn try_pop_key_event(decoder: &mut ScancodeDecoder) -> Option<KeyEvent> {
-    loop {
+    // Bound work per call even if the IRQ producer keeps replenishing the
+    // queue with prefixes or bytes invalidated by concurrent queue loss.
+    // The decoder retains its prefix/modifier state for the next call.
+    for _ in 0..SCANCODE_QUEUE_CAPACITY {
         decoder.synchronize_after_queue_loss();
         let observed_dropped = decoder.observed_dropped;
         let byte = match try_pop_scancode() {
@@ -1351,6 +1354,7 @@ pub fn try_pop_key_event(decoder: &mut ScancodeDecoder) -> Option<KeyEvent> {
             return event;
         }
     }
+    None
 }
 
 /// Pop the next printable US-ASCII character from the shared keyboard queue.
