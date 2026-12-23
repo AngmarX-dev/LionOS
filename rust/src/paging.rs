@@ -612,6 +612,13 @@ pub fn self_test() -> bool {
             .add(test_table_index);
         let test_pte = table_ptr(test_table).add(test_page_index);
         let valid_test_pte = test_pte.read_volatile();
+        // Real hardware sets Accessed during translation and Dirty after the
+        // write above. The query must accept those CPU-maintained bits while
+        // returning only the flags originally requested by the caller.
+        let hardware_bits_query_matches =
+            valid_test_pte & PTE_HARDWARE_FLAGS == PTE_HARDWARE_FLAGS
+                && mapped_kernel_page(TEST_VIRTUAL)
+                    == Some((frame as u64, WRITABLE as u32));
         let malformed_test_pte = valid_test_pte | (1u64 << 40);
         test_pte.write_volatile(malformed_test_pte);
         let malformed_query_rejected =
@@ -707,6 +714,7 @@ pub fn self_test() -> bool {
             && malformed_query_rejected && unmapped_query_rejected
             && invalid_mapping_queries_rejected
             && mapping_restored_after_malformed_rejection
+            && hardware_bits_query_matches
             && malformed_empty_slot_rejected && nonpresent_garbage_query_rejected
             && initial_mapping_query
             && observed == PATTERN
