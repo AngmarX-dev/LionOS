@@ -18,6 +18,56 @@
 
 ---
 
+## 🦀 Rust Kernel Migration Progress
+
+<p align="center">
+  <strong>58% — migration milestone estimate</strong><br>
+  <sub>Weighted roadmap progress • not a source-line or feature-count percentage</sub>
+</p>
+
+<table align="center" width="100%">
+  <tr>
+    <td width="58%" bgcolor="#2EA043" height="12"></td>
+    <td width="42%" bgcolor="#30363D" height="12"></td>
+  </tr>
+</table>
+
+<p align="center">
+  <a href="https://github.com/AngmarX-dev/LionOS/actions/workflows/rust-kernel-ci.yml?query=branch%3Amigration%2Frust-native-kernel">
+    <img src="https://github.com/AngmarX-dev/LionOS/actions/workflows/rust-kernel-ci.yml/badge.svg?branch=migration/rust-native-kernel" alt="Rust Kernel CI">
+  </a>
+  <img src="https://img.shields.io/badge/target-i686%20%7C%20x86--32-blue" alt="Target i686 x86">
+  <img src="https://img.shields.io/badge/kernel-no__std-orange" alt="no_std kernel">
+</p>
+
+This tracker measures **the C-to-Rust kernel migration only** on the
+`migration/rust-native-kernel` branch. Each of the six roadmap areas has equal
+weight; the scheduler/runtime area is currently counted as halfway complete.
+Legacy C features do not count as migrated Rust functionality.
+
+| Kernel migration area | Progress | Current evidence |
+|---|:---:|---|
+| Boot path & x86 architecture foundations | ✅ Complete | Multiboot2 entry, GDT/TSS/IDT, exception and IRQ paths, PIC/PIT, keyboard path |
+| Physical memory & paging | ✅ Complete | Frame allocator, PAE paging, allocation and mapping self-tests |
+| Kernel synchronization | ✅ Complete | Atomic and IRQ-safe spin locks, scheduler lock and IRQ-state validation |
+| Tasks, stacks & scheduler runtime | 🟡 In progress | Generation-checked task/stack ownership, cooperative context switches, idle handoff and QEMU runtime tests; production dispatcher is not wired into boot yet |
+| Processes, user mode & system-call ABI | ⬜ Not started | Explicitly deferred until the kernel task/runtime foundation is integrated |
+| Remaining kernel drivers, storage & networking | ⬜ Not started | Separate migration work after core runtime milestones |
+
+**Next kernel milestone:** connect the validated idle/task handoff to the production
+boot path, then verify wakeup-to-task transitions under real IRQ delivery.
+Timer-driven preemption and SMP scheduling remain disabled / out of scope until
+their safety requirements are met.
+
+**Scope boundary:** GUI and desktop work are intentionally excluded from this
+migration. The existing C implementation remains a behavioral reference; it is
+not counted as Rust-complete.
+
+_Last progress review: 2026-12-23._
+
+
+---
+
 ## Portable HID input
 
 LionOS input is selected by hardware capability rather than by a laptop model:
