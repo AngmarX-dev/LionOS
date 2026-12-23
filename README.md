@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=10" alt="Kernel migration progress bar" width="600" height="38" align="middle"> <img src="https://img.shields.io/badge/51%25-238636?style=flat" alt="51% complete" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=11" alt="Kernel migration progress bar" width="600" height="38" align="middle"> <img src="https://img.shields.io/badge/51%25-238636?style=flat" alt="51% complete" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -64,7 +64,9 @@ stack bounds for either the sole Running task or the active idle context, with
 self-tests for both states and for the dormant/no-owner case. IRQ entry checks
 the complete normalized frame against those trusted bounds before dereferencing
 it; before scheduler activation it uses the linker-exported bootstrap stack
-interval. The validator tests exact-fit, truncated, shifted and reversed
+interval. If scheduler metadata indicates an active task or idle context but
+its stack bounds fail validation, IRQ entry now halts instead of silently
+falling back to the bootstrap interval. The validator tests exact-fit, truncated, shifted and reversed
 ranges. Rust-side stack-range parameters use names distinct from the linker-exported
 `stack_bottom` and `stack_top` symbols, avoiding Rust item-shadowing errors. The
 IRQ frame validation self-test now uses the same trusted-stack-bounded raw-pointer

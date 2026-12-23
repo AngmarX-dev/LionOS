@@ -16,9 +16,17 @@ static SCHEDULER: SchedulerLock = SchedulerLock::new();
 /// is inspected. A missing result means bootstrap code owns the CPU or
 /// scheduler metadata is not in a valid active state; the architecture layer
 /// handles the bootstrap stack separately.
-pub(crate) fn active_irq_stack_bounds() -> Option<(u32, u32)> {
+pub(crate) fn active_irq_stack_bounds() -> Result<Option<(u32, u32)>, ()> {
     let scheduler = SCHEDULER.lock();
-    scheduler.active_stack_bounds()
+    // Bootstrap owns the CPU only when neither a task nor idle is active.
+    // If scheduler metadata claims an active context but its stack bounds
+    // cannot be validated, report corruption instead of falling back to the
+    // unrelated bootstrap stack interval.
+    if scheduler.current().is_some() || scheduler.idle_is_running() {
+        scheduler.active_stack_bounds().map(Some).ok_or(())
+    } else {
+        Ok(None)
+    }
 }
 static mut BOOTSTRAP_ESP: u32 = 0;
 static mut TASK_A_ESP: u32 = 0;

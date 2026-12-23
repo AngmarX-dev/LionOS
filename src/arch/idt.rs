@@ -839,14 +839,24 @@ pub extern "C" fn lionos_irq_handler(frame: *const InterruptContextFrame) {
     // Prefer scheduler-owned bounds for a Running task or active idle context.
     // Before scheduler activation, the assembly bootstrap stack is the only
     // valid interrupt owner. Numeric containment is checked before dereference.
-    let (owner_stack_start, owner_stack_end) =
-        match crate::scheduler_runtime::active_irq_stack_bounds().or_else(bootstrap_stack_bounds) {
-            Some(bounds) => bounds,
-            None => {
-                crate::serial_write("[IRQ] no trusted stack bounds for interrupt frame\n");
-                crate::halt_forever();
-            }
-        };
+    let scheduler_bounds = match crate::scheduler_runtime::active_irq_stack_bounds() {
+        Ok(bounds) => bounds,
+        Err(()) => {
+            crate::serial_write("[IRQ] active scheduler context has invalid stack ownership metadata\\n");
+            crate::halt_forever();
+        }
+    };
+    let bounds = match scheduler_bounds {
+        Some(bounds) => Some(bounds),
+        None => bootstrap_stack_bounds(),
+    };
+    let (owner_stack_start, owner_stack_end) = match bounds {
+        Some(bounds) => bounds,
+        None => {
+            crate::serial_write("[IRQ] no trusted stack bounds for interrupt frame\\n");
+            crate::halt_forever();
+        }
+    };
     let validated_irq = match unsafe {
         validate_stack_frame_ptr_in_bounds(frame, owner_stack_start, owner_stack_end)
     } {
