@@ -1272,7 +1272,7 @@ impl Scheduler {
         };
         replay_scheduler.commit_dispatch_plan(replay_plan) == Ok(replay_task)
             && replay_scheduler.commit_dispatch_plan(replay_plan)
-                == Err(SchedulerError::CurrentTaskActive)
+                == Err(SchedulerError::InvalidTransition)
             && replay_scheduler.current == Some(replay_task)
             && replay_scheduler.state(replay_task) == Some(TaskState::Running)
             && replay_scheduler.invariants_hold()
