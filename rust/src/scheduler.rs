@@ -1266,6 +1266,31 @@ impl Scheduler {
             && scheduler.invariants_hold()
     }
 
+    /// Ensure an active task cannot be reaped while it still owns the CPU.
+    ///
+    /// This metadata-only test selects a caller-owned task without executing
+    /// its stack, then verifies reaping rejects the current ID without
+    /// modifying scheduler state.
+    pub fn current_task_cannot_be_reaped_self_test() -> bool {
+        let mut scheduler = Self::new();
+        let task = match scheduler.create_task(0x1000, 0x2000, 0x3000) {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        if unsafe { scheduler.select_next_unchecked() } != Ok(task) {
+            return false;
+        }
+
+        let rejected = unsafe { scheduler.reap_exited(task) }
+            == Err(SchedulerError::CurrentTaskActive);
+        rejected
+            && scheduler.current == Some(task)
+            && scheduler.state(task) == Some(TaskState::Running)
+            && scheduler.context(task).is_some()
+            && scheduler.stack_bounds(task) == Some((0x2000, 0x3000))
+            && scheduler.invariants_hold()
+    }
+
     /// Verify dispatch proposals are rejected after their saved frame changes,
     /// and that a successfully committed proposal cannot be replayed.
     pub fn dispatch_plan_revalidation_self_test() -> bool {
