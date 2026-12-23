@@ -737,15 +737,20 @@ fn block_wake_task_b_entry() {
         Some(id) => id,
         None => halt_forever(),
     };
+    if !wake_task(task_a) || !crate::scheduler::reschedule_pending() {
+        halt_forever();
+    }
     {
-        let mut scheduler = SCHEDULER.lock();
-        if !scheduler.wake(task_a)
-            || !crate::scheduler::reschedule_pending()
-            || scheduler.state(task_a) != Some(crate::scheduler::TaskState::Ready)
-            || scheduler.wake(task_a)
+        let scheduler = SCHEDULER.lock();
+        if scheduler.state(task_a) != Some(crate::scheduler::TaskState::Ready)
+            || !scheduler.invariants_hold()
         {
             halt_forever();
         }
+    }
+    // A duplicate wake must be rejected without changing the pending state.
+    if wake_task(task_a) || !crate::scheduler::reschedule_pending() {
+        halt_forever();
     }
 
     if !reschedule_if_requested()
@@ -881,6 +886,18 @@ pub extern "C" fn lionos_idle_safe_point() {
         let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
         unsafe { context::switch_stack(&mut *idle_saved_esp, next_saved_esp, flags); }
     }
+}
+
+/// Publish a blocked task as Ready without switching stacks.
+///
+/// This is suitable for a task or ordinary IRQ wake source: the scheduler
+/// lock protects the state transition and `Scheduler::wake` raises the
+/// coalesced reschedule request. The actual context handoff remains deferred
+/// to a task/idle safe point; this function never switches from IRQ context.
+pub fn wake_task(id: crate::scheduler::TaskId) -> bool {
+    let mut scheduler = SCHEDULER.lock();
+    let woke = scheduler.wake(id);
+    woke && scheduler.invariants_hold()
 }
 
 /// Block the current task and hand execution to another runnable task or idle.
