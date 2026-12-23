@@ -280,16 +280,16 @@ pub fn cross_slot_ownership_self_test() -> bool {
     // are shifted, truncated or expanded by even one byte. Alignment alone
     // cannot turn a neighboring interval into an allocation capability.
     let boundary_tampering_rejected =
-        !pool.owns(first.handle, first.bottom.wrapping_add(4), first.top)
-            && !pool.owns(first.handle, first.bottom, first.top.wrapping_sub(4))
-            && !pool.owns(first.handle, first.bottom.wrapping_sub(4), first.top)
-            && !pool.owns(first.handle, first.bottom, first.top.wrapping_add(4))
-            && !pool.owns(first.handle, first.bottom.wrapping_add(4), first.top.wrapping_add(4))
-            && !pool.owns(second.handle, second.bottom.wrapping_add(4), second.top)
-            && !pool.owns(second.handle, second.bottom, second.top.wrapping_sub(4))
-            && !pool.owns(second.handle, second.bottom.wrapping_sub(4), second.top)
-            && !pool.owns(second.handle, second.bottom, second.top.wrapping_add(4))
-            && !pool.owns(second.handle, second.bottom.wrapping_add(4), second.top.wrapping_add(4));
+        !pool.owns(first.handle, first.bottom.wrapping_add(1), first.top)
+            && !pool.owns(first.handle, first.bottom, first.top.wrapping_sub(1))
+            && !pool.owns(first.handle, first.bottom.wrapping_sub(1), first.top)
+            && !pool.owns(first.handle, first.bottom, first.top.wrapping_add(1))
+            && !pool.owns(first.handle, first.bottom.wrapping_add(1), first.top.wrapping_add(1))
+            && !pool.owns(second.handle, second.bottom.wrapping_add(1), second.top)
+            && !pool.owns(second.handle, second.bottom, second.top.wrapping_sub(1))
+            && !pool.owns(second.handle, second.bottom.wrapping_sub(1), second.top)
+            && !pool.owns(second.handle, second.bottom, second.top.wrapping_add(1))
+            && !pool.owns(second.handle, second.bottom.wrapping_add(1), second.top.wrapping_add(1));
 
     let second_released = unsafe { pool.release_reaped(second.handle) };
     let first_released = unsafe { pool.release_reaped(first.handle) };
