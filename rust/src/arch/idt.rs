@@ -372,6 +372,32 @@ fn validated_interrupt_frame_saved_esp(frame_address: usize) -> Option<u32> {
 /// The caller must guarantee that the complete frame is mapped, initialized,
 /// readable, and not mutably aliased for the returned borrow's lifetime. The
 /// exception assembly entry path supplies the frame on the interrupted stack.
+/// Whether the architectural exception stub receives a CPU-pushed error code.
+///
+/// Keep this list synchronized with ISR_ERROR declarations in rust/boot/boot.asm.
+const fn exception_vector_has_error_code(vector: u32) -> bool {
+    match vector {
+        8 | 10 | 11 | 12 | 13 | 14 | 17 | 21 | 29 | 30 => true,
+        _ => false,
+    }
+}
+
+/// Non-error-code stubs synthesize a zero error-code word before the vector.
+const fn exception_error_code_layout_valid(vector: u32, error_code: u32) -> bool {
+    exception_vector_has_error_code(vector) || error_code == 0
+}
+
+// The assembly ABI distinguishes CPU-pushed error codes from synthetic zeros.
+const _: [(); 1] = [(); exception_error_code_layout_valid(0, 0) as usize];
+const _: [(); 0] = [(); exception_error_code_layout_valid(0, 1) as usize];
+const _: [(); 1] = [(); exception_error_code_layout_valid(8, 0) as usize];
+const _: [(); 1] = [(); exception_error_code_layout_valid(14, u32::MAX) as usize];
+const _: [(); 1] = [(); exception_error_code_layout_valid(17, 1) as usize];
+const _: [(); 1] = [(); exception_error_code_layout_valid(21, 1) as usize];
+const _: [(); 1] = [(); exception_error_code_layout_valid(29, 1) as usize];
+const _: [(); 1] = [(); exception_error_code_layout_valid(30, 1) as usize];
+const _: [(); 0] = [(); exception_error_code_layout_valid(31, 1) as usize];
+
 pub(crate) unsafe fn validate_exception_frame_ptr<'a>(
     frame: *const InterruptContextFrame,
 ) -> Option<&'a InterruptContextFrame> {
@@ -384,6 +410,7 @@ pub(crate) unsafe fn validate_exception_frame_ptr<'a>(
     let frame_ref = unsafe { &*frame };
     if frame_ref.saved_esp != expected_saved_esp
         || frame_ref.vector as usize >= EXCEPTION_VECTOR_COUNT
+        || !exception_error_code_layout_valid(frame_ref.vector, frame_ref.error_code)
     {
         return None;
     }
@@ -547,6 +574,23 @@ fn exception_frame_validation_self_test() -> bool {
             return false;
         }
     }
+
+    // Vectors without a CPU-pushed error code must retain the synthetic zero.
+    frame.vector = 0;
+    frame.error_code = 1;
+    if unsafe { validate_exception_frame_ptr(frame_ptr) }.is_some() {
+        return false;
+    }
+
+    // Error-code vectors preserve the CPU-provided word, including nonzero values.
+    frame.vector = 14;
+    frame.error_code = 0x0000_0005;
+    if unsafe { validate_exception_frame_ptr(frame_ptr) }
+        .map_or(true, |validated| validated.error_code != 0x0000_0005)
+    {
+        return false;
+    }
+    frame.error_code = 0;
 
     frame.vector = EXCEPTION_VECTOR_COUNT as u32;
     if unsafe { validate_exception_frame_ptr(frame_ptr) }.is_some() {
