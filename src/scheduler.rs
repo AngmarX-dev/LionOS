@@ -1312,7 +1312,7 @@ impl Scheduler {
             Ok(plan) => plan,
             Err(_) => return false,
         };
-        if unsafe { idle_scheduler.commit_idle_dispatch_plan(idle_plan) }.is_err()
+        if idle_scheduler.commit_idle_dispatch_plan(idle_plan).is_err()
             || idle_scheduler.current().is_some()
             || !idle_scheduler.idle_is_running()
             || idle_scheduler.active_stack_bounds() != Some((0x6000, 0x7000))

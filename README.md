@@ -90,6 +90,6 @@ not replace physical-hardware validation.
 
 ### Next milestone
 
-Complete the production idle/task handoff and safe interrupt wake path from the
-real boot sequence. Keep timer-driven preemption disabled until interrupt-frame
-ownership is explicitly implemented and validated.
+Complete the production idle/task handoff and exercise IRQ delivery while Task
+and Idle stacks are active. Keep timer-driven preemption disabled until a safe
+interrupt-frame save/restore and scheduling protocol is implemented and tested.

@@ -782,7 +782,7 @@ pub(crate) unsafe fn init() {
     }
     crate::serial_write("[ OK ] IDT raw IRQ-frame validation covers all PIC vectors and malformed frames\n");
     crate::serial_write("[ OK ] IDT IRQ-frame validation enforces complete owning-stack bounds\n");
-    crate::serial_write("[ OK ] IRQ entry validates frame containment against active task, idle or bootstrap stack\n");
+    crate::serial_write("[ OK ] IRQ-frame raw-pointer validator checks trusted stack bounds before dereference\n");
     if !exception_frame_validation_self_test() {
         crate::serial_write("[FAIL] IDT raw exception-frame validation self-test failed\n");
         crate::halt_forever();
