@@ -1257,7 +1257,13 @@ impl Scheduler {
             Ok(id) => id,
             Err(_) => return false,
         };
-        replacement.slot == stale.slot
+        // A retired identity must not affect the replacement task when
+        // callers attempt a delayed wake using the stale generation.
+        let reschedule_pending_before = reschedule_pending();
+        let stale_wake_rejected = !scheduler.wake(stale);
+        stale_wake_rejected
+            && reschedule_pending() == reschedule_pending_before
+            && replacement.slot == stale.slot
             && replacement.generation != stale.generation
             && scheduler.state(replacement) == Some(TaskState::Ready)
             && scheduler.state(stale).is_none()
