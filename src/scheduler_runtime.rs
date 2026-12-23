@@ -73,6 +73,25 @@ pub fn initialize_idle_context() -> Result<(), crate::scheduler::SchedulerError>
     register_runtime_idle_context(&mut scheduler)
 }
 
+/// Verify that production boot has one registered, dormant idle context.
+/// This is a read-only readiness check; it never dispatches or activates idle.
+pub fn idle_context_is_ready() -> bool {
+    let scheduler = SCHEDULER.lock();
+    let idle = match scheduler.idle_context() {
+        Some(idle) => idle,
+        None => return false,
+    };
+    let (stack_bottom, stack_top) = idle.stack_bounds();
+    let saved_esp = idle.saved_esp();
+    scheduler.current().is_none()
+        && !scheduler.idle_is_running()
+        && stack_bottom < stack_top
+        && saved_esp >= stack_bottom
+        && saved_esp.checked_add(context::size_of_initial_frame())
+            .map_or(false, |end| end <= stack_top)
+        && scheduler.invariants_hold()
+}
+
 /// Retire the active idle context after execution has switched to another stack.
 ///
 /// The runtime checks the live ESP before clearing the registration. Calling
