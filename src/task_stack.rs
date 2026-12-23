@@ -297,6 +297,22 @@ pub fn metadata_corruption_self_test() -> bool {
     pool.slots[0] = Slot::EMPTY;
     pool.slots[1] = Slot::EMPTY;
     pool.next_generation = original_generation;
+
+    // Exhaustion is a permanent fail-closed condition: checked_add must stop
+    // allocation before touching a slot, consuming a generation or exposing
+    // stale stack bytes. The terminal counter itself remains a valid state.
+    let exhaustion_probe = pool.storage[0].0[0];
+    pool.storage[0].0[0] = 0xC3;
+    pool.next_generation = u64::MAX;
+    let generation_exhaustion_rejected = pool.invariants_hold()
+        && pool.allocate().is_none()
+        && pool.next_generation == u64::MAX
+        && pool.in_use_count() == 0
+        && pool.slots.iter().all(|slot| !slot.in_use && slot.generation == 0)
+        && pool.storage[0].0[0] == 0xC3;
+    pool.storage[0].0[0] = exhaustion_probe;
+    pool.next_generation = original_generation;
+
     let restored = pool.invariants_hold() && pool.in_use_count() == 0;
 
     unissued_generation_rejected
@@ -304,6 +320,7 @@ pub fn metadata_corruption_self_test() -> bool {
         && corrupted_pool_operations_rejected
         && active_zero_generation_rejected
         && generation_rollback_rejected
+        && generation_exhaustion_rejected
         && restored
 }
 
