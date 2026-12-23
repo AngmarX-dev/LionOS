@@ -73,9 +73,12 @@ const _: [(); 1] = [(); (match encode_tss_descriptor(0x1234_5678, 0x10_0000) { N
 
 /// Install a 32-bit available TSS descriptor in GDT slot 5.
 ///
+/// Kept crate-private so only the TSS lifecycle owner can publish or replace
+/// the descriptor; external callers must not rewrite a descriptor after LTR.
+///
 /// Returns false when the requested limit cannot cover the complete 104-byte
 /// architectural TSS or cannot be represented by the 20-bit descriptor field.
-pub unsafe fn install_tss_descriptor(base: u32, limit: u32) -> bool {
+pub(crate) unsafe fn install_tss_descriptor(base: u32, limit: u32) -> bool {
     let descriptor = match encode_tss_descriptor(base, limit) {
         Some(descriptor) => descriptor,
         None => return false,
