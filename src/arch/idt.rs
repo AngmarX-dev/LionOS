@@ -349,6 +349,25 @@ const _: [(); 0] = [(); interrupt_frame_address_is_within_stack(
 /// This does not own or move the interrupt stack frame. The borrow is valid
 /// only while the assembly IRQ entry frame remains on the interrupted task's
 /// stack; callers must not retain this view beyond the current dispatch.
+/// Owned copy of a validated ring-0 interrupt register image.
+///
+/// This is a staging snapshot, not a resumable context: `saved_esp`
+/// still identifies the original interrupted stack. A separate restore image
+/// must be materialized inside a trusted destination stack before resuming.
+#[derive(Clone, Copy)]
+pub struct InterruptContextSnapshot {
+    frame: InterruptContextFrame,
+    irq: u8,
+}
+
+impl InterruptContextSnapshot {
+    /// Original register and return-state image copied from the validated IRQ.
+    pub fn frame(&self) -> &InterruptContextFrame { &self.frame }
+
+    /// Legacy PIC IRQ line associated with this snapshot.
+    pub fn irq(&self) -> u8 { self.irq }
+}
+
 #[derive(Clone, Copy)]
 pub struct KernelIrqFrame<'a> {
     frame: &'a InterruptContextFrame,
@@ -530,6 +549,14 @@ impl<'a> KernelIrqFrame<'a> {
     pub fn frame(&self) -> &'a InterruptContextFrame {
         self.frame
     }
+
+    /// Copy the validated register image into an owned staging snapshot.
+    ///
+    /// The copied `saved_esp` remains tied to the source stack; this does not
+    /// create a resumable task context or authorize switching in the IRQ handler.
+    pub fn snapshot(&self) -> InterruptContextSnapshot {
+        InterruptContextSnapshot { frame: *self.frame, irq: self.irq }
+    }
 }
 
 
@@ -561,6 +588,23 @@ fn frame_validation_self_test() -> bool {
         return false;
     };
     frame.saved_esp = expected_saved_esp;
+
+    // A validated IRQ can be copied into an owned staging value. The
+    // snapshot must remain independent if the live interrupt frame changes.
+    let Some(validated) = KernelIrqFrame::validate_stack_frame(&frame, 0) else {
+        return false;
+    };
+    let snapshot = validated.snapshot();
+    if snapshot.irq() != 0 || snapshot.frame().saved_esp != expected_saved_esp
+        || snapshot.frame().eip != frame.eip || snapshot.frame().eflags != frame.eflags
+    {
+        return false;
+    }
+    let original_eax = frame.eax;
+    frame.eax = 0xA55A_3CC3;
+    let snapshot_is_independent = snapshot.frame().eax == original_eax;
+    frame.eax = original_eax;
+    if !snapshot_is_independent { return false; }
 
     // A structurally valid frame is accepted only when the complete 52-byte
     // image is contained by the caller-supplied owning-stack interval.
@@ -809,6 +853,7 @@ pub(crate) unsafe fn init() {
         crate::halt_forever();
     }
     crate::serial_write("[ OK ] IDT raw IRQ-frame validation covers all PIC vectors and malformed frames\n");
+    crate::serial_write("[ OK ] IDT validated IRQ frames can be copied into independent owned snapshots\n");
     crate::serial_write("[ OK ] IDT IRQ-frame validation enforces complete owning-stack bounds\n");
     crate::serial_write("[ OK ] IRQ-frame raw-pointer validator checks trusted stack bounds before dereference\n");
     crate::serial_write("[ OK ] IRQ-frame bounds reject all unaligned offsets and degenerate owner ranges\n");
