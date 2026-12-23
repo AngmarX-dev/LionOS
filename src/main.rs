@@ -382,10 +382,33 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             halt_forever();
         }
     }
-    if task_stack::allocate_task_stack().is_some() {
-        serial_write("[FAIL] Kernel task stack pool exceeded fixed capacity\n");
+    // Exhaustion must fail before touching any live allocation. Place a
+    // sentinel in an allocated-but-not-yet-attached stack, then prove a failed
+    // allocation preserves every handle, range, pool invariant and sentinel.
+    let probe_bounds = stack_allocations[0].unwrap();
+    let probe_byte = probe_bounds.bottom as *mut u8;
+    unsafe { core::ptr::write_volatile(probe_byte, 0xD7); }
+    let unexpected_allocation = task_stack::allocate_task_stack();
+    let all_live_allocations_preserved = stack_allocations.iter().flatten().all(
+        |allocation| task_stack::owns_task_stack(
+            allocation.handle, allocation.bottom, allocation.top
+        )
+    );
+    let exhaustion_preserved_state = unexpected_allocation.is_none()
+        && all_live_allocations_preserved
+        && task_stack::in_use_count() == task_stack::STACK_CAPACITY
+        && task_stack::invariants_hold()
+        && unsafe { core::ptr::read_volatile(probe_byte) == 0xD7 };
+    unsafe { core::ptr::write_volatile(probe_byte, 0); }
+    if let Some(allocation) = unexpected_allocation {
+        let _ = unsafe { task_stack::release_reaped_task_stack(allocation.handle) };
+    }
+    if !exhaustion_preserved_state {
+        serial_write("[FAIL] Kernel task stack pool exhaustion mutated or invalidated a live allocation\\n");
         halt_forever();
     }
+    serial_write("[ OK ] Kernel task stack pool exhaustion preserves all live handles, bounds and stack contents\\n");
+
 
     // Run the scheduler generation preflight while the backing stack pool is
     // completely full. This proves exhaustion is detected before allocation.
