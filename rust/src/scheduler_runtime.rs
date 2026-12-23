@@ -891,7 +891,7 @@ extern "C" fn idle_runtime_task_entry() {
 #[no_mangle]
 pub extern "C" fn lionos_idle_safe_point() {
     let mut scheduler = SCHEDULER.lock();
-    if scheduler.current().is_some() {
+    if scheduler.current().is_some() || !scheduler.invariants_hold() {
         halt_forever();
     }
     if !scheduler.idle_is_running() || !crate::scheduler::take_reschedule_request() {
