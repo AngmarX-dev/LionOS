@@ -148,11 +148,14 @@ pub unsafe fn init(kernel_stack_top: u32) -> bool {
 
 /// Update ESP0 for the next privilege transition on the bootstrap CPU.
 ///
+/// This is an internal kernel operation, not a public crate API: callers must
+/// coordinate the stack lifetime with the active execution context.
+///
 /// The caller must provide the top of the kernel stack belonging to the
 /// execution context that will receive a ring transition. This global TSS is
 /// currently BSP-only; SMP requires one TSS per logical CPU.
 #[must_use = "the privilege-transition stack update must be validated before continuing"]
-pub fn set_kernel_stack(kernel_stack_top: u32) -> bool {
+pub(crate) fn set_kernel_stack(kernel_stack_top: u32) -> bool {
     if !tss_stack_update_allowed(TSS_STATE.load(Ordering::Acquire), kernel_stack_top) {
         return false;
     }
