@@ -13,6 +13,21 @@ pub const PAGE_SIZE: u32 = 4096;
 const MAX_FRAMES: usize = 65_536; // 256 MiB identity-mapped physical window / 4 KiB
 const BITMAP_WORDS: usize = MAX_FRAMES / 32;
 
+/// The free-frame counter can never exceed the allocator's configured window.
+/// Keep this constant-time check on mutation paths so corrupted accounting
+/// fails closed before a frame is handed out or returned.
+const fn free_count_within_capacity(free_frames: u32, first_frame: usize) -> bool {
+    first_frame >= FIRST_ALLOCATABLE_FRAME
+        && first_frame <= MAX_FRAMES
+        && free_frames as usize <= MAX_FRAMES - first_frame
+}
+
+const _: [(); 1] = [(); free_count_within_capacity(0, MAX_FRAMES) as usize];
+const _: [(); 1] = [(); free_count_within_capacity(1, MAX_FRAMES - 1) as usize];
+const _: [(); 0] = [(); free_count_within_capacity(2, MAX_FRAMES - 1) as usize];
+const _: [(); 0] = [(); free_count_within_capacity(1, MAX_FRAMES) as usize];
+const _: [(); 0] = [(); free_count_within_capacity(0, FIRST_ALLOCATABLE_FRAME - 1) as usize];
+
 // Keep the frame geometry and bitmap representation coupled at compile time.
 // A non-power-of-two page size breaks address masking; a truncated bitmap or
 // an out-of-window reserved boundary can otherwise invalidate frame indexing.
@@ -606,6 +621,9 @@ pub fn allocate_frame() -> Option<u32> {
         }
         let first_runtime_frame =
             core::ptr::read_volatile(core::ptr::addr_of!(FIRST_RUNTIME_FRAME));
+        if !free_count_within_capacity(FREE_FRAMES, first_runtime_frame) {
+            return None;
+        }
         let first_word = first_runtime_frame / 32;
         for word_index in first_word..BITMAP_WORDS {
             let word = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[word_index]));
@@ -647,6 +665,12 @@ pub fn free_frame(address: u32) -> bool {
     let Some(frame) = frame_index_for_address(address, first_runtime_frame) else {
         return false;
     };
+    let free_frames = unsafe { core::ptr::read_volatile(core::ptr::addr_of!(FREE_FRAMES)) };
+    if !free_count_within_capacity(free_frames, first_runtime_frame)
+        || free_frames as usize >= MAX_FRAMES - first_runtime_frame
+    {
+        return false;
+    }
     unsafe {
         // A set free/reserved bit alone does not prove allocation ownership:
         // only frames handed out by allocate_frame may be returned.

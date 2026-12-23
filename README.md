@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=76" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=77" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -38,6 +38,8 @@
 
 
 The PIT self-test failure diagnostic now uses the same actual newline escape as the other serial messages; this fixes the CI source-format check without changing interrupt behavior.
+
+The physical frame allocator now checks its free-frame counter against the configured physical-frame window on allocation and release. An impossible count or a release that would exceed the window fails closed before bitmap ownership changes; compile-time boundary assertions cover the capacity predicate.
 
 The QEMU PIT runtime check no longer assumes the polling loop can stop between exactly two 100 Hz timer edges. Under emulator scheduling delays, multiple genuine ticks may arrive before CLI; the test now accepts any positive elapsed count while still requiring IRQ0 to be remasked and the active stack/request checks to pass.
 
