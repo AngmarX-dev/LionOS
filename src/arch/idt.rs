@@ -750,11 +750,11 @@ fn frame_validation_self_test() -> bool {
     // The snapshot is materialized in place: the post-IRETD ESP must
     // remain the original interrupted ESP so existing stack locals stay valid.
     let materialized_ok = {
-        let Some(materialized) = unsafe { snapshot.materialize_on_stack(
+        let Some(materialized) = (unsafe { snapshot.materialize_on_stack(
             &mut restore,
             restore_bottom,
             restore_top,
-        ) } else {
+        ) }) else {
             return false;
         };
         let restore_frame = materialized.frame();

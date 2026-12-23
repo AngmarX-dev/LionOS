@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=65" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=66" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -79,7 +79,11 @@ released and reused at the same virtual address. Callers must revalidate a
 pool-backed StackHandle generation and keep the owning allocation live for the
 entire validation-token lifetime. The current QEMU tests use a live local stack
 frame; no production IRQ restore consumer exists yet, and timer-driven
-preemption remains disabled. IRQ entry checks
+preemption remains disabled.
+
+The restore-frame self-test's unsafe materialization call is parenthesized in
+the `let-else` initializer, as required by Rust's parser. This is a syntax-only
+build correction; it does not change the safety contract or migration estimate. IRQ entry checks
 the complete normalized frame against those trusted bounds before dereferencing
 it; before scheduler activation it uses the linker-exported bootstrap stack
 interval. If scheduler metadata indicates an active task or idle context but
