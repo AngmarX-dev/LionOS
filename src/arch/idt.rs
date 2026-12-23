@@ -658,8 +658,8 @@ fn frame_validation_self_test() -> bool {
         && unsafe { validate_stack_frame_ptr_in_bounds(misaligned_three, frame_bottom, frame_top) }.is_none()
         && unsafe { validate_stack_frame_ptr_in_bounds(frame_ptr, frame_bottom, frame_bottom) }.is_none()
         && unsafe { validate_stack_frame_ptr_in_bounds(frame_ptr, 0, frame_top) }.is_none()
-        && unsafe { validate_stack_frame_ptr_in_bounds(frame_ptr, frame_bottom, frame_top - 2) }.is_none()
-        && unsafe { validate_stack_frame_ptr_in_bounds(frame_ptr, frame_bottom, frame_top - 3) }.is_none()
+        && unsafe { validate_stack_frame_ptr_in_bounds(frame_ptr, frame_bottom, short_by_two) }.is_none()
+        && unsafe { validate_stack_frame_ptr_in_bounds(frame_ptr, frame_bottom, short_by_three) }.is_none()
         && unsafe { validate_stack_frame_ptr_in_bounds(wrapping_span, 0xFFFF_F000, 0xFFFF_FFFF) }.is_none()
 }
 
