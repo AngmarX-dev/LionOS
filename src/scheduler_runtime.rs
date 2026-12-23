@@ -16,6 +16,7 @@ static mut TASK_A_PHASE: u32 = 0;
 static mut TASK_B_PHASE: u32 = 0;
 static mut IDLE_RUNTIME_TASK_ESP: u32 = 0;
 static mut IDLE_RUNTIME_TASK_PHASE: u32 = 0;
+static mut IDLE_RUNTIME_TASK_ID: Option<crate::scheduler::TaskId> = None;
 static mut BLOCK_WAKE_TASK_A_ID: Option<crate::scheduler::TaskId> = None;
 static mut BLOCK_WAKE_TASK_B_ID: Option<crate::scheduler::TaskId> = None;
 static mut BLOCK_WAKE_TASK_A_PHASE: u32 = 0;
@@ -1012,7 +1013,10 @@ fn block_wake_task_b_entry() {
 
 /// Exercise idle dispatch, task-return handoff, and stack reclamation on idle.
 fn idle_to_task_handoff_self_test() -> bool {
-    unsafe { IDLE_RUNTIME_TASK_PHASE = 0; }
+    unsafe {
+        IDLE_RUNTIME_TASK_PHASE = 0;
+        IDLE_RUNTIME_TASK_ID = None;
+    }
 
     let stack_bottom = unsafe { core::ptr::addr_of_mut!(RUNTIME_IDLE_STACK.0) as *mut u32 as u32 };
     let stack_top = stack_bottom + core::mem::size_of::<RuntimeIdleStack>() as u32;
@@ -1033,20 +1037,30 @@ fn idle_to_task_handoff_self_test() -> bool {
     if unsafe { scheduler.register_idle_context(stack_bottom, stack_top, idle_esp, 0x202) }.is_err() {
         return false;
     }
-    let idle_plan = match scheduler.plan_idle_dispatch() {
-        Ok(plan) => plan,
-        Err(_) => return false,
-    };
-    if scheduler.commit_idle_dispatch_plan(idle_plan) != Ok(idle_esp) {
-        return false;
-    }
     let task = match unsafe {
         scheduler.create_task_with_pool_stack(idle_runtime_task_entry as usize as u32)
     } {
         Ok(id) => id,
         Err(_) => return false,
     };
-    if !scheduler.invariants_hold() {
+    unsafe { IDLE_RUNTIME_TASK_ID = Some(task); }
+
+    // Start the task once so it has a valid saved frame, then block it before
+    // entering idle. The idle stack must be able to wake and dispatch it later.
+    if scheduler.select_next_runnable() != Ok(task)
+        || !scheduler.block_current()
+        || scheduler.state(task) != Some(crate::scheduler::TaskState::Blocked)
+        || !scheduler.invariants_hold()
+    {
+        return false;
+    }
+    let idle_plan = match scheduler.plan_idle_dispatch() {
+        Ok(plan) => plan,
+        Err(_) => return false,
+    };
+    if scheduler.commit_idle_dispatch_plan(idle_plan) != Ok(idle_esp)
+        || !scheduler.invariants_hold()
+    {
         return false;
     }
     let bootstrap_flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
@@ -1083,9 +1097,21 @@ extern "C" fn idle_runtime_entry() -> ! {
         }
     }
 
-    // Exercise the same deferred request publication used by the PIT IRQ
-    // handler while this context is active on the dedicated idle stack. The
-    // handler itself does not switch stacks; the idle safe point owns dispatch.
+    // Wake a fully prepared Blocked task while idle owns the CPU. The wake
+    // API must publish deferred work without switching away from this stack.
+    let task = match unsafe { IDLE_RUNTIME_TASK_ID } {
+        Some(id) => id,
+        None => halt_forever(),
+    };
+    if !wake_task(task)
+        || !crate::scheduler::reschedule_pending()
+        || SCHEDULER.lock().state(task) != Some(crate::scheduler::TaskState::Ready)
+    {
+        halt_forever();
+    }
+
+    // Also exercise PIT request publication while idle is active. Both events
+    // coalesce into one safe-point dispatch; neither handler switches stacks.
     let ticks_before = crate::arch::pit::ticks();
     crate::arch::pit::handle_irq(0);
     if crate::arch::pit::ticks() != ticks_before.wrapping_add(1)
@@ -1093,7 +1119,7 @@ extern "C" fn idle_runtime_entry() -> ! {
     {
         halt_forever();
     }
-    crate::serial_write("[ OK ] PIT tick request reaches the idle-stack safe point before task dispatch\\n");
+    crate::serial_write("[ OK ] idle-stack task wake and PIT tick requests reach the deferred safe point\\n");
     lionos_idle_safe_point();
 
     unsafe { IDLE_RUNTIME_TASK_PHASE = 2; }
