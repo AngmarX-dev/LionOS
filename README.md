@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=70" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=71" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -128,6 +128,8 @@ remain future work.
 The Rust Kernel CI builds the kernel, validates its Multiboot2 ELF, packages
 a GRUB ISO, boots QEMU and checks serial self-test markers. QEMU success does
 not replace physical-hardware validation.
+
+Scheduler TaskId generations are now retained per slot after reaping. The scheduler invariant checker verifies that historical generations remain unique and strictly below the allocator cursor, and that every live task record matches its slot's retained identity. The generation self-test simulates allocator-counter rollback after a task has been reaped, confirms new task creation fails closed, then restores the counter and verifies safe same-slot reuse receives a different TaskId generation.
 
 ### Next milestone
 

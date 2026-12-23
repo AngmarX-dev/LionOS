@@ -249,6 +249,9 @@ pub struct Scheduler {
     cursor: usize,
     current: Option<TaskId>,
     next_generation: u64,
+    // Preserve each slot's last issued TaskId generation after reaping. Without
+    // this history, a corrupted allocator rollback could recreate a stale ID.
+    generation_history: [u64; MAX_TASKS],
     idle_context: Option<IdleContext>,
     idle_running: bool,
 }
@@ -260,6 +263,7 @@ impl Scheduler {
             cursor: 0,
             current: None,
             next_generation: 1,
+            generation_history: [0; MAX_TASKS],
             idle_context: None,
             idle_running: false,
         }
@@ -424,6 +428,7 @@ impl Scheduler {
         let next_generation = generation.checked_add(1)
             .ok_or(SchedulerError::GenerationExhausted)?;
         self.next_generation = next_generation;
+        self.generation_history[index] = generation;
 
         let id = TaskId { slot: index as u8, generation };
         self.slots[index] = TaskSlot {
@@ -485,6 +490,7 @@ impl Scheduler {
                     // Preserve the only remaining reference to a stack whose
                     // rollback failed. A later reap_all_exited() can retry.
                     self.next_generation = rollback_next_generation;
+                    self.generation_history[rollback_index] = rollback_generation;
                     self.slots[rollback_index] = TaskSlot {
                         generation: rollback_generation,
                         state: TaskState::Exited,
@@ -1218,6 +1224,20 @@ impl Scheduler {
         if self.cursor >= MAX_TASKS || self.next_generation == 0 {
             return false;
         }
+        // Every slot retains its most recently issued generation, even while
+        // Empty. This history must be unique and strictly behind the allocator
+        // cursor; active records must match their slot's historical identity.
+        for index in 0..MAX_TASKS {
+            let generation = self.generation_history[index];
+            if generation >= self.next_generation
+                || (generation != 0
+                    && self.generation_history[..index].iter().any(|prior| *prior == generation))
+                || (self.slots[index].state != TaskState::Empty
+                    && self.slots[index].generation != generation)
+            {
+                return false;
+            }
+        }
         if self.idle_running && self.idle_context.is_none() { return false; }
         if let Some(idle) = self.idle_context {
             if !Self::idle_frame_is_valid(&idle)
@@ -1257,7 +1277,10 @@ impl Scheduler {
             // Every allocated slot must carry a live, previously-issued
             // generation. This prevents stale TaskIds from becoming valid
             // again if slot metadata is accidentally corrupted or reused.
-            if slot.generation == 0 || slot.generation >= self.next_generation {
+            if slot.generation == 0
+                || slot.generation >= self.next_generation
+                || self.generation_history[index] != slot.generation
+            {
                 return false;
             }
 
@@ -2110,6 +2133,47 @@ impl Scheduler {
         {
             return false;
         }
+
+        // Reaping clears the live TaskSlot, but must not erase the last issued
+        // generation for that slot. Simulate allocator-counter rollback and
+        // prove it is rejected before a stale TaskId can be recreated.
+        let mut history_scheduler = Self::new();
+        let stale = match history_scheduler.create_task(0x1000, 0x2000, 0x3000) {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        if unsafe { history_scheduler.set_initial_stack(stale, 0x2FE8) }.is_err()
+            || history_scheduler.select_next_runnable() != Ok(stale)
+            || !history_scheduler.exit_current()
+            || unsafe { history_scheduler.reap_exited(stale) }.is_err()
+        {
+            return false;
+        }
+        let stale_index = stale.slot as usize;
+        let allocator_after_reap = history_scheduler.next_generation;
+        let history_survived_reap = history_scheduler.state(stale).is_none()
+            && history_scheduler.generation_history[stale_index] == stale.generation
+            && history_scheduler.invariants_hold();
+        history_scheduler.next_generation = stale.generation;
+        let rollback_rejected = !history_scheduler.invariants_hold()
+            && history_scheduler.create_task(0x1010, 0x4000, 0x5000)
+                == Err(SchedulerError::InvalidTransition)
+            && history_scheduler.generation_history[stale_index] == stale.generation;
+        history_scheduler.next_generation = allocator_after_reap;
+        let replacement = match history_scheduler.create_task(0x1010, 0x4000, 0x5000) {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        if !history_survived_reap
+            || !rollback_rejected
+            || !replacement.shares_slot_with(stale)
+            || replacement.generation == stale.generation
+            || history_scheduler.state(stale).is_some()
+            || !history_scheduler.invariants_hold()
+        {
+            return false;
+        }
+
         let mut scheduler = Self::new();
         scheduler.next_generation = u64::MAX - 1;
 
