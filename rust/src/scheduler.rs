@@ -1283,6 +1283,61 @@ impl Scheduler {
             && scheduler.invariants_hold()
     }
 
+    /// Verify a blocked task becomes runnable only after wake, and that wake
+    /// requests deferred scheduling without changing the currently executing task.
+    pub fn block_wake_round_trip_self_test() -> bool {
+        // Preserve the shared deferred-reschedule signal for the surrounding
+        // boot sequence; this test must not consume another subsystem's request.
+        let pending_before = take_reschedule_request();
+        let result = (|| {
+            let mut scheduler = Self::new();
+            let task = match scheduler.create_task(0x1000, 0x2000, 0x3000) {
+                Ok(id) => id,
+                Err(_) => return false,
+            };
+            if unsafe { scheduler.set_initial_stack(task, 0x2FE8) }.is_err()
+                || scheduler.select_next_runnable() != Ok(task)
+                || scheduler.current != Some(task)
+                || scheduler.state(task) != Some(TaskState::Running)
+                || !scheduler.invariants_hold()
+            {
+                return false;
+            }
+
+            if scheduler.block_current_with_stack(0x2FD8) != Ok(task)
+                || scheduler.current.is_some()
+                || scheduler.state(task) != Some(TaskState::Blocked)
+                || !scheduler.invariants_hold()
+                || scheduler.select_next_runnable() != Err(SchedulerError::InvalidTransition)
+            {
+                return false;
+            }
+
+            if !scheduler.wake(task)
+                || !reschedule_pending()
+                || scheduler.current.is_some()
+                || scheduler.state(task) != Some(TaskState::Ready)
+                || !scheduler.invariants_hold()
+            {
+                return false;
+            }
+
+            // Wake is a state transition plus a deferred request, never a
+            // context switch. The safe-point selector performs dispatch later.
+            scheduler.select_next_runnable() == Ok(task)
+                && scheduler.current == Some(task)
+                && scheduler.state(task) == Some(TaskState::Running)
+                && !scheduler.wake(task)
+                && reschedule_pending()
+                && scheduler.invariants_hold()
+        })();
+        let _ = take_reschedule_request();
+        if pending_before {
+            request_reschedule();
+        }
+        result
+    }
+
     /// Ensure an active task cannot be reaped while it still owns the CPU.
     ///
     /// This metadata-only test selects a caller-owned task without executing
