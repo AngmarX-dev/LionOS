@@ -550,7 +550,7 @@ fn frame_validation_self_test() -> bool {
             &frame, 0, frame_bottom, frame_top - 1,
         ).is_some()
         || KernelIrqFrame::validate_stack_frame_in_bounds(
-            &frame, 0, frame_bottom, frame_top + 4,
+            &frame, 0, frame_top, frame_bottom,
         ).is_some()
     {
         return false;
