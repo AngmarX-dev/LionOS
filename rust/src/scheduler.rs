@@ -1898,16 +1898,37 @@ impl Scheduler {
     pub fn dispatch_planning_error_self_test() -> bool {
         let mut scheduler = Self::new();
         if scheduler.plan_next_runnable() != Err(SchedulerError::NoRunnableTask)
+            || scheduler.select_next_runnable() != Err(SchedulerError::NoRunnableTask)
             || scheduler.current.is_some()
             || !scheduler.invariants_hold()
         {
             return false;
         }
 
-        // Deliberately corrupt only the round-robin cursor. Planning must not
-        // misreport this invariant violation as an ordinary idle condition.
+        // A Ready task without a complete saved frame is not dispatchable.
+        // Both planning and selection must report an empty runnable set while
+        // preserving the task's Ready state and the scheduler's ownership.
+        let unprepared = match scheduler.create_task(0x1000, 0x2000, 0x3000) {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        if scheduler.plan_next_runnable() != Err(SchedulerError::NoRunnableTask)
+            || scheduler.select_next_runnable() != Err(SchedulerError::NoRunnableTask)
+            || scheduler.current.is_some()
+            || scheduler.state(unprepared) != Some(TaskState::Ready)
+            || scheduler.context(unprepared).map_or(true, |context| context.esp != 0)
+            || !scheduler.invariants_hold()
+        {
+            return false;
+        }
+
+        // Deliberately corrupt only the round-robin cursor. Planning and
+        // selection must not misreport an invariant violation as idle.
         scheduler.cursor = MAX_TASKS;
         scheduler.plan_next_runnable() == Err(SchedulerError::InvalidTransition)
+            && scheduler.select_next_runnable() == Err(SchedulerError::InvalidTransition)
+            && scheduler.current.is_none()
+            && scheduler.state(unprepared) == Some(TaskState::Ready)
     }
 
     /// Verify generation exhaustion for both direct and stack-pool task creation.
