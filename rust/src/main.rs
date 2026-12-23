@@ -4114,18 +4114,40 @@ fn scheduler_pool_ownership_self_test() -> bool {
         Ok(id) => id,
         Err(_) => return false,
     };
-    if !replacement.shares_slot_with(external)
+    // Reuse the slot formerly owned by a pool-backed task as well. A stale
+    // TaskId must not reap this replacement or release its new StackHandle.
+    let pool_replacement = match unsafe {
+        scheduler.create_task_with_pool_stack(scheduler_pool_test_entry as usize as u32)
+    } {
+        Ok(id) => id,
+        Err(_) => return false,
+    };
+    let stale_pool_id_rejected = pool_replacement.shares_slot_with(first)
+        && pool_replacement != first
+        && unsafe { scheduler.reap_exited(first) }
+            == Err(scheduler::SchedulerError::InvalidTask)
+        && scheduler.state(pool_replacement) == Some(scheduler::TaskState::Ready)
+        && task_stack::in_use_count() == 2
+        && scheduler.saved_stack_is_valid(pool_replacement)
+        && scheduler.invariants_hold();
+    if !stale_pool_id_rejected
+        || !replacement.shares_slot_with(external)
         || replacement == external
         || scheduler.state(external).is_some()
         || scheduler.state(replacement) != Some(scheduler::TaskState::Ready)
         || unsafe { scheduler.reap_exited(external) } != Err(scheduler::SchedulerError::InvalidTask)
-        || task_stack::in_use_count() != 1
+        || task_stack::in_use_count() != 2
         || !scheduler.saved_stack_is_valid(replacement)
         || !scheduler.invariants_hold()
         || scheduler.select_next_runnable() != Ok(replacement)
         || !scheduler.exit_current()
         || unsafe { scheduler.reap_exited(replacement) }.is_err()
         || scheduler.state(replacement).is_some()
+        || task_stack::in_use_count() != 1
+        || scheduler.select_next_runnable() != Ok(pool_replacement)
+        || !scheduler.exit_current()
+        || unsafe { scheduler.reap_exited(pool_replacement) }.is_err()
+        || scheduler.state(pool_replacement).is_some()
         || task_stack::in_use_count() != 0
         || !task_stack::invariants_hold()
         || !scheduler.invariants_hold()
