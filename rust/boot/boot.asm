@@ -118,6 +118,7 @@ global lionos_load_gdt
 global lionos_load_idt
 extern rust_kernel_main
 extern lionos_task_returned
+extern lionos_idle_safe_point
 extern lionos_exception_handler
 extern lionos_irq_handler
 
@@ -231,6 +232,9 @@ lionos_idle_entry_trampoline:
     sti
 .idle_halt:
     hlt
+    ; IRQ handlers only request rescheduling. Dispatch after IRETD returns
+    ; here, on the idle stack, never from inside the interrupt handler.
+    call lionos_idle_safe_point
     jmp .idle_halt
 
 section .note.GNU-stack noalloc noexec nowrite progbits
