@@ -28,6 +28,7 @@ static mut TIMER_TASK_B_ESP: u32 = 0;
 static mut TIMER_TASK_A_PHASE: u32 = 0;
 static mut TIMER_TASK_B_PHASE: u32 = 0;
 static mut TIMER_TASK_BASE_TICKS: u32 = 0;
+static mut RUNTIME_CREATE_TASK_PHASE: u32 = 0;
 
 
 #[repr(align(16))]
@@ -332,9 +333,12 @@ pub fn self_test() -> bool {
         crate::serial_write("[FAIL] Scheduler runtime block/wake handoff self-test failed\n");
         return false;
     }
+    if !create_task_api_self_test() {
+        crate::serial_write("[FAIL] Scheduler runtime task-creation API self-test failed\n");
+        return false;
+    }
     true
 }
-
 
 
 /// Verify a pending reschedule is consumed without switching when the
@@ -886,6 +890,66 @@ pub extern "C" fn lionos_idle_safe_point() {
         let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
         unsafe { context::switch_stack(&mut *idle_saved_esp, next_saved_esp, flags); }
     }
+}
+
+/// Create a kernel task with a stack owned by the runtime stack pool.
+///
+/// The task is published as Ready with its initial architecture context
+/// prepared before this function returns. Its stack is reclaimed only after
+/// the task exits and execution has moved to another stack.
+///
+/// # Safety
+/// `entry` must be executable kernel code with the `extern "C" fn()`
+/// task-entry ABI. It may return normally; the architecture return trampoline
+/// will retire it and defer stack reclamation to a safe stack.
+pub unsafe fn create_task(
+    entry: extern "C" fn(),
+) -> Result<crate::scheduler::TaskId, crate::scheduler::SchedulerError> {
+    let mut scheduler = SCHEDULER.lock();
+    let task = scheduler.create_task_with_pool_stack(entry as usize as u32)?;
+    if !scheduler.invariants_hold() {
+        // Preserve the registered stack ownership for diagnosis/recovery.
+        return Err(crate::scheduler::SchedulerError::InvalidTransition);
+    }
+    Ok(task)
+}
+
+/// Verify the public task-creation API prepares, dispatches and reaps a
+/// pool-backed task without leaking its stack.
+fn create_task_api_self_test() -> bool {
+    unsafe { RUNTIME_CREATE_TASK_PHASE = 0; }
+    let stacks_before = crate::task_stack::in_use_count();
+    let task = match unsafe { create_task(runtime_created_task_entry) } {
+        Ok(id) => id,
+        Err(_) => return false,
+    };
+    {
+        let scheduler = SCHEDULER.lock();
+        if scheduler.state(task) != Some(crate::scheduler::TaskState::Ready)
+            || !scheduler.saved_stack_is_valid(task)
+            || !scheduler.invariants_hold()
+        {
+            return false;
+        }
+    }
+    if !dispatch_task(task, unsafe { &mut BOOTSTRAP_ESP }) {
+        return false;
+    }
+    let mut scheduler = SCHEDULER.lock();
+    let completed = unsafe { RUNTIME_CREATE_TASK_PHASE == 1 }
+        && scheduler.current().is_none()
+        && scheduler.state(task) == Some(crate::scheduler::TaskState::Exited)
+        && scheduler.invariants_hold();
+    if !completed || unsafe { scheduler.reap_exited(task) }.is_err() {
+        return false;
+    }
+    scheduler.state(task).is_none()
+        && scheduler.invariants_hold()
+        && crate::task_stack::in_use_count() == stacks_before
+}
+
+extern "C" fn runtime_created_task_entry() {
+    unsafe { RUNTIME_CREATE_TASK_PHASE = 1; }
 }
 
 /// Publish a blocked task as Ready without switching stacks.
