@@ -140,6 +140,13 @@ fn idle_context_initializer_self_test() -> bool {
         && idle.saved_esp().checked_add(context::size_of_initial_frame())
             .map_or(false, |end| end <= stack_top)
         && scheduler.invariants_hold()
+        // A registered context that has never been dispatched is not active
+        // and must not be retired through the runtime lifecycle helper.
+        && retire_runtime_idle_context(&mut scheduler)
+            == Err(crate::scheduler::SchedulerError::InvalidTransition)
+        && scheduler.idle_context() == Some(idle)
+        && !scheduler.idle_is_running()
+        && scheduler.invariants_hold()
         && register_runtime_idle_context(&mut scheduler)
             == Err(crate::scheduler::SchedulerError::InvalidTransition)
         && scheduler.invariants_hold()
