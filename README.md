@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=6" alt="Kernel migration progress bar" width="600" height="38" align="middle"> <img src="https://img.shields.io/badge/51%25-238636?style=flat" alt="51% complete" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=7" alt="Kernel migration progress bar" width="600" height="38" align="middle"> <img src="https://img.shields.io/badge/51%25-238636?style=flat" alt="51% complete" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 

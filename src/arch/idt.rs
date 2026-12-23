@@ -98,8 +98,8 @@ const _: [(); 1] = [(); match legacy_irq_from_vector(47) {
 /// numeric containment before creating a reference to the frame.
 pub(crate) unsafe fn validate_stack_frame_ptr_in_bounds(
     frame: *const InterruptContextFrame,
-    stack_bottom: u32,
-    stack_top: u32,
+    owner_stack_start: u32,
+    owner_stack_end: u32,
 ) -> Option<u8> {
     if frame.is_null() {
         return None;
@@ -108,8 +108,8 @@ pub(crate) unsafe fn validate_stack_frame_ptr_in_bounds(
     if frame_address > u32::MAX as usize
         || !interrupt_frame_address_is_within_stack(
             frame_address as u32,
-            stack_bottom,
-            stack_top,
+            owner_stack_start,
+            owner_stack_end,
         )
     {
         return None;
@@ -125,8 +125,8 @@ pub(crate) unsafe fn validate_stack_frame_ptr_in_bounds(
     KernelIrqFrame::validate_stack_frame_in_bounds(
         frame_ref,
         irq,
-        stack_bottom,
-        stack_top,
+        owner_stack_start,
+        owner_stack_end,
     ).map(|validated| validated.irq())
 }
 
@@ -320,13 +320,13 @@ impl InterruptContextFrame {
 /// metadata for the currently interrupted task.
 pub const fn interrupt_frame_address_is_within_stack(
     frame_address: u32,
-    stack_bottom: u32,
-    stack_top: u32,
+    owner_stack_start: u32,
+    owner_stack_end: u32,
 ) -> bool {
     // Null cannot identify a valid kernel stack or an actual IRQ frame.
-    if stack_bottom == 0
+    if owner_stack_start == 0
         || frame_address == 0
-        || stack_bottom >= stack_top
+        || owner_stack_start >= owner_stack_end
         || frame_address & 0x3 != 0
     {
         return false;
@@ -334,7 +334,7 @@ pub const fn interrupt_frame_address_is_within_stack(
     let Some(frame_end) = frame_address.checked_add(INTERRUPT_CONTEXT_FRAME_BYTES as u32) else {
         return false;
     };
-    frame_address >= stack_bottom && frame_end <= stack_top
+    frame_address >= owner_stack_start && frame_end <= owner_stack_end
 }
 
 // Compile-time boundary checks keep the frame-range arithmetic independently
@@ -530,15 +530,15 @@ impl<'a> KernelIrqFrame<'a> {
     pub fn validate_stack_frame_in_bounds(
         frame: &'a InterruptContextFrame,
         irq: u8,
-        stack_bottom: u32,
-        stack_top: u32,
+        owner_stack_start: u32,
+        owner_stack_end: u32,
     ) -> Option<Self> {
         let address = frame as *const InterruptContextFrame as usize;
         if address > u32::MAX as usize
             || !interrupt_frame_address_is_within_stack(
                 address as u32,
-                stack_bottom,
-                stack_top,
+                owner_stack_start,
+                owner_stack_end,
             )
         {
             return None;
@@ -873,7 +873,7 @@ pub extern "C" fn lionos_irq_handler(frame: *const InterruptContextFrame) {
     // Prefer scheduler-owned bounds for a Running task or active idle context.
     // Before scheduler activation, the assembly bootstrap stack is the only
     // valid interrupt owner. Numeric containment is checked before dereference.
-    let (stack_bottom, stack_top) =
+    let (owner_stack_start, owner_stack_end) =
         match crate::scheduler_runtime::active_irq_stack_bounds().or_else(bootstrap_stack_bounds) {
             Some(bounds) => bounds,
             None => {
@@ -882,7 +882,7 @@ pub extern "C" fn lionos_irq_handler(frame: *const InterruptContextFrame) {
             }
         };
     let validated_irq = match unsafe {
-        validate_stack_frame_ptr_in_bounds(frame, stack_bottom, stack_top)
+        validate_stack_frame_ptr_in_bounds(frame, owner_stack_start, owner_stack_end)
     } {
         Some(validated_irq) => validated_irq,
         None => {
