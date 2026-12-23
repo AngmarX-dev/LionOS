@@ -2324,10 +2324,13 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             halt_forever();
         }
     };
-    if dispatch_scheduler.saved_stack_is_valid(unprepared_task)
+    if dispatch_scheduler.runnable_task_count() != Some(0)
+        || dispatch_scheduler.saved_stack_is_valid(unprepared_task)
         || unsafe { dispatch_scheduler.prepare_initial_context(prepared_task) }.is_err()
+        || dispatch_scheduler.runnable_task_count() != Some(1)
         || !dispatch_scheduler.saved_stack_is_valid(prepared_task)
         || dispatch_scheduler.select_next_runnable() != Ok(prepared_task)
+        || dispatch_scheduler.runnable_task_count() != Some(0)
         || dispatch_scheduler.state(unprepared_task) != Some(scheduler::TaskState::Ready)
         || dispatch_scheduler.state(prepared_task) != Some(scheduler::TaskState::Running)
         || !dispatch_scheduler.exit_current()
@@ -2338,6 +2341,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] Scheduler runnable selection skips tasks without saved stacks\n");
     serial_write("[ OK ] Scheduler validates saved ESP bounds before dispatch\n");
+    serial_write("[ OK ] Scheduler runnable task count includes only Ready tasks with valid saved stacks\n");
 
     // The dispatch-selection test above intentionally exits its selected
     // task. Use a fresh scheduler for yield/resume so this test starts with a
