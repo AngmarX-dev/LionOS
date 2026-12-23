@@ -92,6 +92,21 @@ jobs:
           grep -F "[ OK ] PIC master/slave EOI ordering self-test passed" build/rust-serial.log
           grep -F "[ OK ] PIC IRQ mask API preserves flags and slave cascade invariants" build/rust-serial.log
           grep -F "[ OK ] PIT channel 0 programmed at the configured boot frequency; IRQ0 remains masked" build/rust-serial.log
+          grep -F "[ OK ] PS/2 scancode queue capacity, FIFO ordering, overflow accounting and index wraparound passed" build/rust-serial.log
+          grep -F "[ OK ] PS/2 polling status classifier exhaustively validates all 256 controller states" build/rust-serial.log
+          grep -F "[ OK ] PS/2 IRQ status filter rejects empty, auxiliary, timeout and parity-error bytes" build/rust-serial.log
+          grep -F "[ OK ] PS/2 controller disabled/enabled port-state predicates validated for all 256 configurations" build/rust-serial.log
+          grep -F "[ OK ] PS/2 Set 1 negotiation always attempts scan recovery and preserves dual failures" build/rust-serial.log
+          grep -F "[ OK ] PS/2 keyboard identification prefix and device-code parsing passed" build/rust-serial.log
+          grep -F "[ OK ] PS/2 ACK/RESEND classification, bounded retries and data preservation passed" build/rust-serial.log
+          grep -F "[ OK ] PS/2 multi-byte command sequencing, per-byte retry bounds and unexpected-data preservation passed" build/rust-serial.log
+          grep -F "[ OK ] PS/2 Set 1 decoder make/break, E0, Pause, independent modifiers and Caps Lock tests passed" build/rust-serial.log
+          grep -F "[ OK ] Keyboard scancode queue drains through persistent decoder into ordered key events" build/rust-serial.log
+          grep -F "[ OK ] Keyboard queue produces ordered ASCII characters while filtering modifier and release events" build/rust-serial.log
+          grep -F "[ OK ] Keyboard queue flushes and clears stale modifiers after overflow" build/rust-serial.log
+          grep -F "[ OK ] Keyboard repeated queue overflows cannot preserve stale modifier state" build/rust-serial.log
+          grep -F "[ OK ] Keyboard E0 and E1 prefix state is cleared after scancode queue overflow" build/rust-serial.log
+          grep -F "[ OK ] Keyboard Caps Lock state resets and recovers after queue overflow" build/rust-serial.log
           grep -F "[ OK ] Physical frame allocator initialized" build/rust-serial.log
           grep -F "[ OK ] Physical frame allocate/free/reinit self-test passed" build/rust-serial.log
           grep -F "[ OK ] PAE paging enabled; 256 MiB identity map and MMIO window installed" build/rust-serial.log
