@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="600" height="38" viewBox="0 0 600 38" role="img" aria-labelledby="t d">
   <title id="t">LionOS kernel migration progress</title>
-  <desc id="d">Approximately fifty-one percent complete; production idle-context readiness and the idle-stack PIT request safe-point path are validated.</desc>
+  <desc id="d">Approximately fifty-one percent complete; idle-stack PIT safe-point validation and deferred notification on runtime task creation are covered.</desc>
   <rect x="0" y="0" width="600" height="38" rx="19" fill="#30363d"/>
   <path d="M19 0 H306 V38 H19 A19 19 0 0 1 0 19 A19 19 0 0 1 19 0 Z" fill="#2da44e"/>
 </svg>
