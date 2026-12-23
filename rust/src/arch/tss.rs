@@ -167,13 +167,19 @@ pub(crate) fn set_kernel_stack(kernel_stack_top: u32) -> bool {
 
 /// Report whether the processor task register has been initialized by this module.
 ///
+/// This state query is crate-private because TSS lifecycle validation belongs
+/// to the kernel architecture layer.
+///
 /// Acquire ordering pairs with the release publication at the end of `init`,
 /// so callers observing `true` also observe the installed TSS contents.
-pub fn is_active() -> bool {
+pub(crate) fn is_active() -> bool {
     TSS_STATE.load(Ordering::Acquire) == TSS_ACTIVE
 }
 
 /// Return the currently configured ring-transition stack pointer.
-pub fn kernel_stack() -> u32 {
+///
+/// Keep this accessor inside the kernel crate so external code cannot depend
+/// on the implementation details of the bootstrap CPU's TSS.
+pub(crate) fn kernel_stack() -> u32 {
     unsafe { core::ptr::read_volatile(core::ptr::addr_of!(TSS.esp0)) }
 }
