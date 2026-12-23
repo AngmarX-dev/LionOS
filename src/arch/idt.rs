@@ -801,7 +801,7 @@ pub(crate) unsafe fn init() {
         crate::halt_forever();
     }
     crate::serial_write("[ OK ] IDT exception-frame validation checks all vectors, error-code layouts, ring-0 CS/EFLAGS and malformed frames\n");
-    crate::serial_write("[ OK ] [ OK ] IDT IRQ-frame validation rejects every forbidden EFLAGS bit and unsupported CS selector\n");
+    crate::serial_write("[ OK ] IDT IRQ-frame validation rejects every forbidden EFLAGS bit and unsupported CS selector\n");
     crate::serial_write("[TRACE] IDT: begin initialization\n");
     let fallback = lionos_fatal_interrupt as *const () as usize as u32;
     let fallback_gate = IdtEntry::interrupt_gate(fallback);
