@@ -101,6 +101,23 @@ pub const fn elapsed_ticks(start: u32, end: u32) -> u32 {
     end.wrapping_sub(start)
 }
 
+/// Return whether a wrapping tick counter has reached a deadline.
+///
+/// This signed-difference comparison is valid when deadlines are scheduled
+/// less than 2^31 ticks ahead. It remains correct when the u32 counter wraps.
+pub const fn deadline_reached(now: u32, deadline: u32) -> bool {
+    now.wrapping_sub(deadline) as i32 >= 0
+}
+
+// Pin equality, before/after, and wraparound behavior for tick deadlines.
+const _: [(); 1] = [(); deadline_reached(10, 10) as usize];
+const _: [(); 0] = [(); deadline_reached(9, 10) as usize];
+const _: [(); 1] = [(); deadline_reached(11, 10) as usize];
+const _: [(); 0] = [(); deadline_reached(u32::MAX, 0) as usize];
+const _: [(); 1] = [(); deadline_reached(0, u32::MAX) as usize];
+const _: [(); 1] = [(); deadline_reached(3, u32::MAX - 2) as usize];
+const _: [(); 0] = [(); deadline_reached(u32::MAX - 2, 3) as usize];
+
 /// Read the number of ticks elapsed since a previously captured snapshot.
 pub(crate) fn ticks_since(start: u32) -> u32 {
     elapsed_ticks(start, ticks())
