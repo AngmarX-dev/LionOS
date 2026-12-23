@@ -225,6 +225,12 @@ const _: [(); 1] = [(); mask_transition_matches(0xFA, 0xFD, 0, true, 0xFB, 0xFD,
 // The cascade itself cannot be masked until every slave line is masked.
 const _: [(); 1] = [(); mask_transition_matches(0xFB, 0xF9, 2, true, 0, 0, false) as usize];
 
+/// Update a legacy IRQ mask while preserving the PIC cascade invariant.
+///
+/// # Safety
+/// The caller must execute with permission to access the PIC I/O ports. The
+/// PIC must be initialized, and no other CPU may access the legacy PIC pair
+/// concurrently; local interrupt masking does not provide an SMP lock.
 #[must_use = "the PIC mask transition must be checked before relying on IRQ delivery state"]
 pub unsafe fn set_irq_mask(irq: u8, masked: bool) -> bool {
     let flags = irq_save_disable();
@@ -247,8 +253,19 @@ pub unsafe fn set_irq_mask(irq: u8, masked: bool) -> bool {
     result
 }
 
+/// Mask one legacy IRQ line.
+///
+/// # Safety
+/// The caller must satisfy the hardware-access and single-CPU serialization
+/// requirements of [`set_irq_mask`].
 #[must_use = "the IRQ mask operation must be checked before relying on the resulting mask"]
 pub unsafe fn mask_irq(irq: u8) -> bool { set_irq_mask(irq, true) }
+/// Unmask one legacy IRQ line.
+///
+/// # Safety
+/// The caller must satisfy the hardware-access and single-CPU serialization
+/// requirements of [`set_irq_mask`], and the corresponding handler/device
+/// must be ready to receive the interrupt.
 #[must_use = "the IRQ unmask operation must be checked before relying on interrupt delivery"]
 pub unsafe fn unmask_irq(irq: u8) -> bool { set_irq_mask(irq, false) }
 
@@ -340,6 +357,11 @@ const fn irq_mask_truth_table_valid() -> bool {
 
 const _: [(); 1] = [(); irq_mask_truth_table_valid() as usize];
 
+/// Read the effective mask state of a legacy IRQ line.
+///
+/// # Safety
+/// The caller must have permission to access the PIC I/O ports, and no other
+/// CPU may access the legacy PIC pair concurrently.
 pub unsafe fn is_masked(irq: u8) -> Option<bool> {
     if irq >= 16 { return None; }
     let flags = irq_save_disable();
@@ -350,6 +372,11 @@ pub unsafe fn is_masked(irq: u8) -> Option<bool> {
     value
 }
 
+/// Snapshot the master and slave PIC mask registers.
+///
+/// # Safety
+/// The caller must have permission to access the PIC I/O ports, and no other
+/// CPU may access the legacy PIC pair concurrently.
 pub unsafe fn masks() -> (u8, u8) {
     let flags = irq_save_disable();
     let result = (inb(MASTER_DATA), inb(SLAVE_DATA));
@@ -462,6 +489,12 @@ impl IrqCompletion {
 
 /// Classify a pending legacy IRQ before running its device handler.
 ///
+/// # Safety
+/// Call only from the legacy PIC interrupt path (or equivalent serialized
+/// controller context), with I/O-port access permitted. No other CPU may
+/// manipulate the PIC pair concurrently; local interrupt masking is not an
+/// SMP synchronization primitive.
+///
 /// Real IRQs remain in service until the returned token is consumed by
 /// finish_irq after the device handler completes. Spurious IRQ7 receives no
 /// EOI; spurious IRQ15 receives the required master-only EOI immediately.
@@ -499,6 +532,10 @@ pub unsafe fn begin_irq(irq: u8) -> Option<IrqCompletion> {
 }
 
 /// Consume the completion token and send the normal EOI sequence, if needed.
+///
+/// # Safety
+/// The caller must have I/O-port access and must complete the token in the
+/// serialized legacy PIC interrupt context that owns the corresponding IRQ.
 #[must_use = "a real IRQ must be acknowledged before returning from its handler"]
 pub unsafe fn finish_irq(completion: IrqCompletion) -> bool {
     if !completion.needs_eoi {
@@ -516,6 +553,11 @@ pub unsafe fn finish_irq(completion: IrqCompletion) -> bool {
 }
 
 /// Complete an IRQ immediately for callers without a separate handler phase.
+///
+/// # Safety
+/// The caller must satisfy the hardware-access and serialization requirements
+/// of [`begin_irq`] and may use this only when immediate completion is valid
+/// for the device's interrupt handling protocol.
 pub unsafe fn acknowledge_irq(irq: u8) -> Option<bool> {
     let completion = begin_irq(irq)?;
     let was_real = completion.requires_eoi();
@@ -523,6 +565,10 @@ pub unsafe fn acknowledge_irq(irq: u8) -> Option<bool> {
 }
 
 /// Acknowledge a known legacy IRQ using the same spurious-IRQ checks.
+///
+/// # Safety
+/// The caller must satisfy the hardware-access and serialization requirements
+/// of [`acknowledge_irq`], and the IRQ must be the one being completed.
 #[must_use = "the IRQ acknowledgement result must be checked before continuing"]
 pub unsafe fn send_eoi(irq: u8) -> bool {
     matches!(acknowledge_irq(irq), Some(true))
