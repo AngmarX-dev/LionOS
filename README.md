@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=18" alt="Kernel migration progress bar" width="600" height="38" align="middle"> <img src="https://img.shields.io/badge/51%25-238636?style=flat" alt="51% complete" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=19" alt="Kernel migration progress bar" width="600" height="38" align="middle"> <img src="https://img.shields.io/badge/51%25-238636?style=flat" alt="51% complete" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -55,8 +55,10 @@ validates the complete frame within the task's registered stack before dispatch.
 Pool-backed task stacks, cooperative switching, task exit/reaping, idle
 handoff, block/wake transitions and deferred timer rescheduling are exercised
 by QEMU runtime self-tests. The idle-stack path additionally wakes a fully prepared Blocked task through
-the public runtime API, verifies that the wake publishes a deferred request,
-and dispatches the task only after the idle safe point consumes that request.
+the public runtime API, verifies that the wake publishes a deferred request, and
+proves the live idle stack remains the IRQ owner while the task is Ready but has
+not yet been dispatched. The task is dispatched only after the idle safe point
+consumes that request.
 The task-to-task wake test consumes the successful wake notification before
 retrying the same wake, proving that a duplicate Blocked-to-Ready transition
 cannot publish a spurious request. Scheduler metadata now resolves the active
@@ -66,7 +68,7 @@ the complete normalized frame against those trusted bounds before dereferencing
 it; before scheduler activation it uses the linker-exported bootstrap stack
 interval. If scheduler metadata indicates an active task or idle context but
 its stack bounds fail validation, IRQ entry now halts instead of silently
-falling back to the bootstrap interval. IRQ, scheduler-runtime and boot self-test serial messages use real newline escapes; CI scans every Rust source file under `src/` and rejects literal backslash-n text in `serial_write` diagnostics. A dedicated runtime resolver self-test checks bootstrap, Running-task and idle ownership. It now creates two independently prepared tasks and proves IRQ bounds resolve to the selected Running task—not another Ready task's stack—while dormant idle remains bootstrap-owned and dispatched idle resolves to its own bounds. The validator tests exact-fit, truncated, shifted and reversed
+falling back to the bootstrap interval. IRQ, scheduler-runtime and boot self-test serial messages use real newline escapes; CI scans every Rust source file under `src/` and rejects literal backslash-n text in `serial_write` diagnostics. A dedicated runtime resolver self-test checks bootstrap, Running-task and idle ownership. It now creates two independently prepared tasks and proves IRQ bounds resolve to the selected Running task—not another Ready task's stack—while dormant idle remains bootstrap-owned and dispatched idle resolves to its own bounds. A live idle-stack test also wakes a Blocked task and checks that idle remains the IRQ stack owner until the safe-point handoff. The validator tests exact-fit, truncated, shifted and reversed
 ranges, rejects every non-zero byte alignment offset, and covers empty/zero-base
 owner intervals plus two- and three-byte truncated tails. Rust-side stack-range parameters use names distinct from the linker-exported
 `stack_bottom` and `stack_top` symbols, avoiding Rust item-shadowing errors. The

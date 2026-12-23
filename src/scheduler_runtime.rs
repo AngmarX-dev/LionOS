@@ -1211,7 +1211,18 @@ extern "C" fn idle_runtime_entry() -> ! {
     {
         halt_forever();
     }
-    crate::serial_write("[ OK ] idle-stack task wake and PIT tick requests reach the deferred safe point\n");
+
+    // A Ready task and pending timer request do not change stack ownership:
+    // until the idle safe point commits a context switch, IRQ entry must still
+    // validate frames against this live idle stack rather than the Ready task.
+    let idle_stack_bottom =
+        unsafe { core::ptr::addr_of_mut!(RUNTIME_IDLE_STACK.0) as *mut u32 as u32 };
+    let idle_stack_top =
+        idle_stack_bottom + core::mem::size_of::<RuntimeIdleStack>() as u32;
+    if active_irq_stack_bounds() != Ok(Some((idle_stack_bottom, idle_stack_top))) {
+        halt_forever();
+    }
+    crate::serial_write("[ OK ] idle retains IRQ stack ownership while a woken task is Ready before the safe-point handoff\n");
     lionos_idle_safe_point();
 
     unsafe { IDLE_RUNTIME_TASK_PHASE = 2; }
