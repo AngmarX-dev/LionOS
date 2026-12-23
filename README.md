@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=44" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=45" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -80,7 +80,7 @@ falling back to the bootstrap interval. IRQ, scheduler-runtime and boot self-tes
 ranges, rejects every non-zero byte alignment offset, and covers empty/zero-base
 owner intervals plus two- and three-byte truncated tails. All cooperative switch call sites resolve trusted destination-stack bounds while the scheduler lock is still held, then release the lock with interrupts disabled before entering the architecture switch boundary. Local bootstrap-bound variables use names distinct from the linker-exported stack symbols. The
 IRQ frame validation self-test now uses the same trusted-stack-bounded raw-pointer
-validator as production entry. The self-test independently rejects every bit in
+validator as production entry. The IRQ frame self-test now validates the nested restore-frame payload directly, keeping its stack-range checks aligned with the wrapper's actual memory layout. The self-test independently rejects every bit in
 the forbidden kernel-return EFLAGS mask and representative non-ring-0/invalid CS
 selectors; CI requires the corresponding serial marker. The IRQ return
 validator also explicitly accepts an interrupted DF=1 image: assembly clears DF

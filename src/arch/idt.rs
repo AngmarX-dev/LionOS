@@ -837,15 +837,15 @@ fn frame_validation_self_test() -> bool {
     let Some(frame_top) = frame_bottom.checked_add(INTERRUPT_CONTEXT_FRAME_BYTES as u32) else {
         return false;
     };
-    if KernelIrqFrame::validate_stack_frame_in_bounds(&frame, 0, frame_bottom, frame_top).is_none()
+    if KernelIrqFrame::validate_stack_frame_in_bounds(&restore.frame, 0, frame_bottom, frame_top).is_none()
         || KernelIrqFrame::validate_stack_frame_in_bounds(
-            &frame, 0, frame_bottom + 4, frame_top,
+            &restore.frame, 0, frame_bottom + 4, frame_top,
         ).is_some()
         || KernelIrqFrame::validate_stack_frame_in_bounds(
-            &frame, 0, frame_bottom, frame_top - 1,
+            &restore.frame, 0, frame_bottom, frame_top - 1,
         ).is_some()
         || KernelIrqFrame::validate_stack_frame_in_bounds(
-            &frame, 0, frame_top, frame_bottom,
+            &restore.frame, 0, frame_top, frame_bottom,
         ).is_some()
     {
         return false;
