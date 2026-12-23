@@ -26,6 +26,11 @@ BITS 32
 %define IRQ_FRAME_CS_OFFSET (IRQ_FRAME_EIP_OFFSET + IRQ_FRAME_WORD_BYTES)
 %define IRQ_FRAME_EFLAGS_OFFSET (IRQ_FRAME_CS_OFFSET + IRQ_FRAME_WORD_BYTES)
 %define IRQ_FRAME_BYTES ((IRQ_REGISTER_SAVE_WORDS + IRQ_STUB_METADATA_WORDS + IRQ_CPU_RETURN_WORDS) * IRQ_FRAME_WORD_BYTES)
+; The IRQ restore epilogue consumes the frame from its EDI base: POPAD,
+; discard vector/error, then IRETD from the CPU return image.
+%define IRQ_RESTORE_POPAD_BYTES (IRQ_REGISTER_SAVE_WORDS * IRQ_FRAME_WORD_BYTES)
+%define IRQ_RESTORE_METADATA_BYTES (IRQ_STUB_METADATA_WORDS * IRQ_FRAME_WORD_BYTES)
+%define IRQ_RESTORE_EIP_OFFSET (IRQ_RESTORE_POPAD_BYTES + IRQ_RESTORE_METADATA_BYTES)
 
 %if IRQ_FRAME_EDI_OFFSET != 0 || IRQ_FRAME_ESI_OFFSET != 4 || IRQ_FRAME_EBP_OFFSET != 8
     %error "IRQ PUSHAD leading register offsets changed"
@@ -44,6 +49,12 @@ BITS 32
 %endif
 %if IRQ_FRAME_BYTES != 52
     %error "normalized ring-0 IRQ frame must remain thirteen dwords"
+%endif
+%if IRQ_RESTORE_POPAD_BYTES != 32 || IRQ_RESTORE_METADATA_BYTES != 8
+    %error "IRQ restore epilogue consumption changed"
+%endif
+%if IRQ_RESTORE_EIP_OFFSET != IRQ_FRAME_EIP_OFFSET || IRQ_RESTORE_EIP_OFFSET != 40
+    %error "IRQ restore stack base no longer points to the EDI word"
 %endif
 
 %if LEGACY_PIC_IRQ_COUNT <= 0

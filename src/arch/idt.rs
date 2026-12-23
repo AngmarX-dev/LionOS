@@ -214,6 +214,13 @@ pub const IRQ_FRAME_EIP_OFFSET: usize = 40;
 pub const IRQ_FRAME_CS_OFFSET: usize = 44;
 pub const IRQ_FRAME_EFLAGS_OFFSET: usize = 48;
 
+/// Bytes consumed by POPAD before the IRQ stub metadata is discarded.
+pub const IRQ_RESTORE_POPAD_BYTES: usize = 8 * core::mem::size_of::<u32>();
+/// Bytes skipped for the normalized vector and error-code words.
+pub const IRQ_RESTORE_METADATA_BYTES: usize = 2 * core::mem::size_of::<u32>();
+/// Offset from the restore stack base to the CPU's EIP word consumed by IRETD.
+pub const IRQ_RESTORE_EIP_OFFSET: usize = IRQ_RESTORE_POPAD_BYTES + IRQ_RESTORE_METADATA_BYTES;
+
 /// Legacy type name retained while IRQ call sites migrate to the explicit
 /// interrupt-context terminology.
 pub type InterruptFrame = InterruptContextFrame;
@@ -242,6 +249,10 @@ const _: [(); IRQ_FRAME_ERROR_CODE_OFFSET] = [(); core::mem::offset_of!(Interrup
 const _: [(); IRQ_FRAME_EIP_OFFSET] = [(); core::mem::offset_of!(InterruptContextFrame, eip)];
 const _: [(); IRQ_FRAME_CS_OFFSET] = [(); core::mem::offset_of!(InterruptContextFrame, cs)];
 const _: [(); IRQ_FRAME_EFLAGS_OFFSET] = [(); core::mem::offset_of!(InterruptContextFrame, eflags)];
+// The NASM epilogue starts at EDI, POPAD consumes eight words, skips the
+// vector/error pair, and IRETD then consumes EIP/CS/EFLAGS.
+const _: [(); IRQ_FRAME_EIP_OFFSET] = [(); IRQ_RESTORE_EIP_OFFSET];
+const _: [(); INTERRUPT_CONTEXT_FRAME_BYTES] = [(); IRQ_RESTORE_EIP_OFFSET + 3 * core::mem::size_of::<u32>()];
 
 /// Validate the privilege-sensitive EFLAGS portion of a ring-0 IRETD image.
 ///
@@ -399,6 +410,16 @@ impl<'a> ValidatedInterruptContextRestoreFrame<'a> {
     /// Trusted half-open interval used to validate the restore image.
     pub fn owner_stack_bounds(&self) -> (u32, u32) {
         (self.owner_stack_start, self.owner_stack_end)
+    }
+
+    /// Stack-base pointer expected by the IRQ epilogue's POPAD instruction.
+    ///
+    /// The pointer addresses the first saved register (EDI), not the EIP word.
+    /// It is valid only while this token is alive. A future assembly restore
+    /// consumer must still establish exclusive CPU ownership and preserve the
+    /// scheduler/interrupt-lock protocol before loading ESP from this value.
+    pub fn stack_pointer(&self) -> *const u32 {
+        core::ptr::addr_of!(self.restore.frame.edi)
     }
 }
 
@@ -714,6 +735,8 @@ fn frame_validation_self_test() -> bool {
     let restore_frame = materialized.frame();
     if materialized.irq() != snapshot.irq()
         || materialized.owner_stack_bounds() != (restore_bottom, restore_top)
+        || materialized.stack_pointer() as u32 != restore_bottom
+        || (materialized.stack_pointer() as usize).checked_add(IRQ_RESTORE_EIP_OFFSET) != Some(restore_bottom as usize + IRQ_FRAME_EIP_OFFSET)
         || restore_frame.saved_esp != restore_bottom + IRQ_FRAME_VECTOR_OFFSET as u32
         || restore_frame.edi != snapshot.frame().edi
         || restore_frame.esi != snapshot.frame().esi
