@@ -170,7 +170,7 @@ const _: [(); 6] = [(); core::mem::offset_of!(IdtEntry, offset_high)];
 /// are not part of this kernel-only ABI, and user-mode return is unsupported.
 /// It is not interchangeable with the 24-byte cooperative context-switch frame.
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct InterruptContextFrame {
     pub edi: u32,
     pub esi: u32,
@@ -796,19 +796,28 @@ fn frame_validation_self_test() -> bool {
     forged_source.source_frame_address = restore_address.wrapping_add(4);
     let before_forged_attempt = restore;
     if forged_source.materialize_on_stack(&mut restore, restore_bottom, restore_top).is_some()
-        || restore.frame.edi != before_forged_attempt.frame.edi
-        || restore.frame.esi != before_forged_attempt.frame.esi
-        || restore.frame.ebp != before_forged_attempt.frame.ebp
-        || restore.frame.saved_esp != before_forged_attempt.frame.saved_esp
-        || restore.frame.ebx != before_forged_attempt.frame.ebx
-        || restore.frame.edx != before_forged_attempt.frame.edx
-        || restore.frame.ecx != before_forged_attempt.frame.ecx
-        || restore.frame.eax != before_forged_attempt.frame.eax
-        || restore.frame.vector != before_forged_attempt.frame.vector
-        || restore.frame.error_code != before_forged_attempt.frame.error_code
-        || restore.frame.eip != before_forged_attempt.frame.eip
-        || restore.frame.cs != before_forged_attempt.frame.cs
-        || restore.frame.eflags != before_forged_attempt.frame.eflags
+        || restore.frame != before_forged_attempt.frame
+    {
+        return false;
+    }
+
+    // Invalid return-state data must be rejected before the destination is
+    // written. Compare the complete architectural image, not selected fields.
+    let before_invalid_return = restore.frame;
+    let mut invalid_return = snapshot;
+    invalid_return.frame.eflags |= 0x3000; // non-zero IOPL is unsupported
+    if invalid_return.materialize_on_stack(&mut restore, restore_bottom, restore_top).is_some()
+        || restore.frame != before_invalid_return
+    {
+        return false;
+    }
+
+    // A valid but different PIC vector must not be accepted under this
+    // snapshot's original IRQ identity, and rejection must remain atomic.
+    let mut mismatched_irq = snapshot;
+    mismatched_irq.frame.vector = LEGACY_PIC_VECTOR_BASE + 1;
+    if mismatched_irq.materialize_on_stack(&mut restore, restore_bottom, restore_top).is_some()
+        || restore.frame != before_invalid_return
     {
         return false;
     }

@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=48" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=49" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -112,6 +112,6 @@ not replace physical-hardware validation.
 
 ### Next milestone
 
-Implement and test the interrupt-to-scheduler handoff while preserving the original stack allocation. A snapshot retains its source frame address; materialization requires the exact source slot and original PUSHAD saved-ESP value because relocating only the 52-byte frame would leave live stack locals behind. The non-constructible token carries IRQ identity and owning-stack bounds, holds an immutable frame borrow, and exposes the EDI base pointer. Rust and NASM pin the 32-byte POPAD, 8-byte metadata skip and IRETD offsets, but no assembly restore or scheduler handoff consumes the pointer yet. The cooperative switch boundary receives trusted destination-stack bounds from every runtime handoff and verifies complete six-word frame containment before dereference. Runtime call sites snapshot those bounds before consuming the scheduler lock guard, preserving the lock's ownership and IRQ protocol. Its self-test rejects null, misaligned, out-of-range and 32-bit-wrapping frame pointers. QEMU exercises real PIT IRQ entry on both active Task and Idle stacks, but the IRQ handler still defers scheduling until a safe point. These checks do not convert an IRQ frame into a resumable task context and do not enable timer-driven preemption.
+Implement and test the interrupt-to-scheduler handoff while preserving the original stack allocation. A snapshot retains its source frame address; materialization requires the exact source slot and original PUSHAD saved-ESP value because relocating only the 52-byte frame would leave live stack locals behind. The non-constructible token carries IRQ identity and owning-stack bounds, holds an immutable frame borrow, and exposes the EDI base pointer. Rust and NASM pin the 32-byte POPAD, 8-byte metadata skip and IRETD offsets, but no assembly restore or scheduler handoff consumes the pointer yet. The cooperative switch boundary receives trusted destination-stack bounds from every runtime handoff and verifies complete six-word frame containment before dereference. Runtime call sites snapshot those bounds before consuming the scheduler lock guard, preserving the lock's ownership and IRQ protocol. Its self-test rejects null, misaligned, out-of-range and 32-bit-wrapping frame pointers. QEMU exercises real PIT IRQ entry on both active Task and Idle stacks, but the IRQ handler still defers scheduling until a safe point. The restore-frame self-test also rejects unsupported IOPL flags and a mismatched PIC vector, then compares every frame field to prove failed materialization leaves the destination unchanged. These checks do not convert an IRQ frame into a resumable task context and do not enable timer-driven preemption.
 Keep timer-driven preemption disabled until frame ownership, restoration and the
 interrupt-to-scheduler handoff are implemented and tested.
