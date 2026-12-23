@@ -846,6 +846,41 @@ impl Scheduler {
         Ok((exited, next))
     }
 
+    /// Retire the current task and transfer logical execution ownership to idle.
+    ///
+    /// The caller must immediately switch from the current task stack to the
+    /// returned idle ESP. The architecture switch saves the final task ESP
+    /// through the stable pointer obtained before this transition. Reaping is
+    /// permitted only after execution has resumed on the idle stack.
+    pub fn exit_current_to_idle(&mut self) -> Result<u32, SchedulerError> {
+        if !self.invariants_hold() || self.current.is_none() || self.idle_running {
+            return Err(SchedulerError::InvalidTransition);
+        }
+        let idle = self.idle_context.ok_or(SchedulerError::InvalidTransition)?;
+        if !Self::idle_frame_is_valid(&idle) {
+            return Err(SchedulerError::InvalidStack);
+        }
+        if !self.transition_current(TaskState::Exited) {
+            return Err(SchedulerError::InvalidTransition);
+        }
+        self.idle_running = true;
+        Ok(idle.saved_esp)
+    }
+
+    /// Remove an idle context after the CPU has switched away from its stack.
+    ///
+    /// # Safety
+    /// The caller must not be executing on the idle stack, and no saved
+    /// execution path may subsequently resume that idle context.
+    pub unsafe fn unregister_idle_context(&mut self) -> Result<(), SchedulerError> {
+        if !self.invariants_hold() || self.current.is_some() || !self.idle_running {
+            return Err(SchedulerError::InvalidTransition);
+        }
+        self.idle_running = false;
+        self.idle_context = None;
+        Ok(())
+    }
+
     pub fn exit_current(&mut self) -> bool { self.transition_current(TaskState::Exited) }
 
     fn transition_current(&mut self, next: TaskState) -> bool {
