@@ -309,7 +309,11 @@ fn reschedule_request_coalescing_self_test() -> bool {
 
 #[inline(never)]
 pub fn self_test() -> bool {
-    if !idle_context_initializer_self_test() {\n        crate::serial_write("[FAIL] Runtime idle-context initialization self-test failed\\n");\n        return false;\n    }\n    if !invalid_block_frame_preserves_running_task_self_test() {
+    if !idle_context_initializer_self_test() {
+        crate::serial_write("[FAIL] Runtime idle-context initialization self-test failed\\n");
+        return false;
+    }
+    if !invalid_block_frame_preserves_running_task_self_test() {
         crate::serial_write("[FAIL] Scheduler preserves Running task state after an invalid block stack save\n");
         return false;
     }
