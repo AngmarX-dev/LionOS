@@ -1173,6 +1173,9 @@ pub fn create_task(
     // scheduler method remains unsafe because it stores and prepares the raw
     // 32-bit address consumed by the architecture context-switch ABI.
     let task = unsafe { scheduler.create_task_with_pool_stack(entry as usize as u32)? };
+    // Publishing a fully prepared Ready task must wake the idle safe point.
+    // The request is deferred and coalesced; it never switches stacks here.
+    crate::scheduler::request_reschedule();
     Ok(task)
 }
 
@@ -1185,6 +1188,9 @@ fn create_task_api_self_test() -> bool {
         Ok(id) => id,
         Err(_) => return false,
     };
+    if !crate::scheduler::reschedule_pending() {
+        return false;
+    }
     {
         let scheduler = SCHEDULER.lock();
         if scheduler.state(task) != Some(crate::scheduler::TaskState::Ready)
@@ -1194,7 +1200,12 @@ fn create_task_api_self_test() -> bool {
             return false;
         }
     }
-    if !dispatch_task(task, unsafe { &mut BOOTSTRAP_ESP }) {
+    // Bootstrap dispatches explicitly in this self-test; consume the
+    // notification here so the following lifecycle assertions start clean.
+    if !crate::scheduler::take_reschedule_request()
+        || crate::scheduler::reschedule_pending()
+        || !dispatch_task(task, unsafe { &mut BOOTSTRAP_ESP })
+    {
         return false;
     }
     let mut scheduler = SCHEDULER.lock();
@@ -1223,9 +1234,13 @@ fn create_task_api_self_test() -> bool {
         Ok(id) if id != task && id.shares_slot_with(task) => id,
         _ => return false,
     };
-    // A stale generation must be rejected without publishing a spurious
-    // deferred reschedule request for the replacement task.
-    if wake_task(task) || crate::scheduler::reschedule_pending() {
+    // A newly published task must request scheduling. Clear that expected
+    // notification before checking that a stale ID cannot create another.
+    if !crate::scheduler::take_reschedule_request()
+        || crate::scheduler::reschedule_pending()
+        || wake_task(task)
+        || crate::scheduler::reschedule_pending()
+    {
         return false;
     }
     {
