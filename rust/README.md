@@ -5,18 +5,9 @@
   <sub>4 of 8 defined milestones complete · 50% milestone completion</sub>
 </p>
 
-<table align="center" width="100%" role="presentation">
-  <tr>
-    <td width="12.5%" height="14" bgcolor="#238636"></td>
-    <td width="12.5%" height="14" bgcolor="#238636"></td>
-    <td width="12.5%" height="14" bgcolor="#238636"></td>
-    <td width="12.5%" height="14" bgcolor="#238636"></td>
-    <td width="12.5%" height="14" bgcolor="#30363d"></td>
-    <td width="12.5%" height="14" bgcolor="#30363d"></td>
-    <td width="12.5%" height="14" bgcolor="#30363d"></td>
-    <td width="12.5%" height="14" bgcolor="#30363d"></td>
-  </tr>
-</table>
+<p align="center">
+  <img src="assets/kernel-migration-progress.svg" alt="Kernel migration progress: 4 of 8 milestones complete (50%)" width="720">
+</p>
 
 <p align="center">
   <a href="https://github.com/AngmarX-dev/LionOS/actions/workflows/rust-kernel-ci.yml?query=branch%3Amigration%2Frust-native-kernel">
