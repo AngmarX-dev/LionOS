@@ -574,6 +574,9 @@ pub fn self_test() -> bool {
     }
     let initial_mapping_query = mapped_kernel_page(TEST_VIRTUAL)
         == Some((frame as u64, WRITABLE as u32));
+    let invalid_mapping_queries_rejected =
+        mapped_kernel_page(MMIO_BASE - PAGE_SIZE).is_none()
+            && mapped_kernel_page(TEST_VIRTUAL + 1).is_none();
     unsafe {
         (TEST_VIRTUAL as *mut u32).write_volatile(PATTERN);
         // Rejected requests must not replace the live kernel mapping, even
@@ -611,6 +614,9 @@ pub fn self_test() -> bool {
         let valid_test_pte = test_pte.read_volatile();
         let malformed_test_pte = valid_test_pte | (1u64 << 40);
         test_pte.write_volatile(malformed_test_pte);
+        let malformed_query_rejected =
+            mapped_kernel_page(TEST_VIRTUAL).is_none()
+                && test_pte.read_volatile() == malformed_test_pte;
         let malformed_unmap_rejected =
             !unmap_kernel_page(TEST_VIRTUAL)
                 && test_pte.read_volatile() == malformed_test_pte;
@@ -623,6 +629,7 @@ pub fn self_test() -> bool {
         // vacant slot and must not overwrite its malformed metadata.
         let unmapped = unmap_kernel_page(TEST_VIRTUAL);
         let duplicate_unmap_rejected = !unmap_kernel_page(TEST_VIRTUAL);
+        let unmapped_query_rejected = mapped_kernel_page(TEST_VIRTUAL).is_none();
         let invalid_unmap_rejected = !unmap_kernel_page(MMIO_BASE - PAGE_SIZE);
 
         // A non-present entry containing garbage is not a free slot. Mapping
@@ -631,6 +638,9 @@ pub fn self_test() -> bool {
         test_pte.write_volatile(nonpresent_garbage);
         let malformed_empty_slot_rejected =
             !map_kernel_page(TEST_VIRTUAL, replacement_frame as u64, WRITABLE as u32)
+                && test_pte.read_volatile() == nonpresent_garbage;
+        let nonpresent_garbage_query_rejected =
+            mapped_kernel_page(TEST_VIRTUAL).is_none()
                 && test_pte.read_volatile() == nonpresent_garbage;
         test_pte.write_volatile(0);
 
@@ -694,8 +704,11 @@ pub fn self_test() -> bool {
             && null_physical_page_rejected && out_of_range_frame_rejected
             && unaligned_virtual_rejected && duplicate_unmap_rejected
             && invalid_unmap_rejected && malformed_unmap_rejected
+            && malformed_query_rejected && unmapped_query_rejected
+            && invalid_mapping_queries_rejected
             && mapping_restored_after_malformed_rejection
-            && malformed_empty_slot_rejected && initial_mapping_query
+            && malformed_empty_slot_rejected && nonpresent_garbage_query_rejected
+            && initial_mapping_query
             && observed == PATTERN
             && backing_observed == PATTERN && unmapped
             && remap_flags_preserved && remap_query_matches
