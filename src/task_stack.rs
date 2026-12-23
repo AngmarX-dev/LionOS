@@ -408,6 +408,21 @@ pub fn stale_handle_reuse_self_test() -> bool {
         return false;
     }
 
+    // Releasing the same generation twice must be rejected even while its
+    // slot is free. A failed duplicate release must not scrub unrelated bytes
+    // written after the first release.
+    for offset in probe_offsets {
+        pool.storage[index].0[offset] = 0x6B;
+    }
+    let duplicate_release_rejected = unsafe { !pool.release_reaped(first.handle) }
+        && probe_offsets.iter().all(|offset| pool.storage[index].0[*offset] == 0x6B);
+    for offset in probe_offsets {
+        pool.storage[index].0[offset] = 0;
+    }
+    if !duplicate_release_rejected {
+        return false;
+    }
+
     let Some(replacement) = pool.allocate() else { return false; };
     let replacement_was_zeroed = first.handle.index == replacement.handle.index
         && first.handle.generation != replacement.handle.generation
@@ -433,6 +448,7 @@ pub fn stale_handle_reuse_self_test() -> bool {
     let replacement_released = unsafe { pool.release_reaped(replacement.handle) };
     let replacement_release_scrubbed = pool.storage[index].0.iter().all(|byte| *byte == 0);
     replacement_was_zeroed
+        && duplicate_release_rejected
         && stale_ownership_rejected
         && stale_release_rejected
         && replacement_released
