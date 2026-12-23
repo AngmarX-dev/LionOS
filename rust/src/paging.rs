@@ -575,6 +575,33 @@ pub fn self_test() -> bool {
         let duplicate_unmap_rejected = !unmap_kernel_page(TEST_VIRTUAL);
         let invalid_unmap_rejected = !unmap_kernel_page(MMIO_BASE - PAGE_SIZE);
 
+        // Corrupt a live PTE with a reserved high bit. Teardown must reject
+        // it without clearing the evidence; restore the valid entry before
+        // any further access to the mapped virtual address.
+        let (test_table_index, test_page_index) =
+            mmio_page_indices(TEST_VIRTUAL).expect("self-test VA must be in MMIO window");
+        let test_table = core::ptr::addr_of_mut!(MMIO_PT)
+            .cast::<PageTable>()
+            .add(test_table_index);
+        let test_pte = table_ptr(test_table).add(test_page_index);
+        let valid_test_pte = test_pte.read_volatile();
+        let malformed_test_pte = valid_test_pte | (1u64 << 40);
+        test_pte.write_volatile(malformed_test_pte);
+        let malformed_unmap_rejected =
+            !unmap_kernel_page(TEST_VIRTUAL)
+                && test_pte.read_volatile() == malformed_test_pte;
+        test_pte.write_volatile(valid_test_pte);
+
+        // A non-present entry containing garbage is not a free slot. Mapping
+        // must reject it without overwriting the corrupted metadata.
+        let unmapped = unmap_kernel_page(TEST_VIRTUAL);
+        let nonpresent_garbage = 1u64 << 40;
+        test_pte.write_volatile(nonpresent_garbage);
+        let malformed_empty_slot_rejected =
+            !map_kernel_page(TEST_VIRTUAL, replacement_frame as u64, WRITABLE as u32)
+                && test_pte.read_volatile() == nonpresent_garbage;
+        test_pte.write_volatile(0);
+
         // A successfully unmapped virtual page must be reusable. Remap the
         // same VA to a different owned frame and verify the new backing page.
         const REMAP_PATTERN: u32 = 0x5245_4D41;
@@ -627,7 +654,8 @@ pub fn self_test() -> bool {
             && dirty_flag_rejected && pat_flag_rejected && unaligned_frame_rejected
             && null_physical_page_rejected && out_of_range_frame_rejected
             && unaligned_virtual_rejected && duplicate_unmap_rejected
-            && invalid_unmap_rejected && observed == PATTERN
+            && invalid_unmap_rejected && malformed_unmap_rejected
+            && malformed_empty_slot_rejected && observed == PATTERN
             && backing_observed == PATTERN && unmapped
             && remap_round_trip && last_page_round_trip
             && replacement_frame_freed && freed
