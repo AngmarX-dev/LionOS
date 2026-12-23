@@ -148,6 +148,9 @@ jobs:
           grep -F "[ OK ] Page-fault CR2 and not-present error-code self-test passed" build/rust-serial.log
           grep -F "[ OK ] LionOS Rust stage-3 memory and synchronization milestone reached" build/rust-serial.log
           grep -F "[ OK ] PIT IRQ0 delivered; ticks observed=" build/rust-serial.log
+          grep -F "[ OK ] PIT IRQ0 deferred a scheduler reschedule request without switching stacks in IRQ context" build/rust-serial.log
+          grep -F "[ OK ] Non-IRQ0 legacy IRQ counters remained unchanged during PIT delivery" build/rust-serial.log
+          grep -F "[ OK ] IRQ stub clears DF for Rust and IRETD restores interrupted DF" build/rust-serial.log
 
       - name: Upload boot diagnostics
         if: always()
