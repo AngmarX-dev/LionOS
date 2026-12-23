@@ -3780,13 +3780,13 @@ extern "C" fn context_switch_test_task() -> ! {
     unsafe {
         CONTEXT_SWITCH_TEST_RAN = 1;
         let task_flags = arch::context::capture_eflags();
-        let (stack_bottom, stack_top) =
+        let (bootstrap_bottom, bootstrap_top) =
             arch::idt::bootstrap_stack_bounds().unwrap_or_else(|| halt_forever());
         arch::context::switch_stack(
             &mut CONTEXT_SWITCH_TASK_ESP,
             CONTEXT_SWITCH_BOOTSTRAP_ESP,
-            stack_bottom,
-            stack_top,
+            bootstrap_bottom,
+            bootstrap_top,
             task_flags,
         );
     }
@@ -3807,13 +3807,13 @@ extern "C" fn idle_context_handoff_probe() -> ! {
         if saved_esp_slot.is_null() {
             halt_forever();
         }
-        let (stack_bottom, stack_top) =
+        let (bootstrap_bottom, bootstrap_top) =
             arch::idt::bootstrap_stack_bounds().unwrap_or_else(|| halt_forever());
         arch::context::switch_stack(
             &mut *saved_esp_slot,
             IDLE_SWITCH_BOOTSTRAP_ESP,
-            stack_bottom,
-            stack_top,
+            bootstrap_bottom,
+            bootstrap_top,
             task_flags,
         );
     }

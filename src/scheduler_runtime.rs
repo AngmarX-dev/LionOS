@@ -10,6 +10,16 @@ use crate::scheduler::SchedulerLock;
 
 static SCHEDULER: SchedulerLock = SchedulerLock::new();
 
+fn bootstrap_stack_bounds_or_halt() -> (u32, u32) {
+    crate::arch::idt::bootstrap_stack_bounds().unwrap_or_else(|| halt_forever())
+}
+
+unsafe fn switch_to_bootstrap(saved_esp: &mut u32, flags: u32) {
+    let (bottom, top) = bootstrap_stack_bounds_or_halt();
+    context::switch_stack(saved_esp, BOOTSTRAP_ESP, bottom, top, flags);
+}
+
+
 /// Return trusted bounds for the context currently executing on the CPU.
 ///
 /// The scheduler lock disables local interrupts while the ownership metadata
@@ -934,7 +944,7 @@ fn timer_reschedule_task_b_entry() {
     }
     let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
     unsafe {
-        context::switch_stack(&mut *saved_esp, BOOTSTRAP_ESP, flags);
+        switch_to_bootstrap(&mut *saved_esp, flags);
     }
     unsafe { TIMER_TASK_B_PHASE = 1; }
 }
@@ -1156,7 +1166,7 @@ fn idle_to_task_handoff_self_test() -> bool {
         return false;
     }
     let bootstrap_flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
-    unsafe { context::switch_stack(&mut BOOTSTRAP_ESP, idle_esp, bootstrap_flags); }
+    unsafe { { let idle = scheduler.idle_context().unwrap_or_else(|| halt_forever()); let (bottom, top) = idle.stack_bounds(); context::switch_stack(&mut BOOTSTRAP_ESP, idle_esp, bottom, top, bootstrap_flags); } }
 
     let mut scheduler = SCHEDULER.lock();
     let idle_context_released = retire_runtime_idle_context(&mut scheduler).is_ok();
@@ -1288,7 +1298,7 @@ extern "C" fn idle_runtime_entry() -> ! {
         None => halt_forever(),
     };
     let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
-    unsafe { context::switch_stack(&mut *idle_saved_esp, BOOTSTRAP_ESP, flags); }
+    unsafe { switch_to_bootstrap(&mut *idle_saved_esp, flags); }
     halt_forever()
 }
 
@@ -1405,7 +1415,7 @@ pub extern "C" fn lionos_idle_safe_point() {
         // Keep IF disabled between publishing the Running task and switching
         // away from idle. A returning task resumes this loop on the idle stack.
         let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
-        unsafe { context::switch_stack(&mut *idle_saved_esp, next_saved_esp, flags); }
+        unsafe { { let next_id = plan.task(); let (bottom, top) = scheduler.stack_bounds(next_id).unwrap_or_else(|| halt_forever()); context::switch_stack(&mut *idle_saved_esp, next_saved_esp, bottom, top, flags); } }
     }
 }
 
@@ -1566,7 +1576,7 @@ pub fn block_current_and_schedule() -> bool {
                 halt_forever();
             }
             let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
-            unsafe { context::switch_stack(&mut *blocked_saved_esp, next_saved_esp, flags); }
+            unsafe { { let next_id = plan.task(); let (bottom, top) = scheduler.stack_bounds(next_id).unwrap_or_else(|| halt_forever()); context::switch_stack(&mut *blocked_saved_esp, next_saved_esp, bottom, top, flags); } }
             true
         }
         Err(crate::scheduler::SchedulerError::NoRunnableTask) => {
@@ -1580,7 +1590,7 @@ pub fn block_current_and_schedule() -> bool {
                     Err(_) => halt_forever(),
                 };
                 let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
-                unsafe { context::switch_stack(&mut *blocked_saved_esp, idle_saved_esp, flags); }
+                unsafe { { let idle = scheduler.idle_context().unwrap_or_else(|| halt_forever()); let (bottom, top) = idle.stack_bounds(); context::switch_stack(&mut *blocked_saved_esp, idle_saved_esp, bottom, top, flags); } }
                 true
             } else {
                 // There is nowhere safe to hand off. Restore the task to Ready
@@ -1641,7 +1651,7 @@ pub fn reschedule_if_requested() -> bool {
         return false;
     }
     let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
-    unsafe { context::switch_stack(&mut *current_saved_esp, next_saved_esp, flags); }
+    unsafe { { let (bottom, top) = scheduler.stack_bounds(next).unwrap_or_else(|| halt_forever()); context::switch_stack(&mut *current_saved_esp, next_saved_esp, bottom, top, flags); } }
     true
 }
 
@@ -1676,7 +1686,7 @@ fn dispatch_task(
         return false;
     }
     let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
-    unsafe { context::switch_stack(current_saved_esp, next_saved_esp, flags); }
+    unsafe { { let (bottom, top) = scheduler.stack_bounds(expected).unwrap_or_else(|| halt_forever()); context::switch_stack(current_saved_esp, next_saved_esp, bottom, top, flags); } }
     true
 }
 
@@ -1731,13 +1741,13 @@ pub extern "C" fn lionos_task_returned() -> ! {
         // then dispatches another Ready task if one remains.
         crate::scheduler::request_reschedule();
         let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
-        unsafe { context::switch_stack(&mut *saved_esp, idle_esp, flags); }
+        unsafe { { let idle = scheduler.idle_context().unwrap_or_else(|| halt_forever()); let (bottom, top) = idle.stack_bounds(); context::switch_stack(&mut *saved_esp, idle_esp, bottom, top, flags); } }
     } else {
         if !scheduler.exit_current() {
             halt_forever();
         }
         let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
-        unsafe { context::switch_stack(&mut *saved_esp, BOOTSTRAP_ESP, flags); }
+        unsafe { switch_to_bootstrap(&mut *saved_esp, flags); }
     }
 
     halt_forever()
@@ -1749,7 +1759,7 @@ fn yield_to_bootstrap(saved_esp: &mut u32) -> bool {
         return false;
     }
     let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
-    unsafe { context::switch_stack(saved_esp, BOOTSTRAP_ESP, flags); }
+    unsafe { switch_to_bootstrap(saved_esp, flags); }
     true
 }
 

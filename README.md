@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=33" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=34" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -78,8 +78,7 @@ interval. If scheduler metadata indicates an active task or idle context but
 its stack bounds fail validation, IRQ entry now halts instead of silently
 falling back to the bootstrap interval. IRQ, scheduler-runtime and boot self-test serial messages use real newline escapes; CI scans every Rust source file under `src/` and rejects literal backslash-n text in `serial_write` diagnostics. A dedicated runtime resolver self-test checks bootstrap, Running-task and idle ownership. It now creates two independently prepared tasks and proves IRQ bounds resolve to the selected Running task—not another Ready task's stack—while dormant idle remains bootstrap-owned and dispatched idle resolves to its own bounds. A live idle-stack test also wakes a Blocked task and checks that idle remains the IRQ stack owner until the safe-point handoff. The validator tests exact-fit, truncated, shifted and reversed
 ranges, rejects every non-zero byte alignment offset, and covers empty/zero-base
-owner intervals plus two- and three-byte truncated tails. Rust-side stack-range parameters use names distinct from the linker-exported
-`stack_bottom` and `stack_top` symbols, avoiding Rust item-shadowing errors. The
+owner intervals plus two- and three-byte truncated tails. All cooperative switch call sites pass the destination context's trusted stack bounds into the final architecture boundary, including task, idle and bootstrap destinations. Local bootstrap-bound variables use names distinct from the linker-exported stack symbols. The
 IRQ frame validation self-test now uses the same trusted-stack-bounded raw-pointer
 validator as production entry. The self-test independently rejects every bit in
 the forbidden kernel-return EFLAGS mask and representative non-ring-0/invalid CS
@@ -114,7 +113,7 @@ not replace physical-hardware validation.
 ### Next milestone
 
 Complete the production idle/task handoff and integrate a safe interrupt-frame
-save/restore protocol. The cooperative switch boundary now receives trusted destination-stack bounds and verifies complete six-word frame containment before dereference, alongside outgoing EFLAGS validation. Its self-test rejects null, misaligned, out-of-range and 32-bit-wrapping frame pointers. This is not an IRQ-frame conversion and does not enable timer-driven preemption.
+save/restore protocol. The cooperative switch boundary now receives trusted destination-stack bounds from every runtime handoff and verifies complete six-word frame containment before dereference, alongside outgoing EFLAGS validation. Its self-test rejects null, misaligned, out-of-range and 32-bit-wrapping frame pointers. This is not an IRQ-frame conversion and does not enable timer-driven preemption.
 memory-backed destination frame immediately before the assembly handoff; this
 is not an IRQ-frame conversion and does not enable timer-driven preemption. QEMU now exercises real PIT IRQ entry on both active Task
 and Idle stacks, but the IRQ handler still defers scheduling until a safe point.
