@@ -226,16 +226,21 @@ lionos_task_entry_trampoline:
     hlt
     jmp .task_returned
 
-; Dedicated idle context: interrupts remain enabled so HLT wakes on IRQs.
+; Dedicated idle context. Keep IRQs disabled while checking scheduler
+; state, then use the architectural STI;HLT pair to close the lost-wakeup
+; window between the idle safe point and sleeping.
 align 16
 lionos_idle_entry_trampoline:
+.idle_loop:
+    ; STI's interrupt shadow guarantees HLT executes before a pending IRQ.
+    ; The IRQ returns here with IF restored, then CLI protects the safe point.
     sti
-.idle_halt:
     hlt
-    ; IRQ handlers only request rescheduling. Dispatch after IRETD returns
-    ; here, on the idle stack, never from inside the interrupt handler.
+    cli
+    ; IRQ handlers only publish requests. Dispatch on the idle stack after
+    ; IRETD, with interrupts disabled, never from inside the IRQ handler.
     call lionos_idle_safe_point
-    jmp .idle_halt
+    jmp .idle_loop
 
 section .note.GNU-stack noalloc noexec nowrite progbits
 
