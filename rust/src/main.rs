@@ -4107,10 +4107,12 @@ fn scheduler_pool_ownership_self_test() -> bool {
         Ok(id) => id,
         Err(_) => return false,
     };
+    // The round-robin cursor currently follows the previously selected
+    // second task, so the newly allocated higher slot is selected first.
     if task_stack::in_use_count() != 3
-        || scheduler.select_next_runnable() != Ok(batch_first)
-        || !scheduler.exit_current()
         || scheduler.select_next_runnable() != Ok(batch_second)
+        || !scheduler.exit_current()
+        || scheduler.select_next_runnable() != Ok(batch_first)
         || !scheduler.exit_current()
         || scheduler.state(external) != Some(scheduler::TaskState::Exited)
         || scheduler.state(second) != Some(scheduler::TaskState::Exited)
