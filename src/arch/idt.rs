@@ -1200,18 +1200,27 @@ pub extern "C" fn lionos_exception_handler(frame: *const InterruptContextFrame) 
 /// Acknowledge a remapped legacy IRQ. The PIC remains masked during this stage.
 #[no_mangle]
 pub extern "C" fn lionos_irq_handler(frame: *const InterruptContextFrame) {
-    // Prefer scheduler-owned bounds for a Running task or active idle context.
-    // Before scheduler activation, the assembly bootstrap stack is the only
-    // valid interrupt owner. Numeric containment is checked before dereference.
-    let scheduler_bounds = match crate::scheduler_runtime::active_irq_stack_bounds() {
-        Ok(bounds) => bounds,
+    // Resolve owner identity and bounds from one scheduler-locked snapshot.
+    // Pool-backed tasks additionally revalidate the generation-bearing handle
+    // at IRQ entry, so address reuse alone cannot authenticate an old owner.
+    let scheduler_owner = match crate::scheduler_runtime::active_irq_stack_owner() {
+        Ok(owner) => owner,
         Err(()) => {
-            crate::serial_write("[IRQ] active scheduler context has invalid stack ownership metadata\n");
+            crate::serial_write("[IRQ] active scheduler context has invalid stack ownership metadata\\n");
             crate::halt_forever();
         }
     };
-    let bounds = match scheduler_bounds {
-        Some(bounds) => Some(bounds),
+    let bounds = match scheduler_owner {
+        Some((crate::scheduler::ActiveStackOwner::Task {
+            stack_handle: Some(handle), ..
+        }, bounds)) => {
+            if !crate::task_stack::owns_task_stack(handle, bounds.0, bounds.1) {
+                crate::serial_write("[IRQ] active task stack generation is no longer live\\n");
+                crate::halt_forever();
+            }
+            Some(bounds)
+        }
+        Some((_, bounds)) => Some(bounds),
         None => bootstrap_stack_bounds(),
     };
     let (owner_stack_start, owner_stack_end) = match bounds {

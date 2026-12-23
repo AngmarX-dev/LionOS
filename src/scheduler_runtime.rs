@@ -20,31 +20,47 @@ unsafe fn switch_to_bootstrap(saved_esp: &mut u32, flags: u32) {
 }
 
 
-/// Return trusted bounds for the context currently executing on the CPU.
+/// Return a consistent owner-and-bounds snapshot for the active IRQ stack.
 ///
-/// The scheduler lock disables local interrupts while the ownership metadata
-/// is inspected. A missing result means bootstrap code owns the CPU or
-/// scheduler metadata is not in a valid active state; the architecture layer
-/// handles the bootstrap stack separately.
+/// Both values are read while the scheduler lock is held. Pool-backed task
+/// handles retain their allocation generation, allowing IRQ entry to recheck
+/// the exact allocation rather than trusting a reusable address interval.
+fn active_irq_stack_owner_from_scheduler(
+    scheduler: &crate::scheduler::Scheduler,
+) -> Result<Option<(crate::scheduler::ActiveStackOwner, (u32, u32))>, ()> {
+    if scheduler.current().is_none() && !scheduler.idle_is_running() {
+        return Ok(None);
+    }
+    let owner = scheduler.active_stack_owner().ok_or(())?;
+    let bounds = scheduler.active_stack_bounds().ok_or(())?;
+    match owner {
+        crate::scheduler::ActiveStackOwner::Task { id, .. }
+            if scheduler.current() == Some(id) && !scheduler.idle_is_running() => {}
+        crate::scheduler::ActiveStackOwner::Idle
+            if scheduler.current().is_none() && scheduler.idle_is_running() => {}
+        _ => return Err(()),
+    }
+    Ok(Some((owner, bounds)))
+}
+
+/// Return the active IRQ stack owner and its bounds from one locked snapshot.
+/// Ok(None) means bootstrap owns the CPU; Err(()) means ownership is invalid.
+pub(crate) fn active_irq_stack_owner(
+) -> Result<Option<(crate::scheduler::ActiveStackOwner, (u32, u32))>, ()> {
+    let scheduler = SCHEDULER.lock();
+    active_irq_stack_owner_from_scheduler(&scheduler)
+}
+
+/// Compatibility bounds-only resolver used by runtime diagnostics.
 fn active_irq_stack_bounds_from_scheduler(
     scheduler: &crate::scheduler::Scheduler,
 ) -> Result<Option<(u32, u32)>, ()> {
-    // Bootstrap owns the CPU only when neither a task nor idle is active.
-    // If scheduler metadata claims an active context but its stack bounds
-    // cannot be validated, report corruption instead of falling back to the
-    // unrelated bootstrap stack interval.
-    if scheduler.current().is_some() || scheduler.idle_is_running() {
-        scheduler.active_stack_bounds().map(Some).ok_or(())
-    } else {
-        Ok(None)
-    }
+    active_irq_stack_owner_from_scheduler(scheduler).map(|active| {
+        active.map(|(_, bounds)| bounds)
+    })
 }
 
 /// Return trusted bounds for the context currently executing on the CPU.
-///
-/// The scheduler lock disables local interrupts while the ownership metadata
-/// is inspected. Ok(None) means bootstrap owns the CPU; Err(()) means
-/// scheduler metadata claims an active context but cannot prove its stack.
 pub(crate) fn active_irq_stack_bounds() -> Result<Option<(u32, u32)>, ()> {
     let scheduler = SCHEDULER.lock();
     active_irq_stack_bounds_from_scheduler(&scheduler)
@@ -200,6 +216,14 @@ fn active_irq_stack_bounds_resolution_self_test() -> bool {
         || task_scheduler.state(ready_task) != Some(crate::scheduler::TaskState::Ready)
         || active_irq_stack_bounds_from_scheduler(&task_scheduler)
             != Ok(Some((0x2000, 0x3000)))
+        || active_irq_stack_owner_from_scheduler(&task_scheduler)
+            != Ok(Some((
+                crate::scheduler::ActiveStackOwner::Task {
+                    id: running_task,
+                    stack_handle: None,
+                },
+                (0x2000, 0x3000),
+            )))
         || !task_scheduler.invariants_hold()
     {
         return false;
@@ -219,6 +243,8 @@ fn active_irq_stack_bounds_resolution_self_test() -> bool {
         && idle_scheduler.current().is_none()
         && idle_scheduler.idle_is_running()
         && active_irq_stack_bounds_from_scheduler(&idle_scheduler) == Ok(Some((0x6000, 0x7000)))
+        && active_irq_stack_owner_from_scheduler(&idle_scheduler)
+            == Ok(Some((crate::scheduler::ActiveStackOwner::Idle, (0x6000, 0x7000))))
         && idle_scheduler.invariants_hold()
 }
 
