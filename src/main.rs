@@ -2311,11 +2311,22 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     // Production boot prepares the dedicated idle context after the runtime
     // self-tests return all temporary stacks. This registers the idle stack
     // without dispatching it or enabling timer-driven preemption.
-    if scheduler_runtime::initialize_idle_context().is_err() {
-        serial_write("[FAIL] Production scheduler idle-context registration failed\n");
+    if scheduler_runtime::initialize_idle_context().is_err()
+        || !scheduler_runtime::idle_context_is_ready()
+    {
+        serial_write("[FAIL] Production scheduler idle-context registration/readiness failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] Production boot registered the dedicated scheduler idle context without enabling preemption\n");
+    // A second initialization must fail closed without replacing the live
+    // stack registration or corrupting the scheduler's dormant state.
+    if scheduler_runtime::initialize_idle_context()
+        != Err(scheduler::SchedulerError::InvalidTransition)
+        || !scheduler_runtime::idle_context_is_ready()
+    {
+        serial_write("[FAIL] Production scheduler accepted duplicate idle-context registration\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Production idle context is registered, frame-bounded, dormant and rejects duplicate initialization\n");
 
     // Dispatch selection must never choose a Ready task whose saved ESP is
     // still zero. Keep an unprepared task ahead of the prepared task and
