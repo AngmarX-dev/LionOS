@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=4" alt="Kernel migration progress bar" width="600" height="38" align="middle"> <img src="https://img.shields.io/badge/51%25-238636?style=flat" alt="51% complete" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=5" alt="Kernel migration progress bar" width="600" height="38" align="middle"> <img src="https://img.shields.io/badge/51%25-238636?style=flat" alt="51% complete" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -55,9 +55,10 @@ validates the complete frame within the task's registered stack before dispatch.
 Pool-backed task stacks, cooperative switching, task exit/reaping, idle
 handoff, block/wake transitions and deferred timer rescheduling are exercised
 by QEMU runtime self-tests. Production boot now registers the dedicated scheduler idle context after the
-runtime self-tests complete. Registration prepares the stack and scheduler
-metadata only: it does not dispatch idle, enable the PIT, or enable
-timer-driven preemption. The remaining production integration must prove the
+runtime self-tests complete. A read-only readiness check validates its saved
+frame bounds, dormant state and scheduler invariants; duplicate registration is
+rejected without disturbing the original context. Registration does not dispatch
+idle, enable the PIT, or enable timer-driven preemption. The remaining production integration must prove the
 real boot-time idle/task handoff and interrupt wake path before scheduler
 activation can be considered complete.
 
