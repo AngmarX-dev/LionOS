@@ -949,7 +949,10 @@ fn create_task_api_self_test() -> bool {
     // or otherwise mutate the replacement task through the public API.
     unsafe { RUNTIME_CREATE_TASK_PHASE = 0; }
     let replacement = match create_task(runtime_created_task_entry) {
-        Ok(id) if id != task => id,
+        // The scheduler allocates the first Empty slot. Requiring the same
+        // slot proves that the new ID differs specifically by generation,
+        // rather than merely referring to an unrelated task-table entry.
+        Ok(id) if id != task && id.shares_slot_with(task) => id,
         _ => return false,
     };
     if wake_task(task) {
