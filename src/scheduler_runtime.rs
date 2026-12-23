@@ -1211,7 +1211,7 @@ extern "C" fn idle_runtime_entry() -> ! {
     {
         halt_forever();
     }
-    crate::serial_write("[ OK ] idle safe point consumes a timer request with no runnable task and remains on the idle stack\\n");
+    crate::serial_write("[ OK ] idle safe point consumes a timer request with no runnable task and remains on the idle stack\n");
 
     // Wake a fully prepared Blocked task while idle owns the CPU. The wake
     // API must publish deferred work without switching away from this stack.
