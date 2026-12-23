@@ -1934,59 +1934,67 @@ impl Scheduler {
     /// Count only Ready tasks whose complete saved stack frame can be restored.
     /// Invalid or non-runnable states must not inflate the diagnostic snapshot.
     pub fn runnable_task_count_self_test() -> bool {
-        if reschedule_pending() {
-            return false;
+        // Preserve the shared signal owned by other boot-time subsystems.
+        let pending_before = take_reschedule_request();
+        let result = (|| {
+            let mut scheduler = Self::new();
+            if scheduler.runnable_task_count() != Some(0) {
+                return false;
+            }
+
+            let prepared = match scheduler.create_task(0x1000, 0x2000, 0x3000) {
+                Ok(id) => id,
+                Err(_) => return false,
+            };
+            if unsafe { scheduler.set_initial_stack(prepared, 0x2FE8) }.is_err() {
+                return false;
+            }
+            let unprepared = match scheduler.create_task(0x1100, 0x4000, 0x5000) {
+                Ok(id) => id,
+                Err(_) => return false,
+            };
+
+            // Both tasks are Ready, but only the prepared task has a restorable frame.
+            if scheduler.runnable_task_count() != Some(1)
+                || scheduler.state(unprepared) != Some(TaskState::Ready)
+                || scheduler.select_next_runnable() != Ok(prepared)
+                || scheduler.runnable_task_count() != Some(0)
+            {
+                return false;
+            }
+
+            if !scheduler.block_current()
+                || scheduler.runnable_task_count() != Some(0)
+                || !scheduler.wake(prepared)
+                || scheduler.runnable_task_count() != Some(1)
+                || !take_reschedule_request()
+                || reschedule_pending()
+                // The safe selector must skip the still-Ready task with no frame.
+                || scheduler.select_next_runnable() != Ok(prepared)
+                || !scheduler.exit_current()
+                || scheduler.runnable_task_count() != Some(0)
+                || !scheduler.invariants_hold()
+            {
+                return false;
+            }
+
+            let original_cursor = scheduler.cursor;
+            scheduler.cursor = MAX_TASKS;
+            let corruption_rejected = scheduler.runnable_task_count().is_none();
+            scheduler.cursor = original_cursor;
+
+            corruption_rejected
+                && scheduler.runnable_task_count() == Some(0)
+                && scheduler.state(unprepared) == Some(TaskState::Ready)
+                && scheduler.invariants_hold()
+        })();
+
+        // Do not leak or consume another subsystem's deferred request.
+        let _ = take_reschedule_request();
+        if pending_before {
+            request_reschedule();
         }
-
-        let mut scheduler = Self::new();
-        if scheduler.runnable_task_count() != Some(0) {
-            return false;
-        }
-
-        let prepared = match scheduler.create_task(0x1000, 0x2000, 0x3000) {
-            Ok(id) => id,
-            Err(_) => return false,
-        };
-        if unsafe { scheduler.set_initial_stack(prepared, 0x2FE8) }.is_err() {
-            return false;
-        }
-        let unprepared = match scheduler.create_task(0x1100, 0x4000, 0x5000) {
-            Ok(id) => id,
-            Err(_) => return false,
-        };
-
-        // Both tasks are Ready, but only the prepared task has a restorable frame.
-        if scheduler.runnable_task_count() != Some(1)
-            || scheduler.state(unprepared) != Some(TaskState::Ready)
-            || unsafe { scheduler.select_next_unchecked() } != Ok(prepared)
-            || scheduler.runnable_task_count() != Some(0)
-        {
-            return false;
-        }
-
-        if !scheduler.block_current()
-            || scheduler.runnable_task_count() != Some(0)
-            || !scheduler.wake(prepared)
-            || scheduler.runnable_task_count() != Some(1)
-            || !take_reschedule_request()
-            || reschedule_pending()
-            || unsafe { scheduler.select_next_unchecked() } != Ok(prepared)
-            || !scheduler.exit_current()
-            || scheduler.runnable_task_count() != Some(0)
-            || !scheduler.invariants_hold()
-        {
-            return false;
-        }
-
-        let original_cursor = scheduler.cursor;
-        scheduler.cursor = MAX_TASKS;
-        let corruption_rejected = scheduler.runnable_task_count().is_none();
-        scheduler.cursor = original_cursor;
-
-        corruption_rejected
-            && scheduler.runnable_task_count() == Some(0)
-            && scheduler.state(unprepared) == Some(TaskState::Ready)
-            && scheduler.invariants_hold()
+        result
     }
 
     /// Verify generation exhaustion for both direct and stack-pool task creation.
