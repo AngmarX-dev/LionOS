@@ -1,47 +1,24 @@
+OUTPUT_FORMAT(elf32-i386)
+OUTPUT_ARCH(i386)
 ENTRY(_start)
 
 SECTIONS
 {
-    /* SIPI vectors address the first 1 MiB in 4 KiB units. */
-    . = 0x8000;
-    .smp_trampoline : ALIGN(16)
-    {
-        KEEP(*(.smp_trampoline))
-        KEEP(*(.smp_trampoline.*))
-    }
-
     . = 1M;
     _kernel_start = .;
 
-    .text : ALIGN(4K)
-    {
-        KEEP(*(.multiboot))
-        *(.text*)
-    }
-
-    .rodata : ALIGN(4K)
-    {
-        *(.rodata*)
-    }
-
-    .data : ALIGN(4K)
-    {
-        *(.data*)
-    }
-
-    .bss : ALIGN(4K)
-    {
-        *(COMMON)
-        *(.bss*)
-    }
+    .multiboot : ALIGN(8) { KEEP(*(.multiboot)) }
+    .text : ALIGN(4K) { *(.text .text.*) }
+    .rodata : ALIGN(4K) { *(.rodata .rodata.*) }
+    .data : ALIGN(4K) { *(.data .data.*) *(.got .got.*) }
+    .bss : ALIGN(4K) { *(COMMON) *(.bss .bss.*) }
 
     . = ALIGN(4K);
     _kernel_end = .;
 
-    /DISCARD/ :
-    {
-        *(.comment)
-        *(.eh_frame)
-        *(.note.GNU-stack)
-    }
+    /DISCARD/ : { *(.eh_frame .eh_frame.*) *(.comment) *(.note .note.*) }
 }
+
+ASSERT(SIZEOF(.multiboot) >= 24, "Multiboot2 header is missing or truncated")
+ASSERT(_kernel_end > _kernel_start, "Kernel image is empty")
+ASSERT(_kernel_end <= 0x100000000, "Kernel image exceeds 32-bit physical address space")

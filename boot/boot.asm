@@ -1,229 +1,366 @@
 BITS 32
 
-%macro TRACE_HEX 2
-    mov ebx, %2
-    mov dx, 0xE9
-    mov al, %1
-    out dx, al
-    mov al, '='
-    out dx, al
-    mov ecx, 8
-%%hex:
-    rol ebx, 4
-    mov al, bl
-    and al, 0x0F
-    cmp al, 9
-    jbe %%digit
-    add al, 'A' - 10
-    jmp %%emit
-%%digit:
-    add al, '0'
-%%emit:
-    mov dx, 0xE9
-    out dx, al
-    loop %%hex
-    mov al, 10
-    out dx, al
-%endmacro
+; Keep the NASM IRQ stub/table geometry in one place. These values mirror
+; LEGACY_PIC_VECTOR_BASE and LEGACY_PIC_IRQ_COUNT in arch::idt.
+%define LEGACY_PIC_VECTOR_BASE 32
+%define LEGACY_PIC_IRQ_COUNT 16
+
+; Normalized ring-0 IRQ return-frame ABI mirrored by rust/src/arch/idt.rs.
+; PUSHAD contributes eight dwords, each IRQ stub contributes vector/error,
+; and the CPU contributes EIP/CS/EFLAGS for same-privilege interrupts.
+%define IRQ_FRAME_WORD_BYTES 4
+%define IRQ_REGISTER_SAVE_WORDS 8
+%define IRQ_STUB_METADATA_WORDS 2
+%define IRQ_CPU_RETURN_WORDS 3
+%define IRQ_FRAME_EDI_OFFSET 0
+%define IRQ_FRAME_ESI_OFFSET (1 * IRQ_FRAME_WORD_BYTES)
+%define IRQ_FRAME_EBP_OFFSET (2 * IRQ_FRAME_WORD_BYTES)
+%define IRQ_FRAME_SAVED_ESP_OFFSET (3 * IRQ_FRAME_WORD_BYTES)
+%define IRQ_FRAME_EBX_OFFSET (4 * IRQ_FRAME_WORD_BYTES)
+%define IRQ_FRAME_EDX_OFFSET (5 * IRQ_FRAME_WORD_BYTES)
+%define IRQ_FRAME_ECX_OFFSET (6 * IRQ_FRAME_WORD_BYTES)
+%define IRQ_FRAME_EAX_OFFSET (7 * IRQ_FRAME_WORD_BYTES)
+%define IRQ_FRAME_VECTOR_OFFSET (IRQ_REGISTER_SAVE_WORDS * IRQ_FRAME_WORD_BYTES)
+%define IRQ_FRAME_ERROR_CODE_OFFSET ((IRQ_REGISTER_SAVE_WORDS + 1) * IRQ_FRAME_WORD_BYTES)
+%define IRQ_FRAME_EIP_OFFSET ((IRQ_REGISTER_SAVE_WORDS + IRQ_STUB_METADATA_WORDS) * IRQ_FRAME_WORD_BYTES)
+%define IRQ_FRAME_CS_OFFSET (IRQ_FRAME_EIP_OFFSET + IRQ_FRAME_WORD_BYTES)
+%define IRQ_FRAME_EFLAGS_OFFSET (IRQ_FRAME_CS_OFFSET + IRQ_FRAME_WORD_BYTES)
+%define IRQ_FRAME_BYTES ((IRQ_REGISTER_SAVE_WORDS + IRQ_STUB_METADATA_WORDS + IRQ_CPU_RETURN_WORDS) * IRQ_FRAME_WORD_BYTES)
+
+%if IRQ_FRAME_EDI_OFFSET != 0 || IRQ_FRAME_ESI_OFFSET != 4 || IRQ_FRAME_EBP_OFFSET != 8
+    %error "IRQ PUSHAD leading register offsets changed"
+%endif
+%if IRQ_FRAME_SAVED_ESP_OFFSET != 12 || IRQ_FRAME_EBX_OFFSET != 16 || IRQ_FRAME_EDX_OFFSET != 20
+    %error "IRQ PUSHAD middle register offsets changed"
+%endif
+%if IRQ_FRAME_ECX_OFFSET != 24 || IRQ_FRAME_EAX_OFFSET != 28
+    %error "IRQ PUSHAD trailing register offsets changed"
+%endif
+%if IRQ_FRAME_VECTOR_OFFSET != 32 || IRQ_FRAME_ERROR_CODE_OFFSET != 36
+    %error "IRQ stub vector/error offsets changed"
+%endif
+%if IRQ_FRAME_EIP_OFFSET != 40 || IRQ_FRAME_CS_OFFSET != 44 || IRQ_FRAME_EFLAGS_OFFSET != 48
+    %error "IRQ CPU return-frame offsets changed"
+%endif
+%if IRQ_FRAME_BYTES != 52
+    %error "normalized ring-0 IRQ frame must remain thirteen dwords"
+%endif
+
+%if LEGACY_PIC_IRQ_COUNT <= 0
+    %error "legacy PIC must expose at least one IRQ"
+%endif
+%if LEGACY_PIC_VECTOR_BASE + LEGACY_PIC_IRQ_COUNT > 256
+    %error "legacy PIC vectors exceed the 256-entry IDT"
+%endif
+
+; Mirror the six-dword InitialStackFrame and cdecl argument positions used by
+; lionos_context_switch. Rust pins the matching struct layout with const checks.
+%define CONTEXT_WORD_BYTES 4
+%define INITIAL_CONTEXT_FRAME_WORDS 6
+%define INITIAL_CONTEXT_FRAME_BYTES (INITIAL_CONTEXT_FRAME_WORDS * CONTEXT_WORD_BYTES)
+%define CONTEXT_SWITCH_PUSHED_WORDS 5
+%define CONTEXT_SWITCH_PUSH_BYTES (CONTEXT_SWITCH_PUSHED_WORDS * CONTEXT_WORD_BYTES)
+%define CONTEXT_SWITCH_EFLAGS_ARG_OFFSET 12
+%define CONTEXT_SWITCH_CURRENT_ESP_ARG_OFFSET (4 + CONTEXT_SWITCH_PUSH_BYTES)
+%define CONTEXT_SWITCH_NEXT_ESP_ARG_OFFSET (8 + CONTEXT_SWITCH_PUSH_BYTES)
+
+; The switch restores five saved registers/flags and RET consumes the
+; sixth word (return address), leaving ESP exactly at the 16-byte-aligned
+; stack_top prepared by arch::context. That is the i686 SysV pre-CALL alignment.
+%define CONTEXT_SWITCH_RESTORE_WORDS (CONTEXT_SWITCH_PUSHED_WORDS + 1)
+%define CONTEXT_SWITCH_RESTORE_BYTES (CONTEXT_SWITCH_RESTORE_WORDS * CONTEXT_WORD_BYTES)
+
+%if CONTEXT_SWITCH_RESTORE_BYTES != INITIAL_CONTEXT_FRAME_BYTES
+    %error "context restore must consume the complete initial stack frame"
+%endif
+%if (INITIAL_CONTEXT_FRAME_BYTES - 20) != 4
+    %error "initial task return-address slot offset changed"
+%endif
+
+%if INITIAL_CONTEXT_FRAME_BYTES != 24
+    %error "cooperative context frame must remain six 32-bit words"
+%endif
+%if CONTEXT_SWITCH_PUSH_BYTES != 20
+    %error "context switch save sequence must remain five 32-bit words"
+%endif
+%if CONTEXT_SWITCH_CURRENT_ESP_ARG_OFFSET != 24
+    %error "context switch current-ESP argument offset changed"
+%endif
+%if CONTEXT_SWITCH_NEXT_ESP_ARG_OFFSET != 28
+    %error "context switch next-ESP argument offset changed"
+%endif
 
 section .multiboot
 align 8
-multiboot_header:
+mb2_header:
     dd 0xE85250D6
-after_magic:
     dd 0
-dd multiboot_header_end - multiboot_header
-dd -(0xE85250D6 + 0 + (multiboot_header_end - multiboot_header))
-    dw 5
-    dw 0
-    dd 20
-    dd 0
-    dd 0
-    dd 0
-align 8
+    dd mb2_header_end - mb2_header
+    dd -(0xE85250D6 + (mb2_header_end - mb2_header))
     dw 0
     dw 0
     dd 8
-multiboot_header_end:
+mb2_header_end:
 
-section .smp_trampoline
+section .bss
 align 16
-global smp_trampoline_cr3
-global smp_trampoline_entry
-global smp_trampoline_stack
-global smp_trampoline_cpu
-BITS 16
-smp_trampoline_start:
+stack_bottom:
+    ; rust_kernel_main currently runs extensive scheduler metadata self-tests.
+    ; Keep the bootstrap stack large enough for its aggregate compiler frame.
+    resb 65536
+global stack_top
+stack_top:
+
+section .text
+global _start
+global lionos_fatal_interrupt
+global lionos_load_gdt
+global lionos_load_idt
+extern rust_kernel_main
+extern lionos_task_returned
+extern lionos_idle_safe_point
+extern lionos_exception_handler
+extern lionos_irq_handler
+
+_start:
     cli
-    mov dx, 0xE9
-    mov al, 'A'
-    out dx, al
-    xor ax, ax
-    mov ds, ax
-    lgdt [smp_gdt_ptr]
+    mov esp, stack_top
+    xor ebp, ebp
+    cld
+    sub esp, 8
+    push ebx
+    push eax
+
+    mov eax, 1
+    cpuid
+    test edx, (1 << 26)
+    jz .halt
+
     mov eax, cr0
-    or eax, 1
+    and eax, ~(1 << 2)
+    and eax, ~(1 << 3)
+    or eax, (1 << 1)
     mov cr0, eax
-    jmp 0x08:smp_protected_entry
-BITS 32
-smp_protected_entry:
-    mov dx, 0xE9
-    mov al, 'B'
-    out dx, al
+
+    mov eax, cr4
+    or eax, (1 << 9)
+    or eax, (1 << 10)
+    mov cr4, eax
+
+    fninit
+    sub esp, 4
+    mov dword [esp], 0x1F80
+    ldmxcsr [esp]
+    add esp, 4
+
+    call rust_kernel_main
+
+.halt:
+    cli
+    hlt
+    jmp .halt
+
+; Keep descriptor-table reload and its far control transfer in one NASM routine.
+; This avoids relying on compiler-generated inline-assembly stack assumptions.
+lionos_load_gdt:
+    mov eax, [esp + 4]
+    lgdt [eax]
+    jmp 0x08:.gdt_reload_cs
+.gdt_reload_cs:
     mov ax, 0x10
     mov ds, ax
     mov es, ax
     mov fs, ax
     mov gs, ax
     mov ss, ax
-    mov esp, [smp_trampoline_stack]
-    mov eax, cr4
-    or eax, 0x20
-    mov cr4, eax
-    mov eax, [smp_trampoline_cr3]
-    mov cr3, eax
-    mov eax, cr0
-    or eax, 0x80000000
-    mov cr0, eax
-    ; The trampoline is identity-mapped, so execution continues at 0x8000.
-    jmp short .paging_enabled
-.paging_enabled:
-    mov dx, 0xE9
-    mov al, 'C'
-    out dx, al
-    ; Trace the target, configured stack, live ESP, and active page table.
-    TRACE_HEX 'T', [smp_trampoline_entry]
-    TRACE_HEX 'S', [smp_trampoline_stack]
-    TRACE_HEX 'E', esp
-    mov eax, cr3
-    TRACE_HEX 'P', eax
-    mov eax, [smp_trampoline_entry]
-    jmp eax
-.ap_halt:
+    ret
+
+; Load the packed 6-byte 32-bit IDTR through a stable cdecl assembly boundary.
+lionos_load_idt:
+    mov eax, [esp + 4]
+    lidt [eax]
+    ret
+
+lionos_fatal_interrupt:
+    cli
+.fatal_halt:
+    hlt
+    jmp .fatal_halt
+
+; C-ABI cooperative switch. Saved frame: EDI, ESI, EBX, EBP, EFLAGS, return EIP.
+align 16
+global lionos_context_switch
+lionos_context_switch:
+    ; The third cdecl argument is the task's pre-critical-section EFLAGS snapshot.
+    ; Push it explicitly instead of sampling flags after scheduler code may CLI.
+    push dword [esp + CONTEXT_SWITCH_EFLAGS_ARG_OFFSET]
+    push ebp
+    push ebx
+    push esi
+    push edi
+    mov edx, [esp + CONTEXT_SWITCH_NEXT_ESP_ARG_OFFSET]
+    mov eax, [esp + CONTEXT_SWITCH_CURRENT_ESP_ARG_OFFSET]
+    mov [eax], esp
+    mov esp, edx
+    pop edi
+    pop esi
+    pop ebx
+    pop ebp
+    popfd
+    ret
+
+; First-run task frame restores EFLAGS with interrupts disabled, places its
+; entry point in EBX and this trampoline in the return-address slot. A normal
+; task return enters the non-returning Rust scheduler exit handler.
+align 16
+global lionos_task_entry_trampoline
+global lionos_idle_entry_trampoline
+lionos_task_entry_trampoline:
+    ; Restoring the six-word frame leaves ESP at the 16-byte-aligned stack_top.
+    ; The CALL itself pushes the return slot, so Rust sees ESP + 4 aligned.
+    call ebx
+    cli
+    call lionos_task_returned
+.task_returned:
     cli
     hlt
-    jmp .ap_halt
-align 8
-smp_gdt:
-    dq 0x0000000000000000
-    dq 0x00CF9A000000FFFF
-    dq 0x00CF92000000FFFF
-smp_gdt_end:
-smp_gdt_ptr:
-    dw smp_gdt_end - smp_gdt - 1
-    dd smp_gdt
-align 4
-smp_trampoline_cr3: dd 0
-smp_trampoline_entry: dd 0
-smp_trampoline_stack: dd 0
-smp_trampoline_cpu: dd 0
-smp_trampoline_end:
+    jmp .task_returned
 
-section .bss
+; Dedicated idle context. Keep IRQs disabled while checking scheduler
+; state, then use the architectural STI;HLT pair to close the lost-wakeup
+; window between the idle safe point and sleeping.
 align 16
-stack_bottom:
-    resb 16384
-global stack_top
-stack_top:
+lionos_idle_entry_trampoline:
+.idle_loop:
+    ; STI's interrupt shadow guarantees HLT executes before a pending IRQ.
+    ; The IRQ returns here with IF restored, then CLI protects the safe point.
+    sti
+    hlt
+    cli
+    ; IRQ handlers only publish requests. Dispatch on the idle stack after
+    ; IRETD, with interrupts disabled, never from inside the IRQ handler.
+    call lionos_idle_safe_point
+    jmp .idle_loop
+
+section .note.GNU-stack noalloc noexec nowrite progbits
 
 section .text
-global _start
-extern kernel_main
-_start:
-    cli
-    mov esp, stack_top
-    push ebx
-    push eax
-    call kernel_main
-.hang:
-    cli
-    hlt
-    jmp .hang
 
-global isr_common
-extern interrupt_dispatch
-isr_common:
-    pusha
-    push ds
-    push es
-    push fs
-    push gs
-    mov ax, 0x10
-    mov ds, ax
-    mov es, ax
-    push esp
-    call interrupt_dispatch
-    add esp, 4
-    mov esp, eax
-    pop gs
-    pop fs
-    pop es
-    pop ds
-    popa
-    add esp, 8
-    iretd
-
-%macro ISR_NOERR 1
-global isr%1
-isr%1:
+%macro ISR_NO_ERROR 1
+global lionos_isr_%1
+lionos_isr_%1:
     push dword 0
     push dword %1
-    jmp isr_common
-%endmacro
-%macro ISR_ERR 1
-global isr%1
-isr%1:
-    push dword %1
-    jmp isr_common
+    jmp lionos_exception_common
 %endmacro
 
-ISR_NOERR 0
-ISR_NOERR 1
-ISR_NOERR 2
-ISR_NOERR 3
-ISR_NOERR 4
-ISR_NOERR 5
-ISR_NOERR 6
-ISR_NOERR 7
-ISR_ERR 8
-ISR_NOERR 9
-ISR_ERR 10
-ISR_ERR 11
-ISR_ERR 12
-ISR_ERR 13
-ISR_ERR 14
-ISR_NOERR 15
-ISR_NOERR 16
-ISR_NOERR 17
-ISR_NOERR 18
-ISR_NOERR 19
-ISR_NOERR 20
-ISR_NOERR 21
-ISR_NOERR 22
-ISR_NOERR 23
-ISR_NOERR 24
-ISR_NOERR 25
-ISR_NOERR 26
-ISR_NOERR 27
-ISR_NOERR 28
-ISR_NOERR 29
-ISR_ERR 30
-ISR_NOERR 31
-ISR_NOERR 32
-ISR_NOERR 33
-ISR_NOERR 34
-ISR_NOERR 35
-ISR_NOERR 36
-ISR_NOERR 37
-ISR_NOERR 38
-ISR_NOERR 39
-ISR_NOERR 40
-ISR_NOERR 41
-ISR_NOERR 42
-ISR_NOERR 43
-ISR_NOERR 44
-ISR_NOERR 45
-ISR_NOERR 46
-ISR_NOERR 47
-ISR_NOERR 48
-ISR_NOERR 128
+%macro ISR_ERROR 1
+global lionos_isr_%1
+lionos_isr_%1:
+    push dword %1
+    jmp lionos_exception_common
+%endmacro
+
+ISR_NO_ERROR 0
+ISR_NO_ERROR 1
+ISR_NO_ERROR 2
+ISR_NO_ERROR 3
+ISR_NO_ERROR 4
+ISR_NO_ERROR 5
+ISR_NO_ERROR 6
+ISR_NO_ERROR 7
+ISR_ERROR    8
+ISR_NO_ERROR 9
+ISR_ERROR    10
+ISR_ERROR    11
+ISR_ERROR    12
+ISR_ERROR    13
+ISR_ERROR    14
+ISR_NO_ERROR 15
+ISR_NO_ERROR 16
+ISR_ERROR    17
+ISR_NO_ERROR 18
+ISR_NO_ERROR 19
+ISR_NO_ERROR 20
+ISR_ERROR    21
+ISR_NO_ERROR 22
+ISR_NO_ERROR 23
+ISR_NO_ERROR 24
+ISR_NO_ERROR 25
+ISR_NO_ERROR 26
+ISR_NO_ERROR 27
+ISR_NO_ERROR 28
+ISR_ERROR    29
+ISR_ERROR    30
+ISR_NO_ERROR 31
+
+align 4
+global lionos_exception_stub_table
+lionos_exception_stub_table:
+%assign vector 0
+%rep 32
+    dd lionos_isr_%+vector
+%assign vector vector + 1
+%endrep
+
+lionos_exception_common:
+    pushad
+    ; Rust exception handlers require DF=0; IRET restores the interrupted EFLAGS.
+    cld ; Rust exception ABI: clear direction flag before entering Rust.
+    mov eax, esp
+    and esp, 0xFFFFFFF0
+    sub esp, 12
+    push eax
+    call lionos_exception_handler
+lionos_exception_halt_loop:
+    cli
+    hlt
+    jmp lionos_exception_halt_loop
+
+%macro IRQ_STUB 2
+global lionos_irq_%1
+lionos_irq_%1:
+    push dword 0
+    push dword %2
+    jmp lionos_irq_common
+%endmacro
+
+IRQ_STUB 0, LEGACY_PIC_VECTOR_BASE + 0
+IRQ_STUB 1, LEGACY_PIC_VECTOR_BASE + 1
+IRQ_STUB 2, LEGACY_PIC_VECTOR_BASE + 2
+IRQ_STUB 3, LEGACY_PIC_VECTOR_BASE + 3
+IRQ_STUB 4, LEGACY_PIC_VECTOR_BASE + 4
+IRQ_STUB 5, LEGACY_PIC_VECTOR_BASE + 5
+IRQ_STUB 6, LEGACY_PIC_VECTOR_BASE + 6
+IRQ_STUB 7, LEGACY_PIC_VECTOR_BASE + 7
+IRQ_STUB 8, LEGACY_PIC_VECTOR_BASE + 8
+IRQ_STUB 9, LEGACY_PIC_VECTOR_BASE + 9
+IRQ_STUB 10, LEGACY_PIC_VECTOR_BASE + 10
+IRQ_STUB 11, LEGACY_PIC_VECTOR_BASE + 11
+IRQ_STUB 12, LEGACY_PIC_VECTOR_BASE + 12
+IRQ_STUB 13, LEGACY_PIC_VECTOR_BASE + 13
+IRQ_STUB 14, LEGACY_PIC_VECTOR_BASE + 14
+IRQ_STUB 15, LEGACY_PIC_VECTOR_BASE + 15
+
+align 4
+global lionos_irq_stub_table
+lionos_irq_stub_table:
+%assign irq_vector 0
+%rep LEGACY_PIC_IRQ_COUNT
+    dd lionos_irq_%+irq_vector
+%assign irq_vector irq_vector + 1
+%endrep
+
+lionos_irq_common:
+    pushad
+    ; Rust IRQ handlers require DF=0; IRETD restores the interrupted EFLAGS.
+    cld ; Rust IRQ ABI: clear direction flag before entering Rust.
+    mov ebp, esp
+    and esp, 0xFFFFFFF0
+    sub esp, 12
+    push ebp
+    call lionos_irq_handler
+    mov esp, ebp
+    popad
+    add esp, 8
+    iretd

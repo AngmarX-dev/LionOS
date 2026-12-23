@@ -8,10 +8,6 @@ on:
     branches:
       - main
       - migration/rust-native-kernel
-    paths:
-      - "rust/**"
-      - ".github/workflows/rust-kernel-ci.yml"
-      - "docs/RUST-MIGRATION-PLAN.md"
   workflow_dispatch:
 
 concurrency:
@@ -41,20 +37,19 @@ jobs:
           rustup target add i686-unknown-linux-gnu
 
       - name: Build freestanding Rust kernel
-        working-directory: rust
         timeout-minutes: 10
         run: cargo build --release
 
       - name: Validate Multiboot2 kernel
         run: |
-          grub-file --is-x86-multiboot2 rust/target/i686-unknown-linux-gnu/release/lionos-rust-kernel
-          readelf -h rust/target/i686-unknown-linux-gnu/release/lionos-rust-kernel
-          file rust/target/i686-unknown-linux-gnu/release/lionos-rust-kernel
+          grub-file --is-x86-multiboot2 target/i686-unknown-linux-gnu/release/lionos-rust-kernel
+          readelf -h target/i686-unknown-linux-gnu/release/lionos-rust-kernel
+          file target/i686-unknown-linux-gnu/release/lionos-rust-kernel
 
       - name: Package Rust kernel ISO
         run: |
           mkdir -p build/rust-iso/boot/grub
-          cp rust/target/i686-unknown-linux-gnu/release/lionos-rust-kernel build/rust-iso/boot/lionos-rust.elf
+          cp target/i686-unknown-linux-gnu/release/lionos-rust-kernel build/rust-iso/boot/lionos-rust.elf
           cat > build/rust-iso/boot/grub/grub.cfg <<'EOF'
           set timeout=0
           set default=0
@@ -87,12 +82,12 @@ jobs:
           grep -F "[ OK ] 256-entry fail-closed IDT loaded" build/rust-serial.log
           grep -F "[ OK ] 8259 PIC remapped to vectors 0x20-0x2F; all IRQ lines masked" build/rust-serial.log
           grep -F "[ OK ] IRQ vectors 0x20-0x2F connected to normalized Rust dispatch stubs" build/rust-serial.log
-          grep -F "cld ; Rust exception ABI: clear direction flag before entering Rust." rust/boot/boot.asm
-          grep -F "cld ; Rust IRQ ABI: clear direction flag before entering Rust." rust/boot/boot.asm
+          grep -F "cld ; Rust exception ABI: clear direction flag before entering Rust." boot/boot.asm
+          grep -F "cld ; Rust IRQ ABI: clear direction flag before entering Rust." boot/boot.asm
           python3 - <<'PY'
           from pathlib import Path
 
-          source = Path("rust/boot/boot.asm").read_text()
+          source = Path("boot/boot.asm").read_text()
           label = "lionos_idle_entry_trampoline:"
           if label not in source:
               raise SystemExit("idle trampoline label is missing")
