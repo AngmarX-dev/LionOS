@@ -152,6 +152,12 @@ pub(crate) fn ticks_since(start: u32) -> u32 {
     elapsed_ticks(start, ticks())
 }
 
+// The signed-difference ordering is unambiguous only inside a half-range.
+// Pin the largest valid forward distance and the ambiguous exact half-range.
+const _: [(); 1] = [(); deadline_reached(0x7FFF_FFFF, 0) as usize];
+const _: [(); 0] = [(); deadline_reached(0x8000_0000, 0) as usize];
+const _: [(); 0] = [(); deadline_reached(0, 0x8000_0000) as usize];
+
 // Counter wraparound must preserve elapsed-time arithmetic.
 const _: [(); 1] = [(); (elapsed_ticks(0, 1) == 1) as usize];
 const _: [(); 1] = [(); (elapsed_ticks(u32::MAX, 0) == 1) as usize];
