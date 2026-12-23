@@ -77,6 +77,16 @@ const _: [(); 0] = [(); kernel_pte_flags_supported(1 << 7) as usize];
 const _: [(); 0] = [(); kernel_pte_flags_supported(1 << 8) as usize];
 #[repr(C, align(32))] struct Pdpt([u64; 4]);
 #[repr(C, align(4096))] #[derive(Clone, Copy)] struct PageTable([u64; 512]);
+
+// PAE hardware walks these objects directly. Keep the root and leaf-table
+// representations pinned to their architectural sizes and alignment so a
+// future field or wrapper change cannot silently invalidate CR3/PDE pointers.
+const _: [(); 32] = [(); core::mem::size_of::<Pdpt>()];
+const _: [(); 32] = [(); core::mem::align_of::<Pdpt>()];
+const _: [(); 4096] = [(); core::mem::size_of::<PageTable>()];
+const _: [(); 4096] = [(); core::mem::align_of::<PageTable>()];
+const _: [(); 4] = [(); core::mem::size_of::<Pdpt>() / size_of::<u64>()];
+const _: [(); 512] = [(); core::mem::size_of::<PageTable>() / size_of::<u64>()];
 static mut PAGE_ROOT: Pdpt = Pdpt([0; 4]);
 static mut KERNEL_PD: [PageTable; 4] = [PageTable([0; 512]); 4];
 static mut IDENTITY_PT: [PageTable; IDENTITY_PT_COUNT] = [PageTable([0; 512]); IDENTITY_PT_COUNT];
