@@ -2,6 +2,7 @@
 use core::arch::asm;
 use core::mem::size_of;
 use core::sync::atomic::{AtomicU32, Ordering};
+use crate::task_stack::StackHandle;
 
 extern "C" {
     static stack_bottom: u8;
@@ -369,6 +370,7 @@ const _: [(); 0] = [(); interrupt_frame_address_is_within_stack(
 pub struct InterruptContextSnapshot {
     frame: InterruptContextFrame,
     source_frame_address: usize,
+    source_stack_handle: Option<StackHandle>,
     irq: u8,
 }
 
@@ -445,16 +447,23 @@ impl InterruptContextSnapshot {
     /// source frame remains live, mapped and unreused for the entire lifetime
     /// of the returned validation token. Numeric bounds and source-address
     /// equality cannot detect allocator reuse at the same virtual address.
-    /// Pool-backed owners must be revalidated against their current StackHandle
-    /// generation before calling this method; the caller must also prevent the
-    /// owning stack from being reaped or switched out while the token is used.
+    /// Pool-backed snapshots carry their original StackHandle generation. The
+    /// caller must pass that same handle; this method revalidates it against the
+    /// live pool before writing. The caller must still prevent reaping or
+    /// switching out the owning stack while the returned token is used.
     pub unsafe fn materialize_on_stack<'a>(
         &self,
         destination: &'a mut InterruptContextRestoreFrame,
         owner_stack_start: u32,
         owner_stack_end: u32,
+        owner_stack_handle: Option<StackHandle>,
     ) -> Option<ValidatedInterruptContextRestoreFrame<'a>> {
-        if !self.frame.is_valid_kernel_irq(self.irq) {
+        if !self.frame.is_valid_kernel_irq(self.irq)
+            || self.source_stack_handle != owner_stack_handle
+            || owner_stack_handle.map_or(false, |handle| {
+                !crate::task_stack::owns_task_stack(handle, owner_stack_start, owner_stack_end)
+            })
+        {
             return None;
         }
         let destination_address = destination as *mut InterruptContextRestoreFrame as usize;
@@ -686,6 +695,19 @@ impl<'a> KernelIrqFrame<'a> {
         InterruptContextSnapshot {
             frame: *self.frame,
             source_frame_address: self.frame as *const InterruptContextFrame as usize,
+            source_stack_handle: None,
+            irq: self.irq,
+        }
+    }
+
+
+    /// Bind a snapshot to the generation-bearing identity of a task stack.
+    /// Materialization must provide this handle and revalidate the live pool.
+    pub fn snapshot_for_task_stack(&self, handle: StackHandle) -> InterruptContextSnapshot {
+        InterruptContextSnapshot {
+            frame: *self.frame,
+            source_frame_address: self.frame as *const InterruptContextFrame as usize,
+            source_stack_handle: Some(handle),
             irq: self.irq,
         }
     }
@@ -731,6 +753,33 @@ fn frame_validation_self_test() -> bool {
         };
         validated.snapshot()
     };
+
+    // Bind task snapshots to the exact pool generation, not just an address.
+    let Some(first_owner) = crate::task_stack::allocate_task_stack() else { return false; };
+    let owner_bound_snapshot = {
+        let Some(validated) = KernelIrqFrame::validate_stack_frame(&restore.frame, 0) else {
+            unsafe { crate::task_stack::release_reaped_task_stack(first_owner.handle); }
+            return false;
+        };
+        validated.snapshot_for_task_stack(first_owner.handle)
+    };
+    let released_owner = unsafe { crate::task_stack::release_reaped_task_stack(first_owner.handle) };
+    let Some(replacement_owner) = crate::task_stack::allocate_task_stack() else { return false; };
+    let same_slot_address_reused = first_owner.bottom == replacement_owner.bottom
+        && first_owner.top == replacement_owner.top
+        && first_owner.handle != replacement_owner.handle;
+    let stale_snapshot_rejected = owner_bound_snapshot.source_stack_handle
+        != Some(replacement_owner.handle)
+        && !crate::task_stack::owns_task_stack(
+            first_owner.handle, replacement_owner.bottom, replacement_owner.top,
+        );
+    let replacement_released = unsafe {
+        crate::task_stack::release_reaped_task_stack(replacement_owner.handle)
+    };
+    if !released_owner || !same_slot_address_reused || !stale_snapshot_rejected || !replacement_released {
+        return false;
+    }
+
     if snapshot.irq() != 0 || snapshot.frame().saved_esp != expected_saved_esp
         || snapshot.frame().eip != restore.frame.eip || snapshot.frame().eflags != restore.frame.eflags
     {
@@ -754,6 +803,7 @@ fn frame_validation_self_test() -> bool {
             &mut restore,
             restore_bottom,
             restore_top,
+            None,
         ) }) else {
             return false;
         };
@@ -804,7 +854,7 @@ fn frame_validation_self_test() -> bool {
     let mut forged_source = snapshot;
     forged_source.source_frame_address = restore_address.wrapping_add(4);
     let before_forged_attempt = restore;
-    if unsafe { forged_source.materialize_on_stack(&mut restore, restore_bottom, restore_top) }.is_some()
+    if unsafe { forged_source.materialize_on_stack(&mut restore, restore_bottom, restore_top, None) }.is_some()
         || restore.frame != before_forged_attempt.frame
     {
         return false;
@@ -815,7 +865,7 @@ fn frame_validation_self_test() -> bool {
     let before_invalid_return = restore.frame;
     let mut invalid_return = snapshot;
     invalid_return.frame.eflags |= 0x3000; // non-zero IOPL is unsupported
-    if unsafe { invalid_return.materialize_on_stack(&mut restore, restore_bottom, restore_top) }.is_some()
+    if unsafe { invalid_return.materialize_on_stack(&mut restore, restore_bottom, restore_top, None) }.is_some()
         || restore.frame != before_invalid_return
     {
         return false;
@@ -825,7 +875,7 @@ fn frame_validation_self_test() -> bool {
     // snapshot's original IRQ identity, and rejection must remain atomic.
     let mut mismatched_irq = snapshot;
     mismatched_irq.frame.vector = LEGACY_PIC_VECTOR_BASE + 1;
-    if unsafe { mismatched_irq.materialize_on_stack(&mut restore, restore_bottom, restore_top) }.is_some()
+    if unsafe { mismatched_irq.materialize_on_stack(&mut restore, restore_bottom, restore_top, None) }.is_some()
         || restore.frame != before_invalid_return
     {
         return false;
@@ -855,9 +905,9 @@ fn frame_validation_self_test() -> bool {
     }
 
     // Reject shifted, truncated and reversed destination ranges.
-    if unsafe { snapshot.materialize_on_stack(&mut restore, restore_bottom + 4, restore_top) }.is_some()
-        || unsafe { snapshot.materialize_on_stack(&mut restore, restore_bottom, restore_top - 1) }.is_some()
-        || unsafe { snapshot.materialize_on_stack(&mut restore, restore_top, restore_bottom) }.is_some()
+    if unsafe { snapshot.materialize_on_stack(&mut restore, restore_bottom + 4, restore_top, None) }.is_some()
+        || unsafe { snapshot.materialize_on_stack(&mut restore, restore_bottom, restore_top - 1, None) }.is_some()
+        || unsafe { snapshot.materialize_on_stack(&mut restore, restore_top, restore_bottom, None) }.is_some()
     {
         return false;
     }

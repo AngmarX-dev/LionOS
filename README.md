@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=66" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=67" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -75,9 +75,13 @@ self-tests for both states and for the dormant/no-owner case. It also exposes an
 
 The restore-frame materialization API is now explicitly unsafe: a copied snapshot
 and numeric source address cannot prove that a stack allocation has not been
-released and reused at the same virtual address. Callers must revalidate a
-pool-backed StackHandle generation and keep the owning allocation live for the
-entire validation-token lifetime. The current QEMU tests use a live local stack
+released and reused at the same virtual address. Task-stack snapshots now carry
+their original generation-bearing StackHandle; materialization requires the
+same handle and revalidates its exact live allocation range against the pool
+before writing. A QEMU self-test releases and reallocates the same pool slot,
+then proves the old snapshot identity cannot authenticate the replacement.
+Callers must still keep the owning allocation live for the entire
+validation-token lifetime. The current QEMU tests use a live local stack
 frame; no production IRQ restore consumer exists yet, and timer-driven
 preemption remains disabled.
 
