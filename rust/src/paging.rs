@@ -289,6 +289,31 @@ pub unsafe fn map_kernel_page(virtual_address: u32, physical_address: u64, flags
     asm!("invlpg [{0:e}]", in(reg) virtual_address, options(nostack, preserves_flags));
     true
 }
+/// Return the physical page and caller-controlled flags for a valid MMIO mapping.
+///
+/// The returned physical address is page-aligned. The flags exclude PRESENT
+/// and hardware-maintained Accessed/Dirty bits, matching the arguments accepted
+/// by map_kernel_page. Invalid addresses, absent entries, and corrupted PTEs
+/// return None without modifying page-table state.
+pub fn mapped_kernel_page(virtual_address: u32) -> Option<(u64, u32)> {
+    if PAGING_STATE.load(Ordering::Acquire) != 2 {
+        return None;
+    }
+    let (table_index, pt_index) = mmio_page_indices(virtual_address)?;
+    let _mapping_guard = MMIO_MAPPING_LOCK.lock();
+    if PAGING_STATE.load(Ordering::Acquire) != 2 {
+        return None;
+    }
+    let pt = unsafe {
+        core::ptr::addr_of_mut!(MMIO_PT).cast::<PageTable>().add(table_index)
+    };
+    let entry = unsafe { table_ptr(pt).add(pt_index).read_volatile() };
+    if !kernel_pte_entry_valid(entry) {
+        return None;
+    }
+    Some((entry & ADDRESS_MASK, (entry & FLAGS_MASK) as u32))
+}
+
 /// Remove a mapping from the reserved MMIO virtual window.
 ///
 /// # Safety
@@ -547,6 +572,8 @@ pub fn self_test() -> bool {
         release_self_test_frame(frame);
         return report_failure(6);
     }
+    let initial_mapping_query = mapped_kernel_page(TEST_VIRTUAL)
+        == Some((frame as u64, WRITABLE as u32));
     unsafe {
         (TEST_VIRTUAL as *mut u32).write_volatile(PATTERN);
         // Rejected requests must not replace the live kernel mapping, even
@@ -619,6 +646,9 @@ pub fn self_test() -> bool {
         let remap_flags_preserved = remapped
             && (test_pte.read_volatile() & (PRESENT | FLAGS_MASK))
                 == (PRESENT | REMAP_FLAGS as u64);
+        let remap_query_matches = remapped
+            && mapped_kernel_page(TEST_VIRTUAL)
+                == Some((replacement_frame as u64, REMAP_FLAGS));
         let (remap_round_trip, remap_unmapped) = if remapped {
             (TEST_VIRTUAL as *mut u32).write_volatile(REMAP_PATTERN);
             let remap_observed = (TEST_VIRTUAL as *const u32).read_volatile();
@@ -665,9 +695,11 @@ pub fn self_test() -> bool {
             && unaligned_virtual_rejected && duplicate_unmap_rejected
             && invalid_unmap_rejected && malformed_unmap_rejected
             && mapping_restored_after_malformed_rejection
-            && malformed_empty_slot_rejected && observed == PATTERN
+            && malformed_empty_slot_rejected && initial_mapping_query
+            && observed == PATTERN
             && backing_observed == PATTERN && unmapped
-            && remap_flags_preserved && remap_round_trip && last_page_round_trip
+            && remap_flags_preserved && remap_query_matches
+            && remap_round_trip && last_page_round_trip
             && replacement_frame_freed && freed
             && {
                 let boundary_valid = mmio_page_table_boundary_self_test();
