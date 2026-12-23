@@ -34,6 +34,17 @@ const ADDRESS_MASK: u64 = 0x0000_000F_FFFF_F000;
 // CR4.PGE is not enabled by init and accepting it would imply unsupported semantics.
 const FLAGS_MASK: u64 = 0x01A;
 
+// The PAE address field occupies physical bits 12..35. Keep it page-aligned,
+// bounded to the documented 36-bit baseline, and disjoint from software flags.
+// The accepted flag mask intentionally permits only RW, PWT and PCD.
+const PAE_PHYSICAL_LIMIT: u64 = 1u64 << 36;
+const _: [(); 1] = [(); ((ADDRESS_MASK & (PAGE_SIZE as u64 - 1)) == 0) as usize];
+const _: [(); 1] = [(); ((ADDRESS_MASK | (PAGE_SIZE as u64 - 1)) == PAE_PHYSICAL_LIMIT - 1) as usize];
+const _: [(); 1] = [(); ((ADDRESS_MASK & FLAGS_MASK) == 0) as usize];
+const _: [(); 1] = [(); ((ADDRESS_MASK & !((1u64 << 36) - 1)) == 0) as usize];
+const _: [(); 1] = [(); ((FLAGS_MASK & !(WRITABLE | (1 << 3) | (1 << 4))) == 0) as usize];
+const _: [(); 1] = [(); ((FLAGS_MASK & (PRESENT | (1 << 2) | (1 << 5) | (1 << 6) | (1 << 7) | (1 << 8))) == 0) as usize];
+
 // Keep virtual page zero absent in the identity map so null-pointer
 // dereferences fault instead of silently accessing physical address zero.
 const fn identity_pte(physical_address: u64) -> u64 {
