@@ -2308,6 +2308,15 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] Scheduler runtime exercised idle-to-task handoff, round-robin dispatch/yield/resume, and safe task-stack reaping\n");
 
+    // Production boot prepares the dedicated idle context after the runtime
+    // self-tests return all temporary stacks. This registers the idle stack
+    // without dispatching it or enabling timer-driven preemption.
+    if scheduler_runtime::initialize_idle_context().is_err() {
+        serial_write("[FAIL] Production scheduler idle-context registration failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Production boot registered the dedicated scheduler idle context without enabling preemption\n");
+
     // Dispatch selection must never choose a Ready task whose saved ESP is
     // still zero. Keep an unprepared task ahead of the prepared task and
     // verify the architecture-aware selector skips it.
