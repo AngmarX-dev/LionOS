@@ -3,6 +3,21 @@ use core::arch::asm;
 use core::mem::size_of;
 use core::sync::atomic::{AtomicU32, Ordering};
 
+extern "C" {
+    static stack_bottom: u8;
+    static stack_top: u8;
+}
+
+/// Resolve the linker-owned bootstrap stack interval before scheduler startup.
+fn bootstrap_stack_bounds() -> Option<(u32, u32)> {
+    let bottom = core::ptr::addr_of!(stack_bottom) as usize;
+    let top = core::ptr::addr_of!(stack_top) as usize;
+    if bottom > u32::MAX as usize || top > u32::MAX as usize || bottom >= top {
+        return None;
+    }
+    Some((bottom as u32, top as u32))
+}
+
 /// Architectural IDT geometry for the 32-bit protected-mode kernel.
 const IDT_ENTRY_COUNT: usize = 256;
 const IDT_TABLE_BYTES: usize = IDT_ENTRY_COUNT * size_of::<IdtEntry>();
@@ -74,6 +89,47 @@ const _: [(); 1] = [(); match legacy_irq_from_vector(47) {
 /// satisfies the readable-frame requirement because its normalized frame
 /// resides on the interrupted stack. No reference or frame lifetime escapes
 /// this function.
+/// Validate a raw IRQ frame only after proving it belongs to a trusted stack.
+///
+/// # Safety
+/// The caller must guarantee that the selected stack interval is mapped kernel
+/// memory and that the IRQ entry frame is initialized and readable whenever
+/// its complete byte range is contained by that interval. The function checks
+/// numeric containment before creating a reference to the frame.
+pub(crate) unsafe fn validate_stack_frame_ptr_in_bounds(
+    frame: *const InterruptContextFrame,
+    stack_bottom: u32,
+    stack_top: u32,
+) -> Option<u8> {
+    if frame.is_null() {
+        return None;
+    }
+    let frame_address = frame as usize;
+    if frame_address > u32::MAX as usize
+        || !interrupt_frame_address_is_within_stack(
+            frame_address as u32,
+            stack_bottom,
+            stack_top,
+        )
+    {
+        return None;
+    }
+    let expected_saved_esp = validated_interrupt_frame_saved_esp(frame_address)?;
+    // SAFETY: the caller guarantees readable initialized memory for a frame
+    // whose complete range passed the trusted owning-stack containment check.
+    let frame_ref = unsafe { &*frame };
+    if frame_ref.saved_esp != expected_saved_esp {
+        return None;
+    }
+    let irq = legacy_irq_from_vector(frame_ref.vector)?;
+    KernelIrqFrame::validate_stack_frame_in_bounds(
+        frame_ref,
+        irq,
+        stack_bottom,
+        stack_top,
+    ).map(|validated| validated.irq())
+}
+
 pub(crate) unsafe fn validate_stack_frame_ptr(
     frame: *const InterruptContextFrame,
 ) -> Option<u8> {
@@ -556,6 +612,24 @@ fn frame_validation_self_test() -> bool {
         return false;
     }
 
+    // The raw IRQ entry validator must reject frames outside the supplied
+    // owner interval before it reads any frame field.
+    if unsafe {
+        validate_stack_frame_ptr_in_bounds(frame_ptr, frame_bottom, frame_top)
+    } != Some(0)
+        || unsafe {
+            validate_stack_frame_ptr_in_bounds(frame_ptr, frame_bottom + 4, frame_top)
+        }.is_some()
+        || unsafe {
+            validate_stack_frame_ptr_in_bounds(frame_ptr, frame_bottom, frame_top - 1)
+        }.is_some()
+        || unsafe {
+            validate_stack_frame_ptr_in_bounds(frame_ptr, frame_top, frame_bottom)
+        }.is_some()
+    {
+        return false;
+    }
+
     // All sixteen remapped PIC vectors must resolve to their exact IRQ line.
     for irq in 0..LEGACY_PIC_IRQ_COUNT as u8 {
         frame.vector = LEGACY_PIC_VECTOR_BASE + irq as u32;
@@ -708,6 +782,7 @@ pub(crate) unsafe fn init() {
     }
     crate::serial_write("[ OK ] IDT raw IRQ-frame validation covers all PIC vectors and malformed frames\n");
     crate::serial_write("[ OK ] IDT IRQ-frame validation enforces complete owning-stack bounds\n");
+    crate::serial_write("[ OK ] IRQ entry validates frame containment against active task, idle or bootstrap stack\n");
     if !exception_frame_validation_self_test() {
         crate::serial_write("[FAIL] IDT raw exception-frame validation self-test failed\n");
         crate::halt_forever();
@@ -795,10 +870,20 @@ pub extern "C" fn lionos_exception_handler(frame: *const InterruptContextFrame) 
 /// Acknowledge a remapped legacy IRQ. The PIC remains masked during this stage.
 #[no_mangle]
 pub extern "C" fn lionos_irq_handler(frame: *const InterruptContextFrame) {
-    // The assembly IRQ stub supplies a complete initialized frame on the
-    // interrupted kernel stack. Check numeric pointer properties before
-    // creating a Rust reference to any field in that frame.
-    let validated_irq = match unsafe { validate_stack_frame_ptr(frame) } {
+    // Prefer scheduler-owned bounds for a Running task or active idle context.
+    // Before scheduler activation, the assembly bootstrap stack is the only
+    // valid interrupt owner. Numeric containment is checked before dereference.
+    let (stack_bottom, stack_top) =
+        match crate::scheduler_runtime::active_irq_stack_bounds().or_else(bootstrap_stack_bounds) {
+            Some(bounds) => bounds,
+            None => {
+                crate::serial_write("[IRQ] no trusted stack bounds for interrupt frame\n");
+                crate::halt_forever();
+            }
+        };
+    let validated_irq = match unsafe {
+        validate_stack_frame_ptr_in_bounds(frame, stack_bottom, stack_top)
+    } {
         Some(validated_irq) => validated_irq,
         None => {
             crate::serial_write("[IRQ] malformed normalized kernel interrupt frame\n");
