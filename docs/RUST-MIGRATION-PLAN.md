@@ -47,6 +47,21 @@ Next work must integrate a controlled idle/task handoff before enabling
 timer-driven preemption. Process lifecycle, ring-3, syscall ABI, IPC, pipes, signals,
 fork/COW, exec and wait follow later.
 
+The runtime validation has since been extended beyond the basic yield/return
+cycle. QEMU now checks that a blocked task can be woken and resumed through a
+real stack handoff, that wake rejects non-Blocked tasks and tasks without a
+restorable frame, and that an invalid saved ESP cannot partially block a
+Running task. It also checks the no-successor block path: when neither another
+prepared task nor an idle context is available, the task remains usable as
+Running without a stack switch. Deferred reschedule requests are verified to
+coalesce, survive while no task owns the CPU, and be consumed at the first
+task safe point; the PIT test confirms IRQ0 only requests rescheduling and
+never switches stacks in interrupt context. These remain deterministic
+single-CPU boot self-tests. IRQ0 stays masked outside the explicit PIT test,
+and the production boot path still does not enable timer preemption or start
+the scheduler automatically.
+
+
 **Exit criteria:** existing process, COW, IPC, signal and user-mode tests pass
 against the Rust implementation.
 
