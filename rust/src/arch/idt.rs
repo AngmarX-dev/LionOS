@@ -362,16 +362,6 @@ fn validated_interrupt_frame_saved_esp(frame_address: usize) -> Option<u32> {
     Some(expected_saved_esp as u32)
 }
 
-/// Validate the numeric shape of a raw exception frame before borrowing it.
-///
-/// This rejects null, misaligned, wrapping, and out-of-range addresses, then
-/// verifies that the vector is one of the architecturally installed exception
-/// vectors. It cannot prove that the stack memory is mapped or readable.
-///
-/// # Safety
-/// The caller must guarantee that the complete frame is mapped, initialized,
-/// readable, and not mutably aliased for the returned borrow's lifetime. The
-/// exception assembly entry path supplies the frame on the interrupted stack.
 /// Whether the architectural exception stub receives a CPU-pushed error code.
 ///
 /// Keep this list synchronized with ISR_ERROR declarations in rust/boot/boot.asm.
@@ -398,6 +388,16 @@ const _: [(); 1] = [(); exception_error_code_layout_valid(29, 1) as usize];
 const _: [(); 1] = [(); exception_error_code_layout_valid(30, 1) as usize];
 const _: [(); 0] = [(); exception_error_code_layout_valid(31, 1) as usize];
 
+/// Validate the numeric shape of a raw exception frame before borrowing it.
+///
+/// This rejects null, misaligned, wrapping, and out-of-range addresses, then
+/// verifies that the vector is one of the architecturally installed exception
+/// vectors. It cannot prove that the stack memory is mapped or readable.
+///
+/// # Safety
+/// The caller must guarantee that the complete frame is mapped, initialized,
+/// readable, and not mutably aliased for the returned borrow's lifetime. The
+/// exception assembly entry path supplies the frame on the interrupted stack.
 pub(crate) unsafe fn validate_exception_frame_ptr<'a>(
     frame: *const InterruptContextFrame,
 ) -> Option<&'a InterruptContextFrame> {
