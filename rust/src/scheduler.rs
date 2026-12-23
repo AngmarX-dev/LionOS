@@ -1349,6 +1349,61 @@ impl Scheduler {
             && scheduler.invariants_hold()
     }
 
+    /// A failed batch preflight must not partially clear otherwise valid Exited slots.
+    /// Corrupting the round-robin cursor makes the scheduler invalid before any
+    /// stack release or slot mutation is allowed to begin.
+    pub fn reap_all_exited_preflight_self_test() -> bool {
+        let mut scheduler = Self::new();
+        let specs = [
+            (0x1000, 0x2000, 0x3000, 0x2FE8),
+            (0x1100, 0x4000, 0x5000, 0x4FE8),
+        ];
+        let mut ids = [None; 2];
+
+        for (index, (entry, bottom, top, saved_esp)) in specs.iter().copied().enumerate() {
+            let id = match scheduler.create_task(entry, bottom, top) {
+                Ok(id) => id,
+                Err(_) => return false,
+            };
+            if unsafe { scheduler.set_initial_stack(id, saved_esp) }.is_err() {
+                return false;
+            }
+            ids[index] = Some(id);
+        }
+
+        // Metadata-only selection is safe here because no synthetic stack is
+        // ever passed to the architecture context-switch routine.
+        for expected in ids.iter().flatten().copied() {
+            if unsafe { scheduler.select_next_unchecked() } != Ok(expected)
+                || !scheduler.exit_current()
+            {
+                return false;
+            }
+        }
+
+        let original_cursor = scheduler.cursor;
+        scheduler.cursor = MAX_TASKS;
+        let rejected_without_mutation = unsafe { scheduler.reap_all_exited() }
+            == Err(SchedulerError::InvalidTransition)
+            && ids.iter().flatten().all(|id| {
+                scheduler.state(*id) == Some(TaskState::Exited)
+                    && scheduler.context(*id).is_some()
+                    && scheduler.stack_bounds(*id).is_some()
+            })
+            && scheduler.current.is_none();
+
+        scheduler.cursor = original_cursor;
+        rejected_without_mutation
+            && scheduler.invariants_hold()
+            && unsafe { scheduler.reap_all_exited() } == Ok(2)
+            && ids.iter().flatten().all(|id| {
+                scheduler.state(*id).is_none()
+                    && scheduler.context(*id).is_none()
+                    && scheduler.stack_bounds(*id).is_none()
+            })
+            && scheduler.invariants_hold()
+    }
+
     /// Verify dispatch proposals are rejected after their saved frame changes,
     /// and that a successfully committed proposal cannot be replayed.
     pub fn dispatch_plan_revalidation_self_test() -> bool {
