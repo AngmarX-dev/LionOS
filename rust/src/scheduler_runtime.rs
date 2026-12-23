@@ -29,6 +29,7 @@ static mut TIMER_TASK_A_PHASE: u32 = 0;
 static mut TIMER_TASK_B_PHASE: u32 = 0;
 static mut TIMER_TASK_BASE_TICKS: u32 = 0;
 static mut RUNTIME_CREATE_TASK_PHASE: u32 = 0;
+static mut BLOCK_WITHOUT_SUCCESSOR_PHASE: u32 = 0;
 
 
 #[repr(align(16))]
@@ -321,6 +322,10 @@ pub fn self_test() -> bool {
         crate::serial_write("[FAIL] Scheduler runtime single-runnable safe-point self-test failed\n");
         return false;
     }
+    if !block_without_successor_self_test() {
+        crate::serial_write("[FAIL] Scheduler runtime block-without-successor rollback self-test failed\n");
+        return false;
+    }
     if !timer_reschedule_safe_point_self_test() {
         crate::serial_write("[FAIL] Scheduler runtime PIT-deferred reschedule safe-point self-test failed\n");
         return false;
@@ -340,6 +345,62 @@ pub fn self_test() -> bool {
     true
 }
 
+
+/// A task must not be stranded when it blocks without a successor or idle
+/// context. The runtime must restore it as Running without switching stacks.
+fn block_without_successor_self_test() -> bool {
+    unsafe {
+        BOOTSTRAP_ESP = 0;
+        BLOCK_WITHOUT_SUCCESSOR_PHASE = 0;
+    }
+    let stacks_before = crate::task_stack::in_use_count();
+    let task = {
+        let mut scheduler = SCHEDULER.lock();
+        match unsafe {
+            scheduler.create_task_with_pool_stack(
+                block_without_successor_entry as usize as u32
+            )
+        } {
+            Ok(id) => id,
+            Err(_) => return false,
+        }
+    };
+
+    if !dispatch_task(task, unsafe { &mut BOOTSTRAP_ESP }) {
+        return false;
+    }
+
+    let mut scheduler = SCHEDULER.lock();
+    let completed = unsafe { BLOCK_WITHOUT_SUCCESSOR_PHASE == 2 }
+        && scheduler.current().is_none()
+        && scheduler.state(task) == Some(crate::scheduler::TaskState::Exited)
+        && scheduler.invariants_hold();
+    if !completed || unsafe { scheduler.reap_exited(task) }.is_err() {
+        return false;
+    }
+    scheduler.state(task).is_none()
+        && scheduler.invariants_hold()
+        && crate::task_stack::in_use_count() == stacks_before
+}
+
+extern "C" fn block_without_successor_entry() {
+    unsafe { BLOCK_WITHOUT_SUCCESSOR_PHASE = 1; }
+    if block_current_and_schedule() {
+        halt_forever();
+    }
+
+    let scheduler = SCHEDULER.lock();
+    let current = scheduler.current();
+    if current.is_none()
+        || scheduler.state(current.unwrap()) != Some(crate::scheduler::TaskState::Running)
+        || crate::scheduler::reschedule_pending()
+        || !scheduler.invariants_hold()
+    {
+        halt_forever();
+    }
+    drop(scheduler);
+    unsafe { BLOCK_WITHOUT_SUCCESSOR_PHASE = 2; }
+}
 
 /// Verify a pending reschedule is consumed without switching when the
 /// current task is the only runnable task.
