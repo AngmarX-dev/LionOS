@@ -168,6 +168,7 @@ pub enum SchedulerError {
     GenerationExhausted,
     InvalidTask,
     InvalidTransition,
+    NoRunnableTask,
     CurrentTaskActive,
     StackReleaseFailed,
 }
@@ -714,7 +715,7 @@ impl Scheduler {
                 });
             }
         }
-        Err(SchedulerError::InvalidTransition)
+        Err(SchedulerError::NoRunnableTask)
     }
 
     /// Commit a previously prepared dispatch proposal.
@@ -839,7 +840,7 @@ impl Scheduler {
         let exited = self.exit_current_with_stack(saved_esp)?;
         let next = match self.plan_next_runnable() {
             Ok(plan) => Some(plan),
-            Err(SchedulerError::InvalidTransition) => None,
+            Err(SchedulerError::NoRunnableTask) => None,
             Err(error) => return Err(error),
         };
         Ok((exited, next))
@@ -1276,6 +1277,22 @@ impl Scheduler {
             && replay_scheduler.current == Some(replay_task)
             && replay_scheduler.state(replay_task) == Some(TaskState::Running)
             && replay_scheduler.invariants_hold()
+    }
+
+    /// Distinguish an empty runnable set from corrupted scheduler metadata.
+    pub fn dispatch_planning_error_self_test() -> bool {
+        let mut scheduler = Self::new();
+        if scheduler.plan_next_runnable() != Err(SchedulerError::NoRunnableTask)
+            || scheduler.current.is_some()
+            || !scheduler.invariants_hold()
+        {
+            return false;
+        }
+
+        // Deliberately corrupt only the round-robin cursor. Planning must not
+        // misreport this invariant violation as an ordinary idle condition.
+        scheduler.cursor = MAX_TASKS;
+        scheduler.plan_next_runnable() == Err(SchedulerError::InvalidTransition)
     }
 
     /// Verify generation exhaustion for both direct and stack-pool task creation.
