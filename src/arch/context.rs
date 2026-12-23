@@ -107,7 +107,8 @@ pub(crate) fn saved_frame_validation_self_test() -> bool {
         bit += 1;
     }
     frame.eflags = 0x202;
-    unsafe { saved_frame_pointer_valid(frame_address as u32) }
+    let restored_frame_valid = unsafe { saved_frame_pointer_valid(frame_address as u32) };
+    restored_frame_valid
         && cooperative_eflags_valid(0x2)
         && cooperative_eflags_valid(0x202)
         && !cooperative_eflags_valid(0x402)
