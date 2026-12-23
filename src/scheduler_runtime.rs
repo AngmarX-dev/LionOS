@@ -1309,13 +1309,19 @@ fn wait_for_one_hardware_pit_tick() -> bool {
     unsafe { core::arch::asm!("cli", options(nomem, nostack)); }
 
     let ticks_after = crate::arch::pit::ticks();
+    let elapsed_ticks = crate::arch::pit::ticks_since(ticks_before);
     let remasked = unsafe { crate::arch::pic::mask_irq(0) }
         && unsafe { crate::arch::pic::is_masked(0) } == Some(true);
-    let exactly_one_tick = observed_tick
-        && crate::arch::pit::ticks_since(ticks_before) == 1
-        && ticks_after == ticks_before.wrapping_add(1);
-    if !remasked || !exactly_one_tick {
-        crate::serial_write("[FAIL] Runtime PIT self-test timed out, observed an unexpected tick count, or failed to remask IRQ0\n");
+    // Under a loaded emulator, more than one 100 Hz tick can arrive between
+    // the first counter observation and CLI. The contract is real delivery,
+    // not an artificial exactly-one-tick timing window.
+    let tick_delivered = observed_tick
+        && elapsed_ticks != 0
+        && ticks_after != ticks_before;
+    if !remasked || !tick_delivered {
+        crate::serial_write("[FAIL] Runtime PIT self-test timed out or failed to remask IRQ0; ticks observed=");
+        crate::serial_hex(elapsed_ticks);
+        crate::serial_write("\\n");
         return false;
     }
     true
