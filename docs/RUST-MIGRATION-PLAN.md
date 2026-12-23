@@ -18,6 +18,8 @@ blocked before that point. Reaper tests now reject both Ready and currently Runn
 
 The scheduler's TaskContext documentation now distinguishes its logical metadata from the actual assembly-owned stack-frame layout. Both exception and IRQ assembly entry paths now execute CLD before calling Rust, so an interrupted context with DF=1 cannot violate the compiler's direction-flag ABI assumptions; IRET/IRETD restores the interrupted EFLAGS on return.
 
+The dedicated idle assembly trampoline now keeps interrupts disabled while running its scheduler safe point and uses an adjacent `STI; HLT` pair before sleeping. The x86 interrupt shadow guarantees that a pending maskable IRQ is delivered only after HLT has executed; after the wakeup, CLI protects the next safe-point pass. This closes the lost-wakeup window that existed when an IRQ could arrive between the safe-point return and HLT. The Rust Kernel CI checks the exact idle instruction sequence so future edits cannot silently separate or reorder the critical instructions. This is an idle-context protocol guarantee; it does not mean the production boot path has enabled automatic task scheduling or timer preemption.
+
 A fixed-capacity kernel-owned task stack pool is now available for the
 next scheduler integration step. It provides sixteen zeroed, 4 KiB,
 16-byte-aligned stacks, rejects exhaustion, and uses generation-checked
