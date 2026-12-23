@@ -156,6 +156,20 @@ impl TaskSlot {
     };
 }
 
+/// Identity of the execution context that currently owns the CPU stack.
+///
+/// A pool-backed task carries its generation-checked StackHandle alongside its
+/// scheduler TaskId. The identity is only a snapshot: consumers retaining it
+/// beyond the current locked observation must revalidate it before use.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ActiveStackOwner {
+    Task {
+        id: TaskId,
+        stack_handle: Option<crate::task_stack::StackHandle>,
+    },
+    Idle,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SchedulerError {
     InvalidEntry,
@@ -1058,6 +1072,34 @@ impl Scheduler {
         None
     }
 
+    /// Identify the scheduler context that currently owns the CPU stack.
+    ///
+    /// Pool-backed tasks expose their generation-bearing stack handle so an
+    /// interrupt-frame consumer can bind later validation to allocation
+    /// identity, not merely to a reusable address interval. The returned value
+    /// is a snapshot and must be revalidated under the scheduler/pool lock
+    /// protocol before any deferred restore operation.
+    pub fn active_stack_owner(&self) -> Option<ActiveStackOwner> {
+        if !self.invariants_hold() {
+            return None;
+        }
+        if let Some(id) = self.current {
+            let index = self.index_of(id).ok()?;
+            let slot = &self.slots[index];
+            if slot.state != TaskState::Running {
+                return None;
+            }
+            return Some(ActiveStackOwner::Task {
+                id,
+                stack_handle: slot.stack_handle,
+            });
+        }
+        if self.idle_running {
+            return self.idle_context.map(|_| ActiveStackOwner::Idle);
+        }
+        None
+    }
+
     /// Validate an IRQ frame against both the normalized IRQ ABI and the
     /// currently Running task's registered stack.
     ///
@@ -1292,6 +1334,8 @@ impl Scheduler {
             || task_scheduler.active_stack_bounds().is_some()
             || task_scheduler.select_next_runnable() != Ok(task)
             || task_scheduler.active_stack_bounds() != Some((0x2000, 0x3000))
+            || task_scheduler.active_stack_owner()
+                != Some(ActiveStackOwner::Task { id: task, stack_handle: None })
             || !task_scheduler.invariants_hold()
         {
             return false;
@@ -1313,6 +1357,7 @@ impl Scheduler {
             || idle_scheduler.current().is_some()
             || !idle_scheduler.idle_is_running()
             || idle_scheduler.active_stack_bounds() != Some((0x6000, 0x7000))
+            || idle_scheduler.active_stack_owner() != Some(ActiveStackOwner::Idle)
             || !idle_scheduler.invariants_hold()
         {
             return false;

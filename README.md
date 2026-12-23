@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=51" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=52" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -71,7 +71,7 @@ The task-to-task wake test consumes the successful wake notification before
 retrying the same wake, proving that a duplicate Blocked-to-Ready transition
 cannot publish a spurious request. Scheduler metadata now resolves the active
 stack bounds for either the sole Running task or the active idle context, with
-self-tests for both states and for the dormant/no-owner case. IRQ entry checks
+self-tests for both states and for the dormant/no-owner case. It also exposes an explicit active-owner identity: Running tasks carry their TaskId and optional generation-bearing stack-pool handle, while idle is distinct; the metadata self-test covers task and idle identity. This identity is a snapshot and must be revalidated before any deferred restore use. IRQ entry checks
 the complete normalized frame against those trusted bounds before dereferencing
 it; before scheduler activation it uses the linker-exported bootstrap stack
 interval. If scheduler metadata indicates an active task or idle context but
