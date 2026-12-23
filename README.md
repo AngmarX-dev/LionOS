@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=54" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=55" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -76,7 +76,7 @@ the complete normalized frame against those trusted bounds before dereferencing
 it; before scheduler activation it uses the linker-exported bootstrap stack
 interval. If scheduler metadata indicates an active task or idle context but
 its stack bounds fail validation, IRQ entry now halts instead of silently
-falling back to the bootstrap interval. IRQ, scheduler-runtime and boot self-test serial messages use real newline escapes; CI scans every Rust source file under `src/` and rejects literal backslash-n text in `serial_write` diagnostics. A dedicated runtime resolver self-test checks bootstrap, Running-task and idle ownership. It now creates two independently prepared tasks and proves IRQ bounds resolve to the selected Running task—not another Ready task's stack—while dormant idle remains bootstrap-owned and dispatched idle resolves to its own bounds. A live idle-stack test also wakes a Blocked task and checks that idle remains the IRQ stack owner until the safe-point handoff. The validator tests exact-fit, truncated, shifted and reversed
+falling back to the bootstrap interval. IRQ, scheduler-runtime and boot self-test serial messages use real newline escapes; CI scans every Rust source file under `src/` and rejects literal backslash-n text in `serial_write` diagnostics. A dedicated runtime resolver self-test checks bootstrap, Running-task and idle ownership. It now creates two independently prepared tasks and proves IRQ bounds resolve to the selected Running task—not another Ready task's stack—while dormant idle remains bootstrap-owned and dispatched idle resolves to its own bounds. The same resolver test now creates a pool-backed task, verifies that its Running-owner snapshot carries the exact live generation-bearing StackHandle and allocation bounds, then safely reaps the synthetic task and confirms the pool returns to its prior allocation count. A live idle-stack test also wakes a Blocked task and checks that idle remains the IRQ stack owner until the safe-point handoff. The validator tests exact-fit, truncated, shifted and reversed
 ranges, rejects every non-zero byte alignment offset, and covers empty/zero-base
 owner intervals plus two- and three-byte truncated tails. All cooperative switch call sites resolve trusted destination-stack bounds while the scheduler lock is still held, then release the lock with interrupts disabled before entering the architecture switch boundary. Local bootstrap-bound variables use names distinct from the linker-exported stack symbols. The
 IRQ frame validation self-test now uses the same trusted-stack-bounded raw-pointer

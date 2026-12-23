@@ -229,6 +229,53 @@ fn active_irq_stack_bounds_resolution_self_test() -> bool {
         return false;
     }
 
+    // Exercise the real pool-backed owner path, not only caller-owned
+    // synthetic ranges. The resolver must return the exact generation-bearing
+    // handle and bounds that the stack pool currently owns.
+    let stacks_before = crate::task_stack::in_use_count();
+    let mut pooled_scheduler = crate::scheduler::Scheduler::new();
+    let pooled_task = match unsafe {
+        pooled_scheduler.create_task_with_pool_stack(0x1200)
+    } {
+        Ok(id) => id,
+        Err(_) => return false,
+    };
+    let pooled_bounds = match pooled_scheduler.stack_bounds(pooled_task) {
+        Some(bounds) => bounds,
+        None => return false,
+    };
+    if pooled_scheduler.select_next_runnable() != Ok(pooled_task) {
+        return false;
+    }
+    let pooled_owner = active_irq_stack_owner_from_scheduler(&pooled_scheduler);
+    let pooled_identity_matches = match pooled_owner {
+        Ok(Some((
+            crate::scheduler::ActiveStackOwner::Task {
+                id,
+                stack_handle: Some(handle),
+            },
+            bounds,
+        ))) if id == pooled_task && bounds == pooled_bounds => {
+            crate::task_stack::owns_task_stack(handle, bounds.0, bounds.1)
+        }
+        _ => false,
+    };
+    // This scheduler is synthetic and has never run on the allocated stack;
+    // the test itself remains on the bootstrap stack, so reaping is safe.
+    let pooled_task_exited = pooled_scheduler.exit_current();
+    let pooled_task_reaped = unsafe {
+        pooled_scheduler.reap_exited(pooled_task)
+    }.is_ok();
+    if !pooled_identity_matches
+        || !pooled_task_exited
+        || !pooled_task_reaped
+        || crate::task_stack::in_use_count() != stacks_before
+        || !crate::task_stack::invariants_hold()
+        || !pooled_scheduler.invariants_hold()
+    {
+        return false;
+    }
+
     let mut idle_scheduler = crate::scheduler::Scheduler::new();
     if unsafe { idle_scheduler.register_idle_context(0x6000, 0x7000, 0x6FE8, 0x202) }.is_err()
         || active_irq_stack_bounds_from_scheduler(&idle_scheduler) != Ok(None)
