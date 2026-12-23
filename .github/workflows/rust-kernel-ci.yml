@@ -97,7 +97,7 @@ jobs:
           if label not in source:
               raise SystemExit("idle trampoline label is missing")
           start = source.index(label) + len(label)
-          end = source.find("\\nsection ", start)
+          end = source.find("section .note.GNU-stack", start)
           if end < 0:
               raise SystemExit("section boundary after idle trampoline is missing")
 
