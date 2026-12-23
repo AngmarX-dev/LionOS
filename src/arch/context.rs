@@ -86,6 +86,19 @@ pub(crate) fn saved_frame_validation_self_test() -> bool {
     {
         return false;
     }
+
+    // These malformed addresses must be rejected before the helper attempts
+    // to read a frame. The final case is aligned but its 24-byte extent wraps
+    // the 32-bit address space, so alignment-only validation is insufficient.
+    let malformed_pointer_shapes_rejected = unsafe {
+        !saved_frame_pointer_valid(0)
+            && !saved_frame_pointer_valid((frame_address as u32).wrapping_add(1))
+            && !saved_frame_pointer_valid(u32::MAX - 7)
+    };
+    if !malformed_pointer_shapes_rejected {
+        return false;
+    }
+
     frame.return_address = 0;
     if saved_frame_contents_valid(&frame)
         || unsafe { saved_frame_pointer_valid(frame_address as u32) }
@@ -109,6 +122,7 @@ pub(crate) fn saved_frame_validation_self_test() -> bool {
     frame.eflags = 0x202;
     let restored_frame_valid = unsafe { saved_frame_pointer_valid(frame_address as u32) };
     restored_frame_valid
+        && malformed_pointer_shapes_rejected
         && cooperative_eflags_valid(0x2)
         && cooperative_eflags_valid(0x202)
         && !cooperative_eflags_valid(0x402)

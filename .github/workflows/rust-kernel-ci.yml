@@ -203,7 +203,7 @@ jobs:
           grep -F "[ OK ] SchedulerLock serializes state and restores local IRQ state" build/rust-serial.log
           grep -F "[ OK ] Scheduler lock handoff releases lock while keeping local IRQs disabled" build/rust-serial.log
           grep -F "[ OK ] Scheduler preserves validated ESP across block/wake and resume" build/rust-serial.log
-          grep -F "[ OK ] i686 context-switch ABI validates memory-backed target frames and cooperative EFLAGS before switching" build/rust-serial.log
+          grep -F "[ OK ] i686 context-switch ABI rejects null, misaligned and wrapping frame pointers before reading saved frames" build/rust-serial.log
           grep -F "[ OK ] Page-fault CR2 and not-present error-code self-test passed" build/rust-serial.log
           grep -F "[ OK ] LionOS Rust stage-3 memory and synchronization milestone reached" build/rust-serial.log
           grep -F "[ OK ] PIT IRQ0 delivered; ticks observed=" build/rust-serial.log

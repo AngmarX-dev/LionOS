@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=31" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=32" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -49,7 +49,8 @@ the outgoing EFLAGS snapshot and reads the selected six-word target frame from
 its scheduler-owned stack, rejecting a null return address or any EFLAGS state
 forbidden at a cooperative Rust ABI boundary. The self-test exercises the
 same pointer-validation path against a local stack-backed frame, including
-rejection of null return addresses and forbidden flag bits. The forbidden-mask
+rejection of null, misaligned and 32-bit-wrapping frame pointers before any
+dereference, null return addresses and forbidden flag bits. The forbidden-mask
 definition is shared with scheduler metadata validation, preventing the
 dispatch policy and final assembly boundary from drifting apart. Initial stack construction writes a six-word (24-byte) frame with
 the task entry in EBX and an assembly trampoline as the return address. The
