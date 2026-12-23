@@ -37,6 +37,73 @@ struct RuntimeIdleStack([u32; 2048]);
 
 static mut RUNTIME_IDLE_STACK: RuntimeIdleStack = RuntimeIdleStack([0; 2048]);
 
+/// Prepare and register the runtime-owned idle stack without starting it.
+///
+/// Registration is deliberately separate from dispatch: callers must perform
+/// an explicit idle dispatch before the CPU can enter the HLT trampoline.
+fn register_runtime_idle_context(
+    scheduler: &mut crate::scheduler::Scheduler,
+) -> Result<(), crate::scheduler::SchedulerError> {
+    if scheduler.current().is_some()
+        || scheduler.idle_is_running()
+        || scheduler.idle_context().is_some()
+    {
+        return Err(crate::scheduler::SchedulerError::InvalidTransition);
+    }
+
+    let stack_bottom =
+        unsafe { core::ptr::addr_of_mut!(RUNTIME_IDLE_STACK.0) as *mut u32 as u32 };
+    let stack_top = stack_bottom
+        .checked_add(core::mem::size_of::<RuntimeIdleStack>() as u32)
+        .ok_or(crate::scheduler::SchedulerError::InvalidStack)?;
+    let saved_esp = unsafe {
+        context::prepare_idle_stack(stack_bottom, stack_top)
+            .map_err(|_| crate::scheduler::SchedulerError::InvalidStack)?
+    };
+
+    unsafe { scheduler.register_idle_context(stack_bottom, stack_top, saved_esp, 0x202) }
+}
+
+/// Register the dedicated runtime idle stack.
+///
+/// This only prepares scheduler metadata. It does not dispatch the idle
+/// context, enable interrupts, unmask the PIT, or start task scheduling.
+pub fn initialize_idle_context() -> Result<(), crate::scheduler::SchedulerError> {
+    let mut scheduler = SCHEDULER.lock();
+    register_runtime_idle_context(&mut scheduler)
+}
+
+/// Validate the runtime idle-stack initializer without transferring control.
+fn idle_context_initializer_self_test() -> bool {
+    let mut scheduler = crate::scheduler::Scheduler::new();
+    if register_runtime_idle_context(&mut scheduler).is_err() {
+        return false;
+    }
+
+    let idle = match scheduler.idle_context() {
+        Some(idle) => idle,
+        None => return false,
+    };
+    let stack_bottom =
+        unsafe { core::ptr::addr_of_mut!(RUNTIME_IDLE_STACK.0) as *mut u32 as u32 };
+    let stack_top = match stack_bottom.checked_add(core::mem::size_of::<RuntimeIdleStack>() as u32) {
+        Some(top) => top,
+        None => return false,
+    };
+
+    scheduler.current().is_none()
+        && !scheduler.idle_is_running()
+        && idle.stack_bottom() == stack_bottom
+        && idle.stack_top() == stack_top
+        && idle.saved_esp() >= stack_bottom
+        && idle.saved_esp().checked_add(context::size_of_initial_frame())
+            .map_or(false, |end| end <= stack_top)
+        && scheduler.invariants_hold()
+        && register_runtime_idle_context(&mut scheduler)
+            == Err(crate::scheduler::SchedulerError::InvalidTransition)
+        && scheduler.invariants_hold()
+}
+
 /// A request raised while no task owns the CPU must remain pending until
 /// the first dispatched task reaches a safe point and consumes it.
 fn reschedule_request_survives_without_current_task_self_test() -> bool {
@@ -243,7 +310,7 @@ fn reschedule_request_coalescing_self_test() -> bool {
 
 #[inline(never)]
 pub fn self_test() -> bool {
-    if !invalid_block_frame_preserves_running_task_self_test() {
+    if !idle_context_initializer_self_test() {\n        crate::serial_write("[FAIL] Runtime idle-context initialization self-test failed\\n");\n        return false;\n    }\n    if !invalid_block_frame_preserves_running_task_self_test() {
         crate::serial_write("[FAIL] Scheduler preserves Running task state after an invalid block stack save\n");
         return false;
     }
