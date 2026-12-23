@@ -74,7 +74,7 @@ pub(crate) unsafe fn irq_restore(flags: u32) {
 /// setup. The caller explicitly enables interrupts after all required devices
 /// and handlers are ready.
 #[must_use = "PIC remapping must be verified before enabling interrupt delivery"]
-pub unsafe fn init() -> bool {
+pub(crate) unsafe fn init() -> bool {
     let _previous_flags = irq_save_disable();
 
     crate::serial_write("[TRACE] PIC: begin remap\n");

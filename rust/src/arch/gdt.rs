@@ -95,7 +95,7 @@ extern "C" {
     fn lionos_load_gdt(pointer: *const DescriptorPointer);
 }
 
-pub unsafe fn init() {
+pub(crate) unsafe fn init() {
     let pointer = DescriptorPointer {
         limit: (core::mem::size_of::<[u64; GDT_ENTRY_COUNT]>() - 1) as u16,
         base: core::ptr::addr_of!(GDT) as u32,

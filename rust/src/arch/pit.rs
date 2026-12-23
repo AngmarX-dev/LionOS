@@ -57,7 +57,7 @@ const _: [(); 1] = [(); divisor_matches(divisor_for_hz(PIT_INPUT_HZ), Some(1)) a
 const _: [(); 1] = [(); divisor_matches(divisor_for_hz(PIT_INPUT_HZ + 1), None) as usize];
 
 /// Program channel 0 in square-wave mode. Caller must keep IRQ0 masked.
-pub unsafe fn init(hz: u32) -> Option<u16> {
+pub(crate) unsafe fn init(hz: u32) -> Option<u16> {
     // Keep the mask check and PIT port writes in one local critical section.
     // Otherwise an IRQ handler could unmask IRQ0 after the check but before
     // the channel is fully programmed.

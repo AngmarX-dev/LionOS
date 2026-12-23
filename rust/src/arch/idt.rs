@@ -653,7 +653,7 @@ extern "C" {
 /// environment. Inlining removes that extra return boundary while the entry
 /// path is being stabilized.
 #[inline(always)]
-pub unsafe fn init() {
+pub(crate) unsafe fn init() {
     if !frame_validation_self_test() {
         crate::serial_write("[FAIL] IDT raw IRQ-frame validation self-test failed\n");
         crate::halt_forever();
