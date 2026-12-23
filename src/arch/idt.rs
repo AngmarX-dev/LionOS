@@ -439,7 +439,16 @@ impl InterruptContextSnapshot {
     /// another stack position would strand surrounding live stack data and is
     /// rejected. This does not perform a stack switch, execute IRETD, or
     /// authorize IRQ scheduling.
-    pub fn materialize_on_stack<'a>(
+    ///
+    /// # Safety
+    /// The caller must prove that the stack allocation containing the original
+    /// source frame remains live, mapped and unreused for the entire lifetime
+    /// of the returned validation token. Numeric bounds and source-address
+    /// equality cannot detect allocator reuse at the same virtual address.
+    /// Pool-backed owners must be revalidated against their current StackHandle
+    /// generation before calling this method; the caller must also prevent the
+    /// owning stack from being reaped or switched out while the token is used.
+    pub unsafe fn materialize_on_stack<'a>(
         &self,
         destination: &'a mut InterruptContextRestoreFrame,
         owner_stack_start: u32,
@@ -741,11 +750,11 @@ fn frame_validation_self_test() -> bool {
     // The snapshot is materialized in place: the post-IRETD ESP must
     // remain the original interrupted ESP so existing stack locals stay valid.
     let materialized_ok = {
-        let Some(materialized) = snapshot.materialize_on_stack(
+        let Some(materialized) = unsafe { snapshot.materialize_on_stack(
             &mut restore,
             restore_bottom,
             restore_top,
-        ) else {
+        ) } else {
             return false;
         };
         let restore_frame = materialized.frame();
@@ -780,11 +789,11 @@ fn frame_validation_self_test() -> bool {
         return false;
     };
     if relocated_bottom > u32::MAX as usize || relocated_top > u32::MAX as usize
-        || snapshot.materialize_on_stack(
+        || unsafe { snapshot.materialize_on_stack(
             &mut relocated,
             relocated_bottom as u32,
             relocated_top as u32,
-        ).is_some()
+        ) }.is_some()
     {
         return false;
     }
@@ -795,7 +804,7 @@ fn frame_validation_self_test() -> bool {
     let mut forged_source = snapshot;
     forged_source.source_frame_address = restore_address.wrapping_add(4);
     let before_forged_attempt = restore;
-    if forged_source.materialize_on_stack(&mut restore, restore_bottom, restore_top).is_some()
+    if unsafe { forged_source.materialize_on_stack(&mut restore, restore_bottom, restore_top) }.is_some()
         || restore.frame != before_forged_attempt.frame
     {
         return false;
@@ -806,7 +815,7 @@ fn frame_validation_self_test() -> bool {
     let before_invalid_return = restore.frame;
     let mut invalid_return = snapshot;
     invalid_return.frame.eflags |= 0x3000; // non-zero IOPL is unsupported
-    if invalid_return.materialize_on_stack(&mut restore, restore_bottom, restore_top).is_some()
+    if unsafe { invalid_return.materialize_on_stack(&mut restore, restore_bottom, restore_top) }.is_some()
         || restore.frame != before_invalid_return
     {
         return false;
@@ -816,7 +825,7 @@ fn frame_validation_self_test() -> bool {
     // snapshot's original IRQ identity, and rejection must remain atomic.
     let mut mismatched_irq = snapshot;
     mismatched_irq.frame.vector = LEGACY_PIC_VECTOR_BASE + 1;
-    if mismatched_irq.materialize_on_stack(&mut restore, restore_bottom, restore_top).is_some()
+    if unsafe { mismatched_irq.materialize_on_stack(&mut restore, restore_bottom, restore_top) }.is_some()
         || restore.frame != before_invalid_return
     {
         return false;
@@ -836,19 +845,19 @@ fn frame_validation_self_test() -> bool {
         return false;
     };
     if malformed_bottom > u32::MAX as usize || malformed_top > u32::MAX as usize
-        || malformed_snapshot.materialize_on_stack(
+        || unsafe { malformed_snapshot.materialize_on_stack(
             &mut malformed_source,
             malformed_bottom as u32,
             malformed_top as u32,
-        ).is_some()
+        ) }.is_some()
     {
         return false;
     }
 
     // Reject shifted, truncated and reversed destination ranges.
-    if snapshot.materialize_on_stack(&mut restore, restore_bottom + 4, restore_top).is_some()
-        || snapshot.materialize_on_stack(&mut restore, restore_bottom, restore_top - 1).is_some()
-        || snapshot.materialize_on_stack(&mut restore, restore_top, restore_bottom).is_some()
+    if unsafe { snapshot.materialize_on_stack(&mut restore, restore_bottom + 4, restore_top) }.is_some()
+        || unsafe { snapshot.materialize_on_stack(&mut restore, restore_bottom, restore_top - 1) }.is_some()
+        || unsafe { snapshot.materialize_on_stack(&mut restore, restore_top, restore_bottom) }.is_some()
     {
         return false;
     }

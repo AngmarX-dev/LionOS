@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=64" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=65" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -71,7 +71,15 @@ The task-to-task wake test consumes the successful wake notification before
 retrying the same wake, proving that a duplicate Blocked-to-Ready transition
 cannot publish a spurious request. Scheduler metadata now resolves the active
 stack bounds for either the sole Running task or the active idle context, with
-self-tests for both states and for the dormant/no-owner case. It also exposes an explicit active-owner identity: Running tasks carry their TaskId and optional generation-bearing stack-pool handle, while idle is distinct; the metadata self-test covers task and idle identity. IRQ entry now obtains owner identity and stack bounds from one scheduler-locked snapshot, verifies that the owner variant agrees with the active task/idle state, and routes generation checks through one shared owner-liveness predicate. The same predicate is used by the IRQ handler and runtime self-test: pool-backed task handles must still own the exact live allocation, while caller-owned task stacks and the dedicated idle stack retain their separate lifetime paths. The runtime test verifies that a captured pool-backed identity is accepted only with its exact live allocation bounds, rejects a forged nearby interval even while the generation is live, and rejects the captured identity immediately after its synthetic task is safely reaped. IRQ ownership failure diagnostics retain the kernel's newline-terminated serial format. Caller-owned task stacks and the dedicated idle stack retain their distinct non-pool ownership paths. The snapshot remains observational only and does not authorize deferred restore use. IRQ entry checks
+self-tests for both states and for the dormant/no-owner case. It also exposes an explicit active-owner identity: Running tasks carry their TaskId and optional generation-bearing stack-pool handle, while idle is distinct; the metadata self-test covers task and idle identity. IRQ entry now obtains owner identity and stack bounds from one scheduler-locked snapshot, verifies that the owner variant agrees with the active task/idle state, and routes generation checks through one shared owner-liveness predicate. The same predicate is used by the IRQ handler and runtime self-test: pool-backed task handles must still own the exact live allocation, while caller-owned task stacks and the dedicated idle stack retain their separate lifetime paths. The runtime test verifies that a captured pool-backed identity is accepted only with its exact live allocation bounds, rejects a forged nearby interval even while the generation is live, and rejects the captured identity immediately after its synthetic task is safely reaped. IRQ ownership failure diagnostics retain the kernel's newline-terminated serial format. Caller-owned task stacks and the dedicated idle stack retain their distinct non-pool ownership paths. The snapshot remains observational only and does not authorize deferred restore use.
+
+The restore-frame materialization API is now explicitly unsafe: a copied snapshot
+and numeric source address cannot prove that a stack allocation has not been
+released and reused at the same virtual address. Callers must revalidate a
+pool-backed StackHandle generation and keep the owning allocation live for the
+entire validation-token lifetime. The current QEMU tests use a live local stack
+frame; no production IRQ restore consumer exists yet, and timer-driven
+preemption remains disabled. IRQ entry checks
 the complete normalized frame against those trusted bounds before dereferencing
 it; before scheduler activation it uses the linker-exported bootstrap stack
 interval. If scheduler metadata indicates an active task or idle context but
