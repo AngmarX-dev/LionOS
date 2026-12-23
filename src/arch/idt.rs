@@ -1206,7 +1206,7 @@ pub extern "C" fn lionos_irq_handler(frame: *const InterruptContextFrame) {
     let scheduler_owner = match crate::scheduler_runtime::active_irq_stack_owner() {
         Ok(owner) => owner,
         Err(()) => {
-            crate::serial_write("[IRQ] active scheduler context has invalid stack ownership metadata\\n");
+            crate::serial_write("[IRQ] active scheduler context has invalid stack ownership metadata\n");
             crate::halt_forever();
         }
     };
@@ -1215,7 +1215,7 @@ pub extern "C" fn lionos_irq_handler(frame: *const InterruptContextFrame) {
             stack_handle: Some(handle), ..
         }, bounds)) => {
             if !crate::task_stack::owns_task_stack(handle, bounds.0, bounds.1) {
-                crate::serial_write("[IRQ] active task stack generation is no longer live\\n");
+                crate::serial_write("[IRQ] active task stack generation is no longer live\n");
                 crate::halt_forever();
             }
             Some(bounds)
