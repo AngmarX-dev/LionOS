@@ -2,11 +2,10 @@
 
 <p align="center">
   <strong>Kernel migration roadmap</strong><br>
-  <sub>4 of 8 defined milestones complete · 50% milestone completion</sub>
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=2" alt="Kernel migration progress: 4 of 8 milestones complete (50%)" width="720">
+  <img src="assets/kernel-progress-clean.svg?v=3" alt="Kernel migration progress: 4 of 8 milestones complete (50%)" width="720">
 </p>
 
 <p align="center">
