@@ -363,6 +363,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[ OK ] Scheduler dispatch plans reject changed frames and replayed commits\n");
+    if !scheduler::Scheduler::dispatch_planning_error_self_test() {
+        serial_write("[FAIL] Scheduler dispatch planning error classification failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler distinguishes no runnable task from invalid dispatch state\n");
     // Poison every byte and inspect the released storage before reallocation.
     // This isolates release-time scrubbing from allocate-time zero initialization.
     let first_stack = stack_allocations[0].unwrap();
