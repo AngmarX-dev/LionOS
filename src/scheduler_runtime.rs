@@ -16,8 +16,9 @@ static SCHEDULER: SchedulerLock = SchedulerLock::new();
 /// is inspected. A missing result means bootstrap code owns the CPU or
 /// scheduler metadata is not in a valid active state; the architecture layer
 /// handles the bootstrap stack separately.
-pub(crate) fn active_irq_stack_bounds() -> Result<Option<(u32, u32)>, ()> {
-    let scheduler = SCHEDULER.lock();
+fn active_irq_stack_bounds_from_scheduler(
+    scheduler: &crate::scheduler::Scheduler,
+) -> Result<Option<(u32, u32)>, ()> {
     // Bootstrap owns the CPU only when neither a task nor idle is active.
     // If scheduler metadata claims an active context but its stack bounds
     // cannot be validated, report corruption instead of falling back to the
@@ -27,6 +28,16 @@ pub(crate) fn active_irq_stack_bounds() -> Result<Option<(u32, u32)>, ()> {
     } else {
         Ok(None)
     }
+}
+
+/// Return trusted bounds for the context currently executing on the CPU.
+///
+/// The scheduler lock disables local interrupts while the ownership metadata
+/// is inspected. Ok(None) means bootstrap owns the CPU; Err(()) means
+/// scheduler metadata claims an active context but cannot prove its stack.
+pub(crate) fn active_irq_stack_bounds() -> Result<Option<(u32, u32)>, ()> {
+    let scheduler = SCHEDULER.lock();
+    active_irq_stack_bounds_from_scheduler(&scheduler)
 }
 static mut BOOTSTRAP_ESP: u32 = 0;
 static mut TASK_A_ESP: u32 = 0;
@@ -152,6 +163,42 @@ fn retire_runtime_idle_context(
 pub fn retire_idle_context() -> Result<(), crate::scheduler::SchedulerError> {
     let mut scheduler = SCHEDULER.lock();
     retire_runtime_idle_context(&mut scheduler)
+}
+
+/// Verify bootstrap, Running-task and active-idle IRQ stack ownership resolution.
+fn active_irq_stack_bounds_resolution_self_test() -> bool {
+    let bootstrap = crate::scheduler::Scheduler::new();
+    if active_irq_stack_bounds_from_scheduler(&bootstrap) != Ok(None) {
+        return false;
+    }
+
+    let mut task_scheduler = crate::scheduler::Scheduler::new();
+    let task = match task_scheduler.create_task(0x1000, 0x2000, 0x3000) {
+        Ok(id) => id,
+        Err(_) => return false,
+    };
+    if unsafe { task_scheduler.set_initial_stack(task, 0x2FE8) }.is_err()
+        || task_scheduler.select_next_runnable() != Ok(task)
+        || active_irq_stack_bounds_from_scheduler(&task_scheduler) != Ok(Some((0x2000, 0x3000)))
+    {
+        return false;
+    }
+
+    let mut idle_scheduler = crate::scheduler::Scheduler::new();
+    if unsafe { idle_scheduler.register_idle_context(0x6000, 0x7000, 0x6FE8, 0x202) }.is_err()
+        || active_irq_stack_bounds_from_scheduler(&idle_scheduler) != Ok(None)
+    {
+        return false;
+    }
+    let idle_plan = match idle_scheduler.plan_idle_dispatch() {
+        Ok(plan) => plan,
+        Err(_) => return false,
+    };
+    idle_scheduler.commit_idle_dispatch_plan(idle_plan).is_ok()
+        && idle_scheduler.current().is_none()
+        && idle_scheduler.idle_is_running()
+        && active_irq_stack_bounds_from_scheduler(&idle_scheduler) == Ok(Some((0x6000, 0x7000)))
+        && idle_scheduler.invariants_hold()
 }
 
 /// Validate the runtime idle-stack initializer without transferring control.
@@ -397,6 +444,10 @@ fn reschedule_request_coalescing_self_test() -> bool {
 
 #[inline(never)]
 pub fn self_test() -> bool {
+    if !active_irq_stack_bounds_resolution_self_test() {
+        crate::serial_write("[FAIL] IRQ stack ownership resolver bootstrap/task/idle test failed\\n");
+        return false;
+    }
     if !idle_context_initializer_self_test() {
         crate::serial_write("[FAIL] Runtime idle-context initialization self-test failed\n");
         return false;
