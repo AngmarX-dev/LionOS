@@ -959,8 +959,14 @@ fn create_task_api_self_test() -> bool {
         return false;
     }
     {
-        let scheduler = SCHEDULER.lock();
-        if scheduler.state(replacement) != Some(crate::scheduler::TaskState::Ready)
+        let mut scheduler = SCHEDULER.lock();
+        // A stale generation must not resolve to the replacement slot through
+        // any task-inspection API, nor may it reap the replacement record.
+        if scheduler.state(task).is_some()
+            || scheduler.context(task).is_some()
+            || scheduler.stack_bounds(task).is_some()
+            || unsafe { scheduler.reap_exited(task) }.is_ok()
+            || scheduler.state(replacement) != Some(crate::scheduler::TaskState::Ready)
             || !scheduler.saved_stack_is_valid(replacement)
             || !scheduler.invariants_hold()
         {
