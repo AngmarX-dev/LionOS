@@ -93,8 +93,7 @@ fn idle_context_initializer_self_test() -> bool {
 
     scheduler.current().is_none()
         && !scheduler.idle_is_running()
-        && idle.stack_bottom() == stack_bottom
-        && idle.stack_top() == stack_top
+        && idle.stack_bounds() == (stack_bottom, stack_top)
         && idle.saved_esp() >= stack_bottom
         && idle.saved_esp().checked_add(context::size_of_initial_frame())
             .map_or(false, |end| end <= stack_top)
