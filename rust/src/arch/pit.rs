@@ -81,7 +81,7 @@ pub(crate) unsafe fn init(hz: u32) -> Option<u16> {
 }
 
 /// Called by the IRQ dispatcher for IRQ0 only.
-pub fn handle_irq(irq: u8) {
+pub(crate) fn handle_irq(irq: u8) {
     if irq == 0 {
         TICKS.fetch_add(1, Ordering::Relaxed);
         // Defer scheduler work until a safe point; never switch stacks in the IRQ handler.
@@ -90,7 +90,7 @@ pub fn handle_irq(irq: u8) {
 }
 
 /// Monotonic wrapping count of delivered PIT ticks.
-pub fn ticks() -> u32 {
+pub(crate) fn ticks() -> u32 {
     TICKS.load(Ordering::Relaxed)
 }
 
@@ -102,7 +102,7 @@ pub const fn elapsed_ticks(start: u32, end: u32) -> u32 {
 }
 
 /// Read the number of ticks elapsed since a previously captured snapshot.
-pub fn ticks_since(start: u32) -> u32 {
+pub(crate) fn ticks_since(start: u32) -> u32 {
     elapsed_ticks(start, ticks())
 }
 
