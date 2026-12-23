@@ -307,6 +307,46 @@ pub fn metadata_corruption_self_test() -> bool {
         && restored
 }
 
+/// Prove a stale handle cannot release a stack slot after it is reused.
+///
+/// The test runs while the global pool is empty and restores it before return.
+pub fn stale_handle_reuse_self_test() -> bool {
+    let mut pool = TASK_STACK_POOL.lock();
+    if pool.in_use_count() != 0
+        || !pool.invariants_hold()
+        || pool.slots.iter().any(|slot| slot.generation != 0)
+    {
+        return false;
+    }
+
+    let Some(first) = pool.allocate() else { return false; };
+    if !unsafe { pool.release_reaped(first.handle) } {
+        return false;
+    }
+
+    let Some(replacement) = pool.allocate() else { return false; };
+    let index = replacement.handle.index as usize;
+    let replacement_was_zeroed = first.handle.index == replacement.handle.index
+        && first.handle.generation != replacement.handle.generation
+        && pool.storage[index].0[0] == 0
+        && pool.owns(replacement.handle, replacement.bottom, replacement.top);
+
+    // If the stale handle is accidentally accepted, this marker is scrubbed
+    // and the replacement allocation is silently returned to the free pool.
+    pool.storage[index].0[0] = 0xA5;
+    let stale_release_rejected = unsafe { !pool.release_reaped(first.handle) }
+        && pool.storage[index].0[0] == 0xA5
+        && pool.owns(replacement.handle, replacement.bottom, replacement.top)
+        && pool.in_use_count() == 1;
+
+    let replacement_released = unsafe { pool.release_reaped(replacement.handle) };
+    replacement_was_zeroed
+        && stale_release_rejected
+        && replacement_released
+        && pool.in_use_count() == 0
+        && pool.invariants_hold()
+}
+
 /// Exercise the allocator's terminal generation guard without consuming a
 /// generation or changing the live pool state. This must run before task stacks
 /// are allocated, while every slot is still empty.
