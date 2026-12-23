@@ -1357,7 +1357,7 @@ extern "C" fn idle_runtime_task_entry() {
             halt_forever();
         }
     }
-    crate::serial_write("[ OK ] hardware PIT IRQ entered on the active Task stack and deferred dispatch to its safe point\\n");
+    crate::serial_write("[ OK ] hardware PIT IRQ entered on the active Task stack and deferred dispatch to its safe point\n");
     unsafe { IDLE_RUNTIME_TASK_PHASE = 1; }
 }
 
