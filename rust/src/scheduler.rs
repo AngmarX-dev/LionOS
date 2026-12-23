@@ -1230,6 +1230,54 @@ impl Scheduler {
             && scheduler.invariants_hold()
     }
 
+    /// Verify dispatch proposals are rejected after their saved frame changes,
+    /// and that a successfully committed proposal cannot be replayed.
+    pub fn dispatch_plan_revalidation_self_test() -> bool {
+        let mut stale_scheduler = Self::new();
+        let stale_task = match stale_scheduler.create_task(0x1000, 0x2000, 0x3000) {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        if unsafe { stale_scheduler.set_initial_stack(stale_task, 0x2FE8) }.is_err() {
+            return false;
+        }
+        let stale_plan = match stale_scheduler.plan_next_runnable() {
+            Ok(plan) => plan,
+            Err(_) => return false,
+        };
+        // Keep the replacement frame in the same owned stack interval while
+        // invalidating the snapshot captured by the original proposal.
+        if unsafe { stale_scheduler.set_initial_stack(stale_task, 0x2FD8) }.is_err()
+            || stale_scheduler.commit_dispatch_plan(stale_plan)
+                != Err(SchedulerError::InvalidTransition)
+            || stale_scheduler.current.is_some()
+            || stale_scheduler.state(stale_task) != Some(TaskState::Ready)
+            || stale_scheduler.context(stale_task).map_or(true, |context| context.esp != 0x2FD8)
+            || !stale_scheduler.invariants_hold()
+        {
+            return false;
+        }
+
+        let mut replay_scheduler = Self::new();
+        let replay_task = match replay_scheduler.create_task(0x1100, 0x4000, 0x5000) {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        if unsafe { replay_scheduler.set_initial_stack(replay_task, 0x4FE8) }.is_err() {
+            return false;
+        }
+        let replay_plan = match replay_scheduler.plan_next_runnable() {
+            Ok(plan) => plan,
+            Err(_) => return false,
+        };
+        replay_scheduler.commit_dispatch_plan(replay_plan) == Ok(replay_task)
+            && replay_scheduler.commit_dispatch_plan(replay_plan)
+                == Err(SchedulerError::CurrentTaskActive)
+            && replay_scheduler.current == Some(replay_task)
+            && replay_scheduler.state(replay_task) == Some(TaskState::Running)
+            && replay_scheduler.invariants_hold()
+    }
+
     /// Verify generation exhaustion for both direct and stack-pool task creation.
     /// The pooled path must reject before allocating or publishing any stack.
     pub fn generation_exhaustion_self_test() -> bool {
