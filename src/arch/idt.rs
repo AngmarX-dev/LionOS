@@ -376,6 +376,32 @@ impl InterruptContextRestoreFrame {
     pub fn frame(&self) -> &InterruptContextFrame { &self.frame }
 }
 
+/// Proof-carrying borrow of a restore frame validated against its owning stack.
+///
+/// The private fields prevent callers from constructing this token without
+/// passing through destination-stack validation. Its borrow keeps the frame
+/// immutably borrowed for the token's lifetime, preventing safe mutation
+/// between validation and a future restore consumer.
+pub struct ValidatedInterruptContextRestoreFrame<'a> {
+    restore: &'a InterruptContextRestoreFrame,
+    irq: u8,
+    owner_stack_start: u32,
+    owner_stack_end: u32,
+}
+
+impl<'a> ValidatedInterruptContextRestoreFrame<'a> {
+    /// Validated interrupt return image.
+    pub fn frame(&self) -> &InterruptContextFrame { self.restore.frame() }
+
+    /// Legacy PIC IRQ line associated with this restore image.
+    pub fn irq(&self) -> u8 { self.irq }
+
+    /// Trusted half-open interval used to validate the restore image.
+    pub fn owner_stack_bounds(&self) -> (u32, u32) {
+        (self.owner_stack_start, self.owner_stack_end)
+    }
+}
+
 impl InterruptContextSnapshot {
     /// Original register and return-state image copied from the validated IRQ.
     pub fn frame(&self) -> &InterruptContextFrame { &self.frame }
@@ -396,7 +422,7 @@ impl InterruptContextSnapshot {
         destination: &'a mut InterruptContextRestoreFrame,
         owner_stack_start: u32,
         owner_stack_end: u32,
-    ) -> Option<&'a InterruptContextRestoreFrame> {
+    ) -> Option<ValidatedInterruptContextRestoreFrame<'a>> {
         if !self.frame.is_valid_kernel_irq(self.irq) {
             return None;
         }
@@ -423,7 +449,12 @@ impl InterruptContextSnapshot {
             owner_stack_start,
             owner_stack_end,
         )?;
-        Some(destination)
+        Some(ValidatedInterruptContextRestoreFrame {
+            restore: destination,
+            irq: self.irq,
+            owner_stack_start,
+            owner_stack_end,
+        })
     }
 }
 
@@ -681,7 +712,9 @@ fn frame_validation_self_test() -> bool {
         return false;
     };
     let restore_frame = materialized.frame();
-    if restore_frame.saved_esp != restore_bottom + IRQ_FRAME_VECTOR_OFFSET as u32
+    if materialized.irq() != snapshot.irq()
+        || materialized.owner_stack_bounds() != (restore_bottom, restore_top)
+        || restore_frame.saved_esp != restore_bottom + IRQ_FRAME_VECTOR_OFFSET as u32
         || restore_frame.edi != snapshot.frame().edi
         || restore_frame.esi != snapshot.frame().esi
         || restore_frame.ebp != snapshot.frame().ebp
