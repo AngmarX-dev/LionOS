@@ -894,12 +894,6 @@ pub extern "C" fn lionos_idle_safe_point() {
 
 /// Create a kernel task with a stack owned by the runtime stack pool.
 ///
-/// The task is published as Ready with its initial architecture context
-/// prepared before this function returns. Its stack is reclaimed only after
-/// the task exits and execution has moved to another stack.
-///
-/// Create a kernel task with a stack owned by the runtime stack pool.
-///
 /// The function-pointer type enforces the kernel task-entry ABI. The task is
 /// published as Ready only after its initial architecture context is prepared.
 /// Its stack is reclaimed after the task exits and execution moves elsewhere.
@@ -943,7 +937,45 @@ fn create_task_api_self_test() -> bool {
     if !completed || unsafe { scheduler.reap_exited(task) }.is_err() {
         return false;
     }
-    scheduler.state(task).is_none()
+    if scheduler.state(task).is_some()
+        || !scheduler.invariants_hold()
+        || crate::task_stack::in_use_count() != stacks_before
+    {
+        return false;
+    }
+    drop(scheduler);
+
+    // Reuse the reclaimed slot, then prove the stale generation cannot wake
+    // or otherwise mutate the replacement task through the public API.
+    unsafe { RUNTIME_CREATE_TASK_PHASE = 0; }
+    let replacement = match create_task(runtime_created_task_entry) {
+        Ok(id) if id != task => id,
+        _ => return false,
+    };
+    if wake_task(task) {
+        return false;
+    }
+    {
+        let scheduler = SCHEDULER.lock();
+        if scheduler.state(replacement) != Some(crate::scheduler::TaskState::Ready)
+            || !scheduler.saved_stack_is_valid(replacement)
+            || !scheduler.invariants_hold()
+        {
+            return false;
+        }
+    }
+    if !dispatch_task(replacement, unsafe { &mut BOOTSTRAP_ESP }) {
+        return false;
+    }
+    let mut scheduler = SCHEDULER.lock();
+    let replacement_completed = unsafe { RUNTIME_CREATE_TASK_PHASE == 1 }
+        && scheduler.current().is_none()
+        && scheduler.state(replacement) == Some(crate::scheduler::TaskState::Exited)
+        && scheduler.invariants_hold();
+    if !replacement_completed || unsafe { scheduler.reap_exited(replacement) }.is_err() {
+        return false;
+    }
+    scheduler.state(replacement).is_none()
         && scheduler.invariants_hold()
         && crate::task_stack::in_use_count() == stacks_before
 }
