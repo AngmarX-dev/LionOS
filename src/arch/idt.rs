@@ -451,6 +451,7 @@ pub(crate) unsafe fn validate_exception_frame_ptr<'a>(
     if frame_ref.saved_esp != expected_saved_esp
         || frame_ref.vector as usize >= EXCEPTION_VECTOR_COUNT
         || !exception_error_code_layout_valid(frame_ref.vector, frame_ref.error_code)
+        || !frame_ref.is_valid_kernel_return()
     {
         return None;
     }
@@ -708,6 +709,20 @@ fn exception_frame_validation_self_test() -> bool {
     }
     frame.error_code = 0;
 
+    // Exception frames are diagnostic-only in this kernel and must describe
+    // a supported ring-0 return image, just like IRQ frames. Reject a user
+    // code selector and privileged/reserved EFLAGS before accepting the frame.
+    frame.cs = 0x10;
+    if unsafe { validate_exception_frame_ptr(frame_ptr) }.is_some() {
+        return false;
+    }
+    frame.cs = 0x08;
+    frame.eflags = 0x0000_3002;
+    if unsafe { validate_exception_frame_ptr(frame_ptr) }.is_some() {
+        return false;
+    }
+    frame.eflags = 0x0000_0202;
+
     frame.vector = EXCEPTION_VECTOR_COUNT as u32;
     if unsafe { validate_exception_frame_ptr(frame_ptr) }.is_some() {
         return false;
@@ -771,7 +786,7 @@ pub(crate) unsafe fn init() {
         crate::serial_write("[FAIL] IDT raw exception-frame validation self-test failed\n");
         crate::halt_forever();
     }
-    crate::serial_write("[ OK ] IDT raw exception-frame validation covers all exception vectors and malformed frames\n");
+    crate::serial_write("[ OK ] IDT exception-frame validation checks all vectors, error-code layouts, ring-0 CS/EFLAGS and malformed frames\n");
     crate::serial_write("[TRACE] IDT: begin initialization\n");
     let fallback = lionos_fatal_interrupt as *const () as usize as u32;
     let fallback_gate = IdtEntry::interrupt_gate(fallback);

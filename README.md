@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=25" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=26" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -74,7 +74,7 @@ owner intervals plus two- and three-byte truncated tails. Rust-side stack-range 
 `stack_bottom` and `stack_top` symbols, avoiding Rust item-shadowing errors. The
 IRQ frame validation self-test now uses the same trusted-stack-bounded raw-pointer
 validator as production entry; the older unbounded raw-pointer validator was
-removed so tests cannot accidentally exercise a weaker validation path. PIT IRQ0 tick/request publication remains coalesced without switching
+removed so tests cannot accidentally exercise a weaker validation path. Exception-frame validation now also rejects unsupported privilege selectors and unsafe EFLAGS images before diagnostic fields are read; its self-test covers every installed vector, CPU-versus-synthetic error-code layout, ring-0 CS/EFLAGS policy, and malformed frame addresses. PIT IRQ0 tick/request publication remains coalesced without switching
 stacks in the handler. This validates
 the wake/handler-to-safe-point contract without enabling or delivering a
 production PIT interrupt; the PIC remains masked. The public `create_task` runtime API now sets the deferred reschedule bit only after
