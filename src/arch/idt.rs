@@ -773,10 +773,22 @@ fn frame_validation_self_test() -> bool {
         && !crate::task_stack::owns_task_stack(
             first_owner.handle, replacement_owner.bottom, replacement_owner.top,
         );
+    // Exercise the public materialization gate itself: a stale snapshot must
+    // reject the replacement generation before inspecting or writing a frame.
+    let before_stale_materialization = restore.frame;
+    let stale_materialization_rejected = unsafe {
+        owner_bound_snapshot.materialize_on_stack(
+            &mut restore,
+            replacement_owner.bottom,
+            replacement_owner.top,
+            Some(replacement_owner.handle),
+        )
+    }.is_none() && restore.frame == before_stale_materialization;
     let replacement_released = unsafe {
         crate::task_stack::release_reaped_task_stack(replacement_owner.handle)
     };
-    if !released_owner || !same_slot_address_reused || !stale_snapshot_rejected || !replacement_released {
+    if !released_owner || !same_slot_address_reused || !stale_snapshot_rejected
+        || !stale_materialization_rejected || !replacement_released {
         return false;
     }
 

@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=68" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=69" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -81,7 +81,8 @@ released and reused at the same virtual address. Task-stack snapshots now carry
 their original generation-bearing StackHandle; materialization requires the
 same handle and revalidates its exact live allocation range against the pool
 before writing. A QEMU self-test releases and reallocates the same pool slot,
-then proves the old snapshot identity cannot authenticate the replacement.
+then invokes materialization with the replacement generation and verifies the
+stale snapshot is rejected before the destination frame is modified.
 Callers must still keep the owning allocation live for the entire
 validation-token lifetime. The current QEMU tests use a live local stack
 frame; no production IRQ restore consumer exists yet, and timer-driven
