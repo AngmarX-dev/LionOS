@@ -2066,6 +2066,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[ OK ] CPUID feature decoder validates feature bits and topology fields\n");
+    serial_write("[ OK ] CPUID vendor decoder recognizes Intel, AMD, Hygon, VIA, Zhaoxin and unknown IDs\n");
     serial_write("[ OK ] CPUID topology enumerator validates complete and maximum-depth hierarchies, rejects malformed and unterminated leaves\n");
     serial_write("[ OK ] CPUID physical-address-width discovery validates the 36-bit PAE baseline and rejects malformed widths\n");
     match unsafe { paging::init(cpu.pae, cpu.physical_address_bits, cpu.nx, cpu.msr) } {
@@ -2107,6 +2108,9 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         }
     }
 
+    serial_write("[INFO] CPU vendor: ");
+    serial_write(arch::cpu::vendor().name());
+    serial_write("\n");
     serial_write("[INFO] CPU features: CPUID=");
     serial_write(if cpu.cpuid { "yes" } else { "no" });
     serial_write(" PSE=");

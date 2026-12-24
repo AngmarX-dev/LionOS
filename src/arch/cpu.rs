@@ -1,5 +1,26 @@
 //! CPUID feature and bootstrap topology discovery for the 32-bit x86 kernel.
 
+
+/// Architectural CPUID vendor identity (leaf 0, EBX:EDX:ECX order).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CpuVendor { Intel, Amd, Hygon, Via, Zhaoxin, Unknown }
+impl CpuVendor { pub const fn name(self) -> &'static str { match self { Self::Intel => "Intel", Self::Amd => "AMD", Self::Hygon => "Hygon", Self::Via => "VIA", Self::Zhaoxin => "Zhaoxin", Self::Unknown => "Unknown" } } }
+/// Decode the 12-byte vendor ID returned by CPUID leaf 0.
+pub const fn decode_vendor(ebx: u32, edx: u32, ecx: u32) -> CpuVendor {
+    if ebx == 1970169159 && edx == 1231384169 && ecx == 1818588270 { CpuVendor::Intel } else     if ebx == 1752462657 && edx == 1769238117 && ecx == 1145913699 { CpuVendor::Amd } else     if ebx == 1869052232 && edx == 1852131182 && ecx == 1701734773 { CpuVendor::Hygon } else     if ebx == 1953391939 && edx == 1215460705 && ecx == 1936487777 { CpuVendor::Via } else     if ebx == 1750278176 && edx == 1751608929 && ecx == 538995041 { CpuVendor::Zhaoxin } else  { CpuVendor::Unknown }
+}
+const _: [(); 1] = [(); matches!(decode_vendor(1970169159, 1231384169, 1818588270), CpuVendor::Intel) as usize];
+const _: [(); 1] = [(); matches!(decode_vendor(1752462657, 1769238117, 1145913699), CpuVendor::Amd) as usize];
+const _: [(); 1] = [(); matches!(decode_vendor(1869052232, 1852131182, 1701734773), CpuVendor::Hygon) as usize];
+const _: [(); 1] = [(); matches!(decode_vendor(1953391939, 1215460705, 1936487777), CpuVendor::Via) as usize];
+const _: [(); 1] = [(); matches!(decode_vendor(1750278176, 1751608929, 538995041), CpuVendor::Zhaoxin) as usize];
+const _: [(); 1] = [(); matches!(decode_vendor(0, 0, 0), CpuVendor::Unknown) as usize];
+pub fn vendor() -> CpuVendor {
+    #[cfg(target_arch = "x86")]
+    { if !cpuid_instruction_supported() { return CpuVendor::Unknown; } let r = core::arch::x86::__cpuid(0); return decode_vendor(r.ebx, r.edx, r.ecx); }
+    #[allow(unreachable_code)] CpuVendor::Unknown
+}
+
 /// Features reported by CPUID leaves 1, 0xB and 0x1F.
 ///
 /// `avx_osxsave` means the processor advertises XSAVE, OSXSAVE and AVX
