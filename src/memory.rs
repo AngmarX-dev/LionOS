@@ -224,6 +224,54 @@ const _: [(); 0] = [(); frame_release_is_valid(0, 1, 0) as usize];
 const _: [(); 1] = [(); frame_release_is_valid(0x8000_0000, 0x8000_0000, 31) as usize];
 const _: [(); 0] = [(); frame_release_is_valid(u32::MAX, u32::MAX, 32) as usize];
 
+/// Compute every value in a frame release before the caller mutates allocator state.
+/// The returned tuple is (new reservation word, new ownership word, new free count).
+const fn frame_release_transition(
+    bitmap_word: u32,
+    allocated_word: u32,
+    bit: u32,
+    free_frames: u32,
+    first_frame: usize,
+) -> Option<(u32, u32, u32)> {
+    if !frame_release_is_valid(bitmap_word, allocated_word, bit) {
+        return None;
+    }
+    match free_count_after_release(free_frames, first_frame) {
+        Some(next_free_frames) => {
+            let mask = 1u32 << bit;
+            Some((
+                bitmap_word & !mask,
+                allocated_word & !mask,
+                next_free_frames,
+            ))
+        }
+        None => None,
+    }
+}
+
+// A valid release computes all three replacement values. Any ownership,
+// bit-index or count-capacity failure rejects the entire transition.
+const _: [(); 1] = [(); match frame_release_transition(0b11, 0b10, 1, 4, 256) {
+    Some((0b01, 0, 5)) => 1,
+    _ => 0,
+}];
+const _: [(); 1] = [(); match frame_release_transition(0b11, 0b10, 0, 4, 256) {
+    None => 1,
+    _ => 0,
+}];
+const _: [(); 1] = [(); match frame_release_transition(0b01, 0b01, 0, 4, 256) {
+    None => 1,
+    _ => 0,
+}];
+const _: [(); 1] = [(); match frame_release_transition(0b11, 0b10, 1, 1, MAX_FRAMES - 1) {
+    None => 1,
+    _ => 0,
+}];
+const _: [(); 1] = [(); match frame_release_transition(0b11, 0b10, 32, 4, 256) {
+    None => 1,
+    _ => 0,
+}];
+
 /// Return free bits in one bitmap word without exposing frames below the
 /// runtime allocation boundary. Keeping this arithmetic pure makes the
 /// boundary behavior testable without touching global allocator state.
@@ -820,26 +868,28 @@ pub fn free_frame(address: u32) -> bool {
         let bitmap_word = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[word_index]));
         let allocated_word =
             core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[word_index]));
-        if !frame_release_is_valid(bitmap_word, allocated_word, (frame % 32) as u32) {
-            return false;
-        }
-        // Preflight the complete state transition before the first write.
-        // With the allocator lock held, the following three stores cannot
-        // encounter a later validation failure or expose a partially released
-        // frame to another allocator operation.
-        let Some(next_free_frames) =
-            free_count_after_release(free_frames, first_runtime_frame)
+        // Compute all replacement metadata as one pure transition. If any
+        // ownership or accounting precondition fails, no allocator word changes.
+        let Some((next_bitmap_word, next_allocated_word, next_free_frames)) =
+            frame_release_transition(
+                bitmap_word,
+                allocated_word,
+                (frame % 32) as u32,
+                free_frames,
+                first_runtime_frame,
+            )
         else {
             return false;
         };
-        let mask = 1u32 << (frame % 32);
+        // The lock keeps this fully validated transition indivisible with
+        // respect to every other allocator operation.
         core::ptr::write_volatile(
             core::ptr::addr_of_mut!(ALLOCATED_BITMAP[word_index]),
-            allocated_word & !mask,
+            next_allocated_word,
         );
         core::ptr::write_volatile(
             core::ptr::addr_of_mut!(FRAME_BITMAP[word_index]),
-            bitmap_word & !mask,
+            next_bitmap_word,
         );
         core::ptr::write_volatile(
             core::ptr::addr_of_mut!(FREE_FRAMES),
