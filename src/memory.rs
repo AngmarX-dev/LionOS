@@ -1489,6 +1489,38 @@ pub fn allocate_zeroed_contiguous_frames(count: usize, alignment_frames: usize) 
     Some(address)
 }
 
+/// Allocate an aligned contiguous run below an exclusive physical-address ceiling,
+/// then clear every byte before returning it.
+///
+/// The full run must fit both the caller's ceiling and the writable bootstrap
+/// identity map. The run is reserved atomically and rolled back as one unit if
+/// the final address-range validation fails.
+pub fn allocate_zeroed_contiguous_frames_below(
+    count: usize,
+    alignment_frames: usize,
+    max_address_exclusive: u32,
+) -> Option<u32> {
+    if !crate::paging::paging_is_active()
+        || max_address_exclusive == 0
+        || count == 0
+        || count > MAX_FRAMES
+    {
+        return None;
+    }
+    let byte_len = count.checked_mul(PAGE_SIZE as usize)?;
+    let ceiling = core::cmp::min(max_address_exclusive as u64, IDENTITY_MAP_LIMIT) as u32;
+    let address = allocate_contiguous_frames_below(count, alignment_frames, ceiling)?;
+    let end = address as u64 + byte_len as u64;
+    if address == 0 || end > ceiling as u64 || end > IDENTITY_MAP_LIMIT {
+        let _ = free_contiguous_frames(address, count);
+        return None;
+    }
+    // SAFETY: paging is active, the complete range is inside the writable
+    // identity map, and this call exclusively reserved the complete run.
+    unsafe { core::ptr::write_bytes(address as *mut u8, 0, byte_len); }
+    Some(address)
+}
+
 /// Return a previously allocated frame to the allocator.
 ///
 /// The result must be checked: `false` means the address was not a live frame

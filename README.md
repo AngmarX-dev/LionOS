@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=286" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=287" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -521,3 +521,6 @@ The physical frame allocator now supports aligned contiguous allocations constra
 
 
 CI follow-up: the bounded contiguous-allocation success diagnostic is now emitted only after its QEMU assertions pass and uses a single Rust newline escape, satisfying the serial-output source guard. No kernel capability or progress percentage changed; progress remains approximately 54%.
+
+
+The physical allocator now also exposes a zeroed contiguous-allocation variant with an exclusive physical-address ceiling. It clamps the request to the writable bootstrap identity map, reserves the entire aligned run below the requested boundary, clears every byte before publishing the address, and rolls back the complete allocation if range validation fails. QEMU poisons and recycles a low-memory run, verifies alignment, full-range containment, zero contents and exact allocator accounting, and checks invalid requests are side-effect free. This extends an allocator API rather than completing a new kernel subsystem; progress remains approximately 54%.
