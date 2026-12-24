@@ -162,6 +162,32 @@ const _: [(); 0] = [(); paging_structure_range_valid(0x0010_1000, 0, 4096) as us
 const _: [(); 0] = [(); paging_structure_range_valid(0x0FFF_F000, 4097, 4096) as usize];
 const _: [(); 0] = [(); paging_structure_range_valid(0x1000_0000, 32, 32) as usize];
 
+/// Cache attributes must agree with the permanent identity alias for physical
+/// pages inside the early 256 MiB map, which is installed as default write-back.
+/// PWT/PCD are therefore allowed only for physical pages outside that alias.
+const CACHE_POLICY_FLAGS: u32 = (1 << 3) | (1 << 4);
+
+const fn kernel_pte_mapping_supported(physical_address: u64, flags: u32) -> bool {
+    if !physical_page_address_valid(physical_address) || !kernel_pte_flags_supported(flags) {
+        return false;
+    }
+    physical_address >= IDENTITY_MAP_LIMIT || flags & CACHE_POLICY_FLAGS == 0
+}
+
+const _: [(); 1] = [(); kernel_pte_mapping_supported(0x0010_0000, WRITABLE as u32) as usize];
+const _: [(); 0] = [(); kernel_pte_mapping_supported(
+    0x0010_0000, WRITABLE as u32 | (1 << 3)
+) as usize];
+const _: [(); 0] = [(); kernel_pte_mapping_supported(
+    0x0010_0000, WRITABLE as u32 | (1 << 4)
+) as usize];
+const _: [(); 1] = [(); kernel_pte_mapping_supported(
+    0x1000_0000, WRITABLE as u32 | (1 << 3) | (1 << 4)
+) as usize];
+const _: [(); 0] = [(); kernel_pte_mapping_supported(
+    0x0010_0000, WRITABLE as u32 | (1 << 8)
+) as usize];
+
 /// Resolve an aligned virtual address to its reserved MMIO page-table indices.
 /// This is pure validation: it does not dereference page-table memory.
 const fn mmio_page_indices(virtual_address: u32) -> Option<(usize, usize)> {
@@ -301,6 +327,8 @@ pub unsafe fn init(pae_supported: bool) -> Result<(), PagingError> {
 /// Unsupported PTE bits (including present, user/supervisor and global) are
 /// rejected rather than silently discarded. Present is set by this routine;
 /// global mappings are unavailable because initialization does not enable PGE.
+/// Physical pages in the permanent 256 MiB identity map retain its default
+/// write-back cache policy; PWT/PCD aliases are rejected for those pages.
 /// # Safety
 /// Paging must have been initialized by `init`. The caller must own or
 /// otherwise reserve the physical page for the full lifetime of this mapping,
@@ -314,8 +342,7 @@ pub unsafe fn map_kernel_page(virtual_address: u32, physical_address: u64, flags
     if PAGING_STATE.load(Ordering::Acquire) != 2 {
         return false;
     }
-    if !physical_page_address_valid(physical_address)
-        || !kernel_pte_flags_supported(flags) { return false; }
+    if !kernel_pte_mapping_supported(physical_address, flags) { return false; }
     let Some((table_index, pt_index)) = mmio_page_indices(virtual_address) else { return false; };
     let _mapping_guard = MMIO_MAPPING_LOCK.lock();
     // Recheck after acquiring the lock so initialization cannot race a mapping
@@ -636,6 +663,16 @@ pub fn self_test() -> bool {
         let unknown_flags_rejected = !map_kernel_page(TEST_VIRTUAL, frame as u64, 1 << 31);
         let caller_present_rejected = !map_kernel_page(TEST_VIRTUAL, frame as u64, PRESENT as u32);
         let global_flag_rejected = !map_kernel_page(TEST_VIRTUAL, frame as u64, 1 << 8);
+        // Allocator frames are inside the permanent identity map. Reject
+        // cache-policy aliases there, even when the target MMIO VA is vacant.
+        let write_through_alias_rejected = !map_kernel_page(
+            TEST_VIRTUAL + PAGE_SIZE, frame as u64, WRITABLE as u32 | (1 << 3),
+        );
+        let cache_disable_alias_rejected = !map_kernel_page(
+            TEST_VIRTUAL + PAGE_SIZE, frame as u64, WRITABLE as u32 | (1 << 4),
+        );
+        let cache_alias_slot_stays_empty =
+            mapped_kernel_page(TEST_VIRTUAL + PAGE_SIZE).is_none();
         let accessed_flag_rejected = !map_kernel_page(TEST_VIRTUAL, frame as u64, 1 << 5);
         let dirty_flag_rejected = !map_kernel_page(TEST_VIRTUAL, frame as u64, 1 << 6);
         let pat_flag_rejected = !map_kernel_page(TEST_VIRTUAL, frame as u64, 1 << 7);
@@ -701,7 +738,9 @@ pub fn self_test() -> bool {
         // A successfully unmapped virtual page must be reusable. Remap the
         // same VA to a different owned frame and verify the new backing page.
         const REMAP_PATTERN: u32 = 0x5245_4D41;
-        const REMAP_FLAGS: u32 = WRITABLE as u32 | (1 << 3) | (1 << 4);
+        // This frame is inside the identity map, so remapping keeps its
+        // existing default write-back cache policy.
+        const REMAP_FLAGS: u32 = WRITABLE as u32;
         let remapped = map_kernel_page(
             TEST_VIRTUAL,
             replacement_frame as u64,
@@ -753,7 +792,9 @@ pub fn self_test() -> bool {
         let freed = unmapped && last_page_unmapped && release_self_test_frame(frame);
         user_mapping_rejected && duplicate_mapping_rejected && unknown_flags_rejected
             && different_frame_replacement_rejected
-            && caller_present_rejected && global_flag_rejected && accessed_flag_rejected
+            && caller_present_rejected && global_flag_rejected
+            && write_through_alias_rejected && cache_disable_alias_rejected
+            && cache_alias_slot_stays_empty && accessed_flag_rejected
             && dirty_flag_rejected && pat_flag_rejected && unaligned_frame_rejected
             && null_physical_page_rejected && out_of_range_frame_rejected
             && unaligned_virtual_rejected && duplicate_unmap_rejected
