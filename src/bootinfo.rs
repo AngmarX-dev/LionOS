@@ -1313,7 +1313,10 @@ pub fn self_test_failure_code() -> u32 {
     madt[36..40].copy_from_slice(&0xFEE0_0000u32.to_le_bytes());
     madt[40..44].copy_from_slice(&1u32.to_le_bytes());
     madt[44..52].copy_from_slice(&[0, 8, 7, 2, 1, 0, 0, 0]);
-    madt[52..64].copy_from_slice(&[1, 12, 3, 0, 0, 0, 0, 0xC0, 0xFE, 0, 0, 0]);
+    // Encode the I/O APIC MMIO base explicitly as little-endian 0xFEC00000.
+    madt[52..56].copy_from_slice(&[1, 12, 3, 0]);
+    madt[56..60].copy_from_slice(&0xFEC0_0000u32.to_le_bytes());
+    madt[60..64].copy_from_slice(&0u32.to_le_bytes());
     madt[9] = 0u8.wrapping_sub(madt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
     if !matches!(parse_acpi_madt(&madt), Some(info) if info.local_apic_address == 0xFEE0_0000 && info.flags == 1 && info.entry_count == 2) { return 45; }
     let mut unaligned_base_madt = madt;
@@ -1324,8 +1327,11 @@ pub fn self_test_failure_code() -> u32 {
     let mut entries = match AcpiMadtEntries::new(&madt) { Some(value) => value, None => return 46 };
     if !matches!(entries.next(), Some(entry) if entry.entry_type == 0 && entry.record.len() == 8
         && matches!(entry.processor_info(), Some(cpu) if cpu.processor_uid == 7 && cpu.apic_id == 2 && cpu.flags == 1 && cpu.is_enabled() && !cpu.is_online_capable() && !cpu.is_x2apic)) { return 47; }
-    if !matches!(entries.next().and_then(|entry| entry.io_apic_info()),
-        Some(info) if info.id == 3 && info.physical_address == 0xFEC0_0000 && info.global_system_interrupt_base == 0) || entries.next().is_some() { return 48; }
+    let io_apic_entry = match entries.next() { Some(entry) if entry.entry_type == 1 => entry, _ => return 48 };
+    let io_apic = match io_apic_entry.io_apic_info() { Some(info) => info, None => return 72 };
+    if io_apic.id != 3 || io_apic.physical_address != 0xFEC0_0000
+        || io_apic.global_system_interrupt_base != 0 { return 73; }
+    if entries.next().is_some() { return 74; }
     // I/O APIC records are rejected when their reserved byte is nonzero or
     // their physical MMIO base is zero/unaligned; no MMIO access is attempted.
     for (record_offset, field_offset, value) in [(52usize, 3usize, 1u8), (52, 4, 1)] {
