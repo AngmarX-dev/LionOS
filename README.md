@@ -580,3 +580,6 @@ MMIO range permission preflight now computes and validates the exact final cover
 
 
 The keyboard foreground API now includes allocation-free batch consumers for decoded key events and US-ASCII bytes. Each call shares one fixed scancode budget across the whole caller-provided output slice, returns the initialized prefix length, preserves decoder state across calls, and leaves unused output entries untouched. This enables bounded input draining for future terminal and shell consumers without heap allocation or unbounded work. It is a driver API extension, not a completed input subsystem; estimated kernel progress remains approximately 54%.
+
+
+QEMU boot self-tests now exercise both keyboard batch consumers end to end. The event batch verifies ordering, empty-output non-consumption, and untouched output beyond the returned prefix; the ASCII batch verifies modifier/release filtering, bounded writes, and the same empty-slice contract. The CI boot-log gate requires this regression marker. Estimated kernel progress remains approximately 54%; terminal/shell integration and broader input subsystem work are still outstanding.

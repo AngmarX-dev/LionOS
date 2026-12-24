@@ -1925,6 +1925,49 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] Keyboard queue produces ordered ASCII characters while filtering modifier and release events\n");
 
+    // Exercise both allocation-free batch consumers, including the empty
+    // output contract and preservation of caller-owned output beyond the
+    // returned initialized prefix.
+    let mut batch_decoder = arch::keyboard::ScancodeDecoder::new();
+    let sentinel = batch_decoder.feed(0x30).expect("plain key fixture");
+    if !arch::keyboard::enqueue_scancode(0x1E)
+        || !arch::keyboard::enqueue_scancode(0x30)
+    {
+        serial_write("[FAIL] Keyboard event batch fixture enqueue failed\\n");
+        halt_forever();
+    }
+    let mut event_batch = [sentinel; 3];
+    if arch::keyboard::try_pop_key_events(&mut batch_decoder, &mut []) != 0
+        || arch::keyboard::pending_scancodes() != 2
+        || arch::keyboard::try_pop_key_events(&mut batch_decoder, &mut event_batch) != 2
+        || event_batch[0].scancode != 0x1E
+        || event_batch[1].scancode != 0x30
+        || event_batch[2] != sentinel
+        || arch::keyboard::pending_scancodes() != 0
+    {
+        serial_write("[FAIL] Keyboard event batch ordering, empty-slice or output-boundary contract failed\\n");
+        halt_forever();
+    }
+
+    let mut ascii_batch_decoder = arch::keyboard::ScancodeDecoder::new();
+    for byte in [0x2A, 0x1E, 0xAA, 0x30, 0xB0] {
+        if !arch::keyboard::enqueue_scancode(byte) {
+            serial_write("[FAIL] Keyboard ASCII batch fixture enqueue failed\\n");
+            halt_forever();
+        }
+    }
+    let mut ascii_batch = [0xEE; 3];
+    if arch::keyboard::try_pop_ascii_characters(&mut ascii_batch_decoder, &mut []) != 0
+        || arch::keyboard::pending_scancodes() != 5
+        || arch::keyboard::try_pop_ascii_characters(&mut ascii_batch_decoder, &mut ascii_batch) != 2
+        || ascii_batch != [b'A', b'b', 0xEE]
+        || arch::keyboard::pending_scancodes() != 0
+    {
+        serial_write("[FAIL] Keyboard ASCII batch filtering, output-boundary or empty-slice contract failed\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Keyboard batch consumers preserve event order, filter ASCII transitions, bound output writes and leave queues untouched for empty slices\\n");
+
     if !arch::keyboard::queue_loss_generation_matches(7, 7)
         || arch::keyboard::queue_loss_generation_matches(7, 8)
         || arch::keyboard::queue_loss_generation_matches(u32::MAX, 0)
