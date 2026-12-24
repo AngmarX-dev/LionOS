@@ -1604,16 +1604,29 @@ pub struct KeyEvent {
 
 /// Translate a pressed Set 1 key event through the kernel's US ASCII keymap.
 ///
-/// Releases and Ctrl/Alt combinations are not translated. The two printable
-/// E0 keypad keys (Enter and slash) are supported explicitly; navigation and
-/// other extended keys remain non-text input. Caps Lock affects letters only;
-/// Shift selects punctuation and number-row symbols independently.
+/// Releases and Alt combinations are not translated. Ctrl+letter produces
+/// the corresponding ASCII control code (Ctrl+A = 1 through Ctrl+Z = 26),
+/// independent of Shift/Caps Lock. The two printable E0 keypad keys (Enter
+/// and slash) are supported explicitly; other extended keys remain non-text
+/// input. Caps Lock affects letters only; Shift selects punctuation and
+/// number-row symbols independently.
 pub const fn key_event_to_ascii(event: KeyEvent) -> Option<u8> {
-    if !event.pressed
-        || event.modifiers.contains(MOD_CTRL)
-        || event.modifiers.contains(MOD_ALT)
-    {
+    if !event.pressed || event.modifiers.contains(MOD_ALT) {
         return None;
+    }
+    if event.modifiers.contains(MOD_CTRL) {
+        return match event.scancode {
+            0x1E => Some(1), 0x30 => Some(2), 0x2E => Some(3),
+            0x20 => Some(4), 0x12 => Some(5), 0x21 => Some(6),
+            0x22 => Some(7), 0x23 => Some(8), 0x17 => Some(9),
+            0x24 => Some(10), 0x25 => Some(11), 0x26 => Some(12),
+            0x32 => Some(13), 0x31 => Some(14), 0x18 => Some(15),
+            0x19 => Some(16), 0x10 => Some(17), 0x13 => Some(18),
+            0x1F => Some(19), 0x14 => Some(20), 0x16 => Some(21),
+            0x2F => Some(22), 0x11 => Some(23), 0x2D => Some(24),
+            0x15 => Some(25), 0x2C => Some(26),
+            _ => None,
+        };
     }
     if event.extended {
         return match event.scancode {
@@ -1736,6 +1749,23 @@ const _: [(); 1] = [(); matches!(
 const _: [(); 1] = [(); matches!(
     key_event_to_ascii(KeyEvent { scancode: 0x1E, extended: false, pressed: true, modifiers: KeyModifiers(0) }),
     Some(97)
+) as usize];
+
+const _: [(); 1] = [(); matches!(
+    key_event_to_ascii(KeyEvent { scancode: 0x1E, extended: false, pressed: true, modifiers: KeyModifiers(MOD_CTRL) }),
+    Some(1)
+) as usize];
+const _: [(); 1] = [(); matches!(
+    key_event_to_ascii(KeyEvent { scancode: 0x2C, extended: false, pressed: true, modifiers: KeyModifiers(MOD_CTRL | MOD_SHIFT | MOD_CAPS_LOCK) }),
+    Some(26)
+) as usize];
+const _: [(); 1] = [(); matches!(
+    key_event_to_ascii(KeyEvent { scancode: 0x1E, extended: false, pressed: true, modifiers: KeyModifiers(MOD_CTRL | MOD_ALT) }),
+    None
+) as usize];
+const _: [(); 1] = [(); matches!(
+    key_event_to_ascii(KeyEvent { scancode: 0x1E, extended: false, pressed: false, modifiers: KeyModifiers(MOD_CTRL) }),
+    None
 ) as usize];
 
 #[derive(Clone, Copy, Debug)]
