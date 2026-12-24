@@ -1353,9 +1353,34 @@ pub fn allocate_frame() -> Option<u32> {
 /// returned run is allocator-owned and each frame must be released separately
 /// with free_frame. No allocator metadata is changed unless the complete run
 /// has been validated.
+/// Allocate an aligned contiguous run whose exclusive physical end is below a limit.
+/// The limit is rounded down to a complete frame boundary; a run is never
+/// returned if any byte would lie at or above max_address_exclusive.
+pub fn allocate_contiguous_frames_below(
+    count: usize,
+    alignment_frames: usize,
+    max_address_exclusive: u32,
+) -> Option<u32> {
+    if max_address_exclusive == 0 { return None; }
+    let max_frame_exclusive = core::cmp::min(
+        (max_address_exclusive / PAGE_SIZE) as usize,
+        MAX_FRAMES,
+    );
+    allocate_contiguous_frames_bounded(count, alignment_frames, max_frame_exclusive)
+}
+
+/// Allocate a physically contiguous run of frames with a power-of-two alignment.
 pub fn allocate_contiguous_frames(count: usize, alignment_frames: usize) -> Option<u32> {
+    allocate_contiguous_frames_bounded(count, alignment_frames, MAX_FRAMES)
+}
+
+fn allocate_contiguous_frames_bounded(
+    count: usize,
+    alignment_frames: usize,
+    max_frame_exclusive: usize,
+) -> Option<u32> {
     if count == 0 || count > MAX_FRAMES || alignment_frames == 0
-        || !alignment_frames.is_power_of_two()
+        || !alignment_frames.is_power_of_two() || max_frame_exclusive > MAX_FRAMES
     { return None; }
 
     let _allocator_guard = ALLOCATOR_LOCK.lock();
@@ -1374,7 +1399,7 @@ pub fn allocate_contiguous_frames(count: usize, alignment_frames: usize) -> Opti
         loop {
             let start = aligned_frame_index(candidate, alignment_frames)?;
             let end = start.checked_add(count)?;
-            if end > MAX_FRAMES { return None; }
+            if end > max_frame_exclusive { return None; }
 
             // Preflight the complete run, including stale mapping references.
             let mut available = true;
@@ -1405,7 +1430,7 @@ pub fn allocate_contiguous_frames(count: usize, alignment_frames: usize) -> Opti
                 return Some((start as u32) * PAGE_SIZE);
             }
             candidate = start.checked_add(1)?;
-            if candidate >= MAX_FRAMES { return None; }
+            if candidate >= max_frame_exclusive { return None; }
         }
     }
 }

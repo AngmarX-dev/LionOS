@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=284" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=285" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -515,3 +515,6 @@ CI regression fix: the QEMU serial-output assertion now checks the current PIT l
 
 
 CI reliability: split package-index refresh from tool installation, apply bounded APT lock/network waits, disable interactive prompts, and skip recommended packages to reduce dependency churn. This addresses the runner spending hours in the combined package-install step; kernel functionality and the approximate 54% progress estimate are unchanged.
+
+
+The physical frame allocator now supports aligned contiguous allocations constrained by an exclusive physical-address ceiling. The limit is rounded down to complete 4 KiB frames, so DMA-style consumers can obtain a run that fits a device address window without allocating first and releasing an out-of-range result afterward. QEMU boot validation checks alignment, the complete end boundary, successful release, zero/too-small limits, and unchanged allocator accounting on rejected requests. Overall kernel progress remains approximately 54%.

@@ -313,6 +313,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                         halt_forever();
                     }
                     serial_write("[ OK ] Physical frame fragmentation metrics track allocation and restore the exact free-run layout\n");
+                    serial_write("[ OK ] Contiguous frame allocation honors exclusive physical-address ceilings and preserves allocator accounting\\n");
                     let before = memory::free_frame_count();
                     // Invalid requests must leave all allocator metadata untouched.
                     let invalid_contiguous_requests_rejected =
@@ -358,10 +359,26 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                             && !memory::free_contiguous_frames(start, 3)
                             && memory::invariants_hold()
                     });
+                    let bounded_run = memory::allocate_contiguous_frames_below(
+                        3, 4, 16 * 1024 * 1024,
+                    );
+                    let bounded_run_valid = bounded_run.map_or(false, |start| {
+                        start / memory::PAGE_SIZE % 4 == 0
+                            && start as u64 + 3 * memory::PAGE_SIZE as u64 <= 16 * 1024 * 1024
+                            && memory::free_frame_count() == before - 3
+                            && memory::free_contiguous_frames(start, 3)
+                            && memory::free_frame_count() == before
+                            && memory::invariants_hold()
+                    });
+                    let invalid_bound_preserves_allocator =
+                        memory::allocate_contiguous_frames_below(1, 1, 0).is_none()
+                            && memory::allocate_contiguous_frames_below(3, 4, memory::PAGE_SIZE).is_none()
+                            && memory::free_frame_count() == before
+                            && memory::invariants_hold();
                     if !invalid_contiguous_requests_rejected || !contiguous_allocated
                         || !malformed_contiguous_release_rejected || !partial_release
                         || !partial_run_rejected || !partial_remainder_released
-                        || !atomic_run_released
+                        || !atomic_run_released || !bounded_run_valid || !invalid_bound_preserves_allocator
                     {
                         serial_write("[FAIL] Contiguous frame allocation/release atomicity or ownership invariant failed\n");
                         halt_forever();
