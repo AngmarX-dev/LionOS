@@ -1174,6 +1174,15 @@ fn mmio_range_permission_self_test() -> bool {
         return false;
     }
 
+    // Translation must preserve the byte offset while crossing a page boundary
+    // inside one physically contiguous mapping run.
+    let cross_page_range_matches = mapped_kernel_range(
+        VIRTUAL + PAGE_SIZE - 16, 32,
+    ) == Some((run_start as u64 + PAGE_SIZE as u64 - 16, WRITABLE as u32));
+    let full_two_page_range_matches = mapped_kernel_range(
+        VIRTUAL + 13, PAGE_SIZE as usize * 2 - 26,
+    ) == Some((run_start as u64 + 13, WRITABLE as u32));
+
     let invalid_inputs_rejected = unsafe {
         !set_kernel_range_writable(VIRTUAL, 0, false)
             && !set_kernel_range_writable(MMIO_BASE - PAGE_SIZE, 1, false)
@@ -1196,6 +1205,8 @@ fn mmio_range_permission_self_test() -> bool {
         && mapped_kernel_page(VIRTUAL) == Some((run_start as u64, 0))
         && mapped_kernel_page(VIRTUAL + PAGE_SIZE)
             == Some(((run_start + PAGE_SIZE) as u64, WRITABLE as u32));
+    let mixed_permission_translation_rejected = second_made_writable
+        && mapped_kernel_range(VIRTUAL, PAGE_SIZE as usize * 2).is_none();
 
     let normalized = unsafe { set_kernel_page_writable(VIRTUAL + PAGE_SIZE, false) };
     let range_writable = normalized
@@ -1208,8 +1219,10 @@ fn mmio_range_permission_self_test() -> bool {
     let second_removed = unsafe { unmap_kernel_page(VIRTUAL + PAGE_SIZE) };
     let first_freed = first_removed && release_self_test_frame(run_start);
     let second_freed = second_removed && release_self_test_frame(run_start + PAGE_SIZE);
-    invalid_inputs_rejected && unmapped_tail_rejected_atomically
+    cross_page_range_matches && full_two_page_range_matches
+        && invalid_inputs_rejected && unmapped_tail_rejected_atomically
         && range_read_only && mixed_range_rejected_atomically
+        && mixed_permission_translation_rejected
         && range_writable && first_freed && second_freed
 }
 

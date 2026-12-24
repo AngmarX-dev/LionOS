@@ -1,3 +1,5 @@
+MMIO range-translation regression coverage now verifies byte-offset preservation across a page boundary and over a full two-page contiguous mapping. It also confirms that a physically contiguous range with mixed page permissions is rejected, while the existing non-contiguous-page fixture remains rejected. This strengthens the paging API's validation coverage without claiming a new subsystem milestone; estimated kernel migration progress remains approximately 52%.
+
 MADT type-6 I/O SAPIC records now validate their reserved byte and 64-bit MMIO base (nonzero and page-aligned). The in-memory parser and physical-firmware reader share the check; the physical path reads the full 16-byte record prefix, and checksum-correct QEMU fixtures cover valid, reserved-byte, and unaligned-address cases. This remains firmware metadata validation—not SAPIC discovery or activation—so estimated kernel migration progress stays approximately 52%.
 
 MADT type-5 Local APIC Address Override records now reject nonzero reserved bytes in positions 2–3. The in-memory record iterator/parser and physical-firmware reader share the same validation, and a checksum-correct regression fixture verifies fail-closed behavior. This is ACPI firmware-input hardening only; APIC activation and interrupt routing remain incomplete, so estimated kernel migration progress stays approximately 52%.
@@ -67,7 +69,7 @@ The paging layer now provides a bounded physical-range copy primitive for firmwa
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=365" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=366" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress — approximately 52%</strong></p>
 
