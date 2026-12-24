@@ -525,7 +525,7 @@ pub fn self_test() -> bool {
         TopologyRegisters {
             eax: 1,
             ebx: 2,
-            ecx: (subleaf << 8) | level_type,
+            ecx: (level_type << 8) | subleaf,
             edx: 0x9ABC,
         }
     });
@@ -540,7 +540,7 @@ pub fn self_test() -> bool {
         TopologyRegisters {
             eax: 1,
             ebx: 2,
-            ecx: (subleaf << 8) | level_type,
+            ecx: (level_type << 8) | subleaf,
             edx: 0x9ABC,
         }
     });
