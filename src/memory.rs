@@ -117,6 +117,9 @@ static mut FRAME_BITMAP: [u32; BITMAP_WORDS] = [u32::MAX; BITMAP_WORDS];
 // Tracks frames returned by allocate_frame separately from the free/reserved
 // bitmap, so free_frame cannot release firmware, kernel, or module pages.
 static mut ALLOCATED_BITMAP: [u32; BITMAP_WORDS] = [0; BITMAP_WORDS];
+// Mapping references keep allocator-owned frames from being returned while a
+// kernel PTE still exposes them. Multiple virtual aliases are reference-counted.
+static mut FRAME_MAPPING_REFS: [u16; MAX_FRAMES] = [0; MAX_FRAMES];
 static mut FREE_FRAMES: u32 = 0;
 // Serialize allocator metadata across CPUs and prevent a local IRQ from
 // interrupting an allocator critical section and deadlocking on the same lock.
@@ -994,6 +997,9 @@ pub fn free_frame(address: u32) -> bool {
     let Some(frame) = frame_index_for_address(address, first_runtime_frame) else {
         return false;
     };
+    if unsafe { core::ptr::read_volatile(core::ptr::addr_of!(FRAME_MAPPING_REFS[frame])) } != 0 {
+        return false;
+    }
     let free_frames = unsafe { core::ptr::read_volatile(core::ptr::addr_of!(FREE_FRAMES)) };
     if !free_count_within_capacity(free_frames, first_runtime_frame)
         || free_frames as usize >= MAX_FRAMES - first_runtime_frame
@@ -1038,6 +1044,58 @@ pub fn free_frame(address: u32) -> bool {
     true
 }
 
+
+/// Pin an allocator-owned physical frame while a kernel mapping exposes it.
+/// Free frames are rejected; reserved and out-of-window device frames need no
+/// allocator reference. Multiple virtual aliases are reference-counted.
+pub(crate) fn pin_frame_mapping(address: u64) -> Option<()> {
+    if address == 0 || address & (PAGE_SIZE as u64 - 1) != 0 { return None; }
+    if address > u32::MAX as u64 { return Some(()); }
+    let _guard = ALLOCATOR_LOCK.lock();
+    if !unsafe { core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATOR_INITIALIZED)) } {
+        return None;
+    }
+    let first = unsafe { core::ptr::read_volatile(core::ptr::addr_of!(FIRST_RUNTIME_FRAME)) };
+    let frame = (address as u32 / PAGE_SIZE) as usize;
+    if frame < first || frame >= MAX_FRAMES { return Some(()); }
+    unsafe {
+        let mask = 1u32 << (frame % 32);
+        let bitmap = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[frame / 32]));
+        let allocated = core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[frame / 32]));
+        if bitmap & mask == 0 { return None; }
+        if allocated & mask == 0 { return Some(()); }
+        let refs = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_MAPPING_REFS[frame]));
+        let next = refs.checked_add(1)?;
+        core::ptr::write_volatile(core::ptr::addr_of_mut!(FRAME_MAPPING_REFS[frame]), next);
+    }
+    Some(())
+}
+
+/// Drop one allocator mapping reference after the PTE and local TLB entry are gone.
+/// Reserved/device frames do not participate in allocator ownership.
+pub(crate) fn unpin_frame_mapping(address: u64) -> Option<()> {
+    if address == 0 || address & (PAGE_SIZE as u64 - 1) != 0 { return None; }
+    if address > u32::MAX as u64 { return Some(()); }
+    let _guard = ALLOCATOR_LOCK.lock();
+    if !unsafe { core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATOR_INITIALIZED)) } {
+        return None;
+    }
+    let first = unsafe { core::ptr::read_volatile(core::ptr::addr_of!(FIRST_RUNTIME_FRAME)) };
+    let frame = (address as u32 / PAGE_SIZE) as usize;
+    if frame < first || frame >= MAX_FRAMES { return Some(()); }
+    unsafe {
+        let mask = 1u32 << (frame % 32);
+        let bitmap = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[frame / 32]));
+        let allocated = core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[frame / 32]));
+        if bitmap & mask == 0 { return None; }
+        if allocated & mask == 0 { return Some(()); }
+        let refs = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_MAPPING_REFS[frame]));
+        if refs == 0 { return None; }
+        core::ptr::write_volatile(core::ptr::addr_of_mut!(FRAME_MAPPING_REFS[frame]), refs - 1);
+    }
+    Some(())
+}
+
 /// Validate the physical-frame bitmap, allocation ownership map and free count.
 ///
 /// This is an O(MAX_FRAMES / 32) diagnostic intended for boot self-tests and
@@ -1069,6 +1127,15 @@ pub fn invariants_hold() -> bool {
             // Allocated ownership must always imply a reserved bitmap bit.
             if allocated & !bitmap != 0 {
                 return false;
+            }
+            // A live mapping reference is valid only for a live allocation.
+            for bit in 0..32 {
+                let frame = word_index * 32 + bit;
+                let refs = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_MAPPING_REFS[frame]));
+                let mask = 1u32 << bit;
+                if refs != 0 && (allocated & mask == 0 || bitmap & mask == 0) {
+                    return false;
+                }
             }
             // Frames below the runtime boundary are permanently reserved and
             // can never carry a live allocation returned by this allocator.

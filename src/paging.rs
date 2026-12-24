@@ -369,6 +369,11 @@ pub unsafe fn map_kernel_page(virtual_address: u32, physical_address: u64, flags
     // A vacant slot must be entirely zero. Non-present garbage is still
     // corrupted page-table state and must not be silently overwritten.
     if entry.read_volatile() != 0 { return false; }
+    // Pin allocator-owned RAM before publishing its PTE. A free frame cannot
+    // be mapped; reserved firmware/device frames need no allocator pin.
+    if crate::memory::pin_frame_mapping(physical_address).is_none() {
+        return false;
+    }
     entry.write_volatile(
         (physical_address & ADDRESS_MASK) | ((flags as u64) & FLAGS_MASK) | PRESENT,
     );
@@ -422,9 +427,14 @@ pub unsafe fn unmap_kernel_page(virtual_address: u32) -> bool {
     let entry = table_ptr(pt).add(pt_index);
     // Refuse to clear absent or malformed entries. In particular, do not
     // hide reserved-bit corruption by treating any PRESENT bit as a valid map.
-    if !kernel_pte_entry_valid(entry.read_volatile()) { return false; }
+    let current_entry = entry.read_volatile();
+    if !kernel_pte_entry_valid(current_entry) { return false; }
     entry.write_volatile(0);
     asm!("invlpg [{0:e}]", in(reg) virtual_address, options(nostack, preserves_flags));
+    // Drop the reference only after removing the PTE and invalidating this CPU.
+    if crate::memory::unpin_frame_mapping(current_entry & ADDRESS_MASK).is_none() {
+        return false;
+    }
     true
 }
 /// Release a frame owned by a paging self-test and report allocator failures.
@@ -660,6 +670,12 @@ pub fn self_test() -> bool {
     }
     let initial_mapping_query = mapped_kernel_page(TEST_VIRTUAL)
         == Some((frame as u64, WRITABLE as u32));
+    let free_while_mapped_rejected = !crate::memory::free_frame(frame);
+    const ALIAS_VIRTUAL: u32 = TEST_VIRTUAL + 2 * PAGE_SIZE;
+    let alias_mapped = unsafe { map_kernel_page(ALIAS_VIRTUAL, frame as u64, WRITABLE as u32) };
+    let alias_removed = alias_mapped && unsafe { unmap_kernel_page(ALIAS_VIRTUAL) };
+    let free_after_one_alias_removed_rejected =
+        alias_removed && !crate::memory::free_frame(frame);
     let invalid_mapping_queries_rejected =
         mapped_kernel_page(MMIO_BASE - PAGE_SIZE).is_none()
             && mapped_kernel_page(TEST_VIRTUAL + 1).is_none();
@@ -841,6 +857,9 @@ pub fn self_test() -> bool {
             && invalid_unmap_rejected && malformed_unmap_rejected
             && malformed_query_rejected && unmapped_query_rejected
             && invalid_mapping_queries_rejected
+            && free_while_mapped_rejected
+            && alias_mapped && alias_removed
+            && free_after_one_alias_removed_rejected
             && mapping_restored_after_malformed_rejection
             && write_through_live_query_rejected
             && write_through_live_unmap_rejected
