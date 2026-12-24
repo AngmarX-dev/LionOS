@@ -215,6 +215,61 @@ const _: [(); 0] = [(); frame_allocation_is_valid(0, 1, 0) as usize];
 const _: [(); 1] = [(); frame_allocation_is_valid(0x8000_0000, 0, 31) as usize];
 const _: [(); 0] = [(); frame_allocation_is_valid(u32::MAX, 0, 32) as usize];
 
+/// Compute a complete allocation claim before publishing any allocator metadata.
+/// The returned tuple is (new reservation word, new ownership word, new free count).
+const fn frame_allocation_transition(
+    bitmap_word: u32,
+    allocated_word: u32,
+    bit: u32,
+    free_frames: u32,
+    first_frame: usize,
+) -> Option<(u32, u32, u32)> {
+    if bit >= 32 {
+        return None;
+    }
+    let mask = 1u32 << bit;
+    if bitmap_word & mask != 0 || allocated_word & mask != 0 {
+        return None;
+    }
+    match free_count_after_reservation(free_frames, first_frame) {
+        Some(next_free_frames) => {
+            let next_bitmap_word = bitmap_word | mask;
+            if !frame_allocation_is_valid(next_bitmap_word, allocated_word, bit) {
+                return None;
+            }
+            Some((next_bitmap_word, allocated_word | mask, next_free_frames))
+        }
+        None => None,
+    }
+}
+
+// A frame claim succeeds only for a free, unowned bit with available accounting
+// capacity; every failure rejects the entire transition without mutation.
+const _: [(); 1] = [(); match frame_allocation_transition(0b10, 0, 0, 4, 256) {
+    Some((0b11, 0b01, 3)) => 1,
+    _ => 0,
+}];
+const _: [(); 1] = [(); match frame_allocation_transition(0b11, 0, 0, 4, 256) {
+    None => 1,
+    _ => 0,
+}];
+const _: [(); 1] = [(); match frame_allocation_transition(0b10, 0b01, 0, 4, 256) {
+    None => 1,
+    _ => 0,
+}];
+const _: [(); 1] = [(); match frame_allocation_transition(0b10, 0, 0, 0, 256) {
+    None => 1,
+    _ => 0,
+}];
+const _: [(); 1] = [(); match frame_allocation_transition(0b10, 0, 0, 2, MAX_FRAMES - 1) {
+    None => 1,
+    _ => 0,
+}];
+const _: [(); 1] = [(); match frame_allocation_transition(0b10, 0, 32, 4, 256) {
+    None => 1,
+    _ => 0,
+}];
+
 // The release predicate rejects every inconsistent ownership combination,
 // accepts a live allocation, and safely handles the highest bit in a word.
 const _: [(); 1] = [(); frame_release_is_valid(1, 1, 0) as usize];
@@ -360,23 +415,6 @@ const _: [(); 1] = [(); frame_index_matches(frame_index_for_address(0x0FFF_F000,
 const _: [(); 1] = [(); frame_index_matches(frame_index_for_address(0x1000_0000, 256), None) as usize];
 const _: [(); 1] = [(); frame_index_matches(frame_index_for_address(0x0FFF_F000, 65_536), None) as usize];
 const _: [(); 1] = [(); frame_index_matches(frame_index_for_address(0x0010_0000, 65_536), None) as usize];
-
-#[inline]
-unsafe fn mark_allocated(frame: usize) -> bool {
-    // Keep this private mutation boundary safe even if a future caller forgets
-    // to validate the frame before forming a raw bitmap pointer.
-    if !frame_index_in_range(frame) {
-        return false;
-    }
-    let mask = 1u32 << (frame % 32);
-    let frame_word = &mut *core::ptr::addr_of_mut!(FRAME_BITMAP[frame / 32]);
-    let allocated_word = &mut *core::ptr::addr_of_mut!(ALLOCATED_BITMAP[frame / 32]);
-    if !frame_allocation_is_valid(*frame_word, *allocated_word, (frame % 32) as u32) {
-        return false;
-    }
-    *allocated_word |= mask;
-    true
-}
 
 #[inline]
 unsafe fn mark_free(frame: usize) -> bool {
@@ -822,14 +860,27 @@ pub fn allocate_frame() -> Option<u32> {
                 let bit = available.trailing_zeros() as usize;
                 let frame = word_index * 32 + bit;
                 if frame >= first_runtime_frame && frame < MAX_FRAMES {
-                    if !mark_used(frame) {
+                    let word_index = frame / 32;
+                    let bit = (frame % 32) as u32;
+                    let Some((next_bitmap_word, next_allocated_word, next_free_frames)) =
+                        frame_allocation_transition(word, allocated, bit, FREE_FRAMES, first_runtime_frame)
+                    else {
                         return None;
-                    }
-                    // If ownership publication detects corruption, leave the
-                    // frame reserved rather than returning an untracked page.
-                    if !mark_allocated(frame) {
-                        return None;
-                    }
+                    };
+                    // Publish the fully validated reservation, ownership and
+                    // accounting values together while the allocator lock is held.
+                    core::ptr::write_volatile(
+                        core::ptr::addr_of_mut!(FRAME_BITMAP[word_index]),
+                        next_bitmap_word,
+                    );
+                    core::ptr::write_volatile(
+                        core::ptr::addr_of_mut!(ALLOCATED_BITMAP[word_index]),
+                        next_allocated_word,
+                    );
+                    core::ptr::write_volatile(
+                        core::ptr::addr_of_mut!(FREE_FRAMES),
+                        next_free_frames,
+                    );
                     return Some((frame as u32) * PAGE_SIZE);
                 }
             }
