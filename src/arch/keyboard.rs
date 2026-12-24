@@ -318,6 +318,29 @@ pub struct KeyboardPollBatch {
     pub output_bytes_consumed: u8,
 }
 
+
+/// Whether a bounded hardware-poll batch leaves the software queue safe to drain.
+pub const fn poll_batch_allows_queue_consumption(batch: KeyboardPollBatch) -> bool {
+    !matches!(batch.stop, KeyboardPollBatchStop::IrqNotMasked | KeyboardPollBatchStop::NotInitialized)
+}
+
+const _: [(); 0] = [(); poll_batch_allows_queue_consumption(KeyboardPollBatch {
+    stop: KeyboardPollBatchStop::IrqNotMasked, scancodes_queued: 0, auxiliary_discarded: 0,
+    controller_errors: 0, output_bytes_consumed: 0,
+}) as usize];
+const _: [(); 0] = [(); poll_batch_allows_queue_consumption(KeyboardPollBatch {
+    stop: KeyboardPollBatchStop::NotInitialized, scancodes_queued: 0, auxiliary_discarded: 0,
+    controller_errors: 0, output_bytes_consumed: 0,
+}) as usize];
+const _: [(); 1] = [(); poll_batch_allows_queue_consumption(KeyboardPollBatch {
+    stop: KeyboardPollBatchStop::OutputEmpty, scancodes_queued: 0, auxiliary_discarded: 0,
+    controller_errors: 0, output_bytes_consumed: 0,
+}) as usize];
+const _: [(); 1] = [(); poll_batch_allows_queue_consumption(KeyboardPollBatch {
+    stop: KeyboardPollBatchStop::QueueFull, scancodes_queued: 0, auxiliary_discarded: 0,
+    controller_errors: 0, output_bytes_consumed: 0,
+}) as usize];
+
 /// Clamp a caller's requested polling budget to a small, fixed upper bound.
 pub const fn bounded_poll_batch_limit(requested: u8) -> u8 {
     if requested > MAX_KEYBOARD_POLL_BATCH {
@@ -2098,6 +2121,44 @@ pub fn poll_next_key_event(decoder: &mut ScancodeDecoder) -> KeyboardInputPoll {
         try_pop_key_event(decoder)
     };
     KeyboardInputPoll { controller, event }
+}
+
+
+/// Result of one bounded hardware poll followed by a batch of decoded input.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct KeyboardInputBatchPoll {
+    /// Controller accounting and stop reason for this hardware poll.
+    pub controller: KeyboardPollBatch,
+    /// Number of initialized elements written to the caller's output slice.
+    pub written: usize,
+}
+
+/// Poll up to the fixed hardware budget, then drain a bounded batch of key events.
+///
+/// IRQ1 must remain masked, the keyboard must be initialized, and callers must
+/// serialize this operation against PS/2 command transactions. Unsafe controller
+/// states leave the software queue and decoder untouched. Queue draining shares
+/// the decoder's existing 64-scancode work budget and performs no allocation.
+pub fn poll_key_events(decoder: &mut ScancodeDecoder, output: &mut [KeyEvent]) -> KeyboardInputBatchPoll {
+    let controller = poll_keyboard_batch(MAX_KEYBOARD_POLL_BATCH);
+    let written = if poll_batch_allows_queue_consumption(controller) {
+        try_pop_key_events(decoder, output)
+    } else { 0 };
+    KeyboardInputBatchPoll { controller, written }
+}
+
+/// Poll up to the fixed hardware budget, then drain a batch of US-ASCII bytes.
+///
+/// Non-text transitions are filtered by the persistent decoder. Unsafe controller
+/// states leave the queue and decoder untouched; output beyond the written prefix
+/// is not modified. This is a foreground, single-CPU operation and must not overlap
+/// a device-command transaction.
+pub fn poll_ascii_characters(decoder: &mut ScancodeDecoder, output: &mut [u8]) -> KeyboardInputBatchPoll {
+    let controller = poll_keyboard_batch(MAX_KEYBOARD_POLL_BATCH);
+    let written = if poll_batch_allows_queue_consumption(controller) {
+        try_pop_ascii_characters(decoder, output)
+    } else { 0 };
+    KeyboardInputBatchPoll { controller, written }
 }
 
 /// Result of one bounded keyboard poll and its next US-ASCII byte.

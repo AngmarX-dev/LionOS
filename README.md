@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=307" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=308" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -22,6 +22,8 @@
 > below tracks eight major milestones; partial work contributes only a fraction
 > and is not treated as a completed milestone. This is a kernel-only estimate,
 > not a claim that the entire operating system is finished.
+
+The PS/2 foreground polling path now has allocation-free batch APIs for both decoded key events and US-ASCII bytes. Each call services at most the controller's fixed 16-byte hardware budget, then drains the software queue using the existing shared 64-scancode decoder budget. Queue consumption is refused when IRQ1 is unmasked or the keyboard is not initialized; QEMU boot checks cover event ordering, ASCII filtering, untouched output tails, and the unavailable-device path. This extends an existing input capability, so the approximate migration progress remains 54%.
 
 The kernel now includes a read-only MC146818-compatible RTC driver: it uses bounded update-in-progress polling, compares consecutive snapshots to avoid torn reads, decodes both BCD/binary and 12/24-hour modes, and validates Gregorian month lengths. The API returns `None` for unstable or invalid samples and does not replace the PIT monotonic timer. CMOS access is single-CPU and follows an explicit NMI-enabled register-selection policy. Boot CI exercises the pure calendar decoder; the migration estimate remains approximately 54% because this is one supporting device capability, not completion of a major milestone.
 

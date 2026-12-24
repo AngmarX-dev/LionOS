@@ -2219,6 +2219,41 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             halt_forever();
         }
         serial_write("[ OK ] Initialized keyboard polling returns printable ASCII and preserves IRQ1 masking\n");
+
+        let mut batch_event_decoder = arch::keyboard::ScancodeDecoder::new();
+        for byte in [0x2A, 0x1E, 0xAA, 0x30] {
+            if !arch::keyboard::enqueue_scancode(byte) {
+                serial_write("[FAIL] Polled keyboard event batch fixture enqueue failed\n");
+                halt_forever();
+            }
+        }
+        let mut polled_events = [arch::keyboard::KeyEvent {
+            scancode: 0, extended: false, pressed: false,
+            modifiers: arch::keyboard::KeyModifiers(0),
+        }; 3];
+        let event_batch = arch::keyboard::poll_key_events(&mut batch_event_decoder, &mut polled_events);
+        if event_batch.written != 2 || !polled_events[0].pressed
+            || polled_events[0].scancode != 0x1E || !polled_events[1].pressed
+            || polled_events[1].scancode != 0x30 || polled_events[2].scancode != 0
+        {
+            serial_write("[FAIL] Polled keyboard event batch ordering or output-boundary contract failed\n");
+            halt_forever();
+        }
+
+        let mut batch_ascii_decoder = arch::keyboard::ScancodeDecoder::new();
+        for byte in [0x1E, 0x30] {
+            if !arch::keyboard::enqueue_scancode(byte) {
+                serial_write("[FAIL] Polled keyboard ASCII batch fixture enqueue failed\n");
+                halt_forever();
+            }
+        }
+        let mut polled_ascii = [0xEE; 3];
+        let ascii_batch = arch::keyboard::poll_ascii_characters(&mut batch_ascii_decoder, &mut polled_ascii);
+        if ascii_batch.written != 2 || polled_ascii != [b'a', b'b', 0xEE] {
+            serial_write("[FAIL] Polled keyboard ASCII batch output contract failed\n");
+            halt_forever();
+        }
+        serial_write("[ OK ] Foreground keyboard polling fills bounded event and ASCII batches while preserving order and untouched output tails\n");
     } else {
         if !arch::keyboard::enqueue_scancode(0x1E) {
             serial_write("[FAIL] Uninitialized keyboard test queue unexpectedly full\n");
@@ -2226,9 +2261,12 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         }
         let mut unavailable_decoder = arch::keyboard::ScancodeDecoder::new();
         let unavailable = arch::keyboard::poll_next_ascii_character(&mut unavailable_decoder);
+        let mut unavailable_batch = [0xEE; 2];
+        let unavailable_batch_result =
+            arch::keyboard::poll_ascii_characters(&mut unavailable_decoder, &mut unavailable_batch);
         if unavailable.controller != arch::keyboard::KeyboardPollResult::NotInitialized
-            || unavailable.character.is_some()
-            || arch::keyboard::pending_scancodes() != 1
+            || unavailable.character.is_some() || unavailable_batch_result.written != 0
+            || unavailable_batch != [0xEE; 2] || arch::keyboard::pending_scancodes() != 1
             || arch::keyboard::try_pop_scancode() != Some(0x1E)
         {
             serial_write("[FAIL] Uninitialized keyboard polling consumed queued input\n");
