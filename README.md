@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=155" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=156" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -26,6 +26,8 @@
 Exception diagnostics now attach an architectural name to every protected-mode CPU exception vector (0–31), including reserved and newer architectural slots, while unknown values receive an explicit fallback label. A boot self-test checks the complete 32-entry table and rejects out-of-range vectors. This improves fault triage without changing exception policy or claiming a new subsystem is complete; progress remains 50%.
 
 The first version of the new CI audit used over-escaped regular expressions in its embedded Python, so the audit itself would not parse NASM declarations correctly. The checker has been simplified to line-based parsing for NASM macro declarations and Rust's explicit error-code match arm; it still verifies exact coverage and equality across both sides of the ABI. Progress remains 50%.
+
+A follow-up syntax review corrected the embedded Python newline delimiter used to isolate Rust's exception error-code classifier, ensuring the cross-language audit slices the intended function body. Progress remains 50%.
 
 The exception-frame ABI now has a CI cross-language audit: it parses the NASM `ISR_ERROR`/`ISR_NO_ERROR` declarations, verifies exact one-time coverage of vectors 0–31, and compares the CPU-pushed error-code set with Rust's frame validator. This catches assembly/Rust stack-layout drift before QEMU boot; it does not change exception handling policy or increase the migration estimate, which remains 50%.
 

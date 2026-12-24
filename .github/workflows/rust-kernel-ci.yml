@@ -148,7 +148,7 @@ jobs:
           rust_start = rust.find("const fn exception_vector_has_error_code(vector: u32) -> bool {")
           if rust_start < 0:
               raise SystemExit("Rust exception error-code classifier not found")
-          rust_end = rust.find("\\n}", rust_start)
+          rust_end = rust.find("\n}", rust_start)
           if rust_end < 0:
               raise SystemExit("Rust exception error-code classifier is unterminated")
           rust_block = rust[rust_start:rust_end]
