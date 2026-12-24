@@ -1,3 +1,5 @@
+TSS mutation safety: initial TSS publication and later ESP0 updates now reject IF=1 before touching TSS state. Compile-time fixtures pin both EFLAGS cases; this is local-CPU IRQ exclusion, not an SMP lock. Estimated kernel migration progress remains approximately 52%.
+
 GDT safety: TSS descriptor publication now rejects IF=1 before writing the live GDT slot, and GDTR reload/far transfer fails closed unless local maskable interrupts are disabled. Compile-time fixtures cover both IF states. This remains local-CPU protection; it is not an SMP descriptor-table lock. Estimated kernel migration progress remains approximately 52%.
 
 CI fix: the EFLAGS fixture now correctly expects IF=1 (0x202) to reject IDT mutation, while IF=0 remains allowed. The failure diagnostic also uses a real Rust newline escape so serial/source checks see the intended line ending. This is a test-and-diagnostic correction; kernel migration estimate remains approximately 52%.

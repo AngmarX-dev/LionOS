@@ -24,6 +24,24 @@ struct TaskStateSegment {
 const TSS_DESCRIPTOR_LIMIT: u32 = (size_of::<TaskStateSegment>() - 1) as u32;
 const TSS_IO_MAP_BASE: u16 = size_of::<TaskStateSegment>() as u16;
 const TSS_KERNEL_DATA_SELECTOR: u16 = 0x10;
+const EFLAGS_INTERRUPT_ENABLE: u32 = 1 << 9;
+
+/// TSS hardware state may only be published or changed with local IRQs masked.
+const fn tss_mutation_allowed(eflags: u32) -> bool {
+    eflags & EFLAGS_INTERRUPT_ENABLE == 0
+}
+
+const _: [(); 1] = [(); tss_mutation_allowed(0x2) as usize];
+const _: [(); 1] = [(); tss_mutation_allowed(0x202) as usize ^ 1];
+
+#[inline]
+fn local_tss_mutation_allowed() -> bool {
+    let eflags: u32;
+    unsafe {
+        asm!("pushfd", "pop {0:e}", out(reg) eflags, options(nomem));
+    }
+    tss_mutation_allowed(eflags)
+}
 
 /// A bitmap base beyond the descriptor limit means no I/O bitmap is present;
 /// the processor therefore denies port-I/O instructions at CPL3.
@@ -200,6 +218,11 @@ const _: [(); 0] = [(); tss_runtime_metadata_valid(
 /// operation is crate-private and performs the one-time transition to active.
 #[must_use = "TSS initialization must succeed before privilege transitions can rely on ESP0"]
 pub(crate) unsafe fn init(stack_bottom: u32, stack_top: u32) -> bool {
+    // Do not partially publish processor-visible TSS state while a local IRQ
+    // could observe the initialization transition or its descriptor handoff.
+    if !local_tss_mutation_allowed() {
+        return false;
+    }
     if !kernel_stack_bounds_valid(stack_bottom, stack_top)
         || !kernel_stack_pointer_valid(stack_top, stack_bottom, stack_top)
         || !tss_io_bitmap_denies_user_io(TSS_IO_MAP_BASE, TSS_DESCRIPTOR_LIMIT)
@@ -291,7 +314,9 @@ fn runtime_tss_metadata_is_valid() -> bool {
 /// descriptor. This global TSS is BSP-only; SMP requires one TSS per CPU.
 #[must_use = "the privilege-transition stack update must be validated before continuing"]
 pub(crate) fn set_kernel_stack(kernel_stack_top: u32) -> bool {
-    if !runtime_tss_metadata_is_valid() {
+    // ESP0 belongs to the privilege-transition contract; update it only from
+    // an IRQ-masked scheduler/boot critical section on this CPU.
+    if !local_tss_mutation_allowed() || !runtime_tss_metadata_is_valid() {
         return false;
     }
     let stack_bottom = unsafe {
