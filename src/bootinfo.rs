@@ -662,7 +662,7 @@ unsafe fn read_physical_acpi_madt(memory: &AcpiPhysicalMemory, address: u64) -> 
         }
         // Validate the same interrupt-polarity and trigger encodings as the
         // in-memory parser, using only the bounded fixed prefix we need.
-        if matches!(prefix[0], 1 | 2 | 3 | 4 | 10) {
+        if matches!(prefix[0], 1 | 2 | 3 | 4 | 5 | 10) {
             let prefix_length = core::cmp::min(record_length, 12);
             let mut record = [0u8; 12];
             if !unsafe {
@@ -1096,6 +1096,16 @@ fn acpi_madt_record_flags_valid(entry_type: u8, record: &[u8]) -> bool {
             return false;
         }
         let address = u32::from_le_bytes([record[4], record[5], record[6], record[7]]) as u64;
+        return apic_mmio_address_valid(address);
+    }
+    if entry_type == 5 {
+        if record.len() < 12 || record[2] != 0 || record[3] != 0 {
+            return false;
+        }
+        let address = u64::from_le_bytes([
+            record[4], record[5], record[6], record[7],
+            record[8], record[9], record[10], record[11],
+        ]);
         return apic_mmio_address_valid(address);
     }
     let (low, high) = match entry_type {
@@ -1715,6 +1725,19 @@ pub fn self_test_failure_code() -> u32 {
     unaligned_override_madt[9] = 0;
     unaligned_override_madt[9] = 0u8.wrapping_sub(unaligned_override_madt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
     if parse_acpi_madt(&unaligned_override_madt).is_some() { return 68; }
+    // MADT type-5 Local APIC Address Override reserves bytes 2..3.
+    // Recompute the SDT checksum so the parser reaches the reserved-field check.
+    let mut reserved_override_madt = overridden_madt;
+    reserved_override_madt[46] = 1;
+    reserved_override_madt[9] = 0;
+    reserved_override_madt[9] = 0u8.wrapping_sub(
+        reserved_override_madt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)),
+    );
+    if AcpiMadtEntries::new(&reserved_override_madt).is_some()
+        || parse_acpi_madt(&reserved_override_madt).is_some()
+    {
+        return 85;
+    }
     let mut duplicate_override = [0u8; 68];
     duplicate_override[..4].copy_from_slice(b"APIC");
     duplicate_override[4..8].copy_from_slice(&68u32.to_le_bytes());
