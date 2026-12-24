@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=306" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=307" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -583,3 +583,6 @@ The keyboard foreground API now includes allocation-free batch consumers for dec
 
 
 QEMU boot self-tests now exercise both keyboard batch consumers end to end. The event batch verifies ordering, empty-output non-consumption, and untouched output beyond the returned prefix; the ASCII batch verifies modifier/release filtering, bounded writes, and the same empty-slice contract. The CI boot-log gate requires this regression marker. Estimated kernel progress remains approximately 54%; terminal/shell integration and broader input subsystem work are still outstanding.
+
+
+QEMU CI repair: keyboard batch self-test failure diagnostics now use single Rust newline escapes, so serial output contains actual line endings instead of literal `\n` text. The existing CI source guard remains enabled; no kernel capability or progress percentage changed (approximately 54%).

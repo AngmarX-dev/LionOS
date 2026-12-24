@@ -1933,7 +1933,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     if !arch::keyboard::enqueue_scancode(0x1E)
         || !arch::keyboard::enqueue_scancode(0x30)
     {
-        serial_write("[FAIL] Keyboard event batch fixture enqueue failed\\n");
+        serial_write("[FAIL] Keyboard event batch fixture enqueue failed\n");
         halt_forever();
     }
     let mut event_batch = [sentinel; 3];
@@ -1945,14 +1945,14 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || event_batch[2] != sentinel
         || arch::keyboard::pending_scancodes() != 0
     {
-        serial_write("[FAIL] Keyboard event batch ordering, empty-slice or output-boundary contract failed\\n");
+        serial_write("[FAIL] Keyboard event batch ordering, empty-slice or output-boundary contract failed\n");
         halt_forever();
     }
 
     let mut ascii_batch_decoder = arch::keyboard::ScancodeDecoder::new();
     for byte in [0x2A, 0x1E, 0xAA, 0x30, 0xB0] {
         if !arch::keyboard::enqueue_scancode(byte) {
-            serial_write("[FAIL] Keyboard ASCII batch fixture enqueue failed\\n");
+            serial_write("[FAIL] Keyboard ASCII batch fixture enqueue failed\n");
             halt_forever();
         }
     }
@@ -1963,10 +1963,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || ascii_batch != [b'A', b'b', 0xEE]
         || arch::keyboard::pending_scancodes() != 0
     {
-        serial_write("[FAIL] Keyboard ASCII batch filtering, output-boundary or empty-slice contract failed\\n");
+        serial_write("[FAIL] Keyboard ASCII batch filtering, output-boundary or empty-slice contract failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] Keyboard batch consumers preserve event order, filter ASCII transitions, bound output writes and leave queues untouched for empty slices\\n");
+    serial_write("[ OK ] Keyboard batch consumers preserve event order, filter ASCII transitions, bound output writes and leave queues untouched for empty slices\n");
 
     if !arch::keyboard::queue_loss_generation_matches(7, 7)
         || arch::keyboard::queue_loss_generation_matches(7, 8)

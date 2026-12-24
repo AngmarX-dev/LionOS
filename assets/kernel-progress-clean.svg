@@ -108,4 +108,5 @@
   <metadata>MMIO range permission preflight now validates the exact final covered page and QEMU verifies that an unmapped tail rejects the whole operation without modifying preceding mapped pages. Progress remains approximately 54%.</metadata>
   <metadata>Keyboard input now exposes allocation-free batch APIs for decoded events and ASCII bytes. Each operation has one shared queue-capacity scancode budget, caller-owned output storage, and a returned initialized-prefix length; progress remains approximately 54% because terminal/shell integration and broader input subsystem work remain incomplete.</metadata>
   <metadata>QEMU boot self-tests verify keyboard event and ASCII batch consumers: ordering, filtering, empty-slice non-consumption, and untouched caller output beyond the returned prefix. CI requires the corresponding serial marker. Progress remains approximately 54%; terminal/shell integration is not complete.</metadata>
+  <metadata>QEMU CI repair: keyboard batch self-test failure diagnostics now use single Rust newline escapes, satisfying the serial-source guard. No kernel capability or progress percentage change; approximately 54%.</metadata>
 </svg>
