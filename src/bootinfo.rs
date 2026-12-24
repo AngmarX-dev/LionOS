@@ -808,7 +808,7 @@ unsafe fn physical_madt_routing_unique(
                     }
                     let second_entry = AcpiMadtEntry { entry_type: second_prefix[0], record: &second_record[..prefix_length] };
                     if let (Some(a), Some(b)) = (first_io, second_entry.io_apic_info()) {
-                        if a.id == b.id || a.physical_address == b.physical_address { return Some(false); }
+                        if a.id == b.id || a.physical_address == b.physical_address || a.global_system_interrupt_base == b.global_system_interrupt_base { return Some(false); }
                     }
                     if let (Some(a), Some(b)) = (first_override, second_entry.interrupt_source_override()) {
                         if a.bus == b.bus && a.source == b.source { return Some(false); }
@@ -1245,7 +1245,7 @@ pub fn acpi_madt_routing_unique(bytes: &[u8]) -> Option<bool> {
         for second in AcpiMadtEntries::new(bytes)? {
             if second.record.as_ptr() as usize <= first_address { continue; }
             if let (Some(a), Some(b)) = (first_io, second.io_apic_info()) {
-                if a.id == b.id || a.physical_address == b.physical_address { return Some(false); }
+                if a.id == b.id || a.physical_address == b.physical_address || a.global_system_interrupt_base == b.global_system_interrupt_base { return Some(false); }
             }
             if let (Some(a), Some(b)) = (first_override, second.interrupt_source_override()) {
                 if a.bus == b.bus && a.source == b.source { return Some(false); }
@@ -1484,6 +1484,38 @@ pub fn self_test_failure_code() -> u32 {
     );
     if acpi_madt_routing_unique(&duplicate_io_apic) != Some(false)
         || parse_acpi_madt(&duplicate_io_apic).is_some() { return 79; }
+    // Exercise each I/O APIC uniqueness key independently: controller ID,
+    // physical MMIO base, and the first GSI handled by the controller.
+    let mut duplicate_io_id = duplicate_io_apic;
+    duplicate_io_id[68..72].copy_from_slice(&0xFEC0_1000u32.to_le_bytes());
+    duplicate_io_id[72..76].copy_from_slice(&24u32.to_le_bytes());
+    duplicate_io_id[9] = 0;
+    duplicate_io_id[9] = 0u8.wrapping_sub(
+        duplicate_io_id.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)),
+    );
+    if acpi_madt_routing_unique(&duplicate_io_id) != Some(false)
+        || parse_acpi_madt(&duplicate_io_id).is_some() { return 82; }
+
+    let mut duplicate_io_mmio = duplicate_io_apic;
+    duplicate_io_mmio[66] = 4;
+    duplicate_io_mmio[72..76].copy_from_slice(&24u32.to_le_bytes());
+    duplicate_io_mmio[9] = 0;
+    duplicate_io_mmio[9] = 0u8.wrapping_sub(
+        duplicate_io_mmio.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)),
+    );
+    if acpi_madt_routing_unique(&duplicate_io_mmio) != Some(false)
+        || parse_acpi_madt(&duplicate_io_mmio).is_some() { return 83; }
+
+    let mut duplicate_io_gsi = duplicate_io_apic;
+    duplicate_io_gsi[66] = 4;
+    duplicate_io_gsi[68..72].copy_from_slice(&0xFEC0_1000u32.to_le_bytes());
+    duplicate_io_gsi[9] = 0;
+    duplicate_io_gsi[9] = 0u8.wrapping_sub(
+        duplicate_io_gsi.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)),
+    );
+    if acpi_madt_routing_unique(&duplicate_io_gsi) != Some(false)
+        || parse_acpi_madt(&duplicate_io_gsi).is_some() { return 84; }
+
 
     // Only MADT Flags bit 0 (PCAT_COMPAT) is defined; reserved bits fail closed.
     let mut reserved_madt_flags = madt;

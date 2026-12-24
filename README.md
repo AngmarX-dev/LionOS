@@ -1,3 +1,5 @@
+MADT validation now also requires I/O APIC GSI bases to be unique, alongside controller IDs and physical MMIO bases. The in-memory parser and physical-firmware reader enforce all three identities; regression fixtures independently exercise duplicate IDs, MMIO addresses, and GSI bases. This remains ACPI input validation only—controller discovery, MMIO mapping, APIC activation, and interrupt routing are not implemented, so estimated kernel migration progress stays approximately 52%.
+
 MADT validation now rejects ambiguous routing metadata before it can be consumed: duplicate I/O APIC IDs or MMIO bases, and duplicate interrupt-source-override bus/source keys. The same allocation-free uniqueness checks run in the bounded in-memory parser and the physical-firmware reader; QEMU parser fixtures cover duplicate controller descriptors and duplicate override keys. This is ACPI validation hardening only—APIC activation and interrupt routing remain unimplemented, so estimated kernel migration progress stays approximately 52%.
 
 BootInfo summary counters now use checked arithmetic instead of saturating increments. Tag, module, and memory-map entry totals either remain exact or reject malformed metadata with the corresponding validation error; compile-time boundary checks cover counter overflow. The migration estimate remains approximately 52% because this tightens validation rather than completing a new kernel subsystem.
@@ -57,7 +59,7 @@ The paging layer now provides a bounded physical-range copy primitive for firmwa
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=361" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=362" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress — approximately 52%</strong></p>
 
