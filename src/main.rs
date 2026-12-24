@@ -333,7 +333,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                     }
                     serial_write("\n");
                 }
-                None => serial_write("absent\n"),
+                None => { serial_write("absent\n"); }
             }
 
             match unsafe { memory::init(boot_info, info.total_size) } {
