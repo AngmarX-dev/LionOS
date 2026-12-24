@@ -185,6 +185,17 @@ fn allocation_is_set(frame: usize) -> bool {
     unsafe { (ALLOCATED_BITMAP[frame / 32] & (1u32 << (frame % 32))) != 0 }
 }
 
+/// A frame may become allocation-owned only when it is reserved and has
+/// no existing owner. Keep this predicate pure so transition boundaries can
+/// be checked at compile time without mutating allocator globals.
+const fn frame_allocation_is_valid(bitmap_word: u32, allocated_word: u32, bit: u32) -> bool {
+    if bit >= 32 {
+        return false;
+    }
+    let mask = 1u32 << bit;
+    bitmap_word & mask != 0 && allocated_word & mask == 0
+}
+
 /// A frame may be released only when both allocator bitmaps agree that it is
 /// currently reserved and explicitly owned by an outstanding allocation.
 const fn frame_release_is_valid(bitmap_word: u32, allocated_word: u32, bit: u32) -> bool {
@@ -194,6 +205,15 @@ const fn frame_release_is_valid(bitmap_word: u32, allocated_word: u32, bit: u32)
     let mask = 1u32 << bit;
     bitmap_word & mask != 0 && allocated_word & mask != 0
 }
+
+// Allocation publication accepts only reserved/unowned frames and rejects
+// free frames, duplicate ownership, and out-of-word bit indices.
+const _: [(); 1] = [(); frame_allocation_is_valid(1, 0, 0) as usize];
+const _: [(); 0] = [(); frame_allocation_is_valid(0, 0, 0) as usize];
+const _: [(); 0] = [(); frame_allocation_is_valid(1, 1, 0) as usize];
+const _: [(); 0] = [(); frame_allocation_is_valid(0, 1, 0) as usize];
+const _: [(); 1] = [(); frame_allocation_is_valid(0x8000_0000, 0, 31) as usize];
+const _: [(); 0] = [(); frame_allocation_is_valid(u32::MAX, 0, 32) as usize];
 
 // The release predicate rejects every inconsistent ownership combination,
 // accepts a live allocation, and safely handles the highest bit in a word.
@@ -303,7 +323,7 @@ unsafe fn mark_allocated(frame: usize) -> bool {
     let mask = 1u32 << (frame % 32);
     let frame_word = &mut *core::ptr::addr_of_mut!(FRAME_BITMAP[frame / 32]);
     let allocated_word = &mut *core::ptr::addr_of_mut!(ALLOCATED_BITMAP[frame / 32]);
-    if (*frame_word & mask) == 0 || (*allocated_word & mask) != 0 {
+    if !frame_allocation_is_valid(*frame_word, *allocated_word, (frame % 32) as u32) {
         return false;
     }
     *allocated_word |= mask;
@@ -316,11 +336,12 @@ unsafe fn clear_allocated(frame: usize) -> bool {
         return false;
     }
     let mask = 1u32 << (frame % 32);
-    let word = &mut *core::ptr::addr_of_mut!(ALLOCATED_BITMAP[frame / 32]);
-    if (*word & mask) == 0 {
+    let frame_word = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[frame / 32]));
+    let allocated_word = &mut *core::ptr::addr_of_mut!(ALLOCATED_BITMAP[frame / 32]);
+    if !frame_release_is_valid(frame_word, *allocated_word, (frame % 32) as u32) {
         return false;
     }
-    *word &= !mask;
+    *allocated_word &= !mask;
     true
 }
 
