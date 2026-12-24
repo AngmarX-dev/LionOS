@@ -3,6 +3,7 @@
 
 use core::arch::asm;
 use core::panic::PanicInfo;
+use core::sync::atomic::{AtomicU32, Ordering};
 
 mod arch;
 mod bootinfo;
@@ -16,6 +17,7 @@ mod scheduler_runtime;
 
 const MULTIBOOT2_BOOT_MAGIC: u32 = 0x36D7_6289;
 const SERIAL_COM1: u16 = 0x3F8;
+static SERIAL_TX_TIMEOUTS: AtomicU32 = AtomicU32::new(0);
 const PIT_TICK_HZ: u32 = 100;
 const PIT_TICK_DIVISOR: u16 = match arch::pit::divisor_for_hz(PIT_TICK_HZ) {
     Some(divisor) => divisor,
@@ -122,29 +124,41 @@ fn serial_init() {
     }
 }
 
-fn serial_byte(byte: u8) {
+fn serial_byte(byte: u8) -> bool {
     for _ in 0..100_000 {
         if unsafe { inb(SERIAL_COM1 + 5) } & 0x20 != 0 {
             unsafe { outb(SERIAL_COM1, byte) };
-            return;
+            return true;
         }
         unsafe { asm!("pause", options(nomem, nostack, preserves_flags)) };
     }
+    SERIAL_TX_TIMEOUTS.fetch_add(1, Ordering::Relaxed);
+    false
 }
 
-pub(crate) fn serial_write(message: &str) {
+/// Number of bytes dropped because the UART transmitter did not become ready.
+pub(crate) fn serial_tx_timeout_count() -> u32 {
+    SERIAL_TX_TIMEOUTS.load(Ordering::Relaxed)
+}
+
+/// Write a message and report whether every byte reached the UART register.
+pub(crate) fn serial_write(message: &str) -> bool {
+    let mut complete = true;
     for byte in message.bytes() {
-        if byte == b'\n' { serial_byte(b'\r'); }
-        serial_byte(byte);
+        if byte == b'\\n' { complete &= serial_byte(b'\\r'); }
+        complete &= serial_byte(byte);
     }
+    complete
 }
 
-pub(crate) fn serial_hex(value: u32) {
+/// Write a fixed-width hexadecimal value and propagate UART timeout status.
+pub(crate) fn serial_hex(value: u32) -> bool {
     const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
-    serial_write("0x");
+    let mut complete = serial_write("0x");
     for shift in (0..8).rev() {
-        serial_byte(DIGITS[((value >> (shift * 4)) & 0xF) as usize]);
+        complete &= serial_byte(DIGITS[((value >> (shift * 4)) & 0xF) as usize]);
     }
+    complete
 }
 
 extern "C" {
@@ -1900,7 +1914,6 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             }
             serial_write("[ OK ] PIT channel 0 programmed at the configured boot frequency; IRQ0 remains masked\n");
             serial_write("[ OK ] PIT publishes monotonic tick snapshots and converts wrapping intervals to milliseconds\n");
-            serial_write("[ OK ] PIT channel 0 programmed at the configured boot frequency; IRQ0 remains masked\n");
         }
         _ => {
             serial_write("[FAIL] PIT channel 0 initialization failed\n");
@@ -4083,6 +4096,14 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[ OK ] IRQ stub clears DF for Rust and IRETD restores interrupted DF\n");
+
+    if serial_tx_timeout_count() != 0 {
+        serial_write("[FAIL] UART transmit timed out while writing boot diagnostics; dropped bytes=");
+        serial_hex(serial_tx_timeout_count());
+        serial_write("\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] UART bounded transmit completed without dropped bytes\n");
 
     serial_write("[INFO] Triggering controlled not-present page fault at 0xF0000000\n");
     unsafe {
