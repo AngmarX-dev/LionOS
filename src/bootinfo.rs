@@ -112,6 +112,22 @@ const _: [(); 0] = [(); acpi_firmware_region_contains(0x1000, 0x1000, 2, 0x0FFF,
 const _: [(); 0] = [(); acpi_firmware_region_contains(0x1000, 0x1000, 2, 0x1FFF, 2) as usize];
 const _: [(); 0] = [(); acpi_firmware_region_contains(u64::MAX - 7, 16, 2, u64::MAX - 7, 8) as usize];
 
+/// Whether two non-empty physical ranges intersect. Overflow is treated as
+/// invalid rather than allowing a wrapped range to bypass the overlap check.
+pub(crate) const fn acpi_memory_ranges_overlap(
+    first_base: u64, first_length: u64, second_base: u64, second_length: u64,
+) -> bool {
+    if first_length == 0 || second_length == 0 { return false; }
+    let first_end = match first_base.checked_add(first_length) { Some(end) => end, None => return true };
+    let second_end = match second_base.checked_add(second_length) { Some(end) => end, None => return true };
+    first_base < second_end && second_base < first_end
+}
+const _: [(); 1] = [(); acpi_memory_ranges_overlap(0x1000, 0x1000, 0x1800, 0x1000) as usize];
+const _: [(); 1] = [(); acpi_memory_ranges_overlap(0x1000, 0x1000, 0x0FFF, 2) as usize];
+const _: [(); 0] = [(); acpi_memory_ranges_overlap(0x1000, 0x1000, 0x2000, 0x1000) as usize];
+const _: [(); 0] = [(); acpi_memory_ranges_overlap(0x1000, 0, 0x1000, 1) as usize];
+const _: [(); 1] = [(); acpi_memory_ranges_overlap(u64::MAX - 1, 4, 0, 1) as usize];
+
 
 pub(crate) const fn module_command_line_terminated(command_line: &[u8]) -> bool {
     let mut index = 0usize;
@@ -387,13 +403,16 @@ unsafe fn acpi_physical_range_is_firmware(
     let base = boot_info as *const u8;
     let limit = total_size as usize;
     let mut offset = 8usize;
+    let mut authorized = false;
+    let mut memory_map_seen = false;
     while offset.checked_add(8).map_or(false, |end| end <= limit) {
         let tag = unsafe { base.add(offset) };
         let kind = unsafe { read_unaligned(tag.cast::<u32>()) };
         let size = unsafe { read_unaligned(tag.add(4).cast::<u32>()) } as usize;
         if size < 8 || offset.checked_add(size).map_or(true, |end| end > limit) { return false; }
         if kind == TAG_MEMORY_MAP {
-            if size < 16 { return false; }
+            if memory_map_seen || size < 16 { return false; }
+            memory_map_seen = true;
             let entry_size = unsafe { read_unaligned(tag.add(8).cast::<u32>()) } as usize;
             let entry_version = unsafe { read_unaligned(tag.add(12).cast::<u32>()) };
             if !memory_map_layout_valid(size, entry_size, entry_version) { return false; }
@@ -405,7 +424,17 @@ unsafe fn acpi_physical_range_is_firmware(
                 let region_type = unsafe { read_unaligned(entry.add(16).cast::<u32>()) };
                 let reserved = unsafe { read_unaligned(entry.add(20).cast::<u32>()) };
                 if !memory_map_entry_valid(region_base, region_length, region_type, reserved) { return false; }
-                if acpi_firmware_region_contains(region_base, region_length, region_type, address, length) { return true; }
+                let overlaps = acpi_memory_ranges_overlap(
+                    region_base, region_length, address, length as u64,
+                );
+                // A permitted firmware descriptor cannot override any
+                // overlapping usable, bad, or otherwise unauthorized region.
+                if overlaps && region_type != 2 && region_type != 3 && region_type != 4 {
+                    return false;
+                }
+                authorized |= acpi_firmware_region_contains(
+                    region_base, region_length, region_type, address, length,
+                );
                 entry_offset += entry_size;
             }
         }
@@ -413,7 +442,7 @@ unsafe fn acpi_physical_range_is_firmware(
         offset = aligned_tag_end(offset, size, limit);
         if offset == 0 { return false; }
     }
-    false
+    memory_map_seen && authorized
 }
 
 /// Read a bounded ACPI SDT header only after firmware-region authorization.

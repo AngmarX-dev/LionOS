@@ -1,3 +1,5 @@
+ACPI physical-memory authorization now scans the complete Multiboot memory map before permitting a read. Any overlap with usable RAM, bad memory, or another unauthorized region rejects the request even if a separate firmware-reserved descriptor fully contains it. Duplicate memory-map tags are rejected at this authorization boundary; checked overlap arithmetic has compile-time regression fixtures. Progress remains approximately 54%.
+
 ACPI RSDP extended-descriptor validation now rejects nonzero reserved bytes (33–35) even when the extended checksum is recomputed. A dedicated parser regression fixture covers this malformed-but-checksummed case; migration progress remains approximately 54%.
 
 QEMU fixture correction: MADT type-4 Local APIC NMI flags are stored little-endian in bytes 3–4. The test record now encodes 0x0FFF correctly (FF 0F), fixing the 0x3A assertion; kernel behavior and progress remain approximately 54%.
@@ -17,7 +19,7 @@ The paging layer now provides a bounded physical-range copy primitive for firmwa
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=342" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=343" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
