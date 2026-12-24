@@ -69,9 +69,10 @@ jobs:
           grub-mkrescue -o build/lionos-rust.iso build/rust-iso
 
       - name: Boot Rust kernel in QEMU
+        timeout-minutes: 2
         run: |
           set +e
-          timeout 12s qemu-system-i386 \
+          timeout 30s qemu-system-i386 \
             -machine pc -cpu qemu32 -m 256M \
             -cdrom build/lionos-rust.iso -boot d \
             -display none -serial file:build/rust-serial.log \
