@@ -133,6 +133,30 @@ pub fn elapsed_milliseconds_since(start: u32) -> Option<u64> {
     elapsed_milliseconds(start, ticks(), divisor)
 }
 
+
+/// Convert a wrapping PIT tick interval to elapsed microseconds.
+///
+/// The conversion splits whole seconds from remaining PIT input clocks before
+/// scaling, avoiding overflow even for the full u32 tick interval. The result
+/// is quantized to delivered PIT ticks, not wall-clock precision.
+pub const fn elapsed_microseconds(start: u32, end: u32, divisor: u16) -> Option<u64> {
+    if divisor == 0 {
+        return None;
+    }
+    let input_clocks = elapsed_ticks(start, end) as u64 * divisor as u64;
+    let whole_seconds = input_clocks / PIT_INPUT_HZ as u64;
+    let remaining_clocks = input_clocks % PIT_INPUT_HZ as u64;
+    Some(whole_seconds * 1_000_000
+        + remaining_clocks * 1_000_000 / PIT_INPUT_HZ as u64)
+}
+
+/// Return elapsed microseconds since a previously captured tick snapshot.
+/// None is returned until channel 0 has been successfully configured.
+pub fn elapsed_microseconds_since(start: u32) -> Option<u64> {
+    let divisor = configured_divisor()?;
+    elapsed_microseconds(start, ticks(), divisor)
+}
+
 /// Compute elapsed ticks from a captured counter value, including u32 wraparound.
 ///
 /// The caller should capture both values from the same PIT tick counter.
@@ -196,6 +220,13 @@ pub(crate) fn ticks_since(start: u32) -> u32 {
 const _: [(); 1] = [(); deadline_reached(0x7FFF_FFFF, 0) as usize];
 const _: [(); 0] = [(); deadline_reached(0x8000_0000, 0) as usize];
 const _: [(); 0] = [(); deadline_reached(0, 0x8000_0000) as usize];
+
+// Microsecond conversion preserves precision without overflowing its intermediate.
+const _: [(); 1] = [(); matches!(elapsed_microseconds(10, 11, 11_932), Some(10_000)) as usize];
+const _: [(); 1] = [(); matches!(elapsed_microseconds(u32::MAX, 0, 11_932), Some(10_000)) as usize];
+const _: [(); 1] = [(); matches!(elapsed_microseconds(7, 7, 11_932), Some(0)) as usize];
+const _: [(); 1] = [(); matches!(elapsed_microseconds(0, 1, 0), None) as usize];
+const _: [(); 1] = [(); matches!(elapsed_microseconds(0, u32::MAX, 1), Some(3_599_591_292)) as usize];
 
 // Millisecond conversion uses the actual reload divisor and wrapping delta.
 const _: [(); 1] = [(); matches!(elapsed_milliseconds(10, 11, 11_932), Some(10)) as usize];

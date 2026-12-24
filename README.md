@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=238" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=239" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -400,3 +400,6 @@ MMIO permission updates are now supported after mapping creation: callers can to
 
 
 Diagnostic ordering correction: the MMIO permission-transition success marker is now emitted only after the full runtime mapping test and resource cleanup succeed, so CI cannot mistake an early setup check for a completed permission test. The kernel capability and progress estimate are unchanged at approximately 54%.
+
+
+The PIT timekeeping API now also exposes wrapping elapsed-microsecond conversion and a snapshot-based convenience function. It uses the configured reload divisor and splits whole seconds from remaining input clocks before scaling, keeping the full u32 tick interval within u64 arithmetic without claiming sub-tick precision. Compile-time fixtures cover one-tick timing, counter wrap, zero intervals, an invalid divisor and the maximum interval. Progress remains approximately 54%.
