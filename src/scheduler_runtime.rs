@@ -1289,6 +1289,10 @@ fn idle_to_task_handoff_self_test() -> bool {
 /// synthetic runtime self-test; production timer-driven preemption stays off.
 fn wait_for_one_hardware_pit_tick() -> bool {
     let ticks_before = crate::arch::pit::ticks();
+    let irq_count_before = match crate::arch::idt::legacy_irq_count(0) {
+        Some(count) => count,
+        None => return false,
+    };
     let unmasked = unsafe { crate::arch::pic::unmask_irq(0) }
         && unsafe { crate::arch::pic::is_masked(0) } == Some(false);
     if !unmasked {
@@ -1310,6 +1314,8 @@ fn wait_for_one_hardware_pit_tick() -> bool {
 
     let ticks_after = crate::arch::pit::ticks();
     let elapsed_ticks = crate::arch::pit::ticks_since(ticks_before);
+    let irq_count_after = crate::arch::idt::legacy_irq_count(0).unwrap_or(irq_count_before);
+    let completed_irqs = irq_count_after.wrapping_sub(irq_count_before);
     let remasked = unsafe { crate::arch::pic::mask_irq(0) }
         && unsafe { crate::arch::pic::is_masked(0) } == Some(true);
     // Under a loaded emulator, more than one 100 Hz tick can arrive between
@@ -1318,9 +1324,15 @@ fn wait_for_one_hardware_pit_tick() -> bool {
     let tick_delivered = observed_tick
         && elapsed_ticks != 0
         && ticks_after != ticks_before;
-    if !remasked || !tick_delivered {
-        crate::serial_write("[FAIL] Runtime PIT self-test timed out or failed to remask IRQ0; ticks observed=");
+    // The IRQ counter advances only after the PIC completion token is consumed.
+    // On this single CPU, CLI has stopped further delivery before both snapshots,
+    // so every observed PIT tick must have one fully completed IRQ0 dispatch.
+    let dispatch_accounting_matches = completed_irqs != 0 && completed_irqs == elapsed_ticks;
+    if !remasked || !tick_delivered || !dispatch_accounting_matches {
+        crate::serial_write("[FAIL] Runtime PIT self-test timed out, failed to remask IRQ0, or observed incomplete dispatch accounting; ticks=");
         crate::serial_hex(elapsed_ticks);
+        crate::serial_write(" completed IRQ0 dispatches=");
+        crate::serial_hex(completed_irqs);
         crate::serial_write("\n");
         return false;
     }

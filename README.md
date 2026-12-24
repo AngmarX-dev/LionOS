@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=131" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=132" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -23,7 +23,7 @@
 > and is not treated as a completed milestone. This is a kernel-only estimate,
 > not a claim that the entire operating system is finished.
 
-PIC critical-section runtime checks now verify that irq_save_disable/irq_restore preserve both initially disabled and initially enabled IF states while all PIC lines remain masked; the new failure diagnostics use actual newline escapes. PIC mask-transition checks now cover every IRQ and both mask directions across representative valid master/slave states. They reject only attempts to close the cascade while a slave IRQ remains enabled, preserve unrelated mask bits, and keep the migration estimate at 50%.
+The hardware PIT boot test now cross-checks the timer tick delta against the IRQ0 dispatch counter, which advances only after the PIC completion token is consumed. This verifies that every observed tick traversed the complete dispatcher and EOI path before the test resumes. PIC critical-section runtime checks also verify that irq_save_disable/irq_restore preserve both initially disabled and initially enabled IF states while all PIC lines remain masked. PIC mask-transition checks now cover every IRQ and both mask directions across representative valid master/slave states. They reject only attempts to close the cascade while a slave IRQ remains enabled, preserve unrelated mask bits, and keep the migration estimate at 50%.
 
 The PS/2 scancode consumer now validates the wrapping head/tail distance before reading a ring slot. Empty and over-capacity snapshots both fail closed, with compile-time cases covering full, empty, wraparound and corrupted distances; this prevents invalid queue metadata from exposing stale slot contents. The migration estimate remains 50%.
 
