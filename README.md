@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=217" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=218" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -22,6 +22,8 @@
 > below tracks eight major milestones; partial work contributes only a fraction
 > and is not treated as a completed milestone. This is a kernel-only estimate,
 > not a claim that the entire operating system is finished.
+
+The PIT timekeeping layer now exposes a public monotonic tick snapshot, the last successfully programmed reload divisor, and wrapping elapsed-millisecond conversion based on the actual PIT input clock. Conversion uses a 64-bit intermediate and rejects an unconfigured divisor; compile-time boundary fixtures and the QEMU boot self-test cover zero duration, counter wraparound, invalid divisors, configuration publication, and the public snapshot path. This adds a bounded kernel timekeeping API without claiming timer-driven preemption or changing the approximate 54% migration estimate.
 
 The scheduler now validates the dormant idle context's actual saved frame before treating it as ready or dispatching it from a blocked task. The validator requires the exact linked idle trampoline, the IF-enabled 0x202 EFLAGS image, and zeroed callee-saved registers; malformed entry targets, disabled interrupts and register garbage fail closed. A runtime-stack regression test independently corrupts each saved register, EFLAGS and the return target, verifies rejection, restores the original word, and revalidates the intact frame. Dispatch-plan coverage also changes the round-robin cursor after planning and verifies that the stale proposal is rejected without changing task state. The live execution ESP-slot accessors now have boot-time regression coverage for idle ownership, task-only access, exact pointer identity, post-exit pointer revocation and fail-closed behavior on corrupted scheduler metadata. This hardens cooperative scheduling without enabling timer-driven preemption, so overall progress remains approximately 54%.
 

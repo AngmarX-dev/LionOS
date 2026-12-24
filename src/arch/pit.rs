@@ -13,6 +13,8 @@ const PIT_COMMAND: u16 = 0x43;
 const PIT_MODE_SQUARE_WAVE: u8 = 0x36;
 
 static TICKS: AtomicU32 = AtomicU32::new(0);
+// Zero means the PIT has not been successfully programmed by this kernel.
+static CONFIGURED_DIVISOR: AtomicU32 = AtomicU32::new(0);
 
 #[inline]
 unsafe fn outb(port: u16, value: u8) {
@@ -76,6 +78,7 @@ pub(crate) unsafe fn init(hz: u32) -> Option<u16> {
     outb(PIT_COMMAND, PIT_MODE_SQUARE_WAVE);
     outb(PIT_CHANNEL0, divisor as u8);
     outb(PIT_CHANNEL0, (divisor >> 8) as u8);
+    CONFIGURED_DIVISOR.store(divisor as u32, Ordering::Release);
     super::pic::irq_restore(flags);
     Some(divisor)
 }
@@ -92,6 +95,42 @@ pub(crate) fn handle_irq(irq: u8) {
 /// Monotonic wrapping count of delivered PIT ticks.
 pub(crate) fn ticks() -> u32 {
     TICKS.load(Ordering::Relaxed)
+}
+
+/// Return a public snapshot of the monotonic wrapping PIT tick counter.
+///
+/// Subtract two snapshots with `elapsed_ticks`; intervals must be shorter
+/// than one complete u32 counter cycle to remain unambiguous.
+pub fn monotonic_ticks() -> u32 {
+    ticks()
+}
+
+/// Return the reload divisor from the most recent successful PIT setup.
+/// A value of None means the kernel has not configured channel 0 yet.
+pub fn configured_divisor() -> Option<u16> {
+    match CONFIGURED_DIVISOR.load(Ordering::Acquire) {
+        0 => None,
+        divisor => Some(divisor as u16),
+    }
+}
+
+/// Convert a wrapping tick interval to elapsed milliseconds using the actual
+/// PIT input clock and programmed reload divisor. Returns None for divisor 0.
+/// The u64 intermediate keeps the full u32 tick interval multiplication safe.
+pub const fn elapsed_milliseconds(start: u32, end: u32, divisor: u16) -> Option<u64> {
+    if divisor == 0 {
+        None
+    } else {
+        Some((elapsed_ticks(start, end) as u64 * divisor as u64 * 1000)
+            / PIT_INPUT_HZ as u64)
+    }
+}
+
+/// Return elapsed milliseconds since a previously captured tick snapshot.
+/// None is returned until channel 0 has been successfully configured.
+pub fn elapsed_milliseconds_since(start: u32) -> Option<u64> {
+    let divisor = configured_divisor()?;
+    elapsed_milliseconds(start, ticks(), divisor)
 }
 
 /// Compute elapsed ticks from a captured counter value, including u32 wraparound.
@@ -157,6 +196,13 @@ pub(crate) fn ticks_since(start: u32) -> u32 {
 const _: [(); 1] = [(); deadline_reached(0x7FFF_FFFF, 0) as usize];
 const _: [(); 0] = [(); deadline_reached(0x8000_0000, 0) as usize];
 const _: [(); 0] = [(); deadline_reached(0, 0x8000_0000) as usize];
+
+// Millisecond conversion uses the actual reload divisor and wrapping delta.
+const _: [(); 1] = [(); matches!(elapsed_milliseconds(10, 11, 11_932), Some(10)) as usize];
+const _: [(); 1] = [(); matches!(elapsed_milliseconds(u32::MAX, 0, 11_932), Some(10)) as usize];
+const _: [(); 1] = [(); matches!(elapsed_milliseconds(7, 7, 11_932), Some(0)) as usize];
+const _: [(); 1] = [(); matches!(elapsed_milliseconds(0, 1, 0), None) as usize];
+const _: [(); 1] = [(); matches!(elapsed_milliseconds(0, u32::MAX, 1), Some(3_599)) as usize];
 
 // Counter wraparound must preserve elapsed-time arithmetic.
 const _: [(); 1] = [(); (elapsed_ticks(0, 1) == 1) as usize];

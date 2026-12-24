@@ -1860,6 +1860,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || arch::pit::divisor_for_hz(1_193_182) != Some(1)
         || arch::pit::divisor_for_hz(1_193_183).is_some()
         || arch::pit::mode_command() != 0x36
+        || arch::pit::elapsed_milliseconds(10, 11, PIT_TICK_DIVISOR) != Some(10)
+        || arch::pit::elapsed_milliseconds(u32::MAX, 0, PIT_TICK_DIVISOR) != Some(10)
+        || arch::pit::elapsed_milliseconds(0, 1, 0).is_some()
+        || arch::pit::configured_divisor().is_some()
     {
         serial_write("[FAIL] PIT divisor/mode boundary self-test failed\n");
         halt_forever();
@@ -1888,6 +1892,14 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     serial_write("[ OK ] PIT divisor boundaries and IRQ-line filtering validated\n");
     match unsafe { arch::pit::init(PIT_TICK_HZ) } {
         Some(PIT_TICK_DIVISOR) => {
+            if arch::pit::configured_divisor() != Some(PIT_TICK_DIVISOR)
+                || arch::pit::monotonic_ticks() != arch::pit::ticks()
+            {
+                serial_write("[FAIL] PIT timekeeping configuration publication failed\n");
+                halt_forever();
+            }
+            serial_write("[ OK ] PIT channel 0 programmed at the configured boot frequency; IRQ0 remains masked\n");
+            serial_write("[ OK ] PIT publishes monotonic tick snapshots and converts wrapping intervals to milliseconds\n");
             serial_write("[ OK ] PIT channel 0 programmed at the configured boot frequency; IRQ0 remains masked\n");
         }
         _ => {
