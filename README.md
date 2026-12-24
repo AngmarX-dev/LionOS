@@ -647,3 +647,6 @@ Build fix: preserve the validated Multiboot information-block size outside the v
 
 
 MADT Local APIC MMIO validation now requires both the fixed-header base and any type-5 address override to be nonzero and 4 KiB aligned. The same guard is applied in the in-memory parser and the physical-firmware reader; QEMU boot self-tests reject checksum-valid fixtures with unaligned base or override addresses. Migration progress remains approximately 54% because APIC hardware activation and interrupt-controller integration are still unimplemented.
+
+
+CI regression fix: applied the nonzero, 4 KiB-aligned Local APIC MMIO guard to the in-memory parse_acpi_madt path as well as the physical firmware reader, including type-5 address overrides. The previous QEMU run exposed that the parser-side check had not been updated, causing the new unaligned-base fixture to return self-test code 0x43. Both parser fixtures now exercise the intended validation. Progress remains approximately 54%; APIC activation is still not implemented.

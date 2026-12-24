@@ -994,7 +994,7 @@ pub fn parse_acpi_madt(bytes: &[u8]) -> Option<AcpiMadtInfo> {
         bytes[36], bytes[37], bytes[38], bytes[39],
     ]) as u64;
     let flags = u32::from_le_bytes([bytes[40], bytes[41], bytes[42], bytes[43]]);
-    if local_apic_address == 0 {
+    if !apic_mmio_address_valid(local_apic_address) {
         return None;
     }
     let mut entry_count = 0u32;
@@ -1010,7 +1010,7 @@ pub fn parse_acpi_madt(bytes: &[u8]) -> Option<AcpiMadtInfo> {
                 entry.record[4], entry.record[5], entry.record[6], entry.record[7],
                 entry.record[8], entry.record[9], entry.record[10], entry.record[11],
             ]);
-            if address == 0 {
+            if !apic_mmio_address_valid(address) {
                 return None;
             }
             local_apic_address = address;
