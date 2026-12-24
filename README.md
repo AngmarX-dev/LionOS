@@ -1,4 +1,4 @@
-ACPI support now includes a reusable bounded System Description Table (SDT) header parser exposing signature, revision, length and OEM identifiers. RSDT/XSDT validation builds on that shared parser and continues checking entry stride and non-null addresses. All routines operate only on caller-provided mapped byte slices; firmware physical mapping and table traversal remain future work. Migration progress remains approximately 54%.
+ACPI support now validates bounded MADT (Multiple APIC Description Table) record streams, including known fixed record sizes, unknown-record skipping, and the optional local-APIC address override. The parser exposes allocation-free iteration and rejects truncated, zero-length, undersized, or duplicate override records. It only parses caller-provided mapped bytes; firmware mapping, APIC MMIO access, and interrupt-controller activation remain future work. Migration progress remains approximately 54%.
 
 # LionOS Rust Kernel Migration
 
@@ -7,7 +7,7 @@ ACPI support now includes a reusable bounded System Description Table (SDT) head
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=328" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=329" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 

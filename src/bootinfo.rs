@@ -331,6 +331,138 @@ pub fn acpi_root_table_entry(bytes: &[u8], index: u32) -> Option<u64> {
     }
 }
 
+/// One structurally validated record from an ACPI Multiple APIC Description Table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AcpiMadtEntry<'a> {
+    /// ACPI MADT record type.
+    pub entry_type: u8,
+    /// Complete record, including its type and length bytes.
+    pub record: &'a [u8],
+}
+
+/// Iterator over the already-validated variable-length MADT record area.
+pub struct AcpiMadtEntries<'a> {
+    bytes: &'a [u8],
+    offset: usize,
+    end: usize,
+}
+
+fn acpi_madt_minimum_length(entry_type: u8) -> usize {
+    match entry_type {
+        0 => 8,  // Processor Local APIC
+        1 => 12, // I/O APIC
+        2 => 10, // Interrupt Source Override
+        3 => 8,  // NMI Source
+        4 => 6,  // Local APIC NMI
+        5 => 12, // Local APIC Address Override
+        6 => 16, // I/O SAPIC
+        7 => 16, // Local SAPIC fixed prefix
+        8 => 16, // Platform Interrupt Sources
+        9 => 16, // Processor Local x2APIC
+        10 => 12, // Local x2APIC NMI
+        _ => 2,  // Unknown records remain safely skippable.
+    }
+}
+
+impl<'a> AcpiMadtEntries<'a> {
+    /// Validate the complete MADT record stream before exposing an iterator.
+    /// Unknown record types are retained, but all records need a bounded,
+    /// nonzero length and known record types must meet their fixed prefix size.
+    pub fn new(bytes: &'a [u8]) -> Option<Self> {
+        let header = parse_acpi_sdt(bytes)?;
+        if header.signature != *b"APIC" || header.length < 44 {
+            return None;
+        }
+        let end = header.length as usize;
+        let mut offset = 44usize;
+        while offset < end {
+            let remaining = end.checked_sub(offset)?;
+            if remaining < 2 {
+                return None;
+            }
+            let entry_type = bytes[offset];
+            let entry_length = bytes[offset + 1] as usize;
+            if entry_length < acpi_madt_minimum_length(entry_type)
+                || entry_length > remaining
+            {
+                return None;
+            }
+            offset = offset.checked_add(entry_length)?;
+        }
+        if offset != end {
+            return None;
+        }
+        Some(Self { bytes, offset: 44, end })
+    }
+}
+
+impl<'a> Iterator for AcpiMadtEntries<'a> {
+    type Item = AcpiMadtEntry<'a>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.offset == self.end {
+            return None;
+        }
+        let length = self.bytes[self.offset + 1] as usize;
+        let next = self.offset + length;
+        let record = &self.bytes[self.offset..next];
+        self.offset = next;
+        Some(AcpiMadtEntry { entry_type: record[0], record })
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let maximum = (self.end - self.offset) / 2;
+        (0, Some(maximum))
+    }
+}
+
+/// Fixed MADT header data plus its validated number of variable records.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AcpiMadtInfo {
+    /// Physical address of the local APIC MMIO page.
+    pub local_apic_address: u64,
+    /// ACPI MADT flags from the fixed header.
+    pub flags: u32,
+    /// Number of structurally valid variable-length records.
+    pub entry_count: u32,
+}
+
+/// Validate a MADT and account for its local-APIC address override, if present.
+/// No APIC register or firmware physical address is dereferenced here.
+pub fn parse_acpi_madt(bytes: &[u8]) -> Option<AcpiMadtInfo> {
+    let header = parse_acpi_sdt(bytes)?;
+    if header.signature != *b"APIC" || header.length < 44 {
+        return None;
+    }
+    let mut local_apic_address = u32::from_le_bytes([
+        bytes[36], bytes[37], bytes[38], bytes[39],
+    ]) as u64;
+    let flags = u32::from_le_bytes([bytes[40], bytes[41], bytes[42], bytes[43]]);
+    if local_apic_address == 0 {
+        return None;
+    }
+    let mut entry_count = 0u32;
+    let mut address_override_seen = false;
+    for entry in AcpiMadtEntries::new(bytes)? {
+        entry_count = entry_count.checked_add(1)?;
+        if entry.entry_type == 5 {
+            if address_override_seen {
+                return None;
+            }
+            address_override_seen = true;
+            let address = u64::from_le_bytes([
+                entry.record[4], entry.record[5], entry.record[6], entry.record[7],
+                entry.record[8], entry.record[9], entry.record[10], entry.record[11],
+            ]);
+            if address == 0 {
+                return None;
+            }
+            local_apic_address = address;
+        }
+    }
+    Some(AcpiMadtInfo { local_apic_address, flags, entry_count })
+}
+
 /// Validate an ACPI RSDP, retaining the compact Option API for fixture callers.
 pub fn parse_acpi_rsdp(bytes: &[u8]) -> Option<AcpiRsdpInfo> {
     parse_acpi_rsdp_checked(bytes).ok()
@@ -497,6 +629,51 @@ pub fn self_test_failure_code() -> u32 {
     corrupt_sdt[35] ^= 1;
     if parse_acpi_sdt(&corrupt_sdt).is_some() { return 43; }
     if parse_acpi_sdt(&facp[..35]).is_some() { return 44; }
+
+    // MADT parsing validates the entire variable record stream before
+    // iteration, preserves unknown records, and applies one address override.
+    let mut madt = [0u8; 64];
+    madt[..4].copy_from_slice(b"APIC");
+    madt[4..8].copy_from_slice(&64u32.to_le_bytes());
+    madt[36..40].copy_from_slice(&0xFEE0_0000u32.to_le_bytes());
+    madt[40..44].copy_from_slice(&1u32.to_le_bytes());
+    madt[44..52].copy_from_slice(&[0, 8, 7, 2, 1, 0, 0, 0]);
+    madt[52..64].copy_from_slice(&[1, 12, 3, 0, 0, 0, 0, 0xC0, 0xFE, 0, 0, 0]);
+    madt[9] = 0u8.wrapping_sub(madt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
+    if !matches!(parse_acpi_madt(&madt), Some(info) if info.local_apic_address == 0xFEE0_0000 && info.flags == 1 && info.entry_count == 2) { return 45; }
+    let mut entries = match AcpiMadtEntries::new(&madt) { Some(value) => value, None => return 46 };
+    if !matches!(entries.next(), Some(entry) if entry.entry_type == 0 && entry.record.len() == 8) { return 47; }
+    if !matches!(entries.next(), Some(entry) if entry.entry_type == 1 && entry.record.len() == 12) || entries.next().is_some() { return 48; }
+    let mut truncated_madt = madt;
+    truncated_madt[53] = 13;
+    truncated_madt[9] = 0;
+    truncated_madt[9] = 0u8.wrapping_sub(truncated_madt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
+    if AcpiMadtEntries::new(&truncated_madt).is_some() { return 49; }
+    let mut zero_length_madt = madt;
+    zero_length_madt[45] = 0;
+    zero_length_madt[9] = 0;
+    zero_length_madt[9] = 0u8.wrapping_sub(zero_length_madt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
+    if AcpiMadtEntries::new(&zero_length_madt).is_some() { return 50; }
+    let mut short_known_record = madt;
+    short_known_record[45] = 7;
+    short_known_record[9] = 0;
+    short_known_record[9] = 0u8.wrapping_sub(short_known_record.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
+    if parse_acpi_madt(&short_known_record).is_some() { return 51; }
+    let mut overridden_madt = [0u8; 56];
+    overridden_madt[..4].copy_from_slice(b"APIC");
+    overridden_madt[4..8].copy_from_slice(&56u32.to_le_bytes());
+    overridden_madt[36..40].copy_from_slice(&0xFEE0_0000u32.to_le_bytes());
+    overridden_madt[44..56].copy_from_slice(&[5, 12, 0, 0, 0, 0, 0, 0, 0xFE, 0, 0, 0]);
+    overridden_madt[9] = 0u8.wrapping_sub(overridden_madt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
+    if !matches!(parse_acpi_madt(&overridden_madt), Some(info) if info.local_apic_address == 0xFE00_0000 && info.entry_count == 1) { return 52; }
+    let mut duplicate_override = [0u8; 68];
+    duplicate_override[..4].copy_from_slice(b"APIC");
+    duplicate_override[4..8].copy_from_slice(&68u32.to_le_bytes());
+    duplicate_override[36..40].copy_from_slice(&0xFEE0_0000u32.to_le_bytes());
+    duplicate_override[44..56].copy_from_slice(&overridden_madt[44..56]);
+    duplicate_override[56..68].copy_from_slice(&overridden_madt[44..56]);
+    duplicate_override[9] = 0u8.wrapping_sub(duplicate_override.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
+    if parse_acpi_madt(&duplicate_override).is_some() { return 53; }
 
     // i686 SysV stack locals may be only 4-byte aligned. Multiboot2 requires
     // the information block to be 8-byte aligned, so enforce it explicitly.
