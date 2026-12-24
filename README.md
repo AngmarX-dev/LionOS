@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=302" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=303" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -565,3 +565,6 @@ The frame allocator now exposes `allocate_zeroed_contiguous_frames_below_with_bo
 
 
 The MMIO translation API now resolves a complete byte range only when every covered virtual page is present, allocator-pin consistent, physically contiguous, and uses identical permission/cache flags. The range walk holds the mapping lock for one coherent page-table snapshot, checks virtual and physical arithmetic boundaries, and rejects empty, unmapped, discontinuous, or out-of-window ranges. QEMU coverage exercises an unaligned byte range, a cross-page physical discontinuity, zero length, and an unmapped first page. This is a validated translation primitive, not a DMA mapping or device-driver subsystem completion; kernel progress remains approximately 54%.
+
+
+MMIO range-test fixture hardening: the two adjacent virtual pages now map to the first and third frames of a three-frame physical allocation, leaving the middle frame deliberately unmapped. This guarantees the cross-page query exercises physical discontinuity instead of relying on allocator placement. All three frames are released only after safe mapping teardown; the 54% estimate is unchanged.
