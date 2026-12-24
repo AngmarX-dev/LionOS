@@ -2147,7 +2147,7 @@ pub fn self_test() -> bool {
     let range_permissions_valid = mmio_range_permission_self_test();
     let physical_copy_valid = physical_copy_self_test();
     if passed && range_permissions_valid && physical_copy_valid {
-        crate::serial_write("[ OK ] Bounded physical-range copy maps page fragments temporarily, handles page crossings, and releases every mapping pin\\n");
+        crate::serial_write("[ OK ] Bounded physical-range copy maps page fragments temporarily, handles page crossings, and releases every mapping pin\n");
     }
     if passed && range_permissions_valid {
         crate::serial_write("[ OK ] MMIO range permission updates preflight every page, preserve mapping attributes, and reject mixed-flag or unmapped-tail ranges\n");
