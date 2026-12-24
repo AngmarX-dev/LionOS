@@ -1074,6 +1074,12 @@ pub unsafe fn init(boot_info: u32, total_size: u32) -> Result<MemoryStats, Memor
         core::ptr::addr_of_mut!(FIRST_RUNTIME_FRAME),
         first_runtime_frame,
     );
+    // Audit every bitmap word, per-frame ownership/pin state, reserved-prefix
+    // bit and the aggregate free count before making the allocator visible.
+    // On failure, AllocatorInitRollback restores the pristine pre-init state.
+    if !allocator_metadata_matches(first_runtime_frame, FREE_FRAMES) {
+        return Err(MemoryError::AccountingOverflow);
+    }
     core::ptr::write_volatile(core::ptr::addr_of_mut!(ALLOCATOR_INITIALIZED), true);
     init_rollback.committed = true;
     Ok(MemoryStats {
@@ -1346,6 +1352,67 @@ pub(crate) fn allocated_frame_mapping_refs_match(address: u64, expected: u16) ->
 ///
 /// This is an O(MAX_FRAMES / 32) diagnostic intended for boot self-tests and
 /// fault investigation, not for the allocation fast path.
+/// Validate all allocator metadata while the caller holds ALLOCATOR_LOCK.
+/// This can run before ALLOCATOR_INITIALIZED is published, so malformed boot
+/// maps fail initialization instead of exposing a partially trusted allocator.
+unsafe fn allocator_metadata_matches(first_frame: usize, expected_free: u32) -> bool {
+    if !runtime_frame_boundary_valid(first_frame)
+        || !free_count_within_capacity(expected_free, first_frame)
+    {
+        return false;
+    }
+
+    let first_word = first_frame / 32;
+    let first_bit = first_frame % 32;
+    let reserved_prefix_mask = if first_bit == 0 {
+        0
+    } else {
+        (1u32 << first_bit) - 1
+    };
+    let mut counted_free = 0u32;
+
+    for word_index in 0..BITMAP_WORDS {
+        let bitmap = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[word_index]));
+        let allocated = core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[word_index]));
+
+        // Reservation, allocation ownership and mapping pins form one
+        // per-frame invariant, including frames that are not currently mapped.
+        for bit in 0..32 {
+            let frame = word_index * 32 + bit;
+            let refs = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_MAPPING_REFS[frame]));
+            let mask = 1u32 << bit;
+            if !frame_metadata_state_valid(
+                bitmap & mask != 0,
+                allocated & mask != 0,
+                refs,
+            ) {
+                return false;
+            }
+        }
+
+        // Every frame below the runtime boundary is permanently reserved.
+        if word_index < first_word && (bitmap != u32::MAX || allocated != 0) {
+            return false;
+        }
+        if word_index == first_word && first_bit != 0
+            && (bitmap & reserved_prefix_mask != reserved_prefix_mask
+                || allocated & reserved_prefix_mask != 0)
+        {
+            return false;
+        }
+
+        let word_free = eligible_free_bits(word_index, first_frame, bitmap, allocated)
+            .count_ones();
+        let Some(next_counted_free) = checked_free_count_add(counted_free, word_free) else {
+            return false;
+        };
+        counted_free = next_counted_free;
+    }
+
+    counted_free == expected_free
+}
+
+/// Validate the initialized allocator's complete bitmap, ownership and count.
 pub fn invariants_hold() -> bool {
     let _allocator_guard = ALLOCATOR_LOCK.lock();
     unsafe {
@@ -1353,59 +1420,8 @@ pub fn invariants_hold() -> bool {
             return false;
         }
         let first_frame = core::ptr::read_volatile(core::ptr::addr_of!(FIRST_RUNTIME_FRAME));
-        if !runtime_frame_boundary_valid(first_frame) {
-            return false;
-        }
-
-        let first_word = first_frame / 32;
-        let first_bit = first_frame % 32;
-        let reserved_prefix_mask = if first_bit == 0 {
-            0
-        } else {
-            (1u32 << first_bit) - 1
-        };
-        let mut counted_free = 0u32;
-
-        for word_index in 0..BITMAP_WORDS {
-            let bitmap = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[word_index]));
-            let allocated = core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[word_index]));
-
-            // Validate reservation, allocation ownership and mapping pins
-            // together for every frame; compile-time fixtures exercise the
-            // same predicate used by this full allocator invariant scan.
-            for bit in 0..32 {
-                let frame = word_index * 32 + bit;
-                let refs = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_MAPPING_REFS[frame]));
-                let mask = 1u32 << bit;
-                if !frame_metadata_state_valid(
-                    bitmap & mask != 0,
-                    allocated & mask != 0,
-                    refs,
-                ) {
-                    return false;
-                }
-            }
-            // Frames below the runtime boundary are permanently reserved and
-            // can never carry a live allocation returned by this allocator.
-            if word_index < first_word && (bitmap != u32::MAX || allocated != 0) {
-                return false;
-            }
-            if word_index == first_word && first_bit != 0
-                && (bitmap & reserved_prefix_mask != reserved_prefix_mask
-                    || allocated & reserved_prefix_mask != 0)
-            {
-                return false;
-            }
-
-            let word_free = eligible_free_bits(word_index, first_frame, bitmap, allocated)
-                .count_ones();
-            let Some(next_counted_free) = checked_free_count_add(counted_free, word_free) else {
-                return false;
-            };
-            counted_free = next_counted_free;
-        }
-
-        counted_free == core::ptr::read_volatile(core::ptr::addr_of!(FREE_FRAMES))
+        let free_frames = core::ptr::read_volatile(core::ptr::addr_of!(FREE_FRAMES));
+        allocator_metadata_matches(first_frame, free_frames)
     }
 }
 

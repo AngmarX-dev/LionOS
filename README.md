@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=122" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=123" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -199,3 +199,5 @@ The shared runtime-frame-boundary predicate is now applied consistently to every
 The full physical-frame invariant scan now uses one pure per-frame metadata predicate to validate reservation, allocation ownership, and mapping-reference state together. Compile-time fixtures cover free and reserved unowned frames, allocated frames with and without active mappings, and stale references or allocation bits on invalid frames. This keeps the diagnostic invariant aligned with the allocator's ownership model without changing the 50% migration estimate.
 
 The PAE boot self-test now checks exact allocator mapping-reference counts across the full alias lifecycle: one pin after the first mapping, two after adding an alias, one after removing that alias, and zero after final teardown. The frame is released only after the final zero-reference assertion succeeds, making stale-pin cleanup an explicit runtime invariant rather than an indirect consequence of free-frame rejection. The migration estimate remains 50%.
+
+The physical allocator now runs its complete bitmap/ownership/pin/free-count invariant scan before publishing `ALLOCATOR_INITIALIZED`. Initialization and the public diagnostic share the same locked scan, so inconsistent reservation prefixes, stale mapping references, ownership bits, or free-count accounting fail closed and trigger initialization rollback rather than becoming visible to runtime allocation. The migration estimate remains 50%.
