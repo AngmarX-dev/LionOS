@@ -10,6 +10,19 @@ use crate::bootinfo::{
 };
 
 pub const PAGE_SIZE: u32 = 4096;
+
+/// Round a frame index up to a power-of-two frame alignment.
+const fn aligned_frame_index(frame: usize, alignment: usize) -> Option<usize> {
+    if alignment == 0 || alignment & (alignment - 1) != 0 { return None; }
+    match frame.checked_add(alignment - 1) {
+        Some(value) => Some(value & !(alignment - 1)),
+        None => None,
+    }
+}
+const _: [(); 1] = [(); match aligned_frame_index(256, 4) { Some(256) => 1, _ => 0 }];
+const _: [(); 1] = [(); match aligned_frame_index(257, 4) { Some(260) => 1, _ => 0 }];
+const _: [(); 1] = [(); match aligned_frame_index(257, 3) { None => 1, _ => 0 }];
+const _: [(); 1] = [(); match aligned_frame_index(usize::MAX, 2) { None => 1, _ => 0 }];
 const MAX_FRAMES: usize = 65_536; // 256 MiB identity-mapped physical window / 4 KiB
 const IDENTITY_MAP_LIMIT: u64 = 0x1000_0000;
 const BITMAP_WORDS: usize = MAX_FRAMES / 32;
@@ -1173,6 +1186,70 @@ pub fn allocate_frame() -> Option<u32> {
             }
         }
         None
+    }
+}
+
+/// Allocate a physically contiguous run of frames with a power-of-two alignment.
+///
+/// The count is the number of 4 KiB frames; alignment_frames aligns the first
+/// physical frame index (for example, 4 requests a 16 KiB boundary). The
+/// returned run is allocator-owned and each frame must be released separately
+/// with free_frame. No allocator metadata is changed unless the complete run
+/// has been validated.
+pub fn allocate_contiguous_frames(count: usize, alignment_frames: usize) -> Option<u32> {
+    if count == 0 || count > MAX_FRAMES || alignment_frames == 0
+        || !alignment_frames.is_power_of_two()
+    { return None; }
+
+    let _allocator_guard = ALLOCATOR_LOCK.lock();
+    unsafe {
+        if !core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATOR_INITIALIZED)) {
+            return None;
+        }
+        let first_frame = core::ptr::read_volatile(core::ptr::addr_of!(FIRST_RUNTIME_FRAME));
+        let free_frames = core::ptr::read_volatile(core::ptr::addr_of!(FREE_FRAMES));
+        if !runtime_frame_boundary_valid(first_frame)
+            || !free_count_within_capacity(free_frames, first_frame)
+            || free_frames as usize < count
+        { return None; }
+
+        let mut candidate = first_frame;
+        loop {
+            let start = aligned_frame_index(candidate, alignment_frames)?;
+            let end = start.checked_add(count)?;
+            if end > MAX_FRAMES { return None; }
+
+            // Preflight the complete run, including stale mapping references.
+            let mut available = true;
+            for frame in start..end {
+                let word_index = frame / 32;
+                let mask = 1u32 << (frame % 32);
+                let bitmap = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[word_index]));
+                let allocated = core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[word_index]));
+                let refs = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_MAPPING_REFS[frame]));
+                if bitmap & mask != 0 || allocated & mask != 0 || refs != 0 {
+                    available = false;
+                    break;
+                }
+            }
+
+            if available {
+                // All fallible checks are complete; the lock prevents observers
+                // from seeing a partially published run.
+                for frame in start..end {
+                    let word_index = frame / 32;
+                    let mask = 1u32 << (frame % 32);
+                    let bitmap = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[word_index]));
+                    let allocated = core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[word_index]));
+                    core::ptr::write_volatile(core::ptr::addr_of_mut!(FRAME_BITMAP[word_index]), bitmap | mask);
+                    core::ptr::write_volatile(core::ptr::addr_of_mut!(ALLOCATED_BITMAP[word_index]), allocated | mask);
+                }
+                core::ptr::write_volatile(core::ptr::addr_of_mut!(FREE_FRAMES), free_frames - count as u32);
+                return Some((start as u32) * PAGE_SIZE);
+            }
+            candidate = start.checked_add(1)?;
+            if candidate >= MAX_FRAMES { return None; }
+        }
     }
 }
 

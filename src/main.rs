@@ -176,6 +176,36 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                         halt_forever();
                     }
                     let before = memory::free_frame_count();
+                    // Invalid requests must leave all allocator metadata untouched.
+                    let invalid_contiguous_requests_rejected =
+                        memory::allocate_contiguous_frames(0, 1).is_none()
+                            && memory::allocate_contiguous_frames(2, 0).is_none()
+                            && memory::allocate_contiguous_frames(2, 3).is_none()
+                            && memory::free_frame_count() == before
+                            && memory::invariants_hold();
+                    let contiguous_start = match memory::allocate_contiguous_frames(3, 4) {
+                        Some(value) => value,
+                        None => {
+                            serial_write("[FAIL] Aligned contiguous frame allocation failed\n");
+                            halt_forever();
+                        }
+                    };
+                    let contiguous_allocated = contiguous_start / memory::PAGE_SIZE % 4 == 0
+                        && memory::free_frame_count() == before - 3
+                        && memory::invariants_hold();
+                    let contiguous_frames_released =
+                        memory::free_frame(contiguous_start)
+                            && memory::free_frame(contiguous_start + memory::PAGE_SIZE)
+                            && memory::free_frame(contiguous_start + 2 * memory::PAGE_SIZE)
+                            && memory::free_frame_count() == before
+                            && memory::invariants_hold();
+                    if !invalid_contiguous_requests_rejected || !contiguous_allocated
+                        || !contiguous_frames_released
+                    {
+                        serial_write("[FAIL] Contiguous frame allocation alignment, atomicity or release invariant failed\n");
+                        halt_forever();
+                    }
+                    serial_write("[ OK ] Physical allocator reserves aligned contiguous frame runs atomically and restores all frames on release\n");
                     match memory::allocate_frame() {
                         Some(frame) => {
                             serial_write("[INFO] Frame allocation test address=");

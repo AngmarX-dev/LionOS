@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=207" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=208" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -23,7 +23,7 @@
 > and is not treated as a completed milestone. This is a kernel-only estimate,
 > not a claim that the entire operating system is finished.
 
-The QEMU boot self-test now checks the complete numeric keypad translation matrix: all ten digits, decimal point, multiplication, subtraction and addition, plus the E0 keypad Enter and slash keys. The CI serial audit requires this matrix check to pass during the freestanding boot. This closes a validation gap in the keyboard text-input path; it does not represent completion of a new kernel subsystem, so the estimate remains 54%.
+The physical frame allocator now supports aligned contiguous runs. It validates every frame and mapping-pin state before publishing any reservation, so an unavailable or malformed request leaves the bitmap and free count unchanged; QEMU checks alignment, multi-frame release, and full accounting restoration. This adds a bounded allocator capability without completing the memory subsystem's remaining integration work, so progress remains 54%.\n\nThe QEMU boot self-test now checks the complete numeric keypad translation matrix: all ten digits, decimal point, multiplication, subtraction and addition, plus the E0 keypad Enter and slash keys. The CI serial audit requires this matrix check to pass during the freestanding boot. This closes a validation gap in the keyboard text-input path; it does not represent completion of a new kernel subsystem, so the estimate remains 54%.
 
 The QEMU boot self-test now exercises Num Lock make/repeat/break/re-press transitions through the stateful Set 1 decoder, then verifies keypad digit output, Shift inversion back to navigation, and arithmetic-key output. CI requires the corresponding serial diagnostic, so the new behavior is checked in the actual freestanding boot path rather than only by compile-time keymap fixtures. This is input-driver validation and does not complete another subsystem; progress remains 54%.
 

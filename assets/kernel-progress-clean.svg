@@ -29,4 +29,5 @@
   <metadata>Build correction: define the PAE self-test failure reporter before the zeroed-frame test uses it. No progress percentage change.</metadata>
   <metadata>Zeroed-frame address guard requires the full 4 KiB allocation to fit inside the 256 MiB identity map; compile-time fixtures cover alignment, lower/upper edges and boundary crossing. Progress remains approximately 54%.</metadata>
   <metadata>QEMU zeroed-frame lifecycle test now verifies allocator invariants and exact free-count restoration at allocation, release, zeroed reuse and final release boundaries. Progress remains approximately 54%.</metadata>
+  <metadata>Physical allocator adds an aligned contiguous-run allocation API with whole-run preflight, no-partial-publication failure semantics, QEMU alignment/release checks, and exact free-count restoration. Kernel progress remains approximately 54%.</metadata>
 </svg>
