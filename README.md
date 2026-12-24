@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=172" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=173" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -280,3 +280,5 @@ The CI failure in the TSS boundary fixtures came from treating a 24-byte endpoin
 
 
 The latest QEMU CI failure was isolated to two new PAE self-test serial messages that used a double-escaped newline, causing the source audit to classify them as literal `\\n` output. Both messages now use a single Rust newline escape, preserving normal line-oriented diagnostics and allowing the existing serial-source audit to distinguish valid escapes from literal backslash text. This is a diagnostics-only CI repair; kernel behavior and the approximate 52% progress estimate are unchanged.
+
+The IRQ and exception return-frame validator now rejects a null EIP in addition to invalid CS/EFLAGS. Page zero is deliberately absent from the kernel identity map, so a zero instruction pointer cannot be a valid ring-0 return target. QEMU boot self-tests exercise both IRQ snapshot materialization and raw exception-frame validation, and CI requires the combined success diagnostic. This is return-frame integrity hardening; the approximate migration estimate remains 52%.

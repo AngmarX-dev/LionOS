@@ -419,7 +419,9 @@ impl InterruptContextFrame {
     /// User-mode return frames and privilege-transition stack tails are not
     /// supported by this ABI.
     pub fn is_valid_kernel_return(&self) -> bool {
-        self.cs == 0x08 && kernel_return_eflags_valid(self.eflags)
+        // A zero instruction pointer can never identify a valid kernel return
+        // target: page zero is deliberately absent from the identity map.
+        self.eip != 0 && self.cs == 0x08 && kernel_return_eflags_valid(self.eflags)
     }
 
     /// Validate the normalized frame for the expected legacy PIC IRQ line.
@@ -1177,6 +1179,16 @@ fn frame_validation_self_test() -> bool {
         return false;
     }
 
+    // A null EIP is not a valid kernel return target; reject it before the
+    // restore image is written, just like unsupported privilege flags.
+    let mut null_eip_return = snapshot;
+    null_eip_return.frame.eip = 0;
+    if unsafe { null_eip_return.materialize_on_stack(&mut restore, restore_bottom, restore_top, None) }.is_some()
+        || restore.frame != before_invalid_return
+    {
+        return false;
+    }
+
     // A valid but different PIC vector must not be accepted under this
     // snapshot's original IRQ identity, and rejection must remain atomic.
     let mut mismatched_irq = snapshot;
@@ -1432,6 +1444,14 @@ fn exception_frame_validation_self_test() -> bool {
     }
     frame.eflags = 0x0000_0202;
 
+    // Page zero is intentionally unmapped, so a null EIP must never be
+    // accepted as a resumable ring-0 exception return address.
+    frame.eip = 0;
+    if unsafe { validate_exception_frame_ptr(frame_ptr) }.is_some() {
+        return false;
+    }
+    frame.eip = 0x0010_0000;
+
     frame.vector = EXCEPTION_VECTOR_COUNT as u32;
     if unsafe { validate_exception_frame_ptr(frame_ptr) }.is_some() {
         return false;
@@ -1498,6 +1518,7 @@ pub(crate) unsafe fn init() {
         crate::halt_forever();
     }
     crate::serial_write("[ OK ] IDT exception-frame validation checks all vectors, fixed-zero and selector error-code layouts, ring-0 CS/EFLAGS and malformed frames\n");
+    crate::serial_write("[ OK ] IDT return-frame validation rejects null EIP targets for IRQ and exception frames\n");
     if !page_fault_error_code_self_test() {
         crate::serial_write("[FAIL] Page-fault error-code decoder self-test failed\n");
         crate::halt_forever();
