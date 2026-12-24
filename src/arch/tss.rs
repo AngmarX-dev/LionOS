@@ -309,6 +309,42 @@ pub(crate) fn set_kernel_stack(kernel_stack_top: u32) -> bool {
     true
 }
 
+/// Exercise runtime rejection of corrupted TSS metadata, restoring every field
+/// before returning. This runs only after successful LTR on the BSP.
+pub(crate) fn runtime_metadata_corruption_self_test() -> bool {
+    if !runtime_tss_metadata_is_valid() { return false; }
+    unsafe {
+        let esp0 = core::ptr::addr_of_mut!(TSS.esp0);
+        let ss0 = core::ptr::addr_of_mut!(TSS.ss0);
+        let io_map_base = core::ptr::addr_of_mut!(TSS.io_map_base);
+        let stack_bottom = core::ptr::addr_of_mut!(TSS_STACK_BOTTOM);
+        let stack_limit = core::ptr::addr_of_mut!(TSS_STACK_LIMIT);
+        let saved_esp0 = core::ptr::read_volatile(esp0);
+        let saved_ss0 = core::ptr::read_volatile(ss0);
+        let saved_io_map_base = core::ptr::read_volatile(io_map_base);
+        let saved_stack_bottom = core::ptr::read_volatile(stack_bottom);
+        let saved_stack_limit = core::ptr::read_volatile(stack_limit);
+        let mut valid = true;
+
+        core::ptr::write_volatile(esp0, saved_stack_limit.saturating_add(16));
+        valid &= !runtime_tss_metadata_is_valid();
+        core::ptr::write_volatile(esp0, saved_esp0);
+        core::ptr::write_volatile(ss0, 0);
+        valid &= !runtime_tss_metadata_is_valid();
+        core::ptr::write_volatile(ss0, saved_ss0);
+        core::ptr::write_volatile(io_map_base, 0);
+        valid &= !runtime_tss_metadata_is_valid();
+        core::ptr::write_volatile(io_map_base, saved_io_map_base);
+        core::ptr::write_volatile(stack_bottom, 0);
+        valid &= !runtime_tss_metadata_is_valid();
+        core::ptr::write_volatile(stack_bottom, saved_stack_bottom);
+        core::ptr::write_volatile(stack_limit, saved_stack_bottom.saturating_add(16));
+        valid &= !runtime_tss_metadata_is_valid();
+        core::ptr::write_volatile(stack_limit, saved_stack_limit);
+        valid && runtime_tss_metadata_is_valid()
+    }
+}
+
 /// Report whether the processor task register has been initialized by this module.
 ///
 /// This state query is crate-private because TSS lifecycle validation belongs
