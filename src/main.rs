@@ -972,10 +972,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || !arch::tss::is_active()
         || arch::tss::kernel_stack() != stack
     {
-        serial_write("[FAIL] TSS runtime metadata corruption was not rejected and restored\\n");
+        serial_write("[FAIL] TSS runtime metadata corruption was not rejected and restored\n");
         halt_forever();
     }
-    serial_write("[ OK ] TSS runtime metadata corruption rejected and original state restored\\n");
+    serial_write("[ OK ] TSS runtime metadata corruption rejected and original state restored\n");
     if arch::tss::set_kernel_stack(0)
         || arch::tss::set_kernel_stack(stack | 1)
         || arch::tss::set_kernel_stack(stack | 4)

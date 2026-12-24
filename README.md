@@ -1,3 +1,5 @@
+CI source-audit correction: the TSS runtime corruption self-test had already passed under QEMU; its two diagnostic strings used double-escaped newline sequences, which the serial-source audit correctly rejected. The diagnostics now use ordinary Rust newline escapes. No runtime behavior or capability changed; estimated kernel migration progress remains approximately 52%.
+
 TSS now has a boot-time runtime corruption self-test: it temporarily damages ESP0, SS0, I/O-map base, and registered stack bounds one at a time, verifies the active-state validator rejects each case, and restores the original values before continuing. This exercises the live TSS validator and confirms recovery; estimated kernel migration progress remains approximately 52%.
 
 GDT TSS installation now refuses to overwrite a non-empty descriptor slot. This prevents a second or unintended crate-internal install from replacing the processor's busy TSS descriptor after LTR; compile-time fixtures cover empty, available, and busy slot values. The one-time BSP TSS lifecycle remains incomplete for SMP, so estimated kernel migration progress stays approximately 52%.
