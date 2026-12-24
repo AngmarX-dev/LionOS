@@ -19,6 +19,24 @@ unsafe fn switch_to_bootstrap(saved_esp: &mut u32, flags: u32) {
     context::switch_stack(saved_esp, BOOTSTRAP_ESP, bottom, top, flags);
 }
 
+/// Yield the active task back to the bootstrap test harness.
+///
+/// The task remains Ready and its live ESP is saved by the architecture
+/// switch. The caller resumes here only when the scheduler dispatches it again.
+fn yield_to_bootstrap(saved_esp: &mut u32) -> bool {
+    let mut scheduler = SCHEDULER.lock();
+    let current_saved_esp = match scheduler.current_saved_esp_ptr() {
+        Some(pointer) if core::ptr::eq(pointer, saved_esp as *mut u32) => pointer,
+        _ => return false,
+    };
+    if scheduler.current().is_none() || !scheduler.yield_current() {
+        return false;
+    }
+    let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
+    unsafe { switch_to_bootstrap(&mut *current_saved_esp, flags); }
+    true
+}
+
 
 /// Return a consistent owner-and-bounds snapshot for the active IRQ stack.
 ///
