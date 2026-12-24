@@ -780,6 +780,47 @@ fn page_fault_error_code_self_test() -> bool {
         && !decode_page_fault_error_code(0x0000_0080).sgx_violation
 }
 
+/// Decoded selector-related exception error code used by #TS, #NP, #SS and #GP.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct SegmentSelectorErrorCode {
+    external_event: bool,
+    idt_reference: bool,
+    ldt_reference: bool,
+    selector_index: u16,
+}
+
+const fn decode_segment_selector_error_code(error_code: u32) -> SegmentSelectorErrorCode {
+    SegmentSelectorErrorCode {
+        external_event: error_code & 1 != 0,
+        idt_reference: error_code & 2 != 0,
+        ldt_reference: error_code & 4 != 0,
+        selector_index: ((error_code >> 3) & 0x1FFF) as u16,
+    }
+}
+
+/// #TS, #NP, #SS and #GP share the architectural selector-error-code layout.
+fn segment_selector_error_code_self_test() -> bool {
+    let zero = decode_segment_selector_error_code(0);
+    if zero.external_event || zero.idt_reference || zero.ldt_reference
+        || zero.selector_index != 0
+    {
+        return false;
+    }
+    let external = decode_segment_selector_error_code(1);
+    let idt = decode_segment_selector_error_code(2);
+    let ldt = decode_segment_selector_error_code(4);
+    let selector = decode_segment_selector_error_code(0x1234 << 3);
+    let combined = decode_segment_selector_error_code((0x1FFF << 3) | 7);
+    external.external_event && !external.idt_reference && !external.ldt_reference
+        && idt.idt_reference && !idt.external_event && !idt.ldt_reference
+        && ldt.ldt_reference && !ldt.external_event && !ldt.idt_reference
+        && selector.selector_index == 0x1234
+        && !selector.external_event && !selector.idt_reference && !selector.ldt_reference
+        && combined.external_event && combined.idt_reference && combined.ldt_reference
+        && combined.selector_index == 0x1FFF
+        && decode_segment_selector_error_code(u32::MAX).selector_index == 0x1FFF
+}
+
 /// Validate the numeric shape of a raw exception frame before borrowing it.
 ///
 /// This rejects null, misaligned, wrapping, and out-of-range addresses, then
@@ -1403,6 +1444,11 @@ pub(crate) unsafe fn init() {
         crate::halt_forever();
     }
     crate::serial_write("[ OK ] Page-fault error-code decoder covers protection, access, privilege, reserved, fetch, key, shadow-stack and SGX flags\n");
+    if !segment_selector_error_code_self_test() {
+        crate::serial_write("[FAIL] Segment-selector exception error-code self-test failed\n");
+        crate::halt_forever();
+    }
+    crate::serial_write("[ OK ] #TS/#NP/#SS/#GP selector error-code decoder validates EXT, IDT, TI and selector index\n");
     if !exception_vector_names_self_test() {
         crate::serial_write("[FAIL] Architectural exception-vector name table self-test failed\n");
         crate::halt_forever();
@@ -1532,6 +1578,15 @@ pub extern "C" fn lionos_exception_handler(frame: *const InterruptContextFrame) 
         if fault_address == 0xF000_0000 && frame.error_code & 1 == 0 {
             crate::serial_write("[ OK ] Page-fault CR2 and not-present error-code self-test passed\n");
         }
+    } else if matches!(frame.vector, 10 | 11 | 12 | 13) {
+        let decoded = decode_segment_selector_error_code(frame.error_code);
+        crate::serial_write("[SELECTOR FAULT] external=");
+        crate::serial_hex(decoded.external_event as u32);
+        crate::serial_write(" table=");
+        crate::serial_write(if decoded.idt_reference { "IDT" } else if decoded.ldt_reference { "LDT" } else { "GDT-or-null" });
+        crate::serial_write(" index=");
+        crate::serial_hex(decoded.selector_index as u32);
+        crate::serial_write("\n");
     }
     crate::halt_forever()
 }

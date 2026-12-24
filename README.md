@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=156" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=157" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -248,4 +248,4 @@ The Set 1 Print Screen decoder now suppresses the protocol's fake extended Shift
 
 The Print Screen boot diagnostic newline was normalized to the same real line-ending escape used by the other serial self-tests; no kernel behavior or progress estimate changed.
 
-The QEMU job completed the Print Screen self-test, but its final serial-log assertion still expected the pre-Print-Screen aggregate keyboard success line. The workflow now asserts the updated aggregate marker emitted by the kernel, aligning CI with the expanded test coverage. No progress increase is claimed; the estimate remains 50%.
+The QEMU job completed the Print Screen self-test, but its final serial-log assertion still expected the pre-Print-Screen aggregate keyboard success line. The workflow now asserts the updated aggregate marker emitted by the kernel, aligning CI with the expanded test coverage. No progress increase is claimed; the estimate remains 50%.\n\nThe protected-mode selector exceptions (#TS, #NP, #SS and #GP) now decode their shared error-code format into external-event, IDT/LDT/GDT-or-null table reference, and selector index fields. A boot-time self-test checks each flag independently, the maximum selector index and the combined encoding; exception reporting emits these fields for those vectors. This improves fault diagnosis without changing the fail-stop policy or completing a new subsystem, so progress remains 50%.\n
