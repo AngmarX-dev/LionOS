@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="600" height="38" viewBox="0 0 600 38" role="img" aria-labelledby="t d">
   <title id="t">LionOS kernel migration progress</title>
-  <desc id="d">The runtime TSS metadata-corruption self-test now requires local maskable interrupts disabled before it mutates processor-visible fields. TSS initialization and ESP0 updates also reject IF=1. Approximately fifty-two percent complete. </desc>
+  <desc id="d">Block/wake boot self-tests now reuse a BSS-backed scheduler workspace to reduce bootstrap-stack pressure; cases are non-inlined and reset between runs. Approximately fifty-two percent complete. </desc>
   <rect x="0" y="0" width="600" height="38" rx="19" fill="#30363d"/>
   <path d="M19 0 H312 V38 H19 A19 19 0 0 1 0 19 A19 19 0 0 1 19 0 Z" fill="#2da44e"/>
   <metadata>Context switch now verifies live EFLAGS.IF=0 immediately before assembly handoff while preserving the saved task IF policy; compile-time fixtures cover enabled and disabled states. Progress remains approximately 52%.</metadata>
@@ -174,4 +174,5 @@
   <metadata>IDT initialization now verifies EFLAGS.IF is clear before rewriting any descriptor and halts before mutation otherwise. Compile-time fixtures cover both IF states. This guards local maskable IRQ observation; NMI/SMP synchronization remains future work. Estimated progress remains approximately 52%.</metadata>
   <metadata>CI assertion repair: QEMU workflow now matches the current exhaustive PS/2 response-classifier diagnostic; the previous failure was a stale expected log string, not a kernel self-test failure. Estimated migration progress remains approximately 52%.</metadata>
   <metadata>Scheduler boot-test tracing: serial checkpoints now bracket block/wake task creation, dispatch, block, wake and generation-reuse scenarios. Trace instrumentation is diagnostic-only; scheduler transitions remain unchanged. Estimated progress remains approximately 52%.</metadata>
+  <metadata>Scheduler boot-stack fix: block/wake self-tests reuse one BSS-backed Scheduler workspace; no scheduler state-transition semantics changed. Progress remains approximately 52%.</metadata>
 </svg>

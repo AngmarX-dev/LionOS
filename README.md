@@ -1,3 +1,5 @@
+Scheduler boot-stack fix: the three block/wake boot-test cases now reuse one BSS-backed scheduler workspace instead of allocating multiple fixed-capacity `Scheduler` values on the constrained bootstrap stack. The cases are explicitly non-inlined and reset the workspace between runs; scheduler transitions remain unchanged. Progress remains approximately 52%.
+
 Scheduler boot-test tracing: added correctly placed serial checkpoints around block/wake task creation, dispatch, block, wake and generation-reuse scenarios. This replaces the earlier malformed instrumentation attempt; the trace is diagnostic-only and the scheduler's state transitions are unchanged. Estimated migration progress remains approximately 52%.
 
 CI assertion repair: the QEMU boot test now checks the current exhaustive PS/2 response-classifier diagnostic (all 256 byte values, bounded ACK/RESEND retries, and unexpected-data preservation) instead of the obsolete pre-exhaustive wording. The kernel self-test itself passed; only the workflow's stale grep caused the failure. Estimated kernel migration progress remains approximately 52%.

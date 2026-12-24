@@ -244,6 +244,11 @@ impl IdleContext {
     pub fn eflags(&self) -> u32 { self.eflags }
 }
 
+/// Exclusive boot-time workspace for block/wake scheduler self-tests.
+/// Keeping the fixed-capacity scheduler in BSS avoids consuming the already
+/// heavily-used bootstrap stack while the kernel runs its early self-test suite.
+static mut BLOCK_WAKE_TEST_SCHEDULER: Scheduler = Scheduler::new();
+
 pub struct Scheduler {
     slots: [TaskSlot; MAX_TASKS],
     cursor: usize,
@@ -1445,10 +1450,22 @@ impl Scheduler {
             && scheduler.invariants_hold()
     }
 
+    /// Reset and borrow the BSS-backed scheduler workspace.
+    /// Callers are serialized during boot and must not retain this reference
+    /// across another block/wake self-test case.
+    fn reset_block_wake_test_scheduler() -> &'static mut Self {
+        let scheduler = core::ptr::addr_of_mut!(BLOCK_WAKE_TEST_SCHEDULER);
+        unsafe {
+            core::ptr::write(scheduler, Self::new());
+            &mut *scheduler
+        }
+    }
+
     /// Run the valid block/wake lifecycle in an isolated stack frame.
+    #[inline(never)]
     fn block_wake_valid_round_trip_case() -> bool {
         let _ = crate::serial_write("[TRACE] block/wake valid case entered\n");
-        let mut scheduler = Self::new();
+        let scheduler = Self::reset_block_wake_test_scheduler();
         let task = match scheduler.create_task(0x1000, 0x2000, 0x3000) {
             Ok(id) => id,
             Err(_) => return false,
@@ -1500,9 +1517,10 @@ impl Scheduler {
     }
 
     /// Reject waking a blocked task that has no restorable stack frame.
+    #[inline(never)]
     fn block_wake_unprepared_case() -> bool {
         let _ = crate::serial_write("[TRACE] block/wake unprepared case entered\n");
-        let mut scheduler = Self::new();
+        let scheduler = Self::reset_block_wake_test_scheduler();
         let task = match scheduler.create_task(0x1100, 0x4000, 0x5000) {
             Ok(id) => id,
             Err(_) => return false,
@@ -1531,9 +1549,10 @@ impl Scheduler {
     }
 
     /// Ensure a retired generation cannot wake a replacement task in its slot.
+    #[inline(never)]
     fn block_wake_stale_generation_case() -> bool {
         let _ = crate::serial_write("[TRACE] block/wake stale-generation case entered\n");
-        let mut scheduler = Self::new();
+        let scheduler = Self::reset_block_wake_test_scheduler();
         let stale = match scheduler.create_task(0x1200, 0x6000, 0x7000) {
             Ok(id) => id,
             Err(_) => return false,
