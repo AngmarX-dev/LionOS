@@ -11,7 +11,23 @@ use crate::bootinfo::{
 
 pub const PAGE_SIZE: u32 = 4096;
 const MAX_FRAMES: usize = 65_536; // 256 MiB identity-mapped physical window / 4 KiB
+const IDENTITY_MAP_LIMIT: u64 = 0x1000_0000;
 const BITMAP_WORDS: usize = MAX_FRAMES / 32;
+
+/// A zeroed-frame allocation is valid only when the complete 4 KiB frame is
+/// covered by the bootstrap identity map, not merely when its first byte is.
+const fn zeroed_frame_address_valid(address: u32) -> bool {
+    address != 0
+        && address & (PAGE_SIZE - 1) == 0
+        && address as u64 + PAGE_SIZE as u64 <= IDENTITY_MAP_LIMIT
+}
+
+const _: [(); 1] = [(); zeroed_frame_address_valid(PAGE_SIZE) as usize];
+const _: [(); 1] = [(); zeroed_frame_address_valid((IDENTITY_MAP_LIMIT - PAGE_SIZE as u64) as u32) as usize];
+const _: [(); 0] = [(); zeroed_frame_address_valid(0) as usize];
+const _: [(); 0] = [(); zeroed_frame_address_valid(1) as usize];
+const _: [(); 0] = [(); zeroed_frame_address_valid(IDENTITY_MAP_LIMIT as u32) as usize];
+const _: [(); 0] = [(); zeroed_frame_address_valid((IDENTITY_MAP_LIMIT - 1) as u32) as usize];
 /// Validate the runtime allocator boundary before classifying a physical frame.
 /// The accepted interval includes the first allocatable frame and one-past-end.
 const fn runtime_frame_boundary_valid(first_frame: usize) -> bool {
@@ -1174,9 +1190,16 @@ pub fn allocate_zeroed_frame() -> Option<u32> {
         return None;
     }
     let address = allocate_frame()?;
-    // SAFETY: paging_is_active proves the low 256 MiB identity map is active;
-    // allocate_frame returns a nonzero, page-aligned frame inside that window,
-    // and the allocator has reserved it exclusively for this caller.
+    // Keep the zeroing API coupled to the actual bootstrap identity-map
+    // coverage. If allocator geometry is ever widened independently, return
+    // the frame instead of dereferencing an address that may not be mapped.
+    if !zeroed_frame_address_valid(address) {
+        let _ = free_frame(address);
+        return None;
+    }
+    // SAFETY: paging_is_active proves the low identity map is active;
+    // zeroed_frame_address_valid proves the complete frame is covered by it,
+    // and allocate_frame reserved this frame exclusively for the caller.
     unsafe {
         core::ptr::write_bytes(address as *mut u8, 0, PAGE_SIZE as usize);
     }

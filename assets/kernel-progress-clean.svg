@@ -27,4 +27,5 @@
   <metadata>MMIO teardown fault containment: if allocator unpin fails after PTE removal, restore the exact validated PTE and invalidate the local TLB again, preserving the still-live frame pin/mapping pair. Progress remains approximately 54%.</metadata>
   <metadata>Added allocate_zeroed_frame for post-PAE allocations: requires active identity mapping, clears all 4096 bytes before returning an allocator-owned frame, and QEMU checks recycled-frame contents. Pre-paging rejection is also checked. Progress remains approximately 54%.</metadata>
   <metadata>Build correction: define the PAE self-test failure reporter before the zeroed-frame test uses it. No progress percentage change.</metadata>
+  <metadata>Zeroed-frame address guard requires the full 4 KiB allocation to fit inside the 256 MiB identity map; compile-time fixtures cover alignment, lower/upper edges and boundary crossing. Progress remains approximately 54%.</metadata>
 </svg>
