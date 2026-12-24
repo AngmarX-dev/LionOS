@@ -1791,6 +1791,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                 paging::PagingError::NxEnableFailed => "CPU did not retain EFER.NXE",
                 paging::PagingError::UnsupportedPhysicalAddressWidth => "CPU physical-address width is below the PAE 36-bit baseline or invalid",
                 paging::PagingError::InvalidStructures => "page-table structure range or alignment invalid",
+                paging::PagingError::InvalidKernelSections => "linker kernel sections are malformed, overlapping, unaligned, or outside the identity map",
                 paging::PagingError::AlreadyInitialized => "paging already initialized or initialization in progress",
             });
             serial_write("\n");

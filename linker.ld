@@ -8,10 +8,30 @@ SECTIONS
     _kernel_start = .;
 
     .multiboot : ALIGN(8) { KEEP(*(.multiboot)) }
-    .text : ALIGN(4K) { *(.text .text.*) }
-    .rodata : ALIGN(4K) { *(.rodata .rodata.*) }
-    .data : ALIGN(4K) { *(.data .data.*) *(.got .got.*) }
-    .bss : ALIGN(4K) { *(COMMON) *(.bss .bss.*) }
+    .text : ALIGN(4K) {
+        _text_start = .;
+        *(.text .text.*)
+        . = ALIGN(4K);
+        _text_end = .;
+    }
+    .rodata : ALIGN(4K) {
+        _rodata_start = .;
+        *(.rodata .rodata.*)
+        . = ALIGN(4K);
+        _rodata_end = .;
+    }
+    .data : ALIGN(4K) {
+        _data_start = .;
+        *(.data .data.*) *(.got .got.*)
+        . = ALIGN(4K);
+        _data_end = .;
+    }
+    .bss : ALIGN(4K) {
+        _bss_start = .;
+        *(COMMON) *(.bss .bss.*)
+        . = ALIGN(4K);
+        _bss_end = .;
+    }
 
     . = ALIGN(4K);
     _kernel_end = .;

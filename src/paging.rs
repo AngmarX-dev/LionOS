@@ -57,6 +57,87 @@ const fn identity_pte(physical_address: u64) -> u64 {
         physical_address | PRESENT | WRITABLE
     }
 }
+
+#[derive(Clone, Copy)]
+struct KernelSectionRange { start: u32, end: u32 }
+
+#[derive(Clone, Copy)]
+struct KernelSections {
+    text: KernelSectionRange,
+    rodata: KernelSectionRange,
+    data: KernelSectionRange,
+    bss: KernelSectionRange,
+}
+
+const fn section_range_valid(range: KernelSectionRange) -> bool {
+    range.start != 0
+        && range.start <= range.end
+        && range.start & (PAGE_SIZE - 1) == 0
+        && range.end & (PAGE_SIZE - 1) == 0
+        && range.end as u64 <= IDENTITY_MAP_LIMIT
+}
+
+const fn kernel_sections_valid(sections: KernelSections) -> bool {
+    section_range_valid(sections.text)
+        && section_range_valid(sections.rodata)
+        && section_range_valid(sections.data)
+        && section_range_valid(sections.bss)
+        && sections.text.start < sections.text.end
+        && sections.text.end <= sections.rodata.start
+        && sections.rodata.end <= sections.data.start
+        && sections.data.end <= sections.bss.start
+}
+
+const fn section_contains(range: KernelSectionRange, address: u64) -> bool {
+    address >= range.start as u64 && address < range.end as u64
+}
+
+/// Build a supervisor identity PTE from linker-owned section boundaries.
+/// Text is read-only/executable, rodata is read-only, and data/BSS are
+/// writable. NX is applied only when the CPU has enabled EFER.NXE.
+const fn identity_pte_for_sections(
+    physical_address: u64,
+    sections: KernelSections,
+    nx_enabled: bool,
+) -> u64 {
+    if physical_address == 0 { return 0; }
+    let readonly = section_contains(sections.text, physical_address)
+        || section_contains(sections.rodata, physical_address);
+    let non_executable = section_contains(sections.rodata, physical_address)
+        || section_contains(sections.data, physical_address)
+        || section_contains(sections.bss, physical_address);
+    physical_address | PRESENT
+        | (if readonly { 0 } else { WRITABLE })
+        | (if nx_enabled && non_executable { PTE_NX } else { 0 })
+}
+
+const TEST_KERNEL_SECTIONS: KernelSections = KernelSections {
+    text: KernelSectionRange { start: 0x0010_1000, end: 0x0010_3000 },
+    rodata: KernelSectionRange { start: 0x0010_3000, end: 0x0010_4000 },
+    data: KernelSectionRange { start: 0x0010_4000, end: 0x0010_5000 },
+    bss: KernelSectionRange { start: 0x0010_5000, end: 0x0010_7000 },
+};
+const _: [(); 1] = [(); kernel_sections_valid(TEST_KERNEL_SECTIONS) as usize];
+const _: [(); 0] = [(); kernel_sections_valid(KernelSections {
+    text: KernelSectionRange { start: 0x0010_1001, end: 0x0010_3000 },
+    ..TEST_KERNEL_SECTIONS
+}) as usize];
+const _: [(); 0] = [(); kernel_sections_valid(KernelSections {
+    rodata: KernelSectionRange { start: 0x0010_2000, end: 0x0010_4000 },
+    ..TEST_KERNEL_SECTIONS
+}) as usize];
+const _: [(); 1] = [(); (identity_pte_for_sections(0x0010_1000, TEST_KERNEL_SECTIONS, true)
+    == (0x0010_1000 | PRESENT)) as usize];
+const _: [(); 1] = [(); (identity_pte_for_sections(0x0010_3000, TEST_KERNEL_SECTIONS, true)
+    == (0x0010_3000 | PRESENT | PTE_NX)) as usize];
+const _: [(); 1] = [(); (identity_pte_for_sections(0x0010_4000, TEST_KERNEL_SECTIONS, true)
+    == (0x0010_4000 | PRESENT | WRITABLE | PTE_NX)) as usize];
+const _: [(); 1] = [(); (identity_pte_for_sections(0x0010_5000, TEST_KERNEL_SECTIONS, true)
+    == (0x0010_5000 | PRESENT | WRITABLE | PTE_NX)) as usize];
+const _: [(); 1] = [(); (identity_pte_for_sections(0x0010_3000, TEST_KERNEL_SECTIONS, false)
+    == (0x0010_3000 | PRESENT)) as usize];
+const _: [(); 1] = [(); (identity_pte_for_sections(0x0010_7000, TEST_KERNEL_SECTIONS, true)
+    == (0x0010_7000 | PRESENT | WRITABLE)) as usize];
 const _: [(); 1] = [(); (identity_pte(0) == 0) as usize];
 const _: [(); 1] = [(); (identity_pte(PAGE_SIZE as u64)
     == (PAGE_SIZE as u64 | PRESENT | WRITABLE)) as usize];
@@ -173,6 +254,38 @@ const _: [(); 0] = [(); kernel_pte_flags_supported(1 << 5) as usize];
 const _: [(); 0] = [(); kernel_pte_flags_supported(1 << 6) as usize];
 const _: [(); 0] = [(); kernel_pte_flags_supported(1 << 7) as usize];
 const _: [(); 0] = [(); kernel_pte_flags_supported(1 << 8) as usize];
+extern "C" {
+    static _text_start: u8;
+    static _text_end: u8;
+    static _rodata_start: u8;
+    static _rodata_end: u8;
+    static _data_start: u8;
+    static _data_end: u8;
+    static _bss_start: u8;
+    static _bss_end: u8;
+}
+
+fn linker_kernel_sections() -> KernelSections {
+    KernelSections {
+        text: KernelSectionRange {
+            start: core::ptr::addr_of!(_text_start) as u32,
+            end: core::ptr::addr_of!(_text_end) as u32,
+        },
+        rodata: KernelSectionRange {
+            start: core::ptr::addr_of!(_rodata_start) as u32,
+            end: core::ptr::addr_of!(_rodata_end) as u32,
+        },
+        data: KernelSectionRange {
+            start: core::ptr::addr_of!(_data_start) as u32,
+            end: core::ptr::addr_of!(_data_end) as u32,
+        },
+        bss: KernelSectionRange {
+            start: core::ptr::addr_of!(_bss_start) as u32,
+            end: core::ptr::addr_of!(_bss_end) as u32,
+        },
+    }
+}
+
 #[repr(C, align(32))] struct Pdpt([u64; 4]);
 #[repr(C, align(4096))] #[derive(Clone, Copy)] struct PageTable([u64; 512]);
 
@@ -200,7 +313,7 @@ static NX_ENABLED: AtomicU8 = AtomicU8::new(0);
 // until per-CPU invalidation/IPI support is implemented.
 static MMIO_MAPPING_LOCK: IrqSpinLock<()> = IrqSpinLock::new(());
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PagingError { UnsupportedPae, UnsupportedPhysicalAddressWidth, InvalidStructures, NxEnableFailed, AlreadyInitialized }
+pub enum PagingError { UnsupportedPae, UnsupportedPhysicalAddressWidth, InvalidStructures, InvalidKernelSections, NxEnableFailed, AlreadyInitialized }
 
 /// The current PAE entry format reserves 36 physical-address bits; reject a
 /// CPU that cannot implement that baseline before touching paging structures.
@@ -397,6 +510,11 @@ pub unsafe fn init(pae_supported: bool, physical_address_bits: u8, nx_supported:
     if PAGING_STATE.compare_exchange(0, 1, Ordering::Acquire, Ordering::Relaxed).is_err() {
         return Err(PagingError::AlreadyInitialized);
     }
+    let kernel_sections = linker_kernel_sections();
+    if !kernel_sections_valid(kernel_sections) {
+        PAGING_STATE.store(0, Ordering::Release);
+        return Err(PagingError::InvalidKernelSections);
+    }
     let root_address = core::ptr::addr_of!(PAGE_ROOT) as u32;
     let kernel_pd_address = core::ptr::addr_of!(KERNEL_PD) as u32;
     let identity_pt_address = core::ptr::addr_of!(IDENTITY_PT) as u32;
@@ -438,7 +556,11 @@ pub unsafe fn init(pae_supported: bool, physical_address_bits: u8, nx_supported:
         let pt = core::ptr::addr_of_mut!(IDENTITY_PT).cast::<PageTable>().add(i);
         for page in 0..512 {
             let physical = ((i * 512 + page) as u64) * PAGE_SIZE as u64;
-            write_entry(table_ptr(pt), page, identity_pte(physical));
+            write_entry(
+                table_ptr(pt),
+                page,
+                identity_pte_for_sections(physical, kernel_sections, nx_enabled),
+            );
         }
         let pd = core::ptr::addr_of_mut!(KERNEL_PD).cast::<PageTable>();
         write_entry(table_ptr(pd), i, (pt as u32 as u64 & ADDRESS_MASK) | PRESENT | WRITABLE);
@@ -694,6 +816,47 @@ fn mmio_page_table_boundary_self_test() -> bool {
         && left_freed
 }
 
+fn identity_pte_for_address(virtual_address: u32) -> Option<u64> {
+    if virtual_address & (PAGE_SIZE - 1) != 0
+        || virtual_address as u64 >= IDENTITY_MAP_LIMIT
+    {
+        return None;
+    }
+    let page_index = (virtual_address / PAGE_SIZE) as usize;
+    let table_index = page_index / 512;
+    let entry_index = page_index % 512;
+    let table = unsafe {
+        core::ptr::addr_of_mut!(IDENTITY_PT).cast::<PageTable>().add(table_index)
+    };
+    Some(unsafe { table_ptr(table).add(entry_index).read_volatile() })
+}
+
+fn section_permission_matches(
+    range: KernelSectionRange,
+    writable: bool,
+    nx_enabled: bool,
+) -> bool {
+    if range.start == range.end { return true; }
+    for address in [range.start, range.end - PAGE_SIZE] {
+        let Some(entry) = identity_pte_for_address(address) else { return false; };
+        let expected = address as u64 | PRESENT
+            | (if writable { WRITABLE } else { 0 })
+            | (if nx_enabled { PTE_NX } else { 0 });
+        if entry & !PTE_HARDWARE_FLAGS != expected { return false; }
+    }
+    true
+}
+
+fn identity_section_permissions_self_test() -> bool {
+    let sections = linker_kernel_sections();
+    let nx_enabled = NX_ENABLED.load(Ordering::Acquire) == 1;
+    kernel_sections_valid(sections)
+        && section_permission_matches(sections.text, false, false)
+        && section_permission_matches(sections.rodata, false, nx_enabled)
+        && section_permission_matches(sections.data, true, nx_enabled)
+        && section_permission_matches(sections.bss, true, nx_enabled)
+}
+
 pub fn self_test() -> bool {
     let physical_address_bits = PHYSICAL_ADDRESS_BITS.load(Ordering::Acquire);
     if physical_address_bits < 36 || physical_address_bits > 52
@@ -710,6 +873,11 @@ pub fn self_test() -> bool {
         crate::serial_write("\n");
         false
     };
+    if !identity_section_permissions_self_test() {
+        crate::serial_write("[TRACE] PAE linker-section permission audit failed\\n");
+        return report_failure(0x10);
+    }
+    crate::serial_write("[ OK ] PAE identity map enforces linker-defined read-only text, read-only rodata, and writable NX data/BSS permissions\\n");
     // Validate the identity-map edges after paging activation: null stays
     // absent, the first usable page maps to itself, and the final tracked
     // page still maps the top of the 256 MiB window.

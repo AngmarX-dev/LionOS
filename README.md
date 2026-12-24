@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=186" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=187" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -315,3 +315,6 @@ The initial NX integration review caught a mismatch between the PTE allowlist an
 
 
 NX PTE validation is now a pure predicate parameterized by the CPU's NXE state. Compile-time fixtures cover all four combinations (NX set/clear × NXE enabled/disabled), while live mapping inspection and teardown pass the capability state published by paging initialization. This prevents tests from depending on mutable global initialization state and explicitly verifies that bit 63 is rejected on legacy CPUs. Progress remains 52%; executable permissions for individual kernel sections are still pending.
+
+
+The initial PAE identity map now consumes page-aligned linker boundaries for `.text`, `.rodata`, `.data`, and `.bss`. Kernel text is mapped read-only/executable, rodata read-only and NX when EFER.NXE is available, and data/BSS writable and NX when available; CR0.WP is already enabled, so supervisor writes to text/rodata are blocked. Section geometry is validated before page-table mutation, compile-time fixtures cover permission combinations and malformed/overlapping ranges, and QEMU audits both ends of each live linker section. CPUs without NX retain read-only protection for text/rodata while preserving the legacy executable PTE format. This is the first actual linker-section permission split; broader mapping APIs and a full kernel W^X audit remain outstanding, so the estimate stays at 52%.
