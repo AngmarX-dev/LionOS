@@ -1287,7 +1287,7 @@ pub(crate) unsafe fn init() {
             crate::halt_forever();
         }
     }
-    crate::serial_write("[ OK ] IDT audit verified all 256 installed gates before LIDT\\n");
+    crate::serial_write("[ OK ] IDT audit verified all 256 installed gates before LIDT\n");
     let pointer = Idtr {
         limit: IDT_LIMIT,
         base: core::ptr::addr_of!(IDT) as u32,
