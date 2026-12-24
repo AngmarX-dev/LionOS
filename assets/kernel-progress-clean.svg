@@ -139,4 +139,5 @@
   <metadata>Corrected ACPI overlap regression fixture: two complete 24-byte entries, 64-byte memory-map tag, 80-byte Multiboot2 block. Progress remains approximately 54%.</metadata>
   <metadata>MADT processor-topology validation now rejects duplicate processor UIDs and APIC IDs across legacy Local APIC and x2APIC records, including disabled entries. Allocation-free validation only; no APIC activation. Progress remains approximately 54%.</metadata>
   <metadata>Topology validation fixtures now cover duplicate identities involving disabled legacy and x2APIC processor records, plus malformed MADT input rejection. README cache-buster v346. Progress remains approximately 54%.</metadata>
+  <metadata>Fixed the duplicate-UID MADT fixture checksum by zeroing the inherited checksum byte before recomputing the expanded table checksum. This ensures the topology validator receives a valid SDT. Progress remains approximately 54%.</metadata>
 </svg>

@@ -1178,6 +1178,7 @@ pub fn self_test_failure_code() -> u32 {
     duplicate_uid[4..8].copy_from_slice(&68u32.to_le_bytes());
     duplicate_uid[52..68].copy_from_slice(&[9, 16, 0x34, 0x12, 0, 0, 0, 0, 1, 0, 0, 0, 7, 0, 0, 0]);
     duplicate_uid[48..52].fill(0); // disabled legacy record still participates in identity uniqueness
+    duplicate_uid[9] = 0; // clear the inherited checksum before recomputing the new table checksum
     duplicate_uid[9] = 0u8.wrapping_sub(duplicate_uid.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
     if acpi_madt_processor_topology_valid(&duplicate_uid) != Some(false) { return 62; }
     let mut duplicate_apic = duplicate_uid;
