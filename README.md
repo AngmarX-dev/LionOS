@@ -15,7 +15,7 @@ The paging layer now provides a bounded physical-range copy primitive for firmwa
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=338" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=339" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -615,3 +615,6 @@ ACPI boot diagnostics now preserve the exact RSDP validation failure (signature,
 
 
 CI compile repair: the physical MADT reader now reads its 8-byte table-specific fixed payload after the 36-byte SDT header, avoiding out-of-bounds indexing. ACPI discovery retains the validated RSDP across the boot-info validation scope, and the absent-RSDP diagnostic match arm now returns unit consistently. No capability or progress percentage change; approximately 54%.
+
+
+CI compile repair: the MADT Local APIC address is mutable because a validated type-5 Local APIC Address Override may replace the fixed-header address. The previous CI failure was an immutable-binding assignment error; this change preserves the override behavior and leaves progress at approximately 54%.

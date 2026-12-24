@@ -472,7 +472,7 @@ unsafe fn read_physical_acpi_madt(address: u64) -> Option<AcpiMadtInfo> {
     } {
         return None;
     }
-    let local_apic_address = u32::from_le_bytes([
+    let mut local_apic_address = u32::from_le_bytes([
         fixed[0], fixed[1], fixed[2], fixed[3],
     ]) as u64;
     let flags = u32::from_le_bytes([
