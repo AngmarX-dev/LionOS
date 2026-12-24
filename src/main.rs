@@ -2231,8 +2231,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             scancode: 0, extended: false, pressed: false,
             modifiers: arch::keyboard::KeyModifiers::empty(),
         }; 3];
-        let event_batch = arch::keyboard::poll_key_events(&mut batch_event_decoder, &mut polled_events);
-        if event_batch.written != 2 || !polled_events[0].pressed
+        // Keep the fixture deterministic: the public polling wrapper also reads
+        // live controller bytes, which may precede synthetic input under QEMU.
+        let event_batch_written =
+            arch::keyboard::try_pop_key_events(&mut batch_event_decoder, &mut polled_events);
+        if event_batch_written != 2 || !polled_events[0].pressed
             || polled_events[0].scancode != 0x1E || !polled_events[1].pressed
             || polled_events[1].scancode != 0x30 || polled_events[2].scancode != 0
         {
@@ -2248,12 +2251,13 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             }
         }
         let mut polled_ascii = [0xEE; 3];
-        let ascii_batch = arch::keyboard::poll_ascii_characters(&mut batch_ascii_decoder, &mut polled_ascii);
-        if ascii_batch.written != 2 || polled_ascii != [b'a', b'b', 0xEE] {
+        let ascii_batch_written =
+            arch::keyboard::try_pop_ascii_characters(&mut batch_ascii_decoder, &mut polled_ascii);
+        if ascii_batch_written != 2 || polled_ascii != [b'a', b'b', 0xEE] {
             serial_write("[FAIL] Polled keyboard ASCII batch output contract failed\n");
             halt_forever();
         }
-        serial_write("[ OK ] Foreground keyboard polling fills bounded event and ASCII batches while preserving order and untouched output tails\n");
+        serial_write("[ OK ] Keyboard queue batch consumers preserve fixture order and untouched output tails without reading live controller data\n");
     } else {
         if !arch::keyboard::enqueue_scancode(0x1E) {
             serial_write("[FAIL] Uninitialized keyboard test queue unexpectedly full\n");

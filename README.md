@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=309" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=310" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -22,6 +22,8 @@
 > below tracks eight major milestones; partial work contributes only a fraction
 > and is not treated as a completed milestone. This is a kernel-only estimate,
 > not a claim that the entire operating system is finished.
+
+The QEMU keyboard batch self-test now feeds its synthetic scancodes directly to the bounded software-queue consumers. The hardware polling wrappers intentionally sample the live PS/2 controller first, so using them for deterministic fixtures could mix legitimate device bytes into the expected sequence; the runtime test now isolates queue ordering and output-tail guarantees from live hardware input. The CI serial-marker check follows the corrected diagnostic. This is a validation-fixture correction, not a new kernel capability; progress remains approximately 54%.
 
 The keyboard event batch fixture now initializes its neutral modifier state through the public `KeyModifiers::empty()` constructor, keeping the modifier representation encapsulated while allowing external kernel self-tests to build sentinel events.
 
