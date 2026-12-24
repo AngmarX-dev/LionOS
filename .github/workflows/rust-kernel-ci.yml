@@ -265,7 +265,7 @@ jobs:
           grep -F "[ OK ] MMIO mapping audit counts live mappings and rejects malformed PTEs" build/rust-serial.log
           grep -F "[ OK ] PAE section audit rejects middle-page permission corruption and restores the original PTEs" build/rust-serial.log
           grep -F "[ OK ] PAE MMIO PTE validation enforces the CPUID physical-address width" build/rust-serial.log
-          grep -F "[ OK ] Zeroed-frame reuse preserves allocator bitmap, ownership, mapping-pin and free-count invariants" build/rust-serial.log
+          grep -F "[ OK ] Ceiling-bounded zeroed-frame reuse preserves identity-map bounds, allocator ownership and free-count invariants" build/rust-serial.log
           grep -F "[ OK ] Atomic SpinLock acquire/try_lock/release self-test passed" build/rust-serial.log
           grep -F "[ OK ] IRQ-safe SpinLock masks local IRQs and restores prior IF state" build/rust-serial.log
           grep -F "[ OK ] IRQ-safe SpinLock restores IF=1 after guard release" build/rust-serial.log
