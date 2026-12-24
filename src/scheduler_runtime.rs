@@ -626,8 +626,8 @@ pub fn self_test() -> bool {
         return false;
     }
 
-    // Task A requests a deferred reschedule from its own safe point. It
-    // switches to B without entering the IRQ path; B then yields to bootstrap.
+    // Task A voluntarily yields without a pending IRQ request. It switches
+    // directly to B; B then yields to bootstrap.
     if unsafe { TASK_A_PHASE != 0 || TASK_B_PHASE != 0 } {
         return false;
     }
@@ -1852,8 +1852,7 @@ extern "C" fn task_a_entry() {
     if reschedule_if_requested() {
         halt_forever();
     }
-    crate::scheduler::request_reschedule();
-    if !reschedule_if_requested() {
+    if !yield_current_and_schedule() {
         halt_forever();
     }
     unsafe { TASK_A_PHASE = 1; }
