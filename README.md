@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=171" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=172" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -277,3 +277,6 @@ The TSS stack-headroom guard also reserves the optional CPU-pushed exception err
 The first CI compile of the bounded TSS change exposed two Rust compatibility issues: the linker stack symbol now has a collision-free Rust identifier, and the const stack-bound predicate uses an explicit checked-add match supported by the pinned compiler. The required 24-byte exception-entry headroom remains enforced; progress remains approximately 50%.
 
 The CI failure in the TSS boundary fixtures came from treating a 24-byte endpoint as valid despite the independent 16-byte alignment requirement. The fixtures now use the first aligned accepted interval (32 bytes) and the nearest aligned rejected interval (16 bytes), and the boot self-test explicitly checks that undersized interval before loading TR. Progress remains approximately 50%.
+
+
+The latest QEMU CI failure was isolated to two new PAE self-test serial messages that used a double-escaped newline, causing the source audit to classify them as literal `\\n` output. Both messages now use a single Rust newline escape, preserving normal line-oriented diagnostics and allowing the existing serial-source audit to distinguish valid escapes from literal backslash text. This is a diagnostics-only CI repair; kernel behavior and the approximate 52% progress estimate are unchanged.

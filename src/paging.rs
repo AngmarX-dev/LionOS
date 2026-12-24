@@ -597,10 +597,10 @@ pub fn self_test() -> bool {
     if physical_address_bits < 36 || physical_address_bits > 52
         || physical_address_mask(physical_address_bits) == 0
     {
-        crate::serial_write("[TRACE] PAE self-test found invalid published physical-address width\\n");
+        crate::serial_write("[TRACE] PAE self-test found invalid published physical-address width\n");
         return false;
     }
-    crate::serial_write("[ OK ] PAE MMIO PTE validation enforces the CPUID physical-address width\\n");
+    crate::serial_write("[ OK ] PAE MMIO PTE validation enforces the CPUID physical-address width\n");
     // Temporary boot diagnostics identify which PAE invariant rejects the live hierarchy.
     let report_failure = |stage: u32| {
         crate::serial_write("[TRACE] PAE self-test stage failed: ");
