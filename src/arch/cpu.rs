@@ -12,6 +12,9 @@ pub struct CpuFeatures {
     pub physical_address_bits: u8,
     pub pse: bool,
     pub pae: bool,
+    /// Execute-disable capability from CPUID 0x80000001:EDX[20].
+    /// Detection alone does not enable EFER.NXE or alter page permissions.
+    pub nx: bool,
     pub apic: bool,
     pub sse: bool,
     pub sse2: bool,
@@ -35,6 +38,7 @@ impl CpuFeatures {
             physical_address_bits: 0,
             pse: false,
             pae: false,
+            nx: false,
             apic: false,
             sse: false,
             sse2: false,
@@ -74,6 +78,7 @@ pub const fn decode_features(
         physical_address_bits: 0,
         pse: leaf1_edx & (1 << 3) != 0,
         pae: leaf1_edx & (1 << 6) != 0,
+        nx: false,
         apic: leaf1_edx & (1 << 9) != 0,
         sse: leaf1_edx & (1 << 25) != 0,
         sse2: leaf1_edx & (1 << 26) != 0,
@@ -90,6 +95,27 @@ pub const fn decode_features(
     }
 }
 
+
+/// Decode extended processor features without treating an unavailable leaf as zero-valued support.
+const fn decode_extended_features(
+    mut features: CpuFeatures,
+    max_extended_leaf: u32,
+    leaf_80000001_edx: u32,
+) -> CpuFeatures {
+    features.nx = max_extended_leaf >= 0x8000_0001
+        && leaf_80000001_edx & (1 << 20) != 0;
+    features
+}
+
+const _: [(); 1] = [(); decode_extended_features(
+    decode_features(1, 0, 0, 1 << 6), 0x8000_0001, 1 << 20
+).nx as usize];
+const _: [(); 0] = [(); decode_extended_features(
+    decode_features(1, 0, 0, 1 << 6), 0x8000_0001, 0
+).nx as usize];
+const _: [(); 0] = [(); decode_extended_features(
+    decode_features(1, 0, 0, 1 << 6), 0x8000_0000, 1 << 20
+).nx as usize];
 
 /// Validate the physical-address width reported by CPUID 0x80000008.
 const fn physical_address_width_valid(bits: u8) -> bool {
@@ -462,11 +488,21 @@ pub fn features() -> CpuFeatures {
         } else {
             0
         };
+        let extended_features_edx = if extended_maximum >= 0x8000_0001 {
+            core::arch::x86::__cpuid(0x8000_0001).edx
+        } else {
+            0
+        };
         let mut result = decode_features(maximum, leaf.ebx, leaf.ecx, leaf.edx);
         result.physical_address_bits = decode_physical_address_bits(
             extended_maximum,
             extended_width_eax,
             result.pae,
+        );
+        result = decode_extended_features(
+            result,
+            extended_maximum,
+            extended_features_edx,
         );
 
         if maximum >= 0x1F {
@@ -499,6 +535,9 @@ pub fn self_test() -> bool {
     let no_xsave = decode_features(1, ebx, ecx & !(1 << 26), edx);
     let no_leaf = decode_features(0, ebx, ecx, edx);
     let missing_topology = decode_features(1, 0, ecx, edx);
+    let nx_supported = decode_extended_features(all, 0x8000_0001, 1 << 20);
+    let nx_unsupported = decode_extended_features(all, 0x8000_0001, 0);
+    let nx_leaf_unavailable = decode_extended_features(all, 0x8000_0000, 1 << 20);
     let smt = apply_topology_level(all, 1, 0x1234);
     let package = apply_topology_level(smt, 2, 0x1234);
     let v2_smt = apply_topology_v2_level(all, 1, 0x1234);
@@ -595,6 +634,10 @@ pub fn self_test() -> bool {
         && decode_physical_address_bits(0x8000_0008, 52, true) == 52
         && decode_physical_address_bits(0x8000_0008, 31, true) == 0
         && decode_physical_address_bits(0x8000_0008, 53, true) == 0
+        && !all.nx
+        && nx_supported.nx
+        && !nx_unsupported.nx
+        && !nx_leaf_unavailable.nx
         && all.pse && all.pae && all.apic && all.sse && all.sse2
         && all.sse3 && all.ssse3 && all.sse41 && all.sse42
         && all.xsave && all.osxsave && all.avx_osxsave

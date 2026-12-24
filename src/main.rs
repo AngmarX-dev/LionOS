@@ -1802,6 +1802,8 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     serial_write(if cpu.pse { "yes" } else { "no" });
     serial_write(" PAE=");
     serial_write(if cpu.pae { "yes" } else { "no" });
+    serial_write(" NX-capable=");
+    serial_write(if cpu.nx { "yes" } else { "no" });
     serial_write(" physical-address-bits=");
     serial_hex(cpu.physical_address_bits as u32);
     serial_write(" APIC=");
