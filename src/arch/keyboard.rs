@@ -907,6 +907,10 @@ pub fn set_keyboard_leds(
     } else if unsafe { super::pic::is_masked(1) } != Some(true) {
         Err(KeyboardLedError::IrqNotMasked)
     } else {
+        // Once an LED update starts, the device state is no longer safely
+        // represented by the previous ACK cache: either command may time out
+        // after the keyboard has already accepted part of the transaction.
+        KEYBOARD_LED_MASK_SYNCED.store(0xFF, Ordering::Release);
         match send_keyboard_command_byte(0xED) {
             Err(error) => Err(KeyboardLedError::Command(error)),
             Ok(()) => {
