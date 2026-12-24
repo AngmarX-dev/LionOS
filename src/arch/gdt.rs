@@ -77,16 +77,16 @@ const fn busy_tss_descriptor_matches(base: u32, limit: u32, actual: u64) -> bool
 }
 
 const _: [(); 1] = [(); busy_tss_descriptor_matches(
-    0x1234_5678, 0x67, 0x1202_8B34_5678_0067,
+    0x1234_5678, 0x67, 0x1200_8B34_5678_0067,
 ) as usize];
 const _: [(); 0] = [(); busy_tss_descriptor_matches(
     0x1234_5678, 0x67, 0x1200_8934_5678_0067,
 ) as usize];
 const _: [(); 0] = [(); busy_tss_descriptor_matches(
-    0x1234_5679, 0x67, 0x1202_8B34_5678_0067,
+    0x1234_5679, 0x67, 0x1200_8B34_5678_0067,
 ) as usize];
 const _: [(); 0] = [(); busy_tss_descriptor_matches(
-    0x1234_5678, 0x66, 0x1202_8B34_5678_0067,
+    0x1234_5678, 0x66, 0x1200_8B34_5678_0067,
 ) as usize];
 
 /// Confirm that LTR published the exact busy descriptor for this TSS.
