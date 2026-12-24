@@ -1,3 +1,5 @@
+CI correction: fixed the overlapping-memory-map regression fixture. Its Multiboot2 memory-map tag now declares the full 64-byte payload for two 24-byte entries, the enclosing block is 80 bytes, and the end tag follows the complete second entry. The prior fixture had a truncated tag and incorrectly caused parser self-test code 0x3D. Progress remains 54%.
+
 Added boot-time ACPI physical-memory authorization regression fixtures: a fully contained reserved firmware range is accepted, an out-of-range request is rejected, and a range overlapping both a reserved descriptor and usable RAM is rejected. This directly exercises the physical-read authorization gate rather than only its arithmetic helper. Progress remains approximately 54%.
 
 ACPI physical-memory authorization now scans the complete Multiboot memory map before permitting a read. Any overlap with usable RAM, bad memory, or another unauthorized region rejects the request even if a separate firmware-reserved descriptor fully contains it. Duplicate memory-map tags are rejected at this authorization boundary; checked overlap arithmetic has compile-time regression fixtures. Progress remains approximately 54%.
@@ -21,7 +23,7 @@ The paging layer now provides a bounded physical-range copy primitive for firmwa
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=344" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=345" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 

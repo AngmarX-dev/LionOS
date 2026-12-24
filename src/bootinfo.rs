@@ -1204,7 +1204,7 @@ pub fn self_test_failure_code() -> u32 {
     let mut bad_memory_map = AlignedFixture([0u64; 5]);
     let mut valid_memory_map = AlignedFixture([0u64; 7]);
     let mut firmware_memory_map = AlignedFixture([0u64; 7]);
-    let mut overlapping_memory_map = AlignedFixture([0u64; 9]);
+    let mut overlapping_memory_map = AlignedFixture([0u64; 10]);
     let mut unterminated_module = AlignedFixture([0u64; 5]);
     let mut valid_module = AlignedFixture([0u64; 5]);
     let mut reversed_module = AlignedFixture([0u64; 5]);
@@ -1311,9 +1311,9 @@ pub fn self_test_failure_code() -> u32 {
         // Even a containing firmware descriptor cannot authorize a range
         // that overlaps a second, usable-RAM descriptor.
         let overlap_base = overlapping_memory_map.0.as_mut_ptr().cast::<u8>();
-        write_unaligned(overlap_base.cast::<u32>(), 72);
+        write_unaligned(overlap_base.cast::<u32>(), 80);
         write_unaligned(overlap_base.add(8).cast::<u32>(), TAG_MEMORY_MAP);
-        write_unaligned(overlap_base.add(12).cast::<u32>(), 56);
+        write_unaligned(overlap_base.add(12).cast::<u32>(), 64);
         write_unaligned(overlap_base.add(16).cast::<u32>(), 24);
         write_unaligned(overlap_base.add(24).cast::<u64>(), 0x0020_0000);
         write_unaligned(overlap_base.add(32).cast::<u64>(), 0x0000_2000);
@@ -1321,8 +1321,8 @@ pub fn self_test_failure_code() -> u32 {
         write_unaligned(overlap_base.add(48).cast::<u64>(), 0x0020_1000);
         write_unaligned(overlap_base.add(56).cast::<u64>(), 0x0000_1000);
         write_unaligned(overlap_base.add(64).cast::<u32>(), 1);
-        write_unaligned(overlap_base.add(68).cast::<u32>(), TAG_END);
-        write_unaligned(overlap_base.add(72).cast::<u32>(), 8);
+        write_unaligned(overlap_base.add(72).cast::<u32>(), TAG_END);
+        write_unaligned(overlap_base.add(76).cast::<u32>(), 8);
 
         // A terminated module command line and a forward physical range pass.
         for (block, start, end) in [
@@ -1409,7 +1409,7 @@ pub fn self_test_failure_code() -> u32 {
             firmware_memory_map_address as u32, 56, 0x0020_1000, 0x2000,
         ) { return 63; }
         if acpi_physical_range_is_firmware(
-            overlapping_memory_map_address as u32, 72, 0x0020_0800, 0x1000,
+            overlapping_memory_map_address as u32, 80, 0x0020_0800, 0x1000,
         ) { return 64; }
         // The same structurally valid tag becomes invalid when its sole
         // region is changed to zero length.
