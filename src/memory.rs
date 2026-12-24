@@ -467,6 +467,47 @@ const fn finish_free_run_scan(mut scan: FreeRunScan) -> FreeRunMetrics {
 const fn finish_free_run_word_scan(scan: FreeRunScan) -> FreeRunMetrics {
     scan.metrics
 }
+/// Exhaustively compare the optimized two-word scanner with the simple
+/// per-frame reference over every pair of repeated four-bit patterns. This
+/// covers empty/full words, isolated runs, and runs that join at bit 31/bit 0.
+pub fn free_run_word_scan_self_test() -> bool {
+    let mut left = 0u32;
+    while left < 16 {
+        let first_word = left * 0x1111_1111;
+        let mut right = 0u32;
+        while right < 16 {
+            let second_word = right * 0x1111_1111;
+            let mut expected = empty_free_run_scan();
+            let words = [first_word, second_word];
+            let mut word_index = 0usize;
+            while word_index < words.len() {
+                let mut bit = 0u32;
+                while bit < 32 {
+                    expected = free_run_scan_step(expected, words[word_index] & (1u32 << bit) != 0);
+                    bit += 1;
+                }
+                word_index += 1;
+            }
+            let actual = finish_free_run_word_scan(
+                free_run_scan_word(
+                    free_run_scan_word(empty_free_run_scan(), first_word),
+                    second_word,
+                ),
+            );
+            let reference = finish_free_run_scan(expected);
+            if actual.free_frames != reference.free_frames
+                || actual.largest_contiguous_run != reference.largest_contiguous_run
+                || actual.free_run_count != reference.free_run_count
+            {
+                return false;
+            }
+            right += 1;
+        }
+        left += 1;
+    }
+    true
+}
+
 
 const fn free_run_scan_fixture(mask: u16, length: u8) -> FreeRunMetrics {
     let mut scan = empty_free_run_scan();
