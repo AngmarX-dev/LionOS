@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=129" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=130" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -23,7 +23,7 @@
 > and is not treated as a completed milestone. This is a kernel-only estimate,
 > not a claim that the entire operating system is finished.
 
-PIC mask-transition checks now cover every IRQ and both mask directions across representative valid master/slave states. They reject only attempts to close the cascade while a slave IRQ remains enabled, preserve unrelated mask bits, and keep the migration estimate at 50%.
+PIC critical-section runtime checks now verify that irq_save_disable/irq_restore preserve both initially disabled and initially enabled IF states while all PIC lines remain masked. PIC mask-transition checks now cover every IRQ and both mask directions across representative valid master/slave states. They reject only attempts to close the cascade while a slave IRQ remains enabled, preserve unrelated mask bits, and keep the migration estimate at 50%.
 
 The PS/2 scancode consumer now validates the wrapping head/tail distance before reading a ring slot. Empty and over-capacity snapshots both fail closed, with compile-time cases covering full, empty, wraparound and corrupted distances; this prevents invalid queue metadata from exposing stale slot contents. The migration estimate remains 50%.
 

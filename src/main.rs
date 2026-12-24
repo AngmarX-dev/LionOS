@@ -770,6 +770,50 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] PIC IRQ mask API preserves flags and slave cascade invariants\n");
 
+    // The PIC critical-section primitive must preserve IF in both directions.
+    // Keep every PIC line masked while briefly enabling CPU interrupts here.
+    let original_eflags: u32;
+    unsafe {
+        asm!("pushfd", "pop {0:e}", out(reg) original_eflags, options(nomem, preserves_flags));
+        asm!("cli", options(nomem, nostack));
+    }
+    let disabled_snapshot = unsafe { arch::pic::irq_save_disable() };
+    let disabled_during: u32;
+    unsafe {
+        asm!("pushfd", "pop {0:e}", out(reg) disabled_during, options(nomem, preserves_flags));
+        arch::pic::irq_restore(disabled_snapshot);
+    }
+    let disabled_after: u32;
+    unsafe { asm!("pushfd", "pop {0:e}", out(reg) disabled_after, options(nomem, preserves_flags)); }
+    if disabled_snapshot & 0x200 != 0
+        || disabled_during & 0x200 != 0
+        || disabled_after & 0x200 != 0
+    {
+        serial_write("[FAIL] PIC critical section did not preserve an initially disabled IF state\\n");
+        halt_forever();
+    }
+
+    unsafe { asm!("sti", options(nomem, nostack)); }
+    let enabled_snapshot = unsafe { arch::pic::irq_save_disable() };
+    let enabled_during: u32;
+    unsafe {
+        asm!("pushfd", "pop {0:e}", out(reg) enabled_during, options(nomem, preserves_flags));
+        arch::pic::irq_restore(enabled_snapshot);
+    }
+    let enabled_after: u32;
+    unsafe { asm!("pushfd", "pop {0:e}", out(reg) enabled_after, options(nomem, preserves_flags)); }
+    if enabled_snapshot & 0x200 == 0
+        || enabled_during & 0x200 != 0
+        || enabled_after & 0x200 == 0
+    {
+        serial_write("[FAIL] PIC critical section did not restore an initially enabled IF state\\n");
+        halt_forever();
+    }
+    if original_eflags & 0x200 == 0 {
+        unsafe { asm!("cli", options(nomem, nostack)); }
+    }
+    serial_write("[ OK ] PIC critical section preserves disabled and enabled IF states\\n");
+
     // Exercise every legacy line from the fully masked baseline. Enabling
     // and then masking each line must restore both PIC masks exactly.
     for irq in 0..16u8 {
