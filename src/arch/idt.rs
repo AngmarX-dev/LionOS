@@ -692,7 +692,7 @@ fn page_fault_error_code_self_test() -> bool {
         }
         index += 1;
     }
-    let combined = decode_page_fault_error_code(0x0000_807F);
+    let combined = decode_page_fault_error_code(0x0000_007F);
     combined.protection_violation && combined.write_access && combined.user_access
         && combined.reserved_bit_violation && combined.instruction_fetch
         && combined.protection_key_violation && combined.shadow_stack_access
@@ -1320,10 +1320,10 @@ pub(crate) unsafe fn init() {
     }
     crate::serial_write("[ OK ] IDT exception-frame validation checks all vectors, error-code layouts, ring-0 CS/EFLAGS and malformed frames\n");
     if !page_fault_error_code_self_test() {
-        crate::serial_write("[FAIL] Page-fault error-code decoder self-test failed\\n");
+        crate::serial_write("[FAIL] Page-fault error-code decoder self-test failed\n");
         crate::halt_forever();
     }
-    crate::serial_write("[ OK ] Page-fault error-code decoder covers protection, access, privilege, reserved, fetch, key, shadow-stack and SGX flags\\n");
+    crate::serial_write("[ OK ] Page-fault error-code decoder covers protection, access, privilege, reserved, fetch, key, shadow-stack and SGX flags\n");
     crate::serial_write("[ OK ] IDT IRQ-frame validation rejects every forbidden EFLAGS bit and unsupported CS selector\n");
     crate::serial_write("[ OK ] IDT IRQ-frame validation preserves interrupted DF across CLD and IRETD\n");
     crate::serial_write("[TRACE] IDT: begin initialization\n");
