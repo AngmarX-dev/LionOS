@@ -780,8 +780,8 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                     match arch::keyboard::set_keyboard_typematic(
                         arch::keyboard::PS2_TYPEMATIC_DEFAULT_PARAMETER,
                     ) {
-                        Ok(()) => serial_write("[ OK ] PS/2 keyboard typematic default acknowledged (500 ms, approximately 10.9 Hz)\\n"),
-                        Err(_) => serial_write("[WARN] PS/2 keyboard typematic configuration failed; device defaults retained\\n"),
+                        Ok(()) => serial_write("[ OK ] PS/2 keyboard typematic default acknowledged (500 ms, approximately 10.9 Hz)\n"),
+                        Err(_) => serial_write("[WARN] PS/2 keyboard typematic configuration failed; device defaults retained\n"),
                     };
                     // Exercise the real controller/PIC transition, then return
                     // to the polling-safe state before the remaining boot audits.

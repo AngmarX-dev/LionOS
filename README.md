@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=248" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=249" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -23,7 +23,9 @@
 > and is not treated as a completed milestone. This is a kernel-only estimate,
 > not a claim that the entire operating system is finished.
 
-The kernel now includes a read-only MC146818-compatible RTC driver: it uses bounded update-in-progress polling, compares consecutive snapshots to avoid torn reads, decodes both BCD/binary and 12/24-hour modes, and validates Gregorian month lengths. The API returns `None` for unstable or invalid samples and does not replace the PIT monotonic timer. CMOS access is single-CPU and follows an explicit NMI-enabled register-selection policy. Boot CI exercises the pure calendar decoder; the migration estimate remains approximately 54% because this is one supporting device capability, not completion of a major milestone.\n\nThe RTC calendar API now also derives the weekday (Sunday = 0 through Saturday = 6) from its validated Gregorian date and the 2000-01-01 epoch. It deliberately avoids trusting the optional CMOS weekday register, and returns no weekday for invalid dates. Boot-time decoder fixtures cover the epoch, leap day, year rollover, a modern date, and invalid input; overall progress remains approximately 54%.
+The kernel now includes a read-only MC146818-compatible RTC driver: it uses bounded update-in-progress polling, compares consecutive snapshots to avoid torn reads, decodes both BCD/binary and 12/24-hour modes, and validates Gregorian month lengths. The API returns `None` for unstable or invalid samples and does not replace the PIT monotonic timer. CMOS access is single-CPU and follows an explicit NMI-enabled register-selection policy. Boot CI exercises the pure calendar decoder; the migration estimate remains approximately 54% because this is one supporting device capability, not completion of a major milestone.
+
+The RTC calendar API now also derives the weekday (Sunday = 0 through Saturday = 6) from its validated Gregorian date and the 2000-01-01 epoch. It deliberately avoids trusting the optional CMOS weekday register, and returns no weekday for invalid dates. Boot-time decoder fixtures cover the epoch, leap day, year rollover, a modern date, and invalid input; overall progress remains approximately 54%.
 
 The PS/2 keyboard driver now exposes a bounded typematic configuration API using the F3 command. It validates the reserved high bit, requires an initialized keyboard and masked IRQ1, and sends the command and parameter in one IRQ-disabled sequence with separate error reporting for each ACK exchange. The caller supplies the protocol parameter (delay and repeat-rate fields); the driver does not silently choose a user-facing repeat policy. This adds device control without changing the decoder or enabling timer preemption. Progress remains approximately 54%.
 
@@ -107,7 +109,9 @@ Reserved physical frames are still mappable without allocator ownership, but pin
 
 Allocator initialization and its failure rollback now reset the per-frame mapping-reference table together with both ownership bitmaps and the free-frame counter. This keeps retry after a rejected boot memory map from inheriting stale pin metadata; the progress estimate remains 50% because this is lifecycle hardening, not a completed subsystem.
 
-The QEMU CI source audit caught one remaining IDT success diagnostic that emitted the two characters `\\n` instead of a line break. The Rust string now uses a real newline escape, matching the failure-path diagnostic; the boot log remains machine-readable and the serial-output audit can pass. The migration estimate remains 50%.\n\nThe exhaustive exception-vector audit now distinguishes fixed-zero hardware error codes (#DF/#AC) from variable CPU-pushed codes, matching the frame validator and compile-time fixtures. The previous CI failure was caused by the audit still expecting nonzero values for every CPU-error-code vector; the audit predicate is corrected without relaxing either fixed-zero check. Progress remains 50%.
+The QEMU CI source audit caught one remaining IDT success diagnostic that emitted the two characters `\\n` instead of a line break. The Rust string now uses a real newline escape, matching the failure-path diagnostic; the boot log remains machine-readable and the serial-output audit can pass. The migration estimate remains 50%.
+
+The exhaustive exception-vector audit now distinguishes fixed-zero hardware error codes (#DF/#AC) from variable CPU-pushed codes, matching the frame validator and compile-time fixtures. The previous CI failure was caused by the audit still expecting nonzero values for every CPU-error-code vector; the audit predicate is corrected without relaxing either fixed-zero check. Progress remains 50%.
 
 ## Migration roadmap
 
