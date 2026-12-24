@@ -584,6 +584,10 @@ unsafe fn read_physical_acpi_madt(memory: &AcpiPhysicalMemory, address: u64) -> 
         return None;
     }
 
+    if unsafe { physical_madt_processor_identities_unique(memory, address, length) } != Some(true) {
+        return None;
+    }
+
     let mut offset = 44usize;
     let mut entry_count = 0u32;
     let mut address_override_seen = false;
@@ -629,6 +633,68 @@ unsafe fn read_physical_acpi_madt(memory: &AcpiPhysicalMemory, address: u64) -> 
         offset = offset.checked_add(record_length)?;
     }
     Some(AcpiMadtInfo { local_apic_address, flags, entry_count })
+}
+
+/// Check processor UID/APIC-ID uniqueness while streaming a physical MADT.
+///
+/// Uses only a pair of fixed 16-byte record buffers; firmware table size does
+/// not affect kernel-stack usage. The bounded 64 KiB table limit makes the
+/// quadratic scan predictable and avoids allocating during early boot.
+unsafe fn physical_madt_processor_identities_unique(
+    memory: &AcpiPhysicalMemory, address: u64, length: usize,
+) -> Option<bool> {
+    let mut first_offset = 44usize;
+    while first_offset < length {
+        let first_address = address.checked_add(first_offset as u64)?;
+        let mut first_prefix = [0u8; 2];
+        if !unsafe { memory.copy(first_address, &mut first_prefix) } {
+            return None;
+        }
+        let first_length = first_prefix[1] as usize;
+        let first_minimum = acpi_madt_minimum_length(first_prefix[0]);
+        if first_length < first_minimum || first_length > length.checked_sub(first_offset)? {
+            return None;
+        }
+        if first_prefix[0] == 0 || first_prefix[0] == 9 {
+            let mut first_record = [0u8; 16];
+            if !unsafe { memory.copy(first_address, &mut first_record[..first_minimum]) } {
+                return None;
+            }
+            let first = AcpiMadtEntry {
+                entry_type: first_prefix[0],
+                record: &first_record[..first_minimum],
+            }.processor_info()?;
+            let mut second_offset = first_offset.checked_add(first_length)?;
+            while second_offset < length {
+                let second_address = address.checked_add(second_offset as u64)?;
+                let mut second_prefix = [0u8; 2];
+                if !unsafe { memory.copy(second_address, &mut second_prefix) } {
+                    return None;
+                }
+                let second_length = second_prefix[1] as usize;
+                let second_minimum = acpi_madt_minimum_length(second_prefix[0]);
+                if second_length < second_minimum || second_length > length.checked_sub(second_offset)? {
+                    return None;
+                }
+                if second_prefix[0] == 0 || second_prefix[0] == 9 {
+                    let mut second_record = [0u8; 16];
+                    if !unsafe { memory.copy(second_address, &mut second_record[..second_minimum]) } {
+                        return None;
+                    }
+                    let second = AcpiMadtEntry {
+                        entry_type: second_prefix[0],
+                        record: &second_record[..second_minimum],
+                    }.processor_info()?;
+                    if first.processor_uid == second.processor_uid || first.apic_id == second.apic_id {
+                        return Some(false);
+                    }
+                }
+                second_offset = second_offset.checked_add(second_length)?;
+            }
+        }
+        first_offset = first_offset.checked_add(first_length)?;
+    }
+    Some(true)
 }
 
 /// Discover and validate the firmware MADT using a bootloader-validated RSDP.
