@@ -331,6 +331,233 @@ pub fn acpi_root_table_entry(bytes: &[u8], index: u32) -> Option<u64> {
     }
 }
 
+
+
+const MAX_PHYSICAL_ACPI_TABLE_BYTES: usize = 64 * 1024;
+
+/// Read a bounded ACPI SDT header through the temporary physical mapping.
+unsafe fn read_physical_acpi_header(address: u64) -> Option<([u8; 36], usize)> {
+    let mut header = [0u8; 36];
+    if address == 0 || !unsafe {
+        crate::paging::copy_physical_range(address, &mut header)
+    } {
+        return None;
+    }
+    let length = u32::from_le_bytes([header[4], header[5], header[6], header[7]]) as usize;
+    if length < header.len() || length > MAX_PHYSICAL_ACPI_TABLE_BYTES {
+        return None;
+    }
+    Some((header, length))
+}
+
+/// Validate an SDT checksum without allocating a buffer proportional to its length.
+unsafe fn physical_acpi_checksum(address: u64, length: usize) -> Option<bool> {
+    if length < 36 || length > MAX_PHYSICAL_ACPI_TABLE_BYTES {
+        return None;
+    }
+    let mut chunk = [0u8; 256];
+    let mut offset = 0usize;
+    let mut sum = 0u8;
+    while offset < length {
+        let count = core::cmp::min(chunk.len(), length - offset);
+        let current = address.checked_add(offset as u64)?;
+        if !unsafe {
+            crate::paging::copy_physical_range(current, &mut chunk[..count])
+        } {
+            return None;
+        }
+        for byte in &chunk[..count] {
+            sum = sum.wrapping_add(*byte);
+        }
+        offset = offset.checked_add(count)?;
+    }
+    Some(sum == 0)
+}
+
+/// Validate an RSDT/XSDT in physical memory, including its checksum and every entry.
+unsafe fn read_physical_acpi_root(address: u64) -> Option<AcpiRootTableInfo> {
+    let (header, length) = unsafe { read_physical_acpi_header(address)? };
+    let signature = [header[0], header[1], header[2], header[3]];
+    let entry_width = match &signature {
+        b"RSDT" => 4usize,
+        b"XSDT" => 8usize,
+        _ => return None,
+    };
+    let entries_length = length.checked_sub(36)?;
+    if entries_length % entry_width != 0
+        || !unsafe { physical_acpi_checksum(address, length)? }
+    {
+        return None;
+    }
+    let entry_count = entries_length / entry_width;
+    let mut index = 0usize;
+    while index < entry_count {
+        let offset = 36usize.checked_add(index.checked_mul(entry_width)?)?;
+        let entry_address = address.checked_add(offset as u64)?;
+        let mut bytes = [0u8; 8];
+        if !unsafe {
+            crate::paging::copy_physical_range(
+                entry_address,
+                &mut bytes[..entry_width],
+            )
+        } {
+            return None;
+        }
+        let target = if entry_width == 4 {
+            u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as u64
+        } else {
+            u64::from_le_bytes(bytes)
+        };
+        if target == 0 {
+            return None;
+        }
+        index = index.checked_add(1)?;
+    }
+    Some(AcpiRootTableInfo {
+        signature,
+        revision: header[8],
+        length: length as u32,
+        entry_count: entry_count as u32,
+        entry_width: entry_width as u8,
+    })
+}
+
+/// Read one root-table entry after the complete root table has been validated.
+unsafe fn read_physical_acpi_root_entry(
+    address: u64,
+    info: AcpiRootTableInfo,
+    index: u32,
+) -> Option<u64> {
+    if index >= info.entry_count {
+        return None;
+    }
+    let width = info.entry_width as usize;
+    let offset = 36usize.checked_add((index as usize).checked_mul(width)?)?;
+    let source = address.checked_add(offset as u64)?;
+    let mut bytes = [0u8; 8];
+    if !unsafe {
+        crate::paging::copy_physical_range(source, &mut bytes[..width])
+    } {
+        return None;
+    }
+    let target = if width == 4 {
+        u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as u64
+    } else if width == 8 {
+        u64::from_le_bytes(bytes)
+    } else {
+        return None;
+    };
+    if target == 0 { None } else { Some(target) }
+}
+
+/// Validate and decode a MADT directly from physical firmware memory.
+///
+/// The table checksum is streamed in fixed-size chunks. Variable-length records
+/// are then read one at a time, so even a large MADT does not consume a large
+/// kernel-stack buffer. No APIC MMIO registers are accessed or enabled.
+unsafe fn read_physical_acpi_madt(address: u64) -> Option<AcpiMadtInfo> {
+    let (header, length) = unsafe { read_physical_acpi_header(address)? };
+    if header[..4] != *b"APIC" || length < 44
+        || !unsafe { physical_acpi_checksum(address, length)? }
+    {
+        return None;
+    }
+    let mut local_apic_address = u32::from_le_bytes([
+        header[36], header[37], header[38], header[39],
+    ]) as u64;
+    let flags = u32::from_le_bytes([
+        header[40], header[41], header[42], header[43],
+    ]);
+    if local_apic_address == 0 {
+        return None;
+    }
+
+    let mut offset = 44usize;
+    let mut entry_count = 0u32;
+    let mut address_override_seen = false;
+    while offset < length {
+        let remaining = length.checked_sub(offset)?;
+        if remaining < 2 {
+            return None;
+        }
+        let record_address = address.checked_add(offset as u64)?;
+        let mut prefix = [0u8; 2];
+        if !unsafe {
+            crate::paging::copy_physical_range(record_address, &mut prefix)
+        } {
+            return None;
+        }
+        let record_length = prefix[1] as usize;
+        if record_length < acpi_madt_minimum_length(prefix[0])
+            || record_length > remaining
+        {
+            return None;
+        }
+        if prefix[0] == 5 {
+            if address_override_seen {
+                return None;
+            }
+            address_override_seen = true;
+            let mut record = [0u8; 12];
+            if !unsafe {
+                crate::paging::copy_physical_range(record_address, &mut record)
+            } {
+                return None;
+            }
+            let override_address = u64::from_le_bytes([
+                record[4], record[5], record[6], record[7],
+                record[8], record[9], record[10], record[11],
+            ]);
+            if override_address == 0 {
+                return None;
+            }
+            local_apic_address = override_address;
+        }
+        entry_count = entry_count.checked_add(1)?;
+        offset = offset.checked_add(record_length)?;
+    }
+    Some(AcpiMadtInfo { local_apic_address, flags, entry_count })
+}
+
+/// Discover and validate the firmware MADT using a bootloader-validated RSDP.
+///
+/// XSDT is preferred; if it is unavailable or malformed, the legacy RSDT is
+/// attempted. Root-table checksums and entry bounds are validated before any
+/// child table is inspected. Physical pointers remain metadata only: this
+/// routine never activates the local APIC or programs interrupt routing.
+///
+/// # Safety
+/// The RSDP must come from a successfully validated Multiboot ACPI tag, and the
+/// firmware must provide readable ACPI table memory at its advertised pointers.
+pub unsafe fn discover_acpi_madt(rsdp: AcpiRsdpInfo) -> Option<AcpiMadtInfo> {
+    let roots = [
+        rsdp.xsdt_address,
+        if rsdp.rsdt_address != 0 { Some(rsdp.rsdt_address as u64) } else { None },
+    ];
+    for root_address in roots.into_iter().flatten() {
+        let Some(root_info) = (unsafe { read_physical_acpi_root(root_address) }) else {
+            continue;
+        };
+        for index in 0..root_info.entry_count {
+            let Some(table_address) = (unsafe {
+                read_physical_acpi_root_entry(root_address, root_info, index)
+            }) else {
+                continue;
+            };
+            let mut signature = [0u8; 4];
+            if !unsafe {
+                crate::paging::copy_physical_range(table_address, &mut signature)
+            } || signature != *b"APIC" {
+                continue;
+            }
+            if let Some(madt) = unsafe { read_physical_acpi_madt(table_address) } {
+                return Some(madt);
+            }
+        }
+    }
+    None
+}
+
 /// One structurally validated record from an ACPI Multiple APIC Description Table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AcpiMadtEntry<'a> {

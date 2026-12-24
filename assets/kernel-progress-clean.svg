@@ -129,4 +129,5 @@
   <metadata>QEMU fixture correction: encode MADT type-4 Local APIC NMI flags as little-endian 0x0FFF (bytes FF 0F). The prior fixture encoded 0x010F. No kernel capability or progress percentage change; approximately 54%.</metadata>
   <metadata>Paging now exposes a bounded physical-range copy primitive for firmware data outside the early identity map. It uses a dedicated serialized scratch page, volatile byte reads, per-page unmapping and allocator-pin cleanup; QEMU covers an unaligned page-crossing copy. ACPI root-table traversal is still pending, so progress remains approximately 54%.</metadata>
   <metadata>CI source-audit follow-up: the physical-copy success diagnostic uses the established single newline escape; no paging behavior or migration percentage changed. Progress remains approximately 54%.</metadata>
+  <metadata>Boot now follows the validated Multiboot RSDP to physical RSDT/XSDT tables, streams root checksums and entries, then validates and walks MADT records without large stack buffers or APIC activation. XSDT falls back to RSDT. Progress remains approximately 54% pending broader firmware/QEMU validation.</metadata>
 </svg>
