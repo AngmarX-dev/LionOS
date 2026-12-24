@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=83" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=84" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -40,6 +40,8 @@
 The PIT self-test failure diagnostic now uses the same actual newline escape as the other serial messages; this fixes the CI source-format check without changing interrupt behavior.
 
 The physical frame allocator checks free-count arithmetic before bitmap mutation, and initialization rolls back on accounting failure. Compile-time boundary checks use const-compatible pattern matching for supported Rust toolchains; boot diagnostics also report the dedicated accounting-overflow initialization error. Its full bitmap invariant scan now uses checked accumulation for per-word free counts and rejects overflow instead of saturating a corrupted total. All four internal bitmap mutation helpers reject frame indices outside the configured 256 MiB window before calculating a bitmap word or bit. Allocation ownership publication and ownership clearing now share pure, compile-time-checked transition predicates: publication accepts only reserved/unowned frames, while clearing requires both bitmaps to confirm a live allocation. Release still clears ownership before making the frame available, so an unexpected accounting failure leaves a safely reserved frame rather than a free-but-still-owned bitmap entry.
+
+PAE initialization now validates the complete 32-bit address range and required alignment of the PDPT, kernel page directory, identity page tables and MMIO page tables before clearing or publishing any table. Invalid, null, misaligned, zero-length or address-space-wrapping structures are rejected before page-table memory or control registers are changed.
 
 The QEMU PIT runtime check no longer assumes the polling loop can stop between exactly two 100 Hz timer edges. Under emulator scheduling delays, multiple genuine ticks may arrive before CLI; the test now accepts any positive elapsed count while still requiring IRQ0 to be remasked and the active stack/request checks to pass.
 

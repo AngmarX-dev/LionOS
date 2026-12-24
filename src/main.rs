@@ -1664,7 +1664,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             serial_write("[FAIL] PAE paging initialization failed: ");
             serial_write(match error {
                 paging::PagingError::UnsupportedPae => "CPU does not support PAE",
-                paging::PagingError::MisalignedStructures => "page-table alignment invalid",
+                paging::PagingError::InvalidStructures => "page-table structure range or alignment invalid",
                 paging::PagingError::AlreadyInitialized => "paging already initialized or initialization in progress",
             });
             serial_write("\n");
