@@ -27,6 +27,65 @@ const EXCEPTION_VECTOR_COUNT: usize = 32;
 const LEGACY_PIC_IRQ_COUNT: usize = 16;
 const LEGACY_PIC_VECTOR_BASE: u32 = 32;
 
+/// Return the architectural name for an exception vector in protected mode.
+fn exception_vector_name(vector: u32) -> &'static str {
+    match vector {
+        0 => "Divide Error",
+        1 => "Debug",
+        2 => "Non-Maskable Interrupt",
+        3 => "Breakpoint",
+        4 => "Overflow",
+        5 => "BOUND Range Exceeded",
+        6 => "Invalid Opcode",
+        7 => "Device Not Available",
+        8 => "Double Fault",
+        9 => "Coprocessor Segment Overrun (legacy)",
+        10 => "Invalid TSS",
+        11 => "Segment Not Present",
+        12 => "Stack-Segment Fault",
+        13 => "General Protection",
+        14 => "Page Fault",
+        15 => "Reserved Exception",
+        16 => "x87 Floating-Point Error",
+        17 => "Alignment Check",
+        18 => "Machine Check",
+        19 => "SIMD Floating-Point",
+        20 => "Virtualization",
+        21 => "Control Protection",
+        22..=27 => "Reserved Exception",
+        28 => "Hypervisor Injection",
+        29 => "VMM Communication",
+        30 => "Security Exception",
+        31 => "Reserved Exception",
+        _ => "Unknown Exception",
+    }
+}
+
+/// Validate the complete architectural exception-name table and its bounds.
+fn exception_vector_names_self_test() -> bool {
+    let expected = [
+        "Divide Error", "Debug", "Non-Maskable Interrupt", "Breakpoint",
+        "Overflow", "BOUND Range Exceeded", "Invalid Opcode", "Device Not Available",
+        "Double Fault", "Coprocessor Segment Overrun (legacy)", "Invalid TSS",
+        "Segment Not Present", "Stack-Segment Fault", "General Protection",
+        "Page Fault", "Reserved Exception", "x87 Floating-Point Error",
+        "Alignment Check", "Machine Check", "SIMD Floating-Point", "Virtualization",
+        "Control Protection", "Reserved Exception", "Reserved Exception",
+        "Reserved Exception", "Reserved Exception", "Reserved Exception",
+        "Reserved Exception", "Hypervisor Injection", "VMM Communication",
+        "Security Exception", "Reserved Exception",
+    ];
+    let mut vector = 0;
+    while vector < EXCEPTION_VECTOR_COUNT {
+        if exception_vector_name(vector as u32) != expected[vector] {
+            return false;
+        }
+        vector += 1;
+    }
+    exception_vector_name(32) == "Unknown Exception"
+        && exception_vector_name(u32::MAX) == "Unknown Exception"
+}
+
 /// Device class serviced by the legacy IRQ dispatcher.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum LegacyIrqRoute {
@@ -1324,6 +1383,11 @@ pub(crate) unsafe fn init() {
         crate::halt_forever();
     }
     crate::serial_write("[ OK ] Page-fault error-code decoder covers protection, access, privilege, reserved, fetch, key, shadow-stack and SGX flags\n");
+    if !exception_vector_names_self_test() {
+        crate::serial_write("[FAIL] Architectural exception-vector name table self-test failed\n");
+        crate::halt_forever();
+    }
+    crate::serial_write("[ OK ] Architectural exception-vector names cover all 32 CPU vectors and reject out-of-range values\n");
     crate::serial_write("[ OK ] IDT IRQ-frame validation rejects every forbidden EFLAGS bit and unsupported CS selector\n");
     crate::serial_write("[ OK ] IDT IRQ-frame validation preserves interrupted DF across CLD and IRETD\n");
     crate::serial_write("[TRACE] IDT: begin initialization\n");
@@ -1407,6 +1471,8 @@ pub extern "C" fn lionos_exception_handler(frame: *const InterruptContextFrame) 
     };
     crate::serial_write("[EXCEPTION] vector=");
     crate::serial_hex(frame.vector);
+    crate::serial_write(" name=");
+    crate::serial_write(exception_vector_name(frame.vector));
     crate::serial_write(" error=");
     crate::serial_hex(frame.error_code);
     crate::serial_write(" eip=");

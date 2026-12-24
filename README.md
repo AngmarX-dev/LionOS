@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=151" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=152" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -22,6 +22,8 @@
 > below tracks eight major milestones; partial work contributes only a fraction
 > and is not treated as a completed milestone. This is a kernel-only estimate,
 > not a claim that the entire operating system is finished.
+
+Exception diagnostics now attach an architectural name to every protected-mode CPU exception vector (0–31), including reserved and newer architectural slots, while unknown values receive an explicit fallback label. A boot self-test checks the complete 32-entry table and rejects out-of-range vectors. This improves fault triage without changing exception policy or claiming a new subsystem is complete; progress remains 50%.
 
 The page-fault diagnostic now decodes the architectural protection/not-present, read/write, user/supervisor, reserved-bit, instruction-fetch, protection-key, shadow-stack and SGX flags instead of exposing only an opaque error-code word. Boot self-tests exercise each defined flag independently and in combination; unknown/reserved bits remain non-fatal to decoding. This improves exception observability without changing fault policy or completing a new subsystem, so progress remains 50%.
 
