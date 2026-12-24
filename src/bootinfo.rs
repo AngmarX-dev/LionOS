@@ -620,7 +620,7 @@ unsafe fn read_physical_acpi_madt(memory: &AcpiPhysicalMemory, address: u64) -> 
         }
         // Validate the same interrupt-polarity and trigger encodings as the
         // in-memory parser, using only the bounded fixed prefix we need.
-        if matches!(prefix[0], 2 | 3 | 4 | 10) {
+        if matches!(prefix[0], 1 | 2 | 3 | 4 | 10) {
             let prefix_length = core::cmp::min(record_length, 12);
             let mut record = [0u8; 12];
             if !unsafe {
@@ -825,6 +825,27 @@ impl AcpiMadtEntry<'_> {
         }
     }
 
+    /// Decode MADT type 1: an I/O APIC's firmware-provided MMIO address and GSI base.
+    /// This is metadata only; it does not map or access the controller.
+    pub fn io_apic_info(&self) -> Option<AcpiMadtIoApicInfo> {
+        if self.entry_type != 1 || self.record.len() < 12 || self.record[3] != 0 {
+            return None;
+        }
+        let address = u32::from_le_bytes([
+            self.record[4], self.record[5], self.record[6], self.record[7],
+        ]) as u64;
+        if !apic_mmio_address_valid(address) {
+            return None;
+        }
+        Some(AcpiMadtIoApicInfo {
+            id: self.record[2],
+            physical_address: address,
+            global_system_interrupt_base: u32::from_le_bytes([
+                self.record[8], self.record[9], self.record[10], self.record[11],
+            ]),
+        })
+    }
+
     /// Decode MADT type 2: bus/source routing to a global system interrupt.
     pub fn interrupt_source_override(&self) -> Option<AcpiMadtInterruptSourceOverride> {
         if self.entry_type != 2 || self.record.len() < 10 {
@@ -878,6 +899,15 @@ impl AcpiMadtEntry<'_> {
     }
 }
 
+/// Decoded I/O APIC descriptor (MADT record type 1).
+/// The address remains physical metadata until a separately validated MMIO mapping exists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AcpiMadtIoApicInfo {
+    pub id: u8,
+    pub physical_address: u64,
+    pub global_system_interrupt_base: u32,
+}
+
 /// Decoded MADT interrupt-source override (record type 2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AcpiMadtInterruptSourceOverride {
@@ -926,6 +956,13 @@ const _: [(); 0] = [(); acpi_madt_interrupt_flags_valid(0x0008) as usize];
 const _: [(); 0] = [(); acpi_madt_interrupt_flags_valid(0x0010) as usize];
 
 fn acpi_madt_record_flags_valid(entry_type: u8, record: &[u8]) -> bool {
+    if entry_type == 1 {
+        if record.len() < 12 || record[3] != 0 {
+            return false;
+        }
+        let address = u32::from_le_bytes([record[4], record[5], record[6], record[7]]) as u64;
+        return apic_mmio_address_valid(address);
+    }
     let (low, high) = match entry_type {
         2 => (8, 9),  // Interrupt Source Override
         3 => (2, 3),  // NMI Source
@@ -1287,7 +1324,19 @@ pub fn self_test_failure_code() -> u32 {
     let mut entries = match AcpiMadtEntries::new(&madt) { Some(value) => value, None => return 46 };
     if !matches!(entries.next(), Some(entry) if entry.entry_type == 0 && entry.record.len() == 8
         && matches!(entry.processor_info(), Some(cpu) if cpu.processor_uid == 7 && cpu.apic_id == 2 && cpu.flags == 1 && cpu.is_enabled() && !cpu.is_online_capable() && !cpu.is_x2apic)) { return 47; }
-    if !matches!(entries.next(), Some(entry) if entry.entry_type == 1 && entry.record.len() == 12 && entry.processor_info().is_none()) || entries.next().is_some() { return 48; }
+    if !matches!(entries.next().and_then(|entry| entry.io_apic_info()),
+        Some(info) if info.id == 3 && info.physical_address == 0xFEC0_0000 && info.global_system_interrupt_base == 0) || entries.next().is_some() { return 48; }
+    // I/O APIC records are rejected when their reserved byte is nonzero or
+    // their physical MMIO base is zero/unaligned; no MMIO access is attempted.
+    for (record_offset, field_offset, value) in [(52usize, 3usize, 1u8), (52, 4, 1)] {
+        let mut invalid_io_apic = madt;
+        invalid_io_apic[record_offset + field_offset] = value;
+        invalid_io_apic[9] = 0;
+        invalid_io_apic[9] = 0u8.wrapping_sub(invalid_io_apic.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
+        if AcpiMadtEntries::new(&invalid_io_apic).is_some() || parse_acpi_madt(&invalid_io_apic).is_some() { return 70; }
+    }
+    let fabricated_io_apic = AcpiMadtEntry { entry_type: 1, record: &[1, 12, 3, 0, 0, 0] };
+    if fabricated_io_apic.io_apic_info().is_some() { return 71; }
     // x2APIC records carry 32-bit APIC IDs and processor UIDs; normalize
     // both legacy and x2APIC records to the same processor-info interface.
     let mut x2_madt = [0u8; 60];
