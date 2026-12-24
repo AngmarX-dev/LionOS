@@ -15,6 +15,8 @@ pub struct CpuFeatures {
     /// Execute-disable capability from CPUID 0x80000001:EDX[20].
     /// Detection alone does not enable EFER.NXE or alter page permissions.
     pub nx: bool,
+    /// RDMSR/WRMSR availability from CPUID.01H:EDX[5].
+    pub msr: bool,
     pub apic: bool,
     pub sse: bool,
     pub sse2: bool,
@@ -39,6 +41,8 @@ impl CpuFeatures {
             pse: false,
             pae: false,
             nx: false,
+        msr: leaf1_edx & (1 << 5) != 0,
+            msr: false,
             apic: false,
             sse: false,
             sse2: false,
@@ -635,7 +639,9 @@ pub fn self_test() -> bool {
         && decode_physical_address_bits(0x8000_0008, 31, true) == 0
         && decode_physical_address_bits(0x8000_0008, 53, true) == 0
         && !all.nx
+        && !all.msr
         && nx_supported.nx
+        && nx_supported.msr
         && !nx_unsupported.nx
         && !nx_leaf_unavailable.nx
         && all.pse && all.pae && all.apic && all.sse && all.sse2

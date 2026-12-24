@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=180" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=181" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -300,3 +300,5 @@ The runtime self-test's task-to-bootstrap yield path is restored as a checked sc
 The bootstrap-return helper now leaves the active task in Running state while the architecture switch saves its live ESP into the harness slot. Only after execution reaches the bootstrap stack does the harness call `yield_current_with_stack` to publish the saved frame and transition the task to Ready. This preserves the scheduler's restorable-context invariant and fixes the QEMU hang introduced by transitioning the task before its outgoing ESP was saved. The change is a lifecycle-ordering repair; progress remains approximately 52%.
 
 CPUID extended-feature discovery now records the architectural NX capability from leaf 0x80000001 only when that leaf is advertised; synthetic boot fixtures cover supported, unsupported, and unavailable-leaf cases. The capability is reported in the boot CPU summary but is not yet used to set EFER.NXE or mark pages non-executable, so no page-permission behavior changes and the approximate kernel migration estimate remains 52%.
+
+PAE initialization now enables EFER.NXE only when CPUID independently advertises both NX and MSR support. The original EFER value is preserved, readback is verified, and an unsuccessful enable attempt restores the original value and aborts paging initialization. CPUs without either capability retain the legacy page policy. This commit does not yet set the PTE.NX bit on individual mappings; per-page execute permissions remain the next step, so the approximate progress stays at 52%.

@@ -1768,9 +1768,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     serial_write("[ OK ] CPUID feature decoder validates feature bits and topology fields\n");
     serial_write("[ OK ] CPUID topology enumerator validates complete and maximum-depth hierarchies, rejects malformed and unterminated leaves\n");
     serial_write("[ OK ] CPUID physical-address-width discovery validates the 36-bit PAE baseline and rejects malformed widths\n");
-    match unsafe { paging::init(cpu.pae, cpu.physical_address_bits) } {
+    match unsafe { paging::init(cpu.pae, cpu.physical_address_bits, cpu.nx, cpu.msr) } {
         Ok(()) => {
             serial_write("[ OK ] PAE paging enabled; 256 MiB identity map and MMIO window installed\n");
+            serial_write(if paging::nx_enabled() { "[ OK ] EFER.NXE enabled; non-executable PTE support is available\n" } else { "[INFO] EFER.NXE unavailable; legacy executable-page policy retained\n" });
             if paging::self_test() {
                 serial_write("[ OK ] PAE map/write/read/unmap self-test passed\n");
             } else {
@@ -1787,6 +1788,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             serial_write("[FAIL] PAE paging initialization failed: ");
             serial_write(match error {
                 paging::PagingError::UnsupportedPae => "CPU does not support PAE",
+                paging::PagingError::NxEnableFailed => "CPU did not retain EFER.NXE",
                 paging::PagingError::UnsupportedPhysicalAddressWidth => "CPU physical-address width is below the PAE 36-bit baseline or invalid",
                 paging::PagingError::InvalidStructures => "page-table structure range or alignment invalid",
                 paging::PagingError::AlreadyInitialized => "paging already initialized or initialization in progress",
@@ -1802,6 +1804,8 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     serial_write(if cpu.pse { "yes" } else { "no" });
     serial_write(" PAE=");
     serial_write(if cpu.pae { "yes" } else { "no" });
+    serial_write(" MSR=");
+    serial_write(if cpu.msr { "yes" } else { "no" });
     serial_write(" NX-capable=");
     serial_write(if cpu.nx { "yes" } else { "no" });
     serial_write(" physical-address-bits=");

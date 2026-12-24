@@ -24,6 +24,8 @@ const WRITABLE: u64 = 2;
 const ACCESSED: u64 = 1 << 5;
 const DIRTY: u64 = 1 << 6;
 const PTE_HARDWARE_FLAGS: u64 = ACCESSED | DIRTY;
+const IA32_EFER: u32 = 0xC000_0080;
+const EFER_NXE: u64 = 1 << 11;
 // The page-table structures and bootstrap identity map remain below 256 MiB.
 // Dynamic MMIO PTE validation uses the physical width discovered through CPUID.
 const ADDRESS_MASK: u64 = 0x0000_000F_FFFF_F000;
@@ -159,12 +161,13 @@ static mut MMIO_PT: [PageTable; MMIO_PT_COUNT] = [PageTable([0; 512]); MMIO_PT_C
 static PAGING_STATE: AtomicU8 = AtomicU8::new(0);
 // Published before PAGING_STATE becomes active; live PTE operations use this width.
 static PHYSICAL_ADDRESS_BITS: AtomicU8 = AtomicU8::new(0);
+static NX_ENABLED: AtomicU8 = AtomicU8::new(0);
 // Serialize shared MMIO PTE updates and mask local IRQs while holding the lock.
 // This lock does not perform a remote TLB shootdown; the MMIO API remains BSP-only
 // until per-CPU invalidation/IPI support is implemented.
 static MMIO_MAPPING_LOCK: IrqSpinLock<()> = IrqSpinLock::new(());
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PagingError { UnsupportedPae, UnsupportedPhysicalAddressWidth, InvalidStructures, AlreadyInitialized }
+pub enum PagingError { UnsupportedPae, UnsupportedPhysicalAddressWidth, InvalidStructures, NxEnableFailed, AlreadyInitialized }
 
 /// The current PAE entry format reserves 36 physical-address bits; reject a
 /// CPU that cannot implement that baseline before touching paging structures.
@@ -293,6 +296,57 @@ const _: [(); 0] = [(); mmio_page_indices(0xFFFF_FFFF).is_some() as usize];
 
 #[inline] unsafe fn table_ptr(table: *mut PageTable) -> *mut u64 { core::ptr::addr_of_mut!((*table).0).cast::<u64>() }
 #[inline] unsafe fn write_entry(table: *mut u64, index: usize, value: u64) { table.add(index).write_volatile(value); }
+/// Enable EFER.NXE only after CPUID has confirmed both NX and MSR support.
+#[cfg(target_arch = "x86")]
+unsafe fn enable_nx_if_supported(nx_supported: bool, msr_supported: bool) -> Result<bool, PagingError> {
+    if !nx_supported || !msr_supported {
+        return Ok(false);
+    }
+    let original = read_efer();
+    write_efer(original | EFER_NXE);
+    let observed = read_efer();
+    if observed & EFER_NXE != 0 {
+        return Ok(true);
+    }
+    // Fail closed and preserve the firmware/bootloader EFER value if the
+    // processor does not retain the requested enable bit.
+    write_efer(original);
+    if read_efer() != original {
+        return Err(PagingError::NxEnableFailed);
+    }
+    Err(PagingError::NxEnableFailed)
+}
+
+#[cfg(target_arch = "x86")]
+unsafe fn read_efer() -> u64 {
+    let low: u32;
+    let high: u32;
+    asm!(
+        "rdmsr",
+        in("ecx") IA32_EFER,
+        out("eax") low,
+        out("edx") high,
+        options(nostack, preserves_flags),
+    );
+    ((high as u64) << 32) | low as u64
+}
+
+#[cfg(target_arch = "x86")]
+unsafe fn write_efer(value: u64) {
+    asm!(
+        "wrmsr",
+        in("ecx") IA32_EFER,
+        in("eax") value as u32,
+        in("edx") (value >> 32) as u32,
+        options(nostack, preserves_flags),
+    );
+}
+
+#[cfg(not(target_arch = "x86"))]
+unsafe fn enable_nx_if_supported(_nx_supported: bool, _msr_supported: bool) -> Result<bool, PagingError> {
+    Ok(false)
+}
+
 /// Build and activate the kernel's initial PAE page tables.
 ///
 /// # Safety
@@ -302,7 +356,7 @@ const _: [(); 0] = [(); mmio_page_indices(0xFFFF_FFFF).is_some() as usize];
 /// identity-addressable while CR3 and CR0 are updated. This routine replaces
 /// the active address space and is not safe to call again after paging users
 /// have started relying on the existing mappings.
-pub unsafe fn init(pae_supported: bool, physical_address_bits: u8) -> Result<(), PagingError> {
+pub unsafe fn init(pae_supported: bool, physical_address_bits: u8, nx_supported: bool, msr_supported: bool) -> Result<(), PagingError> {
     if !pae_supported { return Err(PagingError::UnsupportedPae); }
     if !physical_address_width_supported(physical_address_bits) {
         return Err(PagingError::UnsupportedPhysicalAddressWidth);
@@ -310,6 +364,10 @@ pub unsafe fn init(pae_supported: bool, physical_address_bits: u8) -> Result<(),
     if PAGING_STATE.compare_exchange(0, 1, Ordering::Acquire, Ordering::Relaxed).is_err() {
         return Err(PagingError::AlreadyInitialized);
     }
+    let nx_enabled = match enable_nx_if_supported(nx_supported, msr_supported) {
+        Ok(enabled) => enabled,
+        Err(error) => { PAGING_STATE.store(0, Ordering::Release); return Err(error); }
+    };
     let root_address = core::ptr::addr_of!(PAGE_ROOT) as u32;
     let kernel_pd_address = core::ptr::addr_of!(KERNEL_PD) as u32;
     let identity_pt_address = core::ptr::addr_of!(IDENTITY_PT) as u32;
@@ -382,9 +440,16 @@ pub unsafe fn init(pae_supported: bool, physical_address_bits: u8) -> Result<(),
     asm!("mov cr0, {0:e}", in(reg) cr0, options(nostack, preserves_flags));
     asm!("jmp 2f; 2:", options(nostack));
     PHYSICAL_ADDRESS_BITS.store(physical_address_bits, Ordering::Release);
+    NX_ENABLED.store(nx_enabled as u8, Ordering::Release);
     PAGING_STATE.store(2, Ordering::Release);
     Ok(())
 }
+/// Report whether EFER.NXE was successfully enabled during paging setup.
+pub fn nx_enabled() -> bool {
+    PAGING_STATE.load(Ordering::Acquire) == 2
+        && NX_ENABLED.load(Ordering::Acquire) == 1
+}
+
 /// Map one page in the reserved MMIO window with supervisor-only permissions.
 ///
 /// Unsupported PTE bits (including present, user/supervisor and global) are
