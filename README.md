@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=314" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=315" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -23,7 +23,7 @@
 > and is not treated as a completed milestone. This is a kernel-only estimate,
 > not a claim that the entire operating system is finished.
 
-The QEMU keyboard batch fixtures drain bounded residue from earlier live polling before inserting synthetic input. The event-batch API intentionally reports modifier transitions, while the ASCII batch API filters them; the event fixture checks Shift-down, A-down, Shift-up (a break event with pressed=false), verifies B remains in FIFO order, and confirms the fourth output slot is untouched. A follow-up assertion fix now correctly expects the Shift-up event to be released rather than pressed. The ASCII fixture separately validates printable output and its untouched tail. This is test-contract correction, not a new kernel capability; progress remains approximately 54%.
+The QEMU keyboard batch fixtures drain bounded residue from earlier live polling before inserting synthetic input. The event-batch API intentionally reports modifier transitions, while the ASCII batch API filters them; the event fixture checks Shift-down, A-down, Shift-up (a break event with pressed=false), verifies B remains in FIFO order, and confirms the fourth output slot is untouched. The previous follow-up accidentally inverted the Shift-up assertion; it now fails only when the release event is incorrectly marked pressed. The ASCII fixture separately validates printable output and its untouched tail. This is test-contract correction, not a new kernel capability; progress remains approximately 54%.
 
 The keyboard event batch fixture now initializes its neutral modifier state through the public `KeyModifiers::empty()` constructor, keeping the modifier representation encapsulated while allowing external kernel self-tests to build sentinel events.
 

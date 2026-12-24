@@ -111,4 +111,5 @@
   <metadata>QEMU CI repair: keyboard batch self-test failure diagnostics now use single Rust newline escapes, satisfying the serial-source guard. No kernel capability or progress percentage change; approximately 54%.</metadata>
   <metadata>QEMU keyboard event-batch fixture now validates modifier transitions as first-class events (Shift-down, A-down, Shift-up), preserves the following B scancode in FIFO order, and verifies the untouched output tail. The separate ASCII batch fixture verifies printable filtering. Both use isolated synthetic queue data; no kernel capability milestone completed, progress remains approximately 54%.</metadata>
   <metadata>The QEMU event-batch fixture now correctly treats Shift-up as a break transition (pressed=false), while retaining FIFO remainder and output-tail checks; validation-only correction, progress remains approximately 54%.</metadata>
+  <metadata>Assertion correction: the Shift-up event must have pressed=false; the QEMU fixture now rejects pressed=true. Validation-only fix; progress remains approximately 54%.</metadata>
 </svg>
