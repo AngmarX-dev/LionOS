@@ -1836,10 +1836,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || arch::keyboard::bounded_poll_batch_limit(17) != 16
         || arch::keyboard::bounded_poll_batch_limit(u8::MAX) != 16
     {
-        serial_write("[FAIL] Keyboard polling batch budget is not safely bounded\\n");
+        serial_write("[FAIL] Keyboard polling batch budget is not safely bounded\n");
         halt_forever();
     }
-    serial_write("[ OK ] PS/2 polling batches enforce a maximum 16-byte hardware-service budget\\n");
+    serial_write("[ OK ] PS/2 polling batches enforce a maximum 16-byte hardware-service budget\n");
 
     // Polling is unavailable until reset, identification and Set 1 setup all
     // complete. Exercise both readiness states without making boot depend on
