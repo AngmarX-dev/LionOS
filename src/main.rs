@@ -112,6 +112,45 @@ fn test_zeroed_contiguous_frame_allocation() -> bool {
         && memory::free_frame_count() == before && memory::invariants_hold()
 }
 
+/// Verify that fragmentation snapshots track allocator mutations and restore exactly.
+/// The test allocates one frame, checks the live snapshot against the free counter,
+/// releases the frame, then requires the original fragmentation shape to return.
+fn test_free_run_metrics_snapshot() -> bool {
+    let before_count = memory::free_frame_count();
+    let before = match memory::free_run_metrics() {
+        Some(metrics) => metrics,
+        None => return false,
+    };
+    if before.free_frames != before_count
+        || before.largest_contiguous_run > before.free_frames
+        || before.free_run_count > before.free_frames
+        || (before.free_frames == 0) != (before.free_run_count == 0)
+    {
+        return false;
+    }
+
+    let frame = match memory::allocate_frame() {
+        Some(address) => address,
+        None => return before_count == 0 && before.free_frames == 0,
+    };
+    let during_count = memory::free_frame_count();
+    let during = memory::free_run_metrics();
+    let live_snapshot_valid = during_count.checked_add(1) == Some(before_count)
+        && during.map_or(false, |metrics| {
+            metrics.free_frames == during_count
+                && metrics.largest_contiguous_run <= metrics.free_frames
+                && metrics.free_run_count <= metrics.free_frames
+                && (metrics.free_frames == 0) == (metrics.free_run_count == 0)
+        });
+    let released = memory::free_frame(frame);
+    let after = memory::free_run_metrics();
+    live_snapshot_valid
+        && released
+        && memory::free_frame_count() == before_count
+        && after == Some(before)
+        && memory::invariants_hold()
+}
+
 fn serial_init() {
     unsafe {
         outb(SERIAL_COM1 + 1, 0x00);
@@ -246,6 +285,31 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                         serial_write("[FAIL] Physical frame allocator initial bitmap invariants failed\n");
                         halt_forever();
                     }
+                    let fragmentation = match memory::free_run_metrics() {
+                        Some(metrics) => metrics,
+                        None => {
+                            serial_write("[FAIL] Physical frame allocator fragmentation snapshot unavailable\n");
+                            halt_forever();
+                        }
+                    };
+                    if fragmentation.free_frames != memory::free_frame_count()
+                        || fragmentation.largest_contiguous_run > fragmentation.free_frames
+                        || fragmentation.free_run_count > fragmentation.free_frames
+                        || (fragmentation.free_frames == 0) != (fragmentation.free_run_count == 0)
+                    {
+                        serial_write("[FAIL] Physical frame allocator fragmentation snapshot inconsistent\n");
+                        halt_forever();
+                    }
+                    serial_write("[ OK ] Physical frame fragmentation snapshot: largest run=");
+                    serial_hex(fragmentation.largest_contiguous_run);
+                    serial_write(" free runs=");
+                    serial_hex(fragmentation.free_run_count);
+                    serial_write("\n");
+                    if !test_free_run_metrics_snapshot() {
+                        serial_write("[FAIL] Physical frame fragmentation snapshot did not track allocation and release\n");
+                        halt_forever();
+                    }
+                    serial_write("[ OK ] Physical frame fragmentation metrics track allocation and restore the exact free-run layout\n");
                     let before = memory::free_frame_count();
                     // Invalid requests must leave all allocator metadata untouched.
                     let invalid_contiguous_requests_rejected =

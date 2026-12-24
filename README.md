@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=263" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=264" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -460,3 +460,6 @@ RTC CI assertion repair: the QEMU serial-log matcher now uses correctly escaped 
 The physical frame allocator now exposes a consistent fragmentation snapshot: total free frames, the largest contiguous free run, and the number of maximal free runs. The scan holds the allocator lock for its full duration, validates allocator metadata before reporting, and preserves runs across bitmap-word boundaries. Compile-time fixtures cover empty, fully free, fragmented, and multi-frame-run patterns. Kernel progress remains approximately 54%; this is allocator observability, not a new allocation policy.
 
 Fragmentation fixture arithmetic was cross-checked against the 12-bit test mask: its three free runs each contain three frames, so the largest-run expectation is three. This corrects the compile-time regression fixture without changing allocator behavior; progress remains approximately 54%.
+
+
+Boot-time allocator validation now consumes the fragmentation snapshot instead of leaving it as an unused query API. Startup checks that free-frame, largest-run and free-run counts are internally consistent, then a runtime self-test allocates and releases one frame, verifies the live count and metric bounds, and requires the complete fragmentation snapshot to return exactly to its pre-test value. This validates the metrics against real allocator state transitions without changing allocation policy or completing a major roadmap milestone; progress remains approximately 54%.
