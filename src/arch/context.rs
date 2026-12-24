@@ -10,6 +10,51 @@
 //! non-returning Rust scheduler exit handler.
 
 use core::mem::size_of;
+use core::sync::atomic::{AtomicBool, Ordering};
+
+/// True while a Rust IRQ or exception handler is executing on an interrupt stack.
+static INTERRUPT_HANDLER_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// Runtime exclusion token for Rust interrupt/exception handlers.
+pub(crate) struct InterruptHandlerGuard;
+
+impl InterruptHandlerGuard {
+    /// Enter an interrupt handler once; nested entry fails closed.
+    pub(crate) fn try_enter() -> Option<Self> {
+        INTERRUPT_HANDLER_ACTIVE
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .ok()
+            .map(|_| Self)
+    }
+
+    /// Whether a Rust interrupt/exception handler currently owns execution.
+    #[inline]
+    fn is_active() -> bool {
+        INTERRUPT_HANDLER_ACTIVE.load(Ordering::Acquire)
+    }
+}
+
+impl Drop for InterruptHandlerGuard {
+    fn drop(&mut self) {
+        INTERRUPT_HANDLER_ACTIVE.store(false, Ordering::Release);
+    }
+}
+
+/// Exercise exclusive entry, nested-entry rejection and guard release.
+fn interrupt_handler_guard_self_test() -> bool {
+    if InterruptHandlerGuard::is_active() {
+        return false;
+    }
+    let guard = match InterruptHandlerGuard::try_enter() {
+        Some(guard) => guard,
+        None => return false,
+    };
+    let exclusive = InterruptHandlerGuard::is_active()
+        && InterruptHandlerGuard::try_enter().is_none()
+        && InterruptHandlerGuard::is_active();
+    drop(guard);
+    exclusive && !InterruptHandlerGuard::is_active()
+}
 
 /// Stack image consumed by `lionos_context_switch` when a task is first run.
 #[derive(Clone, Copy)]
@@ -354,8 +399,11 @@ pub(crate) unsafe fn switch_stack(
     next_stack_top: u32,
     current_eflags: u32,
 ) {
-    // Revalidate both sides of the cooperative ABI at the final Rust boundary.
-    if !cooperative_eflags_valid(current_eflags)
+    // A cooperative stack handoff is never legal while Rust is executing an
+    // IRQ/exception handler. Keep this runtime gate even though current IRQ
+    // dispatch only publishes deferred work and returns through IRETD.
+    if InterruptHandlerGuard::is_active()
+        || !cooperative_eflags_valid(current_eflags)
         || !unsafe { saved_frame_pointer_valid(next_saved_esp, next_stack_bottom, next_stack_top) }
     {
         crate::halt_forever();
@@ -365,5 +413,7 @@ pub(crate) unsafe fn switch_stack(
 
 /// Force the linker to resolve the assembly entry without executing it.
 pub(crate) fn abi_is_linked() -> bool {
-    lionos_context_switch as usize != 0 && saved_frame_validation_self_test()
+    lionos_context_switch as usize != 0
+        && saved_frame_validation_self_test()
+        && interrupt_handler_guard_self_test()
 }

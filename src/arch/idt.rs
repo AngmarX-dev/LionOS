@@ -1608,6 +1608,8 @@ pub(crate) unsafe fn init() {
 /// CPU exceptions are diagnostic and fatal.
 #[no_mangle]
 pub extern "C" fn lionos_exception_handler(frame: *const InterruptContextFrame) -> ! {
+    let _interrupt_guard = crate::arch::context::InterruptHandlerGuard::try_enter()
+        .unwrap_or_else(|| crate::halt_forever());
     let frame = match unsafe { validate_exception_frame_ptr(frame) } {
         Some(frame) => frame,
         None => {
@@ -1674,6 +1676,8 @@ pub extern "C" fn lionos_exception_handler(frame: *const InterruptContextFrame) 
 /// Acknowledge a remapped legacy IRQ. The PIC remains masked during this stage.
 #[no_mangle]
 pub extern "C" fn lionos_irq_handler(frame: *const InterruptContextFrame) {
+    let _interrupt_guard = crate::arch::context::InterruptHandlerGuard::try_enter()
+        .unwrap_or_else(|| crate::halt_forever());
     // Resolve owner identity and bounds from one scheduler-locked snapshot.
     // Pool-backed tasks additionally revalidate the generation-bearing handle
     // at IRQ entry, so address reuse alone cannot authenticate an old owner.
