@@ -1,9 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="600" height="38" viewBox="0 0 600 38" role="img" aria-labelledby="t d">
   <title id="t">LionOS kernel migration progress</title>
-  <desc id="d">Approximately fifty-four percent complete. ACPI MADT parsing validates bounded records and supports a single local-APIC address override. The QEMU override fixture now encodes its expected 64-bit address correctly; firmware physical mapping and APIC activation remain unimplemented.</desc>
+  <desc id="d">Approximately fifty-four percent complete. ACPI MADT parsing validates bounded records, handles a single local-APIC address override, and decodes legacy Local APIC and x2APIC processor identities. Firmware physical mapping and APIC activation remain unimplemented.</desc>
   <rect x="0" y="0" width="600" height="38" rx="19" fill="#30363d"/>
   <path d="M19 0 H324 V38 H19 A19 19 0 0 1 0 19 A19 19 0 0 1 19 0 Z" fill="#2da44e"/>
   <metadata>Corrected the MADT local-APIC address-override QEMU fixture: the 64-bit little-endian address bytes now encode the expected 0xFE000000 value. Parser behavior unchanged; progress remains approximately 54%.</metadata>
+  <metadata>MADT processor metadata now decodes type 0 Local APIC and type 9 x2APIC records into a common UID/APIC-ID/flags structure, including enabled and online-capable status. QEMU fixtures cover both encodings; firmware mapping and APIC activation remain future work; progress remains approximately 54%.</metadata>
 
   <metadata>PS/2 polling now supports bounded batches of up to 16 output bytes, with separate accounting for queued keyboard data, auxiliary bytes and controller errors; IRQ1 and local interrupt safety are maintained; progress remains approximately 54%.</metadata>  <metadata>MMIO permission self-test success diagnostic corrected to a single Rust newline escape after CI detected literal backslash-n output; no subsystem completion, progress remains approximately 54%.</metadata>
   <metadata>Runtime test task-to-bootstrap yielding now uses a checked Ready transition and bounded bootstrap-stack handoff; CI compile failure repair only, progress remains 52%.</metadata>

@@ -340,6 +340,61 @@ pub struct AcpiMadtEntry<'a> {
     pub record: &'a [u8],
 }
 
+/// Decoded processor identity from MADT type 0 (Local APIC) or type 9 (x2APIC).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AcpiMadtProcessorInfo {
+    /// ACPI Processor UID used by firmware tables.
+    pub processor_uid: u32,
+    /// Local APIC ID or x2APIC ID, normalized to u32.
+    pub apic_id: u32,
+    /// MADT processor flags.
+    pub flags: u32,
+    /// True when the identity came from an x2APIC record.
+    pub is_x2apic: bool,
+}
+
+impl AcpiMadtProcessorInfo {
+    /// Whether firmware marks this processor as enabled for use.
+    pub const fn is_enabled(self) -> bool {
+        self.flags & 1 != 0
+    }
+
+    /// Whether firmware marks this processor as online-capable.
+    pub const fn is_online_capable(self) -> bool {
+        self.flags & 2 != 0
+    }
+}
+
+impl AcpiMadtEntry<'_> {
+    /// Decode a processor record, returning None for every non-processor type.
+    /// The iterator guarantees the fixed record prefix is present.
+    pub fn processor_info(&self) -> Option<AcpiMadtProcessorInfo> {
+        match self.entry_type {
+            0 => Some(AcpiMadtProcessorInfo {
+                processor_uid: self.record[2] as u32,
+                apic_id: self.record[3] as u32,
+                flags: u32::from_le_bytes([
+                    self.record[4], self.record[5], self.record[6], self.record[7],
+                ]),
+                is_x2apic: false,
+            }),
+            9 => Some(AcpiMadtProcessorInfo {
+                processor_uid: u32::from_le_bytes([
+                    self.record[12], self.record[13], self.record[14], self.record[15],
+                ]),
+                apic_id: u32::from_le_bytes([
+                    self.record[4], self.record[5], self.record[6], self.record[7],
+                ]),
+                flags: u32::from_le_bytes([
+                    self.record[8], self.record[9], self.record[10], self.record[11],
+                ]),
+                is_x2apic: true,
+            }),
+            _ => None,
+        }
+    }
+}
+
 /// Iterator over the already-validated variable-length MADT record area.
 pub struct AcpiMadtEntries<'a> {
     bytes: &'a [u8],
@@ -642,8 +697,19 @@ pub fn self_test_failure_code() -> u32 {
     madt[9] = 0u8.wrapping_sub(madt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
     if !matches!(parse_acpi_madt(&madt), Some(info) if info.local_apic_address == 0xFEE0_0000 && info.flags == 1 && info.entry_count == 2) { return 45; }
     let mut entries = match AcpiMadtEntries::new(&madt) { Some(value) => value, None => return 46 };
-    if !matches!(entries.next(), Some(entry) if entry.entry_type == 0 && entry.record.len() == 8) { return 47; }
-    if !matches!(entries.next(), Some(entry) if entry.entry_type == 1 && entry.record.len() == 12) || entries.next().is_some() { return 48; }
+    if !matches!(entries.next(), Some(entry) if entry.entry_type == 0 && entry.record.len() == 8
+        && matches!(entry.processor_info(), Some(cpu) if cpu.processor_uid == 7 && cpu.apic_id == 2 && cpu.flags == 1 && cpu.is_enabled() && !cpu.is_online_capable() && !cpu.is_x2apic)) { return 47; }
+    if !matches!(entries.next(), Some(entry) if entry.entry_type == 1 && entry.record.len() == 12 && entry.processor_info().is_none()) || entries.next().is_some() { return 48; }
+    // x2APIC records carry 32-bit APIC IDs and processor UIDs; normalize
+    // both legacy and x2APIC records to the same processor-info interface.
+    let mut x2_madt = [0u8; 60];
+    x2_madt[..4].copy_from_slice(b"APIC");
+    x2_madt[4..8].copy_from_slice(&60u32.to_le_bytes());
+    x2_madt[36..40].copy_from_slice(&0xFEE0_0000u32.to_le_bytes());
+    x2_madt[44..60].copy_from_slice(&[9, 16, 0, 0, 0x34, 0x12, 0, 0, 3, 0, 0, 0, 0x42, 0, 0, 0]);
+    x2_madt[9] = 0u8.wrapping_sub(x2_madt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
+    let x2_cpu = AcpiMadtEntries::new(&x2_madt).and_then(|mut list| list.next()?.processor_info());
+    if !matches!(x2_cpu, Some(cpu) if cpu.processor_uid == 0x42 && cpu.apic_id == 0x1234 && cpu.flags == 3 && cpu.is_enabled() && cpu.is_online_capable() && cpu.is_x2apic) { return 54; }
     let mut truncated_madt = madt;
     truncated_madt[53] = 13;
     truncated_madt[9] = 0;

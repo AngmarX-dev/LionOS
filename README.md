@@ -1,3 +1,5 @@
+ACPI MADT processor records now expose a common decoded identity for legacy Local APIC (type 0) and x2APIC (type 9) entries: firmware processor UID, normalized APIC ID, flags, enabled/online-capable state, and record kind. Non-processor records return no processor identity. QEMU fixtures cover both formats; this remains metadata parsing only, with no APIC activation or firmware physical mapping. Progress remains approximately 54%.
+
 ACPI support now validates bounded MADT (Multiple APIC Description Table) record streams, including known fixed record sizes, unknown-record skipping, and the optional local-APIC address override. The parser exposes allocation-free iteration and rejects truncated, zero-length, undersized, or duplicate override records. It only parses caller-provided mapped bytes; firmware mapping, APIC MMIO access, and interrupt-controller activation remain future work. A QEMU fixture byte-order error in the local-APIC address-override test was corrected; the parser implementation is unchanged. Migration progress remains approximately 54%.
 
 # LionOS Rust Kernel Migration
@@ -7,7 +9,7 @@ ACPI support now validates bounded MADT (Multiple APIC Description Table) record
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=330" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=331" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
