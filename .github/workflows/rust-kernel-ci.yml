@@ -247,6 +247,7 @@ jobs:
           grep -F "[ OK ] Keyboard Scroll Lock toggles on make edges, ignores E0 framing, exports its LED mask and recovers after queue loss" build/rust-serial.log
           grep -F "[ OK ] Physical frame allocator initialized" build/rust-serial.log
           grep -F "[ OK ] Physical frame allocate/free/reinit self-test passed" build/rust-serial.log
+          grep -F "[ OK ] Physical allocator mapping-reference audit tracks live aliases and restores exact totals" build/rust-serial.log
           grep -F "[ OK ] Physical allocator allocates aligned contiguous runs and atomically releases only complete unpinned owned runs" build/rust-serial.log
           grep -F "[ OK ] Zeroed contiguous frame allocation clears every byte across aligned recycled frames and restores allocator accounting" build/rust-serial.log
           grep -F "[ OK ] PAE paging enabled; 256 MiB identity map and MMIO window installed" build/rust-serial.log

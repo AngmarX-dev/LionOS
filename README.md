@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=291" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=292" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -536,3 +536,6 @@ CI compile fix: the final MMIO-window byte test now forms the last-page offset w
 
 
 The MMIO paging diagnostics now expose `mapped_kernel_page_count()`. It serializes against map/unmap operations, scans the complete reserved MMIO window, counts only structurally valid live PTEs, and rejects malformed entries or allocator mapping-pin mismatches. The QEMU self-test checks empty, single-map, alias, corrupted-entry, and fully-cleaned states. This is diagnostic introspection rather than a new memory-management milestone, so estimated kernel progress remains 54%.
+
+
+The physical frame allocator now exposes an allocator-wide mapping-reference audit. It reports the number of allocated runtime frames with active mappings, the total reference count across aliases, and the maximum references held by one frame. The scan holds the allocator lock and validates the complete bitmap/ownership/reference invariant before reporting. A QEMU boot self-test pins one fresh frame twice, checks the two-reference and one-reference states, unpins both aliases, and requires the exact original aggregate totals before releasing the frame. This is diagnostic coverage of the allocator/paging ownership contract, not a new roadmap milestone; kernel progress remains approximately 54%.

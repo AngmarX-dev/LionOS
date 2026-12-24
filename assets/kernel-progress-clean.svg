@@ -91,4 +91,5 @@
   <metadata>MMIO byte-address translation preserves page offsets, validates the containing PTE and rejects unmapped or out-of-window addresses. Progress remains approximately 54%.</metadata>
   <metadata>CI compile fix: construct the last MMIO byte as LAST_MMIO_PAGE OR (PAGE_SIZE - 1), avoiding u32 overflow while retaining the 0xFFFF_FFFF boundary test. Progress remains approximately 54%.</metadata>
   <metadata>MMIO paging diagnostics now audit all reserved-window PTEs and allocator mapping references. Progress remains approximately 54%.</metadata>
+  <metadata>Physical allocator mapping-reference audit reports mapped runtime frames, total alias references and the maximum per-frame count under the allocator lock; QEMU verifies a two-alias to one-alias to unmapped lifecycle and exact aggregate restoration. Diagnostic contract coverage only; progress remains approximately 54%.</metadata>
 </svg>

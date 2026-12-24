@@ -118,6 +118,52 @@ fn test_zeroed_contiguous_frame_allocation() -> bool {
 /// Verify that fragmentation snapshots track allocator mutations and restore exactly.
 /// The test allocates one frame, checks the live snapshot against the free counter,
 /// releases the frame, then requires the original fragmentation shape to return.
+/// Verify allocator-wide mapping-reference metrics across a two-alias lifecycle.
+fn test_mapping_reference_metrics() -> bool {
+    let before = match memory::mapping_reference_metrics() {
+        Some(metrics) => metrics,
+        None => return false,
+    };
+    let frame = match memory::allocate_frame() {
+        Some(address) => address,
+        None => return false,
+    };
+    let address = frame as u64;
+    let first_pin = memory::pin_frame_mapping(address).is_some();
+    let second_pin = first_pin && memory::pin_frame_mapping(address).is_some();
+    let during = memory::mapping_reference_metrics();
+    let exact_two_pins = memory::allocated_frame_mapping_refs_match(address, 2);
+    let first_unpin = second_pin && memory::unpin_frame_mapping(address).is_some();
+    let after_one = memory::mapping_reference_metrics();
+    let exact_one_pin = memory::allocated_frame_mapping_refs_match(address, 1);
+    let second_unpin = first_unpin && memory::unpin_frame_mapping(address).is_some();
+    let after_all = memory::mapping_reference_metrics();
+    let released = if first_pin && !second_pin {
+        let cleanup = memory::unpin_frame_mapping(address).is_some();
+        cleanup && memory::free_frame(frame)
+    } else {
+        second_unpin && memory::free_frame(frame)
+    };
+    first_pin
+        && second_pin
+        && during.map_or(false, |metrics| {
+            metrics.mapped_frames == before.mapped_frames + 1
+                && metrics.total_references == before.total_references + 2
+                && metrics.maximum_references >= 2
+        })
+        && exact_two_pins
+        && first_unpin
+        && after_one.map_or(false, |metrics| {
+            metrics.mapped_frames == before.mapped_frames + 1
+                && metrics.total_references == before.total_references + 1
+        })
+        && exact_one_pin
+        && second_unpin
+        && after_all == Some(before)
+        && released
+        && memory::invariants_hold()
+}
+
 fn test_free_run_metrics_snapshot() -> bool {
     let before_count = memory::free_frame_count();
     let before = match memory::free_run_metrics() {
@@ -313,6 +359,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                         halt_forever();
                     }
                     serial_write("[ OK ] Physical frame fragmentation metrics track allocation and restore the exact free-run layout\n");
+                    if !test_mapping_reference_metrics() {
+                        serial_write("[FAIL] Physical allocator mapping-reference audit did not track alias pin lifecycle\n");
+                        halt_forever();
+                    }
+                    serial_write("[ OK ] Physical allocator mapping-reference audit tracks live aliases and restores exact totals\n");
                     let before = memory::free_frame_count();
                     // Invalid requests must leave all allocator metadata untouched.
                     let invalid_contiguous_requests_rejected =

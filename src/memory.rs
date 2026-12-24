@@ -335,6 +335,17 @@ pub struct FreeRunMetrics {
     pub free_run_count: u32,
 }
 
+/// Consistent snapshot of allocator-owned frames that currently have mappings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MappingReferenceMetrics {
+    /// Number of allocated frames with at least one active mapping.
+    pub mapped_frames: u32,
+    /// Sum of all mapping references, including aliases.
+    pub total_references: u32,
+    /// Highest mapping-reference count held by any one allocated frame.
+    pub maximum_references: u16,
+}
+
 #[derive(Clone, Copy)]
 struct FreeRunScan {
     metrics: FreeRunMetrics,
@@ -1888,6 +1899,51 @@ pub fn free_frame_count() -> u32 {
 /// The allocator lock is held for the complete scan, so concurrent allocations
 /// cannot split or merge runs halfway through the snapshot. None means the
 /// allocator is uninitialized or its ownership/accounting metadata is invalid.
+/// Audit mapping references across every allocator-managed runtime frame.
+///
+/// The allocator lock covers validation and the complete scan, so the returned
+/// totals describe one consistent allocator state. Reserved boot frames are
+/// excluded from the counts. None indicates uninitialized or inconsistent
+/// allocator metadata. This O(MAX_FRAMES) diagnostic is not an allocation fast path.
+pub fn mapping_reference_metrics() -> Option<MappingReferenceMetrics> {
+    let _allocator_guard = ALLOCATOR_LOCK.lock();
+    unsafe {
+        if !core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATOR_INITIALIZED)) {
+            return None;
+        }
+        let first_frame = core::ptr::read_volatile(core::ptr::addr_of!(FIRST_RUNTIME_FRAME));
+        let free_frames = core::ptr::read_volatile(core::ptr::addr_of!(FREE_FRAMES));
+        if !allocator_metadata_matches(first_frame, free_frames) {
+            return None;
+        }
+
+        let mut metrics = MappingReferenceMetrics {
+            mapped_frames: 0,
+            total_references: 0,
+            maximum_references: 0,
+        };
+        let mut frame = first_frame;
+        while frame < MAX_FRAMES {
+            let refs = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_MAPPING_REFS[frame]));
+            if refs != 0 {
+                let word = frame / 32;
+                let mask = 1u32 << (frame % 32);
+                let allocated = core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[word]));
+                if allocated & mask == 0 {
+                    return None;
+                }
+                metrics.mapped_frames = metrics.mapped_frames.checked_add(1)?;
+                metrics.total_references = metrics.total_references.checked_add(refs as u32)?;
+                if refs > metrics.maximum_references {
+                    metrics.maximum_references = refs;
+                }
+            }
+            frame += 1;
+        }
+        Some(metrics)
+    }
+}
+
 pub fn free_run_metrics() -> Option<FreeRunMetrics> {
     let _allocator_guard = ALLOCATOR_LOCK.lock();
     unsafe {
