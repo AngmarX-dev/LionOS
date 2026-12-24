@@ -376,6 +376,15 @@ pub fn acpi_root_table_entry(bytes: &[u8], index: u32) -> Option<u64> {
 
 
 
+/// Local APIC MMIO bases are page-granular physical addresses.
+pub(crate) const fn apic_mmio_address_valid(address: u64) -> bool {
+    address != 0 && address & 0xFFF == 0
+}
+const _: [(); 1] = [(); apic_mmio_address_valid(0xFEE0_0000) as usize];
+const _: [(); 0] = [(); apic_mmio_address_valid(0) as usize];
+const _: [(); 0] = [(); apic_mmio_address_valid(0xFEE0_0001) as usize];
+const _: [(); 0] = [(); apic_mmio_address_valid(u64::MAX & !0xFFF | 1) as usize];
+
 const MAX_PHYSICAL_ACPI_TABLE_BYTES: usize = 64 * 1024;
 
 /// A validated Multiboot memory-map view used to authorize firmware reads.
@@ -580,7 +589,7 @@ unsafe fn read_physical_acpi_madt(memory: &AcpiPhysicalMemory, address: u64) -> 
     let flags = u32::from_le_bytes([
         fixed[4], fixed[5], fixed[6], fixed[7],
     ]);
-    if local_apic_address == 0 {
+    if !apic_mmio_address_valid(local_apic_address) {
         return None;
     }
 
@@ -624,7 +633,7 @@ unsafe fn read_physical_acpi_madt(memory: &AcpiPhysicalMemory, address: u64) -> 
                 record[4], record[5], record[6], record[7],
                 record[8], record[9], record[10], record[11],
             ]);
-            if override_address == 0 {
+            if !apic_mmio_address_valid(override_address) {
                 return None;
             }
             local_apic_address = override_address;
@@ -1225,6 +1234,11 @@ pub fn self_test_failure_code() -> u32 {
     madt[52..64].copy_from_slice(&[1, 12, 3, 0, 0, 0, 0, 0xC0, 0xFE, 0, 0, 0]);
     madt[9] = 0u8.wrapping_sub(madt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
     if !matches!(parse_acpi_madt(&madt), Some(info) if info.local_apic_address == 0xFEE0_0000 && info.flags == 1 && info.entry_count == 2) { return 45; }
+    let mut unaligned_base_madt = madt;
+    unaligned_base_madt[36] |= 1;
+    unaligned_base_madt[9] = 0;
+    unaligned_base_madt[9] = 0u8.wrapping_sub(unaligned_base_madt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
+    if parse_acpi_madt(&unaligned_base_madt).is_some() { return 67; }
     let mut entries = match AcpiMadtEntries::new(&madt) { Some(value) => value, None => return 46 };
     if !matches!(entries.next(), Some(entry) if entry.entry_type == 0 && entry.record.len() == 8
         && matches!(entry.processor_info(), Some(cpu) if cpu.processor_uid == 7 && cpu.apic_id == 2 && cpu.flags == 1 && cpu.is_enabled() && !cpu.is_online_capable() && !cpu.is_x2apic)) { return 47; }
@@ -1306,6 +1320,11 @@ pub fn self_test_failure_code() -> u32 {
     overridden_madt[44..56].copy_from_slice(&[5, 12, 0, 0, 0, 0, 0, 0xFE, 0, 0, 0, 0]);
     overridden_madt[9] = 0u8.wrapping_sub(overridden_madt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
     if !matches!(parse_acpi_madt(&overridden_madt), Some(info) if info.local_apic_address == 0xFE00_0000 && info.entry_count == 1) { return 52; }
+    let mut unaligned_override_madt = overridden_madt;
+    unaligned_override_madt[48] = 1;
+    unaligned_override_madt[9] = 0;
+    unaligned_override_madt[9] = 0u8.wrapping_sub(unaligned_override_madt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
+    if parse_acpi_madt(&unaligned_override_madt).is_some() { return 68; }
     let mut duplicate_override = [0u8; 68];
     duplicate_override[..4].copy_from_slice(b"APIC");
     duplicate_override[4..8].copy_from_slice(&68u32.to_le_bytes());

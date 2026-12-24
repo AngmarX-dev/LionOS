@@ -140,4 +140,5 @@
   <metadata>MADT processor-topology validation now rejects duplicate processor UIDs and APIC IDs across legacy Local APIC and x2APIC records, including disabled entries. Allocation-free validation only; no APIC activation. Progress remains approximately 54%.</metadata>
   <metadata>Topology validation fixtures now cover duplicate identities involving disabled legacy and x2APIC processor records, plus malformed MADT input rejection. README cache-buster v346. Progress remains approximately 54%.</metadata>
   <metadata>Fixed the duplicate-UID MADT fixture checksum by zeroing the inherited checksum byte before recomputing the expanded table checksum. This ensures the topology validator receives a valid SDT. Progress remains approximately 54%.</metadata>
+  <metadata>MADT Local APIC MMIO base and type-5 address override are now rejected unless nonzero and 4 KiB aligned in both in-memory and physical readers; QEMU fixtures cover checksum-valid unaligned addresses. Progress remains approximately 54%; APIC activation is not implemented.</metadata>
 </svg>

@@ -644,3 +644,6 @@ ACPI physical reads are now gated by the validated Multiboot memory map: the com
 
 
 Build fix: preserve the validated Multiboot information-block size outside the validation match arm, so the later ACPI firmware-memory authorization receives the exact validated bound without referencing the arm-local `info` binding. Migration progress remains approximately 54%.
+
+
+MADT Local APIC MMIO validation now requires both the fixed-header base and any type-5 address override to be nonzero and 4 KiB aligned. The same guard is applied in the in-memory parser and the physical-firmware reader; QEMU boot self-tests reject checksum-valid fixtures with unaligned base or override addresses. Migration progress remains approximately 54% because APIC hardware activation and interrupt-controller integration are still unimplemented.
