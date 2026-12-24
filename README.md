@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=246" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=247" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -24,6 +24,8 @@
 > not a claim that the entire operating system is finished.
 
 The kernel now includes a read-only MC146818-compatible RTC driver: it uses bounded update-in-progress polling, compares consecutive snapshots to avoid torn reads, decodes both BCD/binary and 12/24-hour modes, and validates Gregorian month lengths. The API returns `None` for unstable or invalid samples and does not replace the PIT monotonic timer. CMOS access is single-CPU and follows an explicit NMI-enabled register-selection policy. Boot CI exercises the pure calendar decoder; the migration estimate remains approximately 54% because this is one supporting device capability, not completion of a major milestone.\n\nThe RTC calendar API now also derives the weekday (Sunday = 0 through Saturday = 6) from its validated Gregorian date and the 2000-01-01 epoch. It deliberately avoids trusting the optional CMOS weekday register, and returns no weekday for invalid dates. Boot-time decoder fixtures cover the epoch, leap day, year rollover, a modern date, and invalid input; overall progress remains approximately 54%.
+
+The PS/2 keyboard driver now exposes a bounded typematic configuration API using the F3 command. It validates the reserved high bit, requires an initialized keyboard and masked IRQ1, and sends the command and parameter in one IRQ-disabled sequence with separate error reporting for each ACK exchange. The caller supplies the protocol parameter (delay and repeat-rate fields); the driver does not silently choose a user-facing repeat policy. This adds device control without changing the decoder or enabling timer preemption. Progress remains approximately 54%.
 
 The RTC boot path now goes beyond pure decoder fixtures: early boot performs a bounded live CMOS read, requires two matching calendar samples, and rejects a snapshot that cannot be converted into the driver's documented seconds-since-2000 range. The QEMU serial audit requires this hardware-backed check. This validates the read-only RTC path without changing the PIT time source or the approximate 54% kernel progress estimate.
 

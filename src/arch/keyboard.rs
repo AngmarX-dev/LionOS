@@ -809,6 +809,59 @@ pub fn send_keyboard_command_byte(command: u8) -> Result<(), DeviceCommandIoErro
     result
 }
 
+/// Validate the PS/2 keyboard typematic command parameter.
+///
+/// Bit 7 is reserved and must be zero. Bits 6..5 select the initial delay
+/// (250, 500, 750, or 1000 ms); bits 4..0 select the repeat-rate divisor.
+/// The caller supplies the protocol byte so policy remains outside the driver.
+pub const fn typematic_parameter_is_valid(parameter: u8) -> bool {
+    parameter & 0x80 == 0
+}
+
+const _: [(); 1] = [(); typematic_parameter_is_valid(0x00) as usize];
+const _: [(); 1] = [(); typematic_parameter_is_valid(0x7F) as usize];
+const _: [(); 0] = [(); typematic_parameter_is_valid(0x80) as usize];
+const _: [(); 0] = [(); typematic_parameter_is_valid(0xFF) as usize];
+
+/// Failure while configuring the keyboard's typematic (key-repeat) parameter.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum KeyboardTypematicError {
+    InvalidParameter,
+    NotInitialized,
+    IrqNotMasked,
+    Command(DeviceCommandIoError),
+    Parameter(DeviceCommandIoError),
+}
+
+/// Configure the keyboard's hardware key-repeat delay and rate using command F3.
+///
+/// `parameter` is the PS/2 typematic byte: bits 6..5 encode the initial delay
+/// (250/500/750/1000 ms), bits 4..0 encode the repeat rate, and bit 7 must be
+/// clear. The function sends F3 and its parameter as one IRQ-disabled sequence.
+/// IRQ1 must already be masked; command responses are consumed only here.
+///
+/// This changes device repeat behavior, not the software scancode decoder.
+pub fn set_keyboard_typematic(parameter: u8) -> Result<(), KeyboardTypematicError> {
+    if !typematic_parameter_is_valid(parameter) {
+        return Err(KeyboardTypematicError::InvalidParameter);
+    }
+
+    let flags = unsafe { super::pic::irq_save_disable() };
+    let result = if !keyboard_is_ready() {
+        Err(KeyboardTypematicError::NotInitialized)
+    } else if unsafe { super::pic::is_masked(1) } != Some(true) {
+        Err(KeyboardTypematicError::IrqNotMasked)
+    } else {
+        match send_keyboard_command_byte(0xF3) {
+            Err(error) => Err(KeyboardTypematicError::Command(error)),
+            Ok(()) => send_keyboard_command_byte(parameter)
+                .map_err(KeyboardTypematicError::Parameter),
+        }
+    };
+    unsafe { super::pic::irq_restore(flags); }
+    result
+}
+
 /// Encode the PS/2 Set-1 keyboard's three indicator LEDs into the ED command mask.
 pub const fn keyboard_led_mask(caps_lock: bool, num_lock: bool, scroll_lock: bool) -> u8 {
     (if scroll_lock { 1 } else { 0 })
