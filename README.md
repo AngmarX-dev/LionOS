@@ -1,4 +1,4 @@
-Multiboot2 ACPI tags (types 14/15) are now validated as ACPI 1.0 or 2.0+ RSDPs, including signature, declared extended length, both checksum domains, and presence of a nonzero root-table address. Root-table address alignment is not assumed by the RSDP parser. Boot diagnostics report the validated revision and root-table addresses; firmware tables are not dereferenced yet, so migration progress remains approximately 54%.
+ACPI firmware discovery now validates bounded RSDT/XSDT System Description Tables after RSDP parsing: the 36-byte SDT header, declared length, checksum, root-entry stride and non-null physical addresses are checked, and indexed entry reads revalidate the supplied byte slice. This is a safe parser for already-mapped bytes only; it does not map or dereference firmware physical addresses. Migration progress remains approximately 54%.
 
 # LionOS Rust Kernel Migration
 
@@ -7,7 +7,7 @@ Multiboot2 ACPI tags (types 14/15) are now validated as ACPI 1.0 or 2.0+ RSDPs, 
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=326" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=327" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
