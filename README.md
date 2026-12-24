@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=120" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=121" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -195,3 +195,5 @@ Mapping pin and unpin now validate tracked reserved-prefix frames against the sa
 The runtime allocator boundary now uses one pure compile-time-checked predicate shared by allocator invariant scans and mapping pin, unpin and query paths. It accepts the first allocatable frame through the one-past-end sentinel and rejects values outside that interval. This prevents boundary policy from drifting between read and write paths; the migration estimate remains 50%.
 
 The shared runtime-frame-boundary predicate is now applied consistently to every mapping path: pin, unpin and query, as well as the allocator invariant scan. This ensures corrupted boundary metadata is rejected before any mapping operation classifies a frame.
+
+The full physical-frame invariant scan now uses one pure per-frame metadata predicate to validate reservation, allocation ownership, and mapping-reference state together. Compile-time fixtures cover free and reserved unowned frames, allocated frames with and without active mappings, and stale references or allocation bits on invalid frames. This keeps the diagnostic invariant aligned with the allocator's ownership model without changing the 50% migration estimate.

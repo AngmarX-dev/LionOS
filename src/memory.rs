@@ -215,6 +215,21 @@ const _: [(); 0] = [(); mapping_query_state_valid(true, false, 1) as usize];
 const _: [(); 0] = [(); mapping_query_state_valid(false, false, 0) as usize];
 const _: [(); 0] = [(); mapping_query_state_valid(false, true, 1) as usize];
 
+/// Validate the allocator's per-frame ownership metadata independently of
+/// whether the frame currently has a live page-table mapping. Allocated frames
+/// must remain reserved; unallocated frames must never retain mapping pins.
+const fn frame_metadata_state_valid(bitmap_reserved: bool, allocated: bool, refs: u16) -> bool {
+    if allocated { bitmap_reserved } else { refs == 0 }
+}
+
+const _: [(); 1] = [(); frame_metadata_state_valid(false, false, 0) as usize];
+const _: [(); 1] = [(); frame_metadata_state_valid(true, false, 0) as usize];
+const _: [(); 1] = [(); frame_metadata_state_valid(true, true, 0) as usize];
+const _: [(); 1] = [(); frame_metadata_state_valid(true, true, 1) as usize];
+const _: [(); 0] = [(); frame_metadata_state_valid(false, true, 0) as usize];
+const _: [(); 0] = [(); frame_metadata_state_valid(true, false, 1) as usize];
+const _: [(); 0] = [(); frame_metadata_state_valid(false, false, 1) as usize];
+
 static mut FRAME_MAPPING_REFS: [u16; MAX_FRAMES] = [0; MAX_FRAMES];
 static mut FREE_FRAMES: u32 = 0;
 // Serialize allocator metadata across CPUs and prevent a local IRQ from
@@ -1329,16 +1344,18 @@ pub fn invariants_hold() -> bool {
             let bitmap = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[word_index]));
             let allocated = core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[word_index]));
 
-            // Allocated ownership must always imply a reserved bitmap bit.
-            if allocated & !bitmap != 0 {
-                return false;
-            }
-            // A live mapping reference is valid only for a live allocation.
+            // Validate reservation, allocation ownership and mapping pins
+            // together for every frame; compile-time fixtures exercise the
+            // same predicate used by this full allocator invariant scan.
             for bit in 0..32 {
                 let frame = word_index * 32 + bit;
                 let refs = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_MAPPING_REFS[frame]));
                 let mask = 1u32 << bit;
-                if refs != 0 && (allocated & mask == 0 || bitmap & mask == 0) {
+                if !frame_metadata_state_valid(
+                    bitmap & mask != 0,
+                    allocated & mask != 0,
+                    refs,
+                ) {
                     return false;
                 }
             }
