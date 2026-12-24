@@ -1316,6 +1316,32 @@ pub(crate) fn mapping_reference_matches(address: u64) -> bool {
     }
 }
 
+/// Check the exact mapping-pin count for a live allocator-owned frame.
+/// Reserved and unmanaged pages are intentionally excluded: this diagnostic
+/// is used by paging self-tests to verify the complete alias pin lifecycle.
+pub(crate) fn allocated_frame_mapping_refs_match(address: u64, expected: u16) -> bool {
+    if address == 0 || address > u32::MAX as u64
+        || address & (PAGE_SIZE as u64 - 1) != 0
+    {
+        return false;
+    }
+    let _allocator_guard = ALLOCATOR_LOCK.lock();
+    unsafe {
+        if !core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATOR_INITIALIZED)) {
+            return false;
+        }
+        let first = core::ptr::read_volatile(core::ptr::addr_of!(FIRST_RUNTIME_FRAME));
+        let Some(frame) = frame_index_for_address(address as u32, first) else {
+            return false;
+        };
+        let mask = 1u32 << (frame % 32);
+        let bitmap = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[frame / 32]));
+        let allocated = core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[frame / 32]));
+        let refs = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_MAPPING_REFS[frame]));
+        bitmap & mask != 0 && allocated & mask != 0 && refs == expected
+    }
+}
+
 /// Validate the physical-frame bitmap, allocation ownership map and free count.
 ///
 /// This is an O(MAX_FRAMES / 32) diagnostic intended for boot self-tests and

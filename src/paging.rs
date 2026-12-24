@@ -707,6 +707,8 @@ pub fn self_test() -> bool {
     }
     let initial_mapping_query = mapped_kernel_page(TEST_VIRTUAL)
         == Some((frame as u64, WRITABLE as u32));
+    let initial_mapping_reference_count_matches =
+        crate::memory::allocated_frame_mapping_refs_match(frame as u64, 1);
     let free_while_mapped_rejected = !crate::memory::free_frame(frame);
     // A rejected release must be observationally atomic: the original PTE
     // remains queryable and its allocator pin still matches the live mapping.
@@ -714,9 +716,12 @@ pub fn self_test() -> bool {
         free_while_mapped_rejected
             && mapped_kernel_page(TEST_VIRTUAL)
                 == Some((frame as u64, WRITABLE as u32))
-            && crate::memory::mapping_reference_matches(frame as u64);
+            && crate::memory::mapping_reference_matches(frame as u64)
+            && crate::memory::allocated_frame_mapping_refs_match(frame as u64, 1);
     const ALIAS_VIRTUAL: u32 = TEST_VIRTUAL + 2 * PAGE_SIZE;
     let alias_mapped = unsafe { map_kernel_page(ALIAS_VIRTUAL, frame as u64, WRITABLE as u32) };
+    let alias_mapping_reference_count_matches = alias_mapped
+        && crate::memory::allocated_frame_mapping_refs_match(frame as u64, 2);
     let alias_removed = alias_mapped && unsafe { unmap_kernel_page(ALIAS_VIRTUAL) };
     let free_after_one_alias_removed_rejected =
         alias_removed && !crate::memory::free_frame(frame);
@@ -826,6 +831,8 @@ pub fn self_test() -> bool {
         // is rejected. The following garbage-entry test starts from a truly
         // vacant slot and must not overwrite its malformed metadata.
         let unmapped = unmap_kernel_page(TEST_VIRTUAL);
+        let primary_mapping_reference_released = unmapped
+            && crate::memory::allocated_frame_mapping_refs_match(frame as u64, 0);
         let duplicate_unmap_rejected = !unmap_kernel_page(TEST_VIRTUAL);
         let unmapped_query_rejected = mapped_kernel_page(TEST_VIRTUAL).is_none();
         let invalid_unmap_rejected = !unmap_kernel_page(MMIO_BASE - PAGE_SIZE);
@@ -896,7 +903,10 @@ pub fn self_test() -> bool {
         // could leave a live PTE referencing it.
         let replacement_frame_freed =
             remap_unmapped && release_self_test_frame(replacement_frame);
-        let freed = unmapped && last_page_unmapped && release_self_test_frame(frame);
+        let final_mapping_references_released = last_page_unmapped
+            && crate::memory::allocated_frame_mapping_refs_match(frame as u64, 0);
+        let freed = unmapped && last_page_unmapped && final_mapping_references_released
+            && release_self_test_frame(frame);
         user_mapping_rejected && duplicate_mapping_rejected && unknown_flags_rejected
             && different_frame_replacement_rejected
             && caller_present_rejected && global_flag_rejected
@@ -910,10 +920,12 @@ pub fn self_test() -> bool {
             && invalid_mapping_queries_rejected
             && free_candidate_mapping_rejected
             && free_while_mapped_rejected
+            && initial_mapping_reference_count_matches
             && pinned_state_preserved_after_free_rejection
-            && alias_mapped && alias_removed
+            && alias_mapped && alias_mapping_reference_count_matches && alias_removed
             && free_after_one_alias_removed_rejected
             && remaining_alias_state_preserved
+            && primary_mapping_reference_released
             && mapping_restored_after_malformed_rejection
             && write_through_live_query_rejected
             && write_through_live_unmap_rejected
@@ -927,7 +939,7 @@ pub fn self_test() -> bool {
             && backing_observed == PATTERN && unmapped
             && remap_flags_preserved && remap_query_matches
             && remap_round_trip && last_page_round_trip
-            && replacement_frame_freed && freed
+            && replacement_frame_freed && final_mapping_references_released && freed
             && {
                 let boundary_valid = mmio_page_table_boundary_self_test();
                 if !boundary_valid { report_failure(7) } else { true }
