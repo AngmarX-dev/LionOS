@@ -2240,19 +2240,30 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                 halt_forever();
             }
         }
-        let mut polled_events = [arch::keyboard::KeyEvent {
-            scancode: 0, extended: false, pressed: false,
+        let untouched_event = arch::keyboard::KeyEvent {
+            scancode: 0x7F, extended: true, pressed: true,
             modifiers: arch::keyboard::KeyModifiers::empty(),
-        }; 3];
+        };
+        let mut polled_events = [untouched_event; 4];
         // Keep the fixture deterministic: the public polling wrapper also reads
         // live controller bytes, which may precede synthetic input under QEMU.
         let event_batch_written =
             arch::keyboard::try_pop_key_events(&mut batch_event_decoder, &mut polled_events);
-        if event_batch_written != 2 || !polled_events[0].pressed
-            || polled_events[0].scancode != 0x1E || !polled_events[1].pressed
-            || polled_events[1].scancode != 0x30 || polled_events[2].scancode != 0
+        // The event API reports modifier transitions as events; it does not
+        // filter them like the ASCII consumer. Three slots therefore contain
+        // Shift-down, A-down, and Shift-up, while B remains queued.
+        if event_batch_written != 3
+            || polled_events[0].scancode != 0x2A || !polled_events[0].pressed
+            || !polled_events[0].modifiers.contains(arch::keyboard::MOD_SHIFT)
+            || polled_events[1].scancode != 0x1E || !polled_events[1].pressed
+            || !polled_events[1].modifiers.contains(arch::keyboard::MOD_SHIFT)
+            || polled_events[2].scancode != 0x2A || polled_events[2].pressed
+            || polled_events[2].modifiers.contains(arch::keyboard::MOD_SHIFT)
+            || polled_events[3] != untouched_event
+            || arch::keyboard::pending_scancodes() != 1
+            || arch::keyboard::try_pop_scancode() != Some(0x30)
         {
-            serial_write("[FAIL] Polled keyboard event batch ordering or output-boundary contract failed\n");
+            serial_write("[FAIL] Keyboard event batch modifier transitions, FIFO remainder or output-boundary contract failed\n");
             halt_forever();
         }
 
@@ -2281,7 +2292,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             serial_write("[FAIL] Polled keyboard ASCII batch output contract failed\n");
             halt_forever();
         }
-        serial_write("[ OK ] Keyboard batch fixtures drain stale queued hardware bytes before verifying synthetic event and ASCII batches\n");
+        serial_write("[ OK ] Keyboard event batches preserve modifier transitions, FIFO remainder and output tails; ASCII batches filter non-text transitions\n");
     } else {
         if !arch::keyboard::enqueue_scancode(0x1E) {
             serial_write("[FAIL] Uninitialized keyboard test queue unexpectedly full\n");

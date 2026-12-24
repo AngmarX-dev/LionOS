@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=312" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=313" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -23,7 +23,7 @@
 > and is not treated as a completed milestone. This is a kernel-only estimate,
 > not a claim that the entire operating system is finished.
 
-The QEMU keyboard batch self-test now drains any bounded residue left by earlier live polling before enqueueing synthetic event and ASCII fixtures. The earlier tests consume one decoded event at a time while the hardware poll can queue multiple bytes, so valid controller input could remain ahead of the synthetic sequence even when the fixture uses queue-only consumers. The test now verifies the software queue is empty before each synthetic batch, with IRQ1 masked, then checks ordering and untouched output tails. The new fail-closed fixture diagnostics use real newline escapes so the serial log remains line-oriented. This is a deterministic validation-fixture correction, not a new kernel capability; progress remains approximately 54%.
+The QEMU keyboard batch fixtures drain bounded residue from earlier live polling before inserting synthetic input. The event-batch API intentionally reports modifier transitions, while the ASCII batch API filters them; the event fixture now checks Shift-down, A-down, Shift-up, verifies B remains in FIFO order, and confirms the fourth output slot is untouched. The ASCII fixture separately validates printable output and its untouched tail. This corrects the test's expectations to match the public API contract, not a new kernel capability; progress remains approximately 54%.
 
 The keyboard event batch fixture now initializes its neutral modifier state through the public `KeyModifiers::empty()` constructor, keeping the modifier representation encapsulated while allowing external kernel self-tests to build sentinel events.
 
