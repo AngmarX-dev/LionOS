@@ -365,6 +365,54 @@ const fn free_run_scan_step(mut scan: FreeRunScan, is_free: bool) -> FreeRunScan
     scan
 }
 
+/// Fold one 32-frame bitmap word using bit runs instead of visiting every frame.
+/// current_run is the suffix of the previous word, so a run crossing a word
+/// boundary is merged with the low-bit prefix of this word.
+const fn free_run_scan_word(mut scan: FreeRunScan, available: u32) -> FreeRunScan {
+    scan.metrics.free_frames += available.count_ones();
+    if available == 0 {
+        if scan.current_run != 0 {
+            scan.metrics.free_run_count += 1;
+            scan.current_run = 0;
+        }
+        return scan;
+    }
+
+    let starts = available & !(available << 1);
+    let mut runs = starts.count_ones();
+    let prefix = available.trailing_ones();
+    if scan.current_run != 0 && prefix != 0 {
+        runs -= 1;
+        let combined = scan.current_run + prefix;
+        if combined > scan.metrics.largest_contiguous_run {
+            scan.metrics.largest_contiguous_run = combined;
+        }
+    }
+    scan.metrics.free_run_count += runs;
+
+    if available == u32::MAX {
+        scan.current_run += 32;
+        if scan.current_run > scan.metrics.largest_contiguous_run {
+            scan.metrics.largest_contiguous_run = scan.current_run;
+        }
+        return scan;
+    }
+
+    let mut remaining = available >> prefix;
+    while remaining != 0 {
+        let zeros = remaining.trailing_zeros();
+        remaining >>= zeros;
+        if remaining == 0 { break; }
+        let run = remaining.trailing_ones();
+        if run > scan.metrics.largest_contiguous_run {
+            scan.metrics.largest_contiguous_run = run;
+        }
+        remaining >>= run;
+    }
+    scan.current_run = available.leading_ones();
+    scan
+}
+
 const fn finish_free_run_scan(mut scan: FreeRunScan) -> FreeRunMetrics {
     if scan.current_run != 0 { scan.metrics.free_run_count += 1; }
     scan.metrics
@@ -396,6 +444,25 @@ const _: [(); 1] = [(); {
     let m = free_run_scan_fixture(0b1010_0101, 8);
     (m.free_frames == 4 && m.largest_contiguous_run == 1 && m.free_run_count == 4) as usize
 }];
+const _: [(); 1] = [(); {
+    let first = free_run_scan_word(empty_free_run_scan(), 0xFFFF_0000);
+    let joined = free_run_scan_word(first, 0x0000_000F);
+    let m = finish_free_run_scan(joined);
+    (m.free_frames == 20 && m.largest_contiguous_run == 20 && m.free_run_count == 1) as usize
+}];
+const _: [(); 1] = [(); {
+    let first = free_run_scan_word(empty_free_run_scan(), u32::MAX);
+    let second = free_run_scan_word(first, u32::MAX);
+    let m = finish_free_run_scan(second);
+    (m.free_frames == 64 && m.largest_contiguous_run == 64 && m.free_run_count == 1) as usize
+}];
+const _: [(); 1] = [(); {
+    let first = free_run_scan_word(empty_free_run_scan(), 0xAAAA_AAAA);
+    let second = free_run_scan_word(first, 0x5555_5555);
+    let m = finish_free_run_scan(second);
+    (m.free_frames == 32 && m.largest_contiguous_run == 1 && m.free_run_count == 32) as usize
+}];
+
 
 #[inline]
 fn bit_is_set(frame: usize) -> bool {
@@ -1672,14 +1739,7 @@ pub fn free_run_metrics() -> Option<FreeRunMetrics> {
             let bitmap = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[word_index]));
             let allocated = core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[word_index]));
             let available = eligible_free_bits(word_index, first_frame, bitmap, allocated);
-            let mut bit = 0usize;
-            while bit < 32 {
-                let frame = word_index * 32 + bit;
-                if frame >= first_frame && frame < MAX_FRAMES {
-                    scan = free_run_scan_step(scan, available & (1u32 << bit) != 0);
-                }
-                bit += 1;
-            }
+            scan = free_run_scan_word(scan, available);
             word_index += 1;
         }
 

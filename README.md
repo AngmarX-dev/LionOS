@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=264" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=265" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -463,3 +463,6 @@ Fragmentation fixture arithmetic was cross-checked against the 12-bit test mask:
 
 
 Boot-time allocator validation now consumes the fragmentation snapshot instead of leaving it as an unused query API. Startup checks that free-frame, largest-run and free-run counts are internally consistent, then a runtime self-test allocates and releases one frame, verifies the live count and metric bounds, and requires the complete fragmentation snapshot to return exactly to its pre-test value. This validates the metrics against real allocator state transitions without changing allocation policy or completing a major roadmap milestone; progress remains approximately 54%.
+
+
+The allocator fragmentation scan now folds each 32-frame bitmap word using bit-run operations rather than testing all 65,536 frame positions individually. It preserves runs that cross bitmap-word boundaries, counts run starts with a carry from the previous word, and computes the largest run from word prefixes, suffixes and internal runs. Compile-time fixtures cover cross-word merging, a fully free 64-frame span, and alternating free bits. This reduces work performed while the IRQ-safe allocator lock is held; overall kernel progress remains approximately 54%.
