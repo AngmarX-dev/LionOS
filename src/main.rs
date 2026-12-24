@@ -1367,6 +1367,37 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
 
+    let mut num_lock_decoder = arch::keyboard::ScancodeDecoder::new();
+    let num_make = num_lock_decoder.feed(0x45);
+    let num_repeat = num_lock_decoder.feed(0x45);
+    let num_break = num_lock_decoder.feed(0xC5);
+    let numeric_seven = num_lock_decoder.feed(0x47).unwrap();
+    let _ = num_lock_decoder.feed(0x2A);
+    let shifted_navigation = num_lock_decoder.feed(0x47).unwrap();
+    let _ = num_lock_decoder.feed(0xAA);
+    let num_unlock_make = num_lock_decoder.feed(0x45);
+    let num_unlock_break = num_lock_decoder.feed(0xC5);
+    let navigation_seven = num_lock_decoder.feed(0x47).unwrap();
+    let _ = num_lock_decoder.feed(0x2A);
+    let shifted_seven = num_lock_decoder.feed(0x47).unwrap();
+    let _ = num_lock_decoder.feed(0xAA);
+    let keypad_minus = num_lock_decoder.feed(0x4A).unwrap();
+    if num_make.map(|event| event.modifiers.contains(arch::keyboard::MOD_NUM_LOCK)) != Some(true)
+        || num_repeat.map(|event| event.modifiers.contains(arch::keyboard::MOD_NUM_LOCK)) != Some(true)
+        || num_break.map(|event| event.modifiers.contains(arch::keyboard::MOD_NUM_LOCK)) != Some(true)
+        || arch::keyboard::key_event_to_ascii(numeric_seven) != Some(b'7')
+        || arch::keyboard::key_event_to_ascii(shifted_navigation).is_some()
+        || num_unlock_make.map(|event| event.modifiers.contains(arch::keyboard::MOD_NUM_LOCK)) != Some(false)
+        || num_unlock_break.map(|event| event.modifiers.contains(arch::keyboard::MOD_NUM_LOCK)) != Some(false)
+        || arch::keyboard::key_event_to_ascii(navigation_seven).is_some()
+        || arch::keyboard::key_event_to_ascii(shifted_seven) != Some(b'7')
+        || arch::keyboard::key_event_to_ascii(keypad_minus) != Some(b'-')
+    {
+        serial_write("[FAIL] Keyboard Num Lock edge-trigger, keypad ASCII and Shift inversion failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Keyboard Num Lock toggles once per press; keypad digits, Shift navigation inversion and arithmetic operators decode correctly\n");
+
     let mut pause_decoder = arch::keyboard::ScancodeDecoder::new();
     if pause_decoder.feed(0xE1).is_some()
         || [0x1D, 0x45, 0xE1, 0x9D, 0xC5].iter().any(|byte| pause_decoder.feed(*byte).is_some())

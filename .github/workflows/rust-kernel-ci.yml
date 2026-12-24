@@ -217,6 +217,7 @@ jobs:
           grep -F "[ OK ] PS/2 ACK/RESEND classification, bounded retries and data preservation passed" build/rust-serial.log
           grep -F "[ OK ] PS/2 multi-byte command sequencing, per-byte retry bounds and unexpected-data preservation passed" build/rust-serial.log
           grep -F "[ OK ] PS/2 Set 1 decoder make/break, E0, Pause, Print Screen, independent modifiers and Caps Lock tests passed" build/rust-serial.log
+          grep -F "[ OK ] Keyboard Num Lock toggles once per press; keypad digits, Shift navigation inversion and arithmetic operators decode correctly" build/rust-serial.log
           grep -F "[ OK ] Set 1 Print Screen make/break suppresses fake Shift framing bytes" build/rust-serial.log
           grep -F "[ OK ] Keyboard scancode queue drains through persistent decoder into ordered key events" build/rust-serial.log
           grep -F "[ OK ] Keyboard queue produces ordered ASCII characters while filtering modifier and release events" build/rust-serial.log

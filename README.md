@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=205" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=206" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -22,6 +22,8 @@
 > below tracks eight major milestones; partial work contributes only a fraction
 > and is not treated as a completed milestone. This is a kernel-only estimate,
 > not a claim that the entire operating system is finished.
+
+The QEMU boot self-test now exercises Num Lock make/repeat/break/re-press transitions through the stateful Set 1 decoder, then verifies keypad digit output, Shift inversion back to navigation, and arithmetic-key output. CI requires the corresponding serial diagnostic, so the new behavior is checked in the actual freestanding boot path rather than only by compile-time keymap fixtures. This is input-driver validation and does not complete another subsystem; progress remains 54%.
 
 The Set 1 keyboard decoder now tracks Num Lock independently from Caps Lock, including held-key repeat suppression and queue-loss reset. The US keypad keymap emits digits and decimal point when Num Lock is active, temporarily switches to navigation semantics while Shift is held, and keeps keypad arithmetic operators available in either mode. Compile-time fixtures cover numeric, inverted, navigation, decimal and operator cases. This extends an existing input driver rather than completing a new subsystem; progress remains 54%.
 
