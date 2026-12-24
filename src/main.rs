@@ -179,6 +179,18 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[ OK ] RTC calendar decoder validates BCD/binary, 12/24-hour and Gregorian date fields\n");
+    let rtc_snapshot = match unsafe { arch::rtc::read_time() } {
+        Some(snapshot) if snapshot.seconds_since_2000().is_some() => snapshot,
+        _ => {
+            serial_write("[FAIL] CMOS RTC did not provide a stable, valid hardware snapshot\n");
+            halt_forever();
+        }
+    };
+    serial_write("[ OK ] CMOS RTC stable hardware snapshot validated; seconds since 2000=");
+    let rtc_seconds = rtc_snapshot.seconds_since_2000().unwrap();
+    serial_hex((rtc_seconds >> 32) as u32);
+    serial_hex(rtc_seconds as u32);
+    serial_write("\n");
     if !memops::self_test() {
         serial_write("[FAIL] Freestanding memory ABI self-test failed\n");
         halt_forever();
