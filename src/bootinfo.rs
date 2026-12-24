@@ -277,6 +277,11 @@ pub fn self_test_failure_code() -> u32 {
         write_unaligned(valid_map_base.add(12).cast::<u32>(), 40);
         write_unaligned(valid_map_base.add(16).cast::<u32>(), 24);
         write_unaligned(valid_map_base.add(20).cast::<u32>(), 0);
+        // Populate a real non-empty available region; zero-filled fixture
+        // memory must not accidentally masquerade as a valid memory entry.
+        write_unaligned(valid_map_base.add(24).cast::<u64>(), 0x0010_0000);
+        write_unaligned(valid_map_base.add(32).cast::<u64>(), 0x0000_1000);
+        write_unaligned(valid_map_base.add(44).cast::<u32>(), 0);
         write_unaligned(valid_map_base.add(48).cast::<u32>(), TAG_END);
         write_unaligned(valid_map_base.add(52).cast::<u32>(), 8);
 
@@ -354,6 +359,12 @@ pub fn self_test_failure_code() -> u32 {
         }
         if !matches!(validate(valid_memory_map_address as u32), Ok(summary) if summary.memory_map_entries == 1) {
             return 6;
+        }
+        // The same structurally valid tag becomes invalid when its sole
+        // region is changed to zero length.
+        write_unaligned(valid_map_base.add(32).cast::<u64>(), 0);
+        if !matches!(validate(valid_memory_map_address as u32), Err(BootInfoError::InvalidMemoryMap)) {
+            return 19;
         }
         if !matches!(validate(module_address as u32), Err(BootInfoError::InvalidTagSize)) {
             return 7;
