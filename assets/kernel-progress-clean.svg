@@ -15,4 +15,5 @@
   <metadata>PAE identity mappings now use page-aligned linker boundaries: .text is read-only/executable, .rodata read-only/NX, and .data/.bss writable/NX when NXE is active. Section geometry is preflighted and QEMU checks both boundary pages. Broader W^X and mapping APIs remain outstanding; progress 52%.</metadata>
   <metadata>CI follow-up: corrected literal backslash-n sequences in paging diagnostics; the QEMU section-permission audit passed on the prior run, and the success text now describes NX as conditional on CPU support. Progress remains 52%.</metadata>
   <metadata>CI assertion repair: the workflow now checks the exact linker-section permission diagnostic emitted by the kernel, including conditional NX wording for CPUs without NXE. No kernel capability changed; progress remains 52%.</metadata>
+  <metadata>Kernel section permission audit now verifies every 4 KiB PTE across text, rodata, data and BSS, rather than only boundary pages; this closes a middle-page blind spot without changing runtime mappings. Progress remains 52%.</metadata>
 </svg>

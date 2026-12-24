@@ -837,12 +837,16 @@ fn section_permission_matches(
     nx_enabled: bool,
 ) -> bool {
     if range.start == range.end { return true; }
-    for address in [range.start, range.end - PAGE_SIZE] {
+    // Audit every page, not only the section endpoints: a single corrupted
+    // middle PTE must not be hidden by otherwise-correct boundary entries.
+    let mut address = range.start;
+    while address < range.end {
         let Some(entry) = identity_pte_for_address(address) else { return false; };
         let expected = address as u64 | PRESENT
             | (if writable { WRITABLE } else { 0 })
             | (if nx_enabled { PTE_NX } else { 0 });
         if entry & !PTE_HARDWARE_FLAGS != expected { return false; }
+        address += PAGE_SIZE;
     }
     true
 }

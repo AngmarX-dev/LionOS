@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=189" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=190" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -324,3 +324,6 @@ CI follow-up: corrected two serial diagnostics that accidentally emitted a liter
 
 
 CI follow-up: the QEMU run confirmed the linker-section permission audit passed, including on the legacy CPU path where NXE is unavailable. The workflow was still searching for an obsolete diagnostic string from an earlier version of the test; its assertion now matches the current emitted message, including the conditional NX wording. No kernel behavior or completion scope changed, so progress remains 52%.
+
+
+The linker-section permission self-test now inspects every 4 KiB PTE in each `.text`, `.rodata`, `.data`, and `.bss` range rather than sampling only the first and last pages. This closes a gap where an incorrectly writable or executable middle page could escape the boot audit while both endpoints remained correct. Section ranges are already preflighted for page alignment, ordering, and identity-map bounds; the audit remains read-only and does not mutate live mappings. This is stronger verification of the existing W^X policy, not a newly completed kernel subsystem, so progress remains 52%.
