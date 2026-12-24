@@ -761,11 +761,20 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] PIC IRQ mask transition/cascade self-test failed\n");
         halt_forever();
     }
-    if unsafe { arch::pic::is_masked(0) } != Some(true)
-        || unsafe { arch::pic::is_masked(8) } != Some(true)
+    // Verify both physical IMR bytes after PS/2 initialization, not just
+    // representative master/slave IRQs. This proves every legacy source stays
+    // masked and the cascade cannot expose a slave line before its consumer exists.
+    let (master_mask, slave_mask) = unsafe { arch::pic::masks() };
+    if master_mask != 0xFF
+        || slave_mask != 0xFF
         || unsafe { arch::pic::is_masked(16) }.is_some()
     {
-        serial_write("[FAIL] PIC IRQ mask readback self-test failed\n");
+        serial_write("[FAIL] PIC full-mask register readback self-test failed\n");
+        serial_write("[FAIL] PIC masks master=");
+        serial_hex(master_mask as u32);
+        serial_write(" slave=");
+        serial_hex(slave_mask as u32);
+        serial_write("\n");
         halt_forever();
     }
     serial_write("[ OK ] PIC IRQ mask API preserves flags and slave cascade invariants\n");
