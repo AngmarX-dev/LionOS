@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=223" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=224" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -23,7 +23,7 @@
 > and is not treated as a completed milestone. This is a kernel-only estimate,
 > not a claim that the entire operating system is finished.
 
-The MMIO paging API now supports changing the writable permission of an existing mapping. The operation validates the live PTE and allocator mapping pin, changes only the RW bit, preserves supervisor-only and mandatory NX/cache policy, and invalidates the local TLB when a change occurs. QEMU boot coverage checks read-only transition, idempotence, restoration to writable, mapping-query consistency, and rejection of invalid virtual addresses. The success diagnostic is emitted only after the complete MMIO runtime self-test, including cleanup and mapping-reference checks, passes. This remains a BSP/single-core API because remote TLB shootdowns are not implemented; kernel progress remains approximately 54%.
+The MMIO paging API now supports changing the writable permission of an existing mapping. The operation validates the live PTE and allocator mapping pin, changes only the RW bit, preserves supervisor-only and mandatory NX/cache policy, and invalidates the local TLB when a change occurs. QEMU boot coverage checks read-only transition, idempotence, restoration to writable, mapping-query consistency, and rejection of invalid virtual addresses. The success diagnostic is emitted only after the complete MMIO runtime self-test, including cleanup and mapping-reference checks, passes. The MMIO success line now uses a single Rust newline escape, matching the CI serial-source audit and producing a separate boot-log line; this is a diagnostic fix only and progress remains approximately 54%. This remains a BSP/single-core API because remote TLB shootdowns are not implemented; kernel progress remains approximately 54%.
 
 The COM1 serial writer now returns per-message completion status, propagates failures through hexadecimal diagnostics, and increments a monotonic timeout counter whenever the bounded transmitter-ready poll expires. The final QEMU boot audit requires zero dropped diagnostic bytes before the controlled page-fault test; the CI log check enforces that result. This also removes a duplicate PIT initialization diagnostic discovered during review. Serial-output hardening does not complete a new kernel subsystem, so progress remains approximately 54%.
 

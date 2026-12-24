@@ -1637,7 +1637,7 @@ pub fn self_test() -> bool {
             }
      };
     if passed {
-        crate::serial_write("[ OK ] MMIO mappings support validated read-only and writable permission transitions without changing NX policy\\n");
+        crate::serial_write("[ OK ] MMIO mappings support validated read-only and writable permission transitions without changing NX policy\n");
     }
     passed
 }
