@@ -1208,7 +1208,7 @@ pub fn self_test() -> bool {
     crate::serial_write("[ OK ] PAE hierarchy audit validates all PDPT entries and 2,048 PDE slots for identity and MMIO mappings\n");
     crate::serial_write("[ OK ] PAE hierarchy audit rejects stray entries in unpublished page directories and restores them\n");
     crate::serial_write("[ OK ] PAE identity-map audit verifies all 65,536 PTEs against the linker W^X policy\n");
-    crate::serial_write("[ OK ] MMIO mappings support validated read-only and writable permission transitions without changing NX policy\\n");
+
     crate::serial_write("[ OK ] PAE section audit rejects middle-page permission corruption and restores the original PTEs\n");
     // Validate the identity-map edges after paging activation: null stays
     // absent, the first usable page maps to itself, and the final tracked
@@ -1393,7 +1393,7 @@ pub fn self_test() -> bool {
     let invalid_mapping_queries_rejected =
         mapped_kernel_page(MMIO_BASE - PAGE_SIZE).is_none()
             && mapped_kernel_page(TEST_VIRTUAL + 1).is_none();
-    unsafe {
+    let passed = unsafe {
         (TEST_VIRTUAL as *mut u32).write_volatile(PATTERN);
         // Rejected requests must not replace the live kernel mapping, even
         // when the attempted replacement points at a different owned frame.
@@ -1635,5 +1635,9 @@ pub fn self_test() -> bool {
                 let boundary_valid = mmio_page_table_boundary_self_test();
                 if !boundary_valid { report_failure(7) } else { true }
             }
+     };
+    if passed {
+        crate::serial_write("[ OK ] MMIO mappings support validated read-only and writable permission transitions without changing NX policy\\n");
     }
+    passed
 }

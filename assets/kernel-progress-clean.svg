@@ -44,4 +44,5 @@
   <metadata>UART diagnostics: bounded transmit polling returns success/failure, each timed-out byte increments an atomic counter, message and hexadecimal writers propagate status, and QEMU CI requires zero lost boot bytes before the deliberate page-fault test. Duplicate PIT initialization line removed. Progress remains approximately 54%.</metadata>
   <metadata>CI compile repair: UART newline and carriage-return byte literals now use single Rust escape sequences; no kernel capability change, progress remains approximately 54%.</metadata>
   <metadata>MMIO mapping permissions can transition between read-only and writable in place; only RW changes, while frame pin, supervisor-only status, cache policy and mandatory NX remain validated. QEMU checks transitions and local TLB invalidation. BSP/single-core only pending remote TLB shootdowns; progress remains approximately 54%.</metadata>
+  <metadata>Diagnostic-ordering correction: the MMIO permission-transition success marker is emitted only after the complete runtime test and cleanup pass. No capability or progress change; approximately 54%.</metadata>
 </svg>
