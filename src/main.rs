@@ -2230,7 +2230,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             }
         }
         if arch::keyboard::pending_scancodes() != 0 {
-            serial_write("[FAIL] Keyboard event batch fixture could not isolate the software queue\\n");
+            serial_write("[FAIL] Keyboard event batch fixture could not isolate the software queue\n");
             halt_forever();
         }
         let mut batch_event_decoder = arch::keyboard::ScancodeDecoder::new();
@@ -2264,7 +2264,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             }
         }
         if arch::keyboard::pending_scancodes() != 0 {
-            serial_write("[FAIL] Keyboard ASCII batch fixture could not isolate the software queue\\n");
+            serial_write("[FAIL] Keyboard ASCII batch fixture could not isolate the software queue\n");
             halt_forever();
         }
         let mut batch_ascii_decoder = arch::keyboard::ScancodeDecoder::new();
