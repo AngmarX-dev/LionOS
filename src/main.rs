@@ -2257,7 +2257,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             || !polled_events[0].modifiers.contains(arch::keyboard::MOD_SHIFT)
             || polled_events[1].scancode != 0x1E || !polled_events[1].pressed
             || !polled_events[1].modifiers.contains(arch::keyboard::MOD_SHIFT)
-            || polled_events[2].scancode != 0x2A || polled_events[2].pressed
+            || polled_events[2].scancode != 0x2A || !polled_events[2].pressed
             || polled_events[2].modifiers.contains(arch::keyboard::MOD_SHIFT)
             || polled_events[3] != untouched_event
             || arch::keyboard::pending_scancodes() != 1
