@@ -663,7 +663,7 @@ pub fn self_test_failure_code() -> u32 {
     overridden_madt[..4].copy_from_slice(b"APIC");
     overridden_madt[4..8].copy_from_slice(&56u32.to_le_bytes());
     overridden_madt[36..40].copy_from_slice(&0xFEE0_0000u32.to_le_bytes());
-    overridden_madt[44..56].copy_from_slice(&[5, 12, 0, 0, 0, 0, 0, 0, 0xFE, 0, 0, 0]);
+    overridden_madt[44..56].copy_from_slice(&[5, 12, 0, 0, 0, 0, 0, 0xFE, 0, 0, 0, 0]);
     overridden_madt[9] = 0u8.wrapping_sub(overridden_madt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
     if !matches!(parse_acpi_madt(&overridden_madt), Some(info) if info.local_apic_address == 0xFE00_0000 && info.entry_count == 1) { return 52; }
     let mut duplicate_override = [0u8; 68];

@@ -1,4 +1,4 @@
-ACPI support now validates bounded MADT (Multiple APIC Description Table) record streams, including known fixed record sizes, unknown-record skipping, and the optional local-APIC address override. The parser exposes allocation-free iteration and rejects truncated, zero-length, undersized, or duplicate override records. It only parses caller-provided mapped bytes; firmware mapping, APIC MMIO access, and interrupt-controller activation remain future work. Migration progress remains approximately 54%.
+ACPI support now validates bounded MADT (Multiple APIC Description Table) record streams, including known fixed record sizes, unknown-record skipping, and the optional local-APIC address override. The parser exposes allocation-free iteration and rejects truncated, zero-length, undersized, or duplicate override records. It only parses caller-provided mapped bytes; firmware mapping, APIC MMIO access, and interrupt-controller activation remain future work. A QEMU fixture byte-order error in the local-APIC address-override test was corrected; the parser implementation is unchanged. Migration progress remains approximately 54%.
 
 # LionOS Rust Kernel Migration
 
@@ -7,7 +7,7 @@ ACPI support now validates bounded MADT (Multiple APIC Description Table) record
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=329" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=330" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
