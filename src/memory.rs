@@ -418,10 +418,13 @@ const fn frame_allocation_transition(
     bitmap_word: u32,
     allocated_word: u32,
     bit: u32,
+    mapping_refs: u16,
     free_frames: u32,
     first_frame: usize,
 ) -> Option<(u32, u32, u32)> {
-    if bit >= 32 {
+    // A free bitmap bit with stale mapping references is not reusable: the
+    // old mapping lifetime has not been accounted for, so fail closed.
+    if bit >= 32 || mapping_refs != 0 {
         return None;
     }
     let mask = 1u32 << bit;
@@ -442,27 +445,35 @@ const fn frame_allocation_transition(
 
 // A frame claim succeeds only for a free, unowned bit with available accounting
 // capacity; every failure rejects the entire transition without mutation.
-const _: [(); 1] = [(); match frame_allocation_transition(0b10, 0, 0, 4, 256) {
+const _: [(); 1] = [(); match frame_allocation_transition(0b10, 0, 0, 0, 4, 256) {
     Some((0b11, 0b01, 3)) => 1,
     _ => 0,
 }];
-const _: [(); 1] = [(); match frame_allocation_transition(0b11, 0, 0, 4, 256) {
+const _: [(); 1] = [(); match frame_allocation_transition(0b11, 0, 0, 0, 4, 256) {
     None => 1,
     _ => 0,
 }];
-const _: [(); 1] = [(); match frame_allocation_transition(0b10, 0b01, 0, 4, 256) {
+const _: [(); 1] = [(); match frame_allocation_transition(0b10, 0b01, 0, 0, 4, 256) {
     None => 1,
     _ => 0,
 }];
-const _: [(); 1] = [(); match frame_allocation_transition(0b10, 0, 0, 0, 256) {
+const _: [(); 1] = [(); match frame_allocation_transition(0b10, 0, 0, 0, 0, 256) {
     None => 1,
     _ => 0,
 }];
-const _: [(); 1] = [(); match frame_allocation_transition(0b10, 0, 0, 2, MAX_FRAMES - 1) {
+const _: [(); 1] = [(); match frame_allocation_transition(0b10, 0, 0, 0, 2, MAX_FRAMES - 1) {
     None => 1,
     _ => 0,
 }];
-const _: [(); 1] = [(); match frame_allocation_transition(0b10, 0, 32, 4, 256) {
+const _: [(); 1] = [(); match frame_allocation_transition(0b10, 0, 32, 0, 4, 256) {
+    None => 1,
+    _ => 0,
+}];
+const _: [(); 1] = [(); match frame_allocation_transition(0b10, 0, 0, 1, 4, 256) {
+    None => 1,
+    _ => 0,
+}];
+const _: [(); 1] = [(); match frame_allocation_transition(0b10, 0, 0, u16::MAX, 4, 256) {
     None => 1,
     _ => 0,
 }];
@@ -1079,13 +1090,19 @@ pub fn allocate_frame() -> Option<u32> {
                     // A stale reference on a bitmap-free frame is allocator
                     // corruption. Never turn that frame into a new allocation:
                     // doing so would attach an unknown mapping lifetime to it.
-                    if core::ptr::read_volatile(core::ptr::addr_of!(FRAME_MAPPING_REFS[frame])) != 0 {
-                        return None;
-                    }
+                    let mapping_refs =
+                        core::ptr::read_volatile(core::ptr::addr_of!(FRAME_MAPPING_REFS[frame]));
                     let word_index = frame / 32;
                     let bit = (frame % 32) as u32;
                     let Some((next_bitmap_word, next_allocated_word, next_free_frames)) =
-                        frame_allocation_transition(word, allocated, bit, FREE_FRAMES, first_runtime_frame)
+                        frame_allocation_transition(
+                            word,
+                            allocated,
+                            bit,
+                            mapping_refs,
+                            FREE_FRAMES,
+                            first_runtime_frame,
+                        )
                     else {
                         return None;
                     };
