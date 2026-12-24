@@ -304,9 +304,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] Multiboot2 parser valid, malformed-tag and metadata self-tests passed\n");
     let mut acpi_rsdp = None;
+    let mut boot_info_total_size = 0u32;
     match unsafe { bootinfo::validate(boot_info) } {
         Ok(info) => {
             acpi_rsdp = info.acpi_rsdp;
+            boot_info_total_size = info.total_size;
             serial_write("[ OK ] Multiboot2 information block validated\n");
             // The physical allocator must reject frame operations until its boot map
             // has been fully validated and published by memory::init.
@@ -2521,7 +2523,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                 halt_forever();
             }
             match acpi_rsdp {
-                Some(rsdp) => match unsafe { bootinfo::discover_acpi_madt(rsdp, boot_info, info.total_size) } {
+                Some(rsdp) => match unsafe { bootinfo::discover_acpi_madt(rsdp, boot_info, boot_info_total_size) } {
                     Some(madt) => {
                         serial_write("[ OK ] ACPI physical RSDT/XSDT traversal validated checksums and discovered MADT; entries=");
                         serial_hex(madt.entry_count);
