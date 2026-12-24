@@ -396,6 +396,56 @@ pub(crate) fn self_test() -> bool {
             return false;
         }
 
+        // Differentially validate every valid source offset, destination
+        // offset, and length in this 12-byte buffer. The reference path first
+        // snapshots the source bytes, so it models memmove semantics even
+        // when the two ranges overlap in either direction.
+        let mut expected = [0u8; 12];
+        let mut snapshot = [0u8; 12];
+        let mut source_offset = 0usize;
+        while source_offset <= 12 {
+            let mut destination_offset = 0usize;
+            while destination_offset <= 12 {
+                let mut length = 0usize;
+                while length <= 12 {
+                    if source_offset + length <= 12
+                        && destination_offset + length <= 12
+                    {
+                        for index in 0..12 {
+                            let value = (index as u8).wrapping_mul(17).wrapping_add(3);
+                            overlap_ptr.add(index).write_volatile(value);
+                            expected[index] = value;
+                        }
+                        for index in 0..length {
+                            snapshot[index] = overlap_ptr
+                                .add(source_offset + index)
+                                .read_volatile();
+                        }
+                        for index in 0..length {
+                            expected[destination_offset + index] = snapshot[index];
+                        }
+                        let target = overlap_ptr.add(destination_offset);
+                        let result = memmove(
+                            target.cast::<c_void>(),
+                            overlap_ptr.add(source_offset).cast::<c_void>(),
+                            length,
+                        );
+                        if result != target.cast::<c_void>() {
+                            return false;
+                        }
+                        for index in 0..12 {
+                            if overlap_ptr.add(index).read_volatile() != expected[index] {
+                                return false;
+                            }
+                        }
+                    }
+                    length += 1;
+                }
+                destination_offset += 1;
+            }
+            source_offset += 1;
+        }
+
         // A zero-length operation must preserve the target and return it.
         let empty_target = destination_ptr.add(1);
         let copy_empty = memcpy(
