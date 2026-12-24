@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=188" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=189" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -321,3 +321,6 @@ The initial PAE identity map now consumes page-aligned linker boundaries for `.t
 
 
 CI follow-up: corrected two serial diagnostics that accidentally emitted a literal backslash-n sequence. The QEMU permission audit had already passed; the workflow's source-output hygiene check was the failing step. The success diagnostic now states NX as conditional on CPU support, matching the legacy-CPU test path. Progress remains 52%.
+
+
+CI follow-up: the QEMU run confirmed the linker-section permission audit passed, including on the legacy CPU path where NXE is unavailable. The workflow was still searching for an obsolete diagnostic string from an earlier version of the test; its assertion now matches the current emitted message, including the conditional NX wording. No kernel behavior or completion scope changed, so progress remains 52%.

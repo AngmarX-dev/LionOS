@@ -14,4 +14,5 @@
   <metadata>NX PTE policy validation is now pure and explicitly tested for NXE-on and NXE-off formats, including rejection of bit 63 on legacy CPUs. Live MMIO query and teardown use the initialized CPU capability. Kernel section permissions remain pending; progress 52%.</metadata>
   <metadata>PAE identity mappings now use page-aligned linker boundaries: .text is read-only/executable, .rodata read-only/NX, and .data/.bss writable/NX when NXE is active. Section geometry is preflighted and QEMU checks both boundary pages. Broader W^X and mapping APIs remain outstanding; progress 52%.</metadata>
   <metadata>CI follow-up: corrected literal backslash-n sequences in paging diagnostics; the QEMU section-permission audit passed on the prior run, and the success text now describes NX as conditional on CPU support. Progress remains 52%.</metadata>
+  <metadata>CI assertion repair: the workflow now checks the exact linker-section permission diagnostic emitted by the kernel, including conditional NX wording for CPUs without NXE. No kernel capability changed; progress remains 52%.</metadata>
 </svg>
