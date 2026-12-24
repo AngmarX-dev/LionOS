@@ -851,6 +851,50 @@ fn section_permission_matches(
     true
 }
 
+fn section_middle_page_corruption_rejected(
+    range: KernelSectionRange,
+    writable: bool,
+    nx_enabled: bool,
+) -> bool {
+    let page_count = (range.end - range.start) / PAGE_SIZE;
+    if page_count < 3 { return false; }
+    let address = range.start + (page_count / 2) * PAGE_SIZE;
+    let page_index = (address / PAGE_SIZE) as usize;
+    let table_index = page_index / 512;
+    let entry_index = page_index % 512;
+    let table = unsafe {
+        core::ptr::addr_of_mut!(IDENTITY_PT).cast::<PageTable>().add(table_index)
+    };
+    let entry_ptr = unsafe { table_ptr(table).add(entry_index) };
+    let original = unsafe { entry_ptr.read_volatile() };
+    if original & PRESENT == 0 { return false; }
+    // Corrupt only the middle page's RW bit; boundary PTEs stay intact.
+    unsafe { entry_ptr.write_volatile(original ^ WRITABLE); }
+    let rejected = !section_permission_matches(range, writable, nx_enabled);
+    unsafe { entry_ptr.write_volatile(original); }
+    let restored = unsafe { entry_ptr.read_volatile() == original };
+    rejected && restored
+}
+
+fn identity_section_middle_page_corruption_self_test() -> bool {
+    let sections = linker_kernel_sections();
+    let nx_enabled = NX_ENABLED.load(Ordering::Acquire) == 1;
+    let mut tested = false;
+    for (range, writable, section_nx) in [
+        (sections.text, false, false),
+        (sections.rodata, false, nx_enabled),
+        (sections.data, true, nx_enabled),
+        (sections.bss, true, nx_enabled),
+    ] {
+        if (range.end - range.start) / PAGE_SIZE < 3 { continue; }
+        tested = true;
+        if !section_middle_page_corruption_rejected(range, writable, section_nx) {
+            return false;
+        }
+    }
+    tested
+}
+
 fn identity_section_permissions_self_test() -> bool {
     let sections = linker_kernel_sections();
     let nx_enabled = NX_ENABLED.load(Ordering::Acquire) == 1;
@@ -859,6 +903,7 @@ fn identity_section_permissions_self_test() -> bool {
         && section_permission_matches(sections.rodata, false, nx_enabled)
         && section_permission_matches(sections.data, true, nx_enabled)
         && section_permission_matches(sections.bss, true, nx_enabled)
+        && identity_section_middle_page_corruption_self_test()
 }
 
 pub fn self_test() -> bool {
@@ -882,6 +927,7 @@ pub fn self_test() -> bool {
         return report_failure(0x10);
     }
     crate::serial_write("[ OK ] PAE identity map enforces read-only executable text, read-only rodata, and writable data/BSS with NX when supported\n");
+    crate::serial_write("[ OK ] PAE section audit rejects middle-page permission corruption and restores the original PTEs\\n");
     // Validate the identity-map edges after paging activation: null stays
     // absent, the first usable page maps to itself, and the final tracked
     // page still maps the top of the 256 MiB window.

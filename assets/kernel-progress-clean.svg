@@ -16,4 +16,5 @@
   <metadata>CI follow-up: corrected literal backslash-n sequences in paging diagnostics; the QEMU section-permission audit passed on the prior run, and the success text now describes NX as conditional on CPU support. Progress remains 52%.</metadata>
   <metadata>CI assertion repair: the workflow now checks the exact linker-section permission diagnostic emitted by the kernel, including conditional NX wording for CPUs without NXE. No kernel capability changed; progress remains 52%.</metadata>
   <metadata>Kernel section permission audit now verifies every 4 KiB PTE across text, rodata, data and BSS, rather than only boundary pages; this closes a middle-page blind spot without changing runtime mappings. Progress remains 52%.</metadata>
+  <metadata>QEMU negative test flips the RW bit in each eligible section middle-page PTE, verifies rejection by the full-range audit, and confirms exact PTE restoration. CI requires the diagnostic; progress remains 52%.</metadata>
 </svg>

@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=190" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=191" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -327,3 +327,5 @@ CI follow-up: the QEMU run confirmed the linker-section permission audit passed,
 
 
 The linker-section permission self-test now inspects every 4 KiB PTE in each `.text`, `.rodata`, `.data`, and `.bss` range rather than sampling only the first and last pages. This closes a gap where an incorrectly writable or executable middle page could escape the boot audit while both endpoints remained correct. Section ranges are already preflighted for page alignment, ordering, and identity-map bounds; the audit remains read-only and does not mutate live mappings. This is stronger verification of the existing W^X policy, not a newly completed kernel subsystem, so progress remains 52%.
+
+The PAE linker-section self-test now performs a controlled negative check on every section containing at least three pages: it flips the RW bit of a middle-page PTE, requires the full-range permission audit to reject the corrupted entry, and restores and verifies the exact original PTE before continuing. This exercises middle-page detection while leaving the live mapping unchanged after the test. CI requires the dedicated QEMU diagnostic. This strengthens verification of the existing W^X policy rather than completing a new kernel subsystem, so progress remains 52%.
