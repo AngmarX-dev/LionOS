@@ -119,6 +119,33 @@ static mut FRAME_BITMAP: [u32; BITMAP_WORDS] = [u32::MAX; BITMAP_WORDS];
 static mut ALLOCATED_BITMAP: [u32; BITMAP_WORDS] = [0; BITMAP_WORDS];
 // Mapping references keep allocator-owned frames from being returned while a
 // kernel PTE still exposes them. Multiple virtual aliases are reference-counted.
+/// Compute a mapping-reference increment without allowing counter wraparound.
+const fn mapping_refs_after_pin(refs: u16) -> Option<u16> {
+    refs.checked_add(1)
+}
+
+/// Compute a mapping-reference decrement without allowing an unmatched unpin.
+const fn mapping_refs_after_unpin(refs: u16) -> Option<u16> {
+    if refs == 0 { None } else { Some(refs - 1) }
+}
+
+const _: [(); 1] = [(); match mapping_refs_after_pin(0) {
+    Some(1) => 1,
+    _ => 0,
+}];
+const _: [(); 1] = [(); match mapping_refs_after_pin(u16::MAX) {
+    None => 1,
+    _ => 0,
+}];
+const _: [(); 1] = [(); match mapping_refs_after_unpin(1) {
+    Some(0) => 1,
+    _ => 0,
+}];
+const _: [(); 1] = [(); match mapping_refs_after_unpin(0) {
+    None => 1,
+    _ => 0,
+}];
+
 static mut FRAME_MAPPING_REFS: [u16; MAX_FRAMES] = [0; MAX_FRAMES];
 static mut FREE_FRAMES: u32 = 0;
 // Serialize allocator metadata across CPUs and prevent a local IRQ from
@@ -951,6 +978,12 @@ pub fn allocate_frame() -> Option<u32> {
                 let bit = available.trailing_zeros() as usize;
                 let frame = word_index * 32 + bit;
                 if frame >= first_runtime_frame && frame < MAX_FRAMES {
+                    // A stale reference on a bitmap-free frame is allocator
+                    // corruption. Never turn that frame into a new allocation:
+                    // doing so would attach an unknown mapping lifetime to it.
+                    if core::ptr::read_volatile(core::ptr::addr_of!(FRAME_MAPPING_REFS[frame])) != 0 {
+                        return None;
+                    }
                     let word_index = frame / 32;
                     let bit = (frame % 32) as u32;
                     let Some((next_bitmap_word, next_allocated_word, next_free_frames)) =
@@ -1065,7 +1098,7 @@ pub(crate) fn pin_frame_mapping(address: u64) -> Option<()> {
         if bitmap & mask == 0 { return None; }
         if allocated & mask == 0 { return Some(()); }
         let refs = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_MAPPING_REFS[frame]));
-        let next = refs.checked_add(1)?;
+        let next = mapping_refs_after_pin(refs)?;
         core::ptr::write_volatile(core::ptr::addr_of_mut!(FRAME_MAPPING_REFS[frame]), next);
     }
     Some(())
@@ -1090,8 +1123,8 @@ pub(crate) fn unpin_frame_mapping(address: u64) -> Option<()> {
         if bitmap & mask == 0 { return None; }
         if allocated & mask == 0 { return Some(()); }
         let refs = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_MAPPING_REFS[frame]));
-        if refs == 0 { return None; }
-        core::ptr::write_volatile(core::ptr::addr_of_mut!(FRAME_MAPPING_REFS[frame]), refs - 1);
+        let Some(next) = mapping_refs_after_unpin(refs) else { return None; };
+        core::ptr::write_volatile(core::ptr::addr_of_mut!(FRAME_MAPPING_REFS[frame]), next);
     }
     Some(())
 }

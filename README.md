@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=103" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=104" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -62,6 +62,8 @@ The task-stack pool now retains an independent per-slot issued marker after rele
 The scheduler now tracks whether each slot has ever issued a TaskId independently from its retained generation value. This distinguishes a never-used slot from a retired slot whose history was corrupted back to zero; invariants reject erased history and inconsistent issued markers, with regression coverage after task reaping.
 
 The latest QEMU run exposed one diagnostics-only failure: a serial message in the freed-frame mapping rejection test contained a literal backslash-n, which the CI source audit correctly rejects. The message now uses a real Rust newline escape; the paging behavior and migration estimate are unchanged.
+
+The frame-mapping reference counter now has explicit checked pin/unpin transitions, with compile-time coverage for increment overflow and decrement underflow. Allocation also fails closed if its selected free bitmap frame carries a stale nonzero mapping reference, preventing corrupted lifetime metadata from being silently inherited by a new allocation. The migration estimate is unchanged because this hardens existing allocator/paging ownership rather than completing a new subsystem.
 
 ### Current implementation
 
