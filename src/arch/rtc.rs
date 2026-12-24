@@ -303,6 +303,21 @@ pub(crate) fn self_test() -> bool {
             .weekday_sunday_zero() == Some(1)
         && RtcTime { year: 2024, month: 1, day: 1, hour: 0, minute: 0, second: 0 }
             .weekday_sunday_zero() == Some(1)
+        // Gregorian century boundaries must affect both civil-day conversion
+        // and weekday calculation: 2100 is not a leap year, while 2400 is.
+        && RtcTime { year: 2100, month: 3, day: 1, hour: 0, minute: 0, second: 0 }
+            .seconds_since_2000() == Some(3_160_857_600)
+        && RtcTime { year: 2100, month: 3, day: 1, hour: 0, minute: 0, second: 0 }
+            .weekday_sunday_zero() == Some(1)
+        && RtcTime { year: 2400, month: 3, day: 1, hour: 0, minute: 0, second: 0 }
+            .seconds_since_2000() == Some(12_627_964_800)
+        && RtcTime { year: 2400, month: 3, day: 1, hour: 0, minute: 0, second: 0 }
+            .weekday_sunday_zero() == Some(3)
+        // The documented upper year bound remains representable in u64.
+        && RtcTime { year: 9999, month: 12, day: 31, hour: 0, minute: 0, second: 0 }
+            .seconds_since_2000() == Some(252_455_529_600)
+        && RtcTime { year: 9999, month: 12, day: 31, hour: 0, minute: 0, second: 0 }
+            .weekday_sunday_zero() == Some(5)
         && RtcTime { year: 2000, month: 2, day: 30, hour: 0, minute: 0, second: 0 }
             .weekday_sunday_zero().is_none()
 }
