@@ -1531,6 +1531,7 @@ pub fn self_test_failure_code() -> u32 {
     let mut missing_end = AlignedFixture([0u64; 2]);
     let mut bad_memory_map = AlignedFixture([0u64; 5]);
     let mut valid_memory_map = AlignedFixture([0u64; 7]);
+    let mut duplicate_memory_maps = AlignedFixture([0u64; 12]);
     let mut firmware_memory_map = AlignedFixture([0u64; 7]);
     let mut overlapping_memory_map = AlignedFixture([0u64; 10]);
     let mut unterminated_module = AlignedFixture([0u64; 5]);
@@ -1551,6 +1552,7 @@ pub fn self_test_failure_code() -> u32 {
     let missing_end_address = missing_end.0.as_mut_ptr() as usize;
     let memory_map_address = bad_memory_map.0.as_mut_ptr() as usize;
     let valid_memory_map_address = valid_memory_map.0.as_mut_ptr() as usize;
+    let duplicate_memory_maps_address = duplicate_memory_maps.0.as_mut_ptr() as usize;
     let firmware_memory_map_address = firmware_memory_map.0.as_mut_ptr() as usize;
     let overlapping_memory_map_address = overlapping_memory_map.0.as_mut_ptr() as usize;
     let module_address = unterminated_module.0.as_mut_ptr() as usize;
@@ -1565,7 +1567,7 @@ pub fn self_test_failure_code() -> u32 {
     let text_framebuffer_address = valid_text_framebuffer.0.as_mut_ptr() as usize;
     let unknown_framebuffer_address = unknown_framebuffer.0.as_mut_ptr() as usize;
     if [valid_address, reserved_address, end_size_address, missing_end_address,
-        memory_map_address, valid_memory_map_address, firmware_memory_map_address,
+        memory_map_address, valid_memory_map_address, duplicate_memory_maps_address, firmware_memory_map_address,
         overlapping_memory_map_address, module_address, valid_module_address,
         reversed_module_address, empty_module_address,
         indexed_framebuffer_address, short_indexed_header_address, short_palette_address, rgb_framebuffer_address,
@@ -1623,6 +1625,23 @@ pub fn self_test_failure_code() -> u32 {
         write_unaligned(valid_map_base.add(44).cast::<u32>(), 0);
         write_unaligned(valid_map_base.add(48).cast::<u32>(), TAG_END);
         write_unaligned(valid_map_base.add(52).cast::<u32>(), 8);
+
+        // Multiboot2 permits a single memory-map tag. Duplicates are
+        // rejected because downstream consumers must not choose between
+        // competing physical-memory descriptions.
+        let duplicate_maps_base = duplicate_memory_maps.0.as_mut_ptr().cast::<u8>();
+        write_unaligned(duplicate_maps_base.cast::<u32>(), 96);
+        for (tag_offset, end_offset) in [(8usize, 88usize), (48usize, 88usize)] {
+            write_unaligned(duplicate_maps_base.add(tag_offset).cast::<u32>(), TAG_MEMORY_MAP);
+            write_unaligned(duplicate_maps_base.add(tag_offset + 4).cast::<u32>(), 40);
+            write_unaligned(duplicate_maps_base.add(tag_offset + 8).cast::<u32>(), 24);
+            write_unaligned(duplicate_maps_base.add(tag_offset + 16).cast::<u64>(), 0x0010_0000);
+            write_unaligned(duplicate_maps_base.add(tag_offset + 24).cast::<u64>(), 0x1000);
+            write_unaligned(duplicate_maps_base.add(tag_offset + 32).cast::<u32>(), 1);
+            let _ = end_offset;
+        }
+        write_unaligned(duplicate_maps_base.add(88).cast::<u32>(), TAG_END);
+        write_unaligned(duplicate_maps_base.add(92).cast::<u32>(), 8);
 
         // A firmware-only map authorizes a fully contained range.
         let firmware_base = firmware_memory_map.0.as_mut_ptr().cast::<u8>();
@@ -1727,6 +1746,9 @@ pub fn self_test_failure_code() -> u32 {
         if !matches!(validate(valid_memory_map_address as u32), Ok(summary) if summary.memory_map_entries == 1) {
             return 6;
         }
+        if !matches!(validate(duplicate_memory_maps_address as u32), Err(BootInfoError::InvalidMemoryMap)) {
+            return 78;
+        }
         if !matches!(validate(firmware_memory_map_address as u32), Ok(summary) if summary.memory_map_entries == 1)
             || !matches!(validate(overlapping_memory_map_address as u32), Ok(summary) if summary.memory_map_entries == 2)
         { return 61; }
@@ -1818,6 +1840,7 @@ pub unsafe fn validate(address: u32) -> Result<BootInfoSummary, BootInfoError> {
     let mut offset = 8usize;
     let mut tag_count = 0u32;
     let mut memory_map_entries = 0u32;
+    let mut memory_map_seen = false;
     let mut modules = 0u32;
     let mut has_framebuffer = false;
     let mut acpi_rsdp: Option<AcpiRsdpInfo> = None;
@@ -1858,7 +1881,8 @@ pub unsafe fn validate(address: u32) -> Result<BootInfoSummary, BootInfoError> {
                 modules = modules.saturating_add(1);
             }
             TAG_MEMORY_MAP => {
-                if size < 16 { return Err(BootInfoError::InvalidMemoryMap); }
+                if memory_map_seen || size < 16 { return Err(BootInfoError::InvalidMemoryMap); }
+                memory_map_seen = true;
                 let entry_size = read_unaligned(tag.add(8).cast::<u32>()) as usize;
                 let entry_version = read_unaligned(tag.add(12).cast::<u32>());
                 if !memory_map_layout_valid(size, entry_size, entry_version) {
