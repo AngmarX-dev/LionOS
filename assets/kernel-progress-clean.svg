@@ -84,4 +84,5 @@
   <metadata>Keyboard ASCII polling is documented as returning ASCII bytes, including terminal control bytes such as NUL, Ctrl-letter values and DEL; non-text transitions remain skipped. This is an API contract clarification, not a completed subsystem milestone; progress remains approximately 54%.</metadata>
   <metadata>The PIT exposes remaining milliseconds to a wrapping deadline with ceiling rounding, wraparound and invalid-range checks, plus live QEMU boot coverage. This is a timekeeping API addition and does not complete timer preemption or scheduler integration; progress remains approximately 54%.</metadata>
   <metadata>CI assertion synchronized with the current QEMU PIT live-deadline success marker, including millisecond, microsecond and nanosecond conversions. This is a validation fix; progress remains approximately 54%.</metadata>
+  <metadata>CI reliability: split APT index refresh from tool installation, bound lock/network waits, disable interactive prompts and omit recommended packages to avoid prolonged runner setup. No kernel capability changed; progress remains approximately 54%.</metadata>
 </svg>

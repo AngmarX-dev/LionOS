@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=283" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=284" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -512,3 +512,6 @@ The PIT timekeeping API now estimates remaining milliseconds until a wrapping de
 
 
 CI regression fix: the QEMU serial-output assertion now checks the current PIT live-deadline success marker, including millisecond, microsecond and nanosecond ceiling conversion. The previous assertion still expected the pre-millisecond wording, so the QEMU validation itself passed but the final grep failed. No kernel behavior changed in this correction; estimated progress remains approximately 54%.
+
+
+CI reliability: split package-index refresh from tool installation, apply bounded APT lock/network waits, disable interactive prompts, and skip recommended packages to reduce dependency churn. This addresses the runner spending hours in the combined package-install step; kernel functionality and the approximate 54% progress estimate are unchanged.
