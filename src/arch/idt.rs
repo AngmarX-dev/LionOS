@@ -734,8 +734,11 @@ const fn exception_error_code_layout_is_exhaustive() -> bool {
     let mut vector = 0;
     while vector < EXCEPTION_VECTOR_COUNT as u32 {
         let has_cpu_error_code = exception_vector_has_error_code(vector);
+        let nonzero_error_code_is_valid =
+            has_cpu_error_code
+                && !exception_vector_has_fixed_zero_error_code(vector);
         if !exception_error_code_layout_valid(vector, 0)
-            || exception_error_code_layout_valid(vector, 1) != has_cpu_error_code
+            || exception_error_code_layout_valid(vector, 1) != nonzero_error_code_is_valid
         {
             return false;
         }

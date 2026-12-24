@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=160" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=161" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -61,7 +61,7 @@ Reserved physical frames are still mappable without allocator ownership, but pin
 
 Allocator initialization and its failure rollback now reset the per-frame mapping-reference table together with both ownership bitmaps and the free-frame counter. This keeps retry after a rejected boot memory map from inheriting stale pin metadata; the progress estimate remains 50% because this is lifecycle hardening, not a completed subsystem.
 
-The QEMU CI source audit caught one remaining IDT success diagnostic that emitted the two characters `\\n` instead of a line break. The Rust string now uses a real newline escape, matching the failure-path diagnostic; the boot log remains machine-readable and the serial-output audit can pass. The migration estimate remains 50%.\n\nDouble Fault (#DF, vector 8) and Alignment Check (#AC, vector 17) now require their architecturally fixed zero error-code word. The exception-frame validator, exhaustive vector audit and boot self-test reject nonzero values for both while retaining the selector-error-code and page-fault rules. This closes a malformed-frame acceptance gap without changing the fatal exception policy; progress remains 50%.
+The QEMU CI source audit caught one remaining IDT success diagnostic that emitted the two characters `\\n` instead of a line break. The Rust string now uses a real newline escape, matching the failure-path diagnostic; the boot log remains machine-readable and the serial-output audit can pass. The migration estimate remains 50%.\n\nThe exhaustive exception-vector audit now distinguishes fixed-zero hardware error codes (#DF/#AC) from variable CPU-pushed codes, matching the frame validator and compile-time fixtures. The previous CI failure was caused by the audit still expecting nonzero values for every CPU-error-code vector; the audit predicate is corrected without relaxing either fixed-zero check. Progress remains 50%.
 
 ## Migration roadmap
 
