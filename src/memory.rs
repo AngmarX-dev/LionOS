@@ -493,10 +493,13 @@ const fn frame_release_transition(
     bitmap_word: u32,
     allocated_word: u32,
     bit: u32,
+    mapping_refs: u16,
     free_frames: u32,
     first_frame: usize,
 ) -> Option<(u32, u32, u32)> {
-    if !frame_release_is_valid(bitmap_word, allocated_word, bit) {
+    // A live mapping pin keeps this allocation owned until its final PTE is
+    // removed and the matching unpin has completed.
+    if mapping_refs != 0 || !frame_release_is_valid(bitmap_word, allocated_word, bit) {
         return None;
     }
     match free_count_after_release(free_frames, first_frame) {
@@ -514,23 +517,31 @@ const fn frame_release_transition(
 
 // A valid release computes all three replacement values. Any ownership,
 // bit-index or count-capacity failure rejects the entire transition.
-const _: [(); 1] = [(); match frame_release_transition(0b11, 0b10, 1, 4, 256) {
+const _: [(); 1] = [(); match frame_release_transition(0b11, 0b10, 1, 0, 4, 256) {
     Some((0b01, 0, 5)) => 1,
     _ => 0,
 }];
-const _: [(); 1] = [(); match frame_release_transition(0b11, 0b10, 0, 4, 256) {
+const _: [(); 1] = [(); match frame_release_transition(0b11, 0b10, 0, 0, 4, 256) {
     None => 1,
     _ => 0,
 }];
-const _: [(); 1] = [(); match frame_release_transition(0b00, 0b01, 0, 4, 256) {
+const _: [(); 1] = [(); match frame_release_transition(0b00, 0b01, 0, 0, 4, 256) {
     None => 1,
     _ => 0,
 }];
-const _: [(); 1] = [(); match frame_release_transition(0b11, 0b10, 1, 1, MAX_FRAMES - 1) {
+const _: [(); 1] = [(); match frame_release_transition(0b11, 0b10, 1, 0, 1, MAX_FRAMES - 1) {
     None => 1,
     _ => 0,
 }];
-const _: [(); 1] = [(); match frame_release_transition(0b11, 0b10, 32, 4, 256) {
+const _: [(); 1] = [(); match frame_release_transition(0b11, 0b10, 32, 0, 4, 256) {
+    None => 1,
+    _ => 0,
+}];
+const _: [(); 1] = [(); match frame_release_transition(0b11, 0b10, 1, 1, 4, 256) {
+    None => 1,
+    _ => 0,
+}];
+const _: [(); 1] = [(); match frame_release_transition(0b11, 0b10, 1, u16::MAX, 4, 256) {
     None => 1,
     _ => 0,
 }];
@@ -1145,9 +1156,8 @@ pub fn free_frame(address: u32) -> bool {
     let Some(frame) = frame_index_for_address(address, first_runtime_frame) else {
         return false;
     };
-    if unsafe { core::ptr::read_volatile(core::ptr::addr_of!(FRAME_MAPPING_REFS[frame])) } != 0 {
-        return false;
-    }
+    let mapping_refs =
+        unsafe { core::ptr::read_volatile(core::ptr::addr_of!(FRAME_MAPPING_REFS[frame])) };
     let free_frames = unsafe { core::ptr::read_volatile(core::ptr::addr_of!(FREE_FRAMES)) };
     if !free_count_within_capacity(free_frames, first_runtime_frame)
         || free_frames as usize >= MAX_FRAMES - first_runtime_frame
@@ -1168,6 +1178,7 @@ pub fn free_frame(address: u32) -> bool {
                 bitmap_word,
                 allocated_word,
                 (frame % 32) as u32,
+                mapping_refs,
                 free_frames,
                 first_runtime_frame,
             )
