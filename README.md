@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=294" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=295" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -545,3 +545,6 @@ The contiguous-frame allocator self-test now exercises a mapping-pin conflict in
 
 
 The physical allocator now exposes a consistent capacity snapshot separating managed frames into free, allocation-owned, and policy-reserved totals. The diagnostic validates the full bitmap/ownership/mapping-pin invariants under the allocator lock before publishing counts; QEMU checks the exact one-frame allocation delta and restoration after release. This improves memory-pressure observability without claiming completion of the physical-memory subsystem; overall kernel progress remains approximately 54%.
+
+
+Contiguous physical-run allocation now advances directly beyond the first occupied, owned, or pinned frame that blocks a candidate. Since every aligned candidate starting at or before that blocker would overlap it, the skip preserves first-fit ordering and alignment while avoiding repeated rescans of the same blocked prefix. Allocation remains fully preflighted under the allocator lock, with no metadata publication on failure; progress remains approximately 54%.

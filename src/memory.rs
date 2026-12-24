@@ -1422,7 +1422,7 @@ fn allocate_contiguous_frames_bounded(
             if end > max_frame_exclusive { return None; }
 
             // Preflight the complete run, including stale mapping references.
-            let mut available = true;
+            let mut first_blocked = None;
             for frame in start..end {
                 let word_index = frame / 32;
                 let mask = 1u32 << (frame % 32);
@@ -1430,12 +1430,12 @@ fn allocate_contiguous_frames_bounded(
                 let allocated = core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[word_index]));
                 let refs = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_MAPPING_REFS[frame]));
                 if bitmap & mask != 0 || allocated & mask != 0 || refs != 0 {
-                    available = false;
+                    first_blocked = Some(frame);
                     break;
                 }
             }
 
-            if available {
+            if first_blocked.is_none() {
                 // All fallible checks are complete; the lock prevents observers
                 // from seeing a partially published run.
                 for frame in start..end {
@@ -1449,7 +1449,12 @@ fn allocate_contiguous_frames_bounded(
                 core::ptr::write_volatile(core::ptr::addr_of_mut!(FREE_FRAMES), free_frames - count as u32);
                 return Some((start as u32) * PAGE_SIZE);
             }
-            candidate = start.checked_add(1)?;
+
+            // Every candidate whose aligned start is at or before the first
+            // blocked frame would still overlap it. Skip directly past that
+            // frame rather than rescanning the same occupied prefix one page
+            // at a time; alignment is recomputed at the next iteration.
+            candidate = first_blocked?.checked_add(1)?;
             if candidate >= max_frame_exclusive { return None; }
         }
     }
