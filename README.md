@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=87" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=88" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -43,7 +43,7 @@ The physical frame allocator checks free-count arithmetic before bitmap mutation
 
 The first CI compile exposed an incorrect negative compile-time alignment case: a 4 KiB-aligned address is also valid for a 2 KiB alignment. The rejection assertion now uses an 8 KiB alignment, which the test address genuinely violates; the validator itself was already correct.
 
-The Multiboot2 parser self-test now supplies a non-empty region in its valid memory-map fixture and separately mutates that region to zero length to verify rejection. Multiboot2 memory-map validation now rejects zero-length regions as well as overflowing ranges and nonzero reserved fields; compile-time checks cover zero-length entries at both nonzero and zero bases while preserving valid ranges beginning at physical address zero.
+The Multiboot2 parser self-test now supplies a non-empty region in its valid memory-map fixture and separately mutates that region to zero length to verify rejection. Multiboot2 memory-map validation now rejects zero-length regions as well as overflowing ranges and nonzero reserved fields; compile-time checks cover zero-length entries at both nonzero and zero bases while preserving valid ranges beginning at physical address zero. It also validates version-zero region types 1–5, rejecting zero and unknown values in compile-time checks and QEMU parser tests.
 
 PAE initialization now validates the complete 32-bit address range and required alignment of the PDPT, kernel page directory, identity page tables and MMIO page tables before clearing or publishing any table. Invalid, null, misaligned, zero-length or address-space-wrapping structures are rejected before page-table memory or control registers are changed.
 

@@ -366,6 +366,20 @@ pub fn self_test_failure_code() -> u32 {
         if !matches!(validate(valid_memory_map_address as u32), Err(BootInfoError::InvalidMemoryMap)) {
             return 19;
         }
+        // Reject undefined and out-of-range Multiboot2 memory-region types.
+        write_unaligned(valid_map_base.add(32).cast::<u64>(), 0x0000_1000);
+        write_unaligned(valid_map_base.add(40).cast::<u32>(), 0);
+        if !matches!(validate(valid_memory_map_address as u32), Err(BootInfoError::InvalidMemoryMap)) {
+            return 20;
+        }
+        write_unaligned(valid_map_base.add(40).cast::<u32>(), 6);
+        if !matches!(validate(valid_memory_map_address as u32), Err(BootInfoError::InvalidMemoryMap)) {
+            return 21;
+        }
+        write_unaligned(valid_map_base.add(40).cast::<u32>(), 1);
+        if !matches!(validate(valid_memory_map_address as u32), Ok(summary) if summary.memory_map_entries == 1) {
+            return 22;
+        }
         if !matches!(validate(module_address as u32), Err(BootInfoError::InvalidTagSize)) {
             return 7;
         }
