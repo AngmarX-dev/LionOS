@@ -7,7 +7,14 @@ pub enum CpuVendor { Intel, Amd, Hygon, Via, Zhaoxin, Unknown }
 impl CpuVendor { pub const fn name(self) -> &'static str { match self { Self::Intel => "Intel", Self::Amd => "AMD", Self::Hygon => "Hygon", Self::Via => "VIA", Self::Zhaoxin => "Zhaoxin", Self::Unknown => "Unknown" } } }
 /// Decode the 12-byte vendor ID returned by CPUID leaf 0.
 pub const fn decode_vendor(ebx: u32, edx: u32, ecx: u32) -> CpuVendor {
-    if ebx == 1970169159 && edx == 1231384169 && ecx == 1818588270 { CpuVendor::Intel } else     if ebx == 1752462657 && edx == 1769238117 && ecx == 1145913699 { CpuVendor::Amd } else     if ebx == 1869052232 && edx == 1852131182 && ecx == 1701734773 { CpuVendor::Hygon } else     if ebx == 1953391939 && edx == 1215460705 && ecx == 1936487777 { CpuVendor::Via } else     if ebx == 1750278176 && edx == 1751608929 && ecx == 538995041 { CpuVendor::Zhaoxin } else  { CpuVendor::Unknown }
+    match (ebx, edx, ecx) {
+        (1970169159, 1231384169, 1818588270) => CpuVendor::Intel,
+        (1752462657, 1769238117, 1145913699) => CpuVendor::Amd,
+        (1869052232, 1852131182, 1701734773) => CpuVendor::Hygon,
+        (1953391939, 1215460705, 1936487777) => CpuVendor::Via,
+        (1750278176, 1751608929, 538995041) => CpuVendor::Zhaoxin,
+        _ => CpuVendor::Unknown,
+    }
 }
 const _: [(); 1] = [(); matches!(decode_vendor(1970169159, 1231384169, 1818588270), CpuVendor::Intel) as usize];
 const _: [(); 1] = [(); matches!(decode_vendor(1752462657, 1769238117, 1145913699), CpuVendor::Amd) as usize];
@@ -646,7 +653,14 @@ pub fn self_test() -> bool {
         }
     });
 
-    all.cpuid
+    decode_vendor(1970169159, 1231384169, 1818588270) == CpuVendor::Intel
+        && decode_vendor(1752462657, 1769238117, 1145913699) == CpuVendor::Amd
+        && decode_vendor(1869052232, 1852131182, 1701734773) == CpuVendor::Hygon
+        && decode_vendor(1953391939, 1215460705, 1936487777) == CpuVendor::Via
+        && decode_vendor(1750278176, 1751608929, 538995041) == CpuVendor::Zhaoxin
+        && decode_vendor(0, 0, 0) == CpuVendor::Unknown
+        && decode_vendor(0xFFFF_FFFF, 0xFFFF_FFFF, 0xFFFF_FFFF) == CpuVendor::Unknown
+        && all.cpuid
         && all.max_basic_leaf == 1
         && all.physical_address_bits == 0
         && physical_address_width_valid(32)

@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=250" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=251" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -432,3 +432,6 @@ CI fixture repair: the PIT remaining-time tests now expect the exact ceiling-con
 
 
 The x86 CPU discovery layer now decodes the 12-byte CPUID vendor identifier (EBX:EDX:ECX order) for Intel, AMD, Hygon, VIA and Zhaoxin, with an explicit Unknown fallback. The live query checks CPUID availability before executing leaf 0, and compile-time plus boot self-tests cover every recognized ID and the fallback. Boot diagnostics report the detected vendor separately from feature flags; this is CPU identification support, not a new completed milestone, so progress remains approximately 54%.
+
+
+CPU vendor identification hardening: the decoder now uses an exhaustive tuple match, and the CPU subsystem's runtime self-test explicitly checks all five supported vendor signatures plus zeroed and arbitrary unknown IDs. This closes a gap where the boot diagnostic was present but the new vendor mappings were not yet included in the aggregate runtime self-test. Progress remains approximately 54%.

@@ -61,4 +61,5 @@
   <metadata>Boot now exercises the live CMOS RTC path: bounded UIP polling, two matching raw snapshots, calendar decoding and checked seconds-since-2000 conversion; QEMU CI requires the hardware-backed diagnostic. Validation of an existing device driver only; progress remains approximately 54%.</metadata>
   <metadata>The RTC calendar API derives Sunday-zero weekday values from validated Gregorian dates and the 2000-01-01 Saturday epoch; fixtures cover leap day, year rollover, modern dates and invalid input. No new major milestone claimed; progress remains approximately fifty-four percent.</metadata>
   <metadata>CPU discovery now identifies Intel, AMD, Hygon, VIA and Zhaoxin from CPUID leaf 0, returns Unknown for unrecognized IDs, checks CPUID availability before execution, and validates all decoding cases in boot CI. Diagnostic capability only; progress remains approximately 54%.</metadata>
+  <metadata>CPU vendor decoder hardening: exhaustive signature matching and runtime self-test coverage for Intel, AMD, Hygon, VIA, Zhaoxin, and two unknown-ID cases. Progress remains approximately 54%.</metadata>
 </svg>
