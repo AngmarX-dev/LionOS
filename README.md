@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=290" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=291" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -533,3 +533,6 @@ The MMIO mapping query API now includes byte-address translation: it resolves an
 
 
 CI compile fix: the final MMIO-window byte test now forms the last-page offset with a bitwise OR instead of adding 4 KiB to `0xFFFF_F000`, avoiding a compile-time `u32` overflow while still testing virtual address `0xFFFF_FFFF`. The translation and boundary behavior are unchanged; progress remains approximately 54%.
+
+
+The MMIO paging diagnostics now expose `mapped_kernel_page_count()`. It serializes against map/unmap operations, scans the complete reserved MMIO window, counts only structurally valid live PTEs, and rejects malformed entries or allocator mapping-pin mismatches. The QEMU self-test checks empty, single-map, alias, corrupted-entry, and fully-cleaned states. This is diagnostic introspection rather than a new memory-management milestone, so estimated kernel progress remains 54%.

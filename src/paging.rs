@@ -798,6 +798,41 @@ pub fn mapped_kernel_address(virtual_address: u32) -> Option<(u64, u32)> {
     Some((physical_page.checked_add(offset)?, flags))
 }
 
+/// Audit every page in the reserved MMIO window and count live mappings.
+///
+/// Returns `None` while paging is inactive or if any non-empty PTE is
+/// malformed, violates the negotiated NX/physical-address policy, or no
+/// longer has a matching allocator mapping reference. The scan is serialized
+/// with map/unmap operations and is intended for diagnostics, not hot paths.
+pub fn mapped_kernel_page_count() -> Option<usize> {
+    if PAGING_STATE.load(Ordering::Acquire) != 2 {
+        return None;
+    }
+    let _mapping_guard = MMIO_MAPPING_LOCK.lock();
+    if PAGING_STATE.load(Ordering::Acquire) != 2 {
+        return None;
+    }
+    let physical_address_bits = PHYSICAL_ADDRESS_BITS.load(Ordering::Acquire);
+    let tables = unsafe { core::ptr::addr_of_mut!(MMIO_PT).cast::<PageTable>() };
+    let mut count = 0usize;
+    for table_index in 0..MMIO_PT_COUNT {
+        let table = unsafe { tables.add(table_index) };
+        for page_index in 0..512 {
+            let entry = unsafe { table_ptr(table).add(page_index).read_volatile() };
+            if entry == 0 { continue; }
+            if !mmio_pte_entry_valid(entry, physical_address_bits) {
+                return None;
+            }
+            let physical_address = entry & physical_address_mask(physical_address_bits);
+            if !crate::memory::mapping_reference_matches(physical_address) {
+                return None;
+            }
+            count = count.checked_add(1)?;
+        }
+    }
+    Some(count)
+}
+
 /// Remove a mapping from the reserved MMIO virtual window.
 ///
 /// # Safety
@@ -1338,6 +1373,8 @@ pub fn self_test() -> bool {
         return report_failure(3);
     }
 
+    let empty_mmio_mapping_count = mapped_kernel_page_count() == Some(0);
+
     const TEST_VIRTUAL: u32 = MMIO_BASE;
     const PATTERN: u32 = 0x4C49_4F4E;
     let Some(frame) = crate::memory::allocate_frame() else { return report_failure(4); };
@@ -1377,6 +1414,7 @@ pub fn self_test() -> bool {
     }
     let initial_mapping_query = mapped_kernel_page(TEST_VIRTUAL)
         == Some((frame as u64, WRITABLE as u32));
+    let initial_mapping_count_matches = mapped_kernel_page_count() == Some(1);
     let initial_mapping_reference_count_matches =
         crate::memory::allocated_frame_mapping_refs_match(frame as u64, 1);
     let byte_translation_matches =
@@ -1400,6 +1438,8 @@ pub fn self_test() -> bool {
     let alias_mapped = unsafe { map_kernel_page(ALIAS_VIRTUAL, frame as u64, WRITABLE as u32) };
     let alias_mapping_reference_count_matches = alias_mapped
         && crate::memory::allocated_frame_mapping_refs_match(frame as u64, 2);
+    let alias_mapping_audit_count_matches = alias_mapped
+        && mapped_kernel_page_count() == Some(2);
     let alias_removed = alias_mapped && unsafe { unmap_kernel_page(ALIAS_VIRTUAL) };
     let free_after_one_alias_removed_rejected =
         alias_removed && !crate::memory::free_frame(frame);
@@ -1492,6 +1532,7 @@ pub fn self_test() -> bool {
         let malformed_query_rejected =
             mapped_kernel_page(TEST_VIRTUAL).is_none()
                 && test_pte.read_volatile() == malformed_test_pte;
+        let malformed_mapping_audit_rejected = mapped_kernel_page_count().is_none();
         let malformed_unmap_rejected =
             !unmap_kernel_page(TEST_VIRTUAL)
                 && test_pte.read_volatile() == malformed_test_pte;
@@ -1547,6 +1588,7 @@ pub fn self_test() -> bool {
         let nonpresent_garbage_query_rejected =
             mapped_kernel_page(TEST_VIRTUAL).is_none()
                 && test_pte.read_volatile() == nonpresent_garbage;
+        let nonpresent_garbage_audit_rejected = mapped_kernel_page_count().is_none();
         test_pte.write_volatile(0);
 
         // A successfully unmapped virtual page must be reusable. Remap the
@@ -1619,6 +1661,7 @@ pub fn self_test() -> bool {
             && crate::memory::allocated_frame_mapping_refs_match(frame as u64, 0);
         let freed = unmapped && last_page_unmapped && final_mapping_references_released
             && release_self_test_frame(frame);
+        let final_mapping_audit_empty = mapped_kernel_page_count() == Some(0);
         user_mapping_rejected && duplicate_mapping_rejected && unknown_flags_rejected
             && different_frame_replacement_rejected
             && caller_present_rejected && global_flag_rejected
@@ -1648,6 +1691,10 @@ pub fn self_test() -> bool {
             && nx_policy_applied && nx_policy_corruption_rejected
             && malformed_empty_slot_rejected && nonpresent_garbage_query_rejected
             && initial_mapping_query
+            && empty_mmio_mapping_count && initial_mapping_count_matches
+            && alias_mapping_audit_count_matches
+            && malformed_mapping_audit_rejected && nonpresent_garbage_audit_rejected
+            && final_mapping_audit_empty
             && byte_translation_matches
             && last_page_offset_translation
             && observed == PATTERN
@@ -1665,6 +1712,7 @@ pub fn self_test() -> bool {
     if passed {
         crate::serial_write("[ OK ] MMIO mappings support validated read-only and writable permission transitions without changing NX policy\n");
         crate::serial_write("[ OK ] MMIO address translation preserves byte offsets and rejects unmapped pages\n");
+        crate::serial_write("[ OK ] MMIO mapping audit counts live mappings and rejects malformed PTEs\n");
     }
     passed
 }

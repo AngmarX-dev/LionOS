@@ -90,4 +90,5 @@
   <metadata>Added zeroed contiguous allocation below an exclusive physical-address ceiling, constrained to the writable identity map. QEMU verifies recycled contents, alignment, full-range containment, rollback and allocator accounting. Progress remains approximately 54%.</metadata>
   <metadata>MMIO byte-address translation preserves page offsets, validates the containing PTE and rejects unmapped or out-of-window addresses. Progress remains approximately 54%.</metadata>
   <metadata>CI compile fix: construct the last MMIO byte as LAST_MMIO_PAGE OR (PAGE_SIZE - 1), avoiding u32 overflow while retaining the 0xFFFF_FFFF boundary test. Progress remains approximately 54%.</metadata>
+  <metadata>MMIO paging diagnostics now audit all reserved-window PTEs and allocator mapping references. Progress remains approximately 54%.</metadata>
 </svg>

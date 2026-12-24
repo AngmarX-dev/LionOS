@@ -259,6 +259,7 @@ jobs:
           grep -F "[ OK ] PAE identity-map audit verifies all 65,536 PTEs against the linker W^X policy" build/rust-serial.log
           grep -F "[ OK ] MMIO mappings support validated read-only and writable permission transitions without changing NX policy" build/rust-serial.log
           grep -F "[ OK ] MMIO address translation preserves byte offsets and rejects unmapped pages" build/rust-serial.log
+          grep -F "[ OK ] MMIO mapping audit counts live mappings and rejects malformed PTEs" build/rust-serial.log
           grep -F "[ OK ] PAE section audit rejects middle-page permission corruption and restores the original PTEs" build/rust-serial.log
           grep -F "[ OK ] PAE MMIO PTE validation enforces the CPUID physical-address width" build/rust-serial.log
           grep -F "[ OK ] Zeroed-frame reuse preserves allocator bitmap, ownership, mapping-pin and free-count invariants" build/rust-serial.log
