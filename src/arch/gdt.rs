@@ -107,22 +107,34 @@ const _: [(); 1] = [(); (match encode_tss_descriptor(0xFFFF_FF98, 0x67) { Some(_
 const _: [(); 1] = [(); (match encode_tss_descriptor(0xFFFF_FF99, 0x67) { None => true, Some(_) => false }) as usize];
 const _: [(); 1] = [(); (match encode_tss_descriptor(0x1234_5678, 0x10_0000) { None => true, Some(_) => false }) as usize];
 
-/// Install a 32-bit available TSS descriptor in GDT slot 5.
+/// A TSS descriptor slot is installable only while it is still zeroed.
+const fn tss_descriptor_slot_is_available(existing: u64) -> bool {
+    existing == 0
+}
+
+const _: [(); 1] = [(); tss_descriptor_slot_is_available(0) as usize];
+const _: [(); 0] = [(); tss_descriptor_slot_is_available(0x0000_8900_0000_0067) as usize];
+const _: [(); 0] = [(); tss_descriptor_slot_is_available(0x0000_8B00_0000_0067) as usize];
+
+/// Install a 32-bit available TSS descriptor in the still-empty GDT slot 5.
 ///
-/// Kept crate-private so only the TSS lifecycle owner can publish or replace
-/// the descriptor; external callers must not rewrite a descriptor after LTR.
+/// Kept crate-private so only the TSS lifecycle owner can publish the
+/// descriptor. Refuse to overwrite any existing entry: in particular, LTR
+/// changes this descriptor to busy, and replacing it would invalidate the
+/// processor's task-register contract.
 ///
-/// Returns false when the requested limit cannot cover the complete 104-byte
-/// architectural TSS or cannot be represented by the 20-bit descriptor field.
+/// Returns false when the slot is occupied or the requested limit cannot
+/// cover the complete 104-byte TSS / fit the 20-bit descriptor field.
 pub(crate) unsafe fn install_tss_descriptor(base: u32, limit: u32) -> bool {
     let descriptor = match encode_tss_descriptor(base, limit) {
         Some(descriptor) => descriptor,
         None => return false,
     };
-    core::ptr::write_volatile(
-        core::ptr::addr_of_mut!(GDT[TSS_DESCRIPTOR_INDEX]),
-        descriptor,
-    );
+    let slot = core::ptr::addr_of_mut!(GDT[TSS_DESCRIPTOR_INDEX]);
+    if !tss_descriptor_slot_is_available(core::ptr::read_volatile(slot)) {
+        return false;
+    }
+    core::ptr::write_volatile(slot, descriptor);
     true
 }
 
