@@ -798,7 +798,7 @@ pub fn self_test_failure_code() -> u32 {
     routing_madt[36..40].copy_from_slice(&0xFEE0_0000u32.to_le_bytes());
     routing_madt[44..54].copy_from_slice(&[2, 10, 0, 9, 0x78, 0x56, 0x34, 0x12, 0x0F, 0x00]);
     routing_madt[54..62].copy_from_slice(&[3, 8, 0x05, 0x00, 0xEF, 0xCD, 0xAB, 0x90]);
-    routing_madt[62..68].copy_from_slice(&[4, 6, 0xFF, 0x0F, 1, 1]);
+    routing_madt[62..68].copy_from_slice(&[4, 6, 0xFF, 0xFF, 0x0F, 1]);
     routing_madt[68..80].copy_from_slice(&[10, 12, 0x03, 0x00, 0x44, 0x33, 0x22, 0x11, 0, 0, 0, 0]);
     routing_madt[9] = 0u8.wrapping_sub(routing_madt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
     let mut routing = match AcpiMadtEntries::new(&routing_madt) { Some(value) => value, None => return 55 };

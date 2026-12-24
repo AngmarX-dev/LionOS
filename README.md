@@ -1,3 +1,5 @@
+QEMU fixture correction: MADT type-4 Local APIC NMI flags are stored little-endian in bytes 3–4. The test record now encodes 0x0FFF correctly (FF 0F), fixing the 0x3A assertion; kernel behavior and progress remain approximately 54%.
+
 QEMU regression fix: the synthetic MADT routing fixture now declares its actual 80-byte table length, excluding four unused zero bytes that were parsed as an invalid trailing record. The QEMU failure code 0x37 is covered by rerunning the full boot test; kernel behavior and migration progress remain approximately 54%.
 
 ACPI MADT decoding now covers interrupt-source overrides (type 2), system-wide NMI sources (type 3), and processor-local NMI routes for both Local APIC (type 4) and x2APIC (type 10). Public decode helpers also fail closed on manually constructed undersized entries instead of indexing malformed slices. QEMU fixtures validate field offsets and little-endian decoding; reserved flag semantics are preserved raw for later policy validation. No interrupt-controller programming or APIC activation is performed. Progress remains approximately 54%.
@@ -13,7 +15,7 @@ ACPI support now validates bounded MADT (Multiple APIC Description Table) record
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=333" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=334" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
