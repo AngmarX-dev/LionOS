@@ -911,6 +911,10 @@ pub fn parse_acpi_madt(bytes: &[u8]) -> Option<AcpiMadtInfo> {
     if header.signature != *b"APIC" || header.length < 44 {
         return None;
     }
+    // Reject duplicate processor UIDs/APIC IDs in the production MADT parse path.
+    if acpi_madt_processor_topology_valid(bytes) != Some(true) {
+        return None;
+    }
     let mut local_apic_address = u32::from_le_bytes([
         bytes[36], bytes[37], bytes[38], bytes[39],
     ]) as u64;
@@ -1181,12 +1185,14 @@ pub fn self_test_failure_code() -> u32 {
     duplicate_uid[9] = 0; // clear the inherited checksum before recomputing the new table checksum
     duplicate_uid[9] = 0u8.wrapping_sub(duplicate_uid.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
     if acpi_madt_processor_topology_valid(&duplicate_uid) != Some(false) { return 62; }
+    if parse_acpi_madt(&duplicate_uid).is_some() { return 65; }
     let mut duplicate_apic = duplicate_uid;
     duplicate_apic[52..68].copy_from_slice(&[9, 16, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0]);
     duplicate_apic[60..64].fill(0); // disabled x2APIC record still participates in identity uniqueness
     duplicate_apic[9] = 0;
     duplicate_apic[9] = 0u8.wrapping_sub(duplicate_apic.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
     if acpi_madt_processor_topology_valid(&duplicate_apic) != Some(false) { return 63; }
+    if parse_acpi_madt(&duplicate_apic).is_some() { return 66; }
     // Decode the remaining common interrupt-routing records without
     // touching controller hardware or interpreting reserved flag encodings.
     let mut routing_madt = [0u8; 84];

@@ -1,3 +1,5 @@
+Connected MADT processor-topology uniqueness validation to the production parser. MADTs with duplicate processor UIDs or APIC IDs are now rejected by parse_acpi_madt, with regression checks for disabled legacy/x2APIC collisions. Progress remains approximately 54%.
+
 Fixed the duplicate-APIC regression fixture: the x2APIC ID is now encoded in bytes 56–59, the reserved field remains zero, and the disabled flags remain zero. The test now constructs the intended APIC-ID collision across legacy and x2APIC records. Progress remains approximately 54%.
 
 Fixed the MADT duplicate-UID regression fixture: it now clears the checksum byte inherited from the shorter source table before calculating the checksum for the expanded table. This prevents a malformed test fixture from failing early in SDT validation and ensures the topology validator is actually exercised. Progress remains approximately 54%.
@@ -31,7 +33,7 @@ The paging layer now provides a bounded physical-range copy primitive for firmwa
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=348" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=349" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
