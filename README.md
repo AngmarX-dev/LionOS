@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=174" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=175" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -285,3 +285,5 @@ The IRQ and exception return-frame validator now rejects a null EIP in addition 
 
 
 Rust IRQ and exception entry now acquires a shared atomic handler guard. Nested Rust handler entry fails closed, and the cooperative stack-switch boundary refuses to run while that guard is active. The boot-time context ABI self-test verifies exclusive acquisition, nested-entry rejection and release. This is a runtime safety barrier for the future interrupt-context handoff; it does not enable IRQ-originated switching or timer preemption, so the approximate kernel migration estimate remains 52%.
+
+The follow-up QEMU CI failure was caused by a stale workflow grep for the previous context-switch diagnostic. The kernel now emits the expanded diagnostic that includes the IRQ-handler guard checks, while CI still required the removed older wording immediately before checking the new wording. The obsolete assertion has been removed; the current exact diagnostic remains required. The serial artifact also confirms the controlled page-fault CR2/not-present self-test completes. This is a CI assertion correction only; kernel behavior and the approximate 52% progress estimate are unchanged.
