@@ -1,3 +1,5 @@
+CPUID topology boot self-tests now exercise three additional fail-closed cases: a decreasing x2APIC shift, a reserved leaf-0x1F domain identifier, and a nonzero-EAX terminator. Each must discard the entire candidate hierarchy and preserve the original leaf-1 fallback identity. This is topology-validation coverage only; AP startup and SMP scheduling remain incomplete, so estimated kernel migration progress remains approximately 52%.
+
 RTC calendar self-tests now pin Gregorian century behavior at 2100 and 2400, including exact seconds-since-2000 and weekday results, and verify the supported year-9999 upper bound. This is date-conversion regression coverage only; RTC hardware sampling and timer integration are unchanged, so estimated kernel migration progress remains approximately 52%.
 
 The physical allocator's optimized free-run bitmap scanner now has a boot-time differential self-test. It compares the word-at-a-time algorithm with a simple per-frame reference for every pair of repeated eight-bit word patterns (65,536 pairs total), covering empty/full words, isolated runs, and runs joining across the 32-bit bitmap boundary. This validates fragmentation diagnostics only; estimated kernel migration progress remains approximately 52%.
@@ -75,7 +77,7 @@ The paging layer now provides a bounded physical-range copy primitive for firmwa
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=371" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=372" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress — approximately 52%</strong></p>
 

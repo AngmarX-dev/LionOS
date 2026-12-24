@@ -616,6 +616,31 @@ pub fn self_test() -> bool {
         }
     });
 
+    // A malformed later level or terminator invalidates the entire leaf,
+    // rather than publishing a plausible but incomplete topology prefix.
+    let descending_shift_v2 = enumerate_topology_leaf_with(all, 0x1F, true, |_, subleaf| {
+        match subleaf {
+            0 => TopologyRegisters { eax: 4, ebx: 2, ecx: 0x100, edx: 0x1234 },
+            1 => TopologyRegisters { eax: 3, ebx: 2, ecx: 0x201, edx: 0x1234 },
+            _ => TopologyRegisters { eax: 0, ebx: 0, ecx: 2, edx: 0x1234 },
+        }
+    });
+    let reserved_domain_v2 = enumerate_topology_leaf_with(all, 0x1F, true, |_, subleaf| {
+        match subleaf {
+            0 => TopologyRegisters { eax: 0, ebx: 2, ecx: 0x100, edx: 0x1234 },
+            1 => TopologyRegisters { eax: 1, ebx: 2, ecx: 0x201, edx: 0x1234 },
+            2 => TopologyRegisters { eax: 2, ebx: 2, ecx: 0x702, edx: 0x1234 },
+            _ => TopologyRegisters { eax: 0, ebx: 0, ecx: 3, edx: 0x1234 },
+        }
+    });
+    let malformed_terminator_v2 = enumerate_topology_leaf_with(all, 0x1F, true, |_, subleaf| {
+        match subleaf {
+            0 => TopologyRegisters { eax: 0, ebx: 2, ecx: 0x100, edx: 0x1234 },
+            1 => TopologyRegisters { eax: 1, ebx: 2, ecx: 0x201, edx: 0x1234 },
+            _ => TopologyRegisters { eax: 1, ebx: 0, ecx: 2, edx: 0x1234 },
+        }
+    });
+
     // Exercise the maximum supported hierarchy: 32 valid levels followed by
     // the type-zero terminator at subleaf 32. The reader also proves that the
     // enumerator stops immediately after observing that terminator.
@@ -770,6 +795,12 @@ pub fn self_test() -> bool {
         && synthetic_v1.initial_apic_id == 0x5678
         && !malformed_v1.topology_leaf_supported
         && malformed_v1.initial_apic_id == 0x2A
+        && !descending_shift_v2.topology_leaf_supported
+        && descending_shift_v2.initial_apic_id == all.initial_apic_id
+        && !reserved_domain_v2.topology_leaf_supported
+        && reserved_domain_v2.initial_apic_id == all.initial_apic_id
+        && !malformed_terminator_v2.topology_leaf_supported
+        && malformed_terminator_v2.initial_apic_id == all.initial_apic_id
         && maximum_v2.topology_leaf_supported
         && maximum_v2.initial_apic_id == 0x9ABC
         && maximum_reads == 33
