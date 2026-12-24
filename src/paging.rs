@@ -663,6 +663,31 @@ pub fn self_test() -> bool {
         release_self_test_frame(frame);
         return report_failure(5);
     };
+    // A frame returned to the free pool must not be accepted as a mapping
+    // target. Exercise the public mapping path with a real released frame.
+    let Some(free_candidate) = crate::memory::allocate_frame() else {
+        release_self_test_frame(replacement_frame);
+        release_self_test_frame(frame);
+        return report_failure(6);
+    };
+    if !crate::memory::free_frame(free_candidate) {
+        release_self_test_frame(free_candidate);
+        release_self_test_frame(replacement_frame);
+        release_self_test_frame(frame);
+        return report_failure(7);
+    }
+    const FREE_FRAME_VIRTUAL: u32 = TEST_VIRTUAL + PAGE_SIZE;
+    let free_candidate_map_attempted = unsafe {
+        map_kernel_page(FREE_FRAME_VIRTUAL, free_candidate as u64, WRITABLE as u32)
+    };
+    if free_candidate_map_attempted && !unsafe { unmap_kernel_page(FREE_FRAME_VIRTUAL) } {
+        // Do not continue boot tests if an unexpected live PTE cannot be
+        // retired: the allocator already considers this candidate free.
+        crate::serial_write("[FAIL] Free-frame mapping unexpectedly remained live\\n");
+        return false;
+    }
+    let free_candidate_mapping_rejected = !free_candidate_map_attempted
+        && mapped_kernel_page(FREE_FRAME_VIRTUAL).is_none();
     if !unsafe { map_kernel_page(TEST_VIRTUAL, frame as u64, WRITABLE as u32) } {
         release_self_test_frame(replacement_frame);
         release_self_test_frame(frame);
@@ -857,6 +882,7 @@ pub fn self_test() -> bool {
             && invalid_unmap_rejected && malformed_unmap_rejected
             && malformed_query_rejected && unmapped_query_rejected
             && invalid_mapping_queries_rejected
+            && free_candidate_mapping_rejected
             && free_while_mapped_rejected
             && alias_mapped && alias_removed
             && free_after_one_alias_removed_rejected
