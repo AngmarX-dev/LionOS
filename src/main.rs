@@ -2248,7 +2248,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         // Keep the fixture deterministic: the public polling wrapper also reads
         // live controller bytes, which may precede synthetic input under QEMU.
         let event_batch_written =
-            arch::keyboard::try_pop_key_events(&mut batch_event_decoder, &mut polled_events);
+            arch::keyboard::try_pop_key_events(&mut batch_event_decoder, &mut polled_events[..3]);
         // The event API reports modifier transitions as events; it does not
         // filter them like the ASCII consumer. Three slots therefore contain
         // Shift-down, A-down, and Shift-up, while B remains queued.
