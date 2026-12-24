@@ -248,6 +248,7 @@ jobs:
           grep -F "[ OK ] Physical frame allocator initialized" build/rust-serial.log
           grep -F "[ OK ] Physical frame allocate/free/reinit self-test passed" build/rust-serial.log
           grep -F "[ OK ] Physical allocator mapping-reference audit tracks live aliases and restores exact totals" build/rust-serial.log
+          grep -F "[ OK ] Physical allocator capacity snapshot separates free, allocated and reserved frames and restores exact totals" build/rust-serial.log
           grep -F "[ OK ] Physical allocator allocates aligned contiguous runs and atomically releases only complete unpinned owned runs" build/rust-serial.log
           grep -F "[ OK ] Contiguous release rejects a pinned member without freeing neighboring frames" build/rust-serial.log
           grep -F "[ OK ] Zeroed contiguous frame allocation clears every byte across aligned recycled frames and restores allocator accounting" build/rust-serial.log

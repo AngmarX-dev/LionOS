@@ -346,6 +346,15 @@ pub struct MappingReferenceMetrics {
     pub maximum_references: u16,
 }
 
+/// Consistent accounting snapshot for the allocator's managed physical window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AllocatorMetrics {
+    pub managed_frames: u32,
+    pub free_frames: u32,
+    pub allocated_frames: u32,
+    pub reserved_frames: u32,
+}
+
 #[derive(Clone, Copy)]
 struct FreeRunScan {
     metrics: FreeRunMetrics,
@@ -1892,6 +1901,29 @@ pub fn invariants_hold() -> bool {
 pub fn free_frame_count() -> u32 {
     let _allocator_guard = ALLOCATOR_LOCK.lock();
     unsafe { core::ptr::read_volatile(core::ptr::addr_of!(FREE_FRAMES)) }
+}
+
+/// Return a consistent free/allocated/reserved capacity snapshot after a full invariant audit.
+pub fn allocator_metrics() -> Option<AllocatorMetrics> {
+    let _allocator_guard = ALLOCATOR_LOCK.lock();
+    unsafe {
+        if !core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATOR_INITIALIZED)) { return None; }
+        let first = core::ptr::read_volatile(core::ptr::addr_of!(FIRST_RUNTIME_FRAME));
+        let free = core::ptr::read_volatile(core::ptr::addr_of!(FREE_FRAMES));
+        if !allocator_metadata_matches(first, free) { return None; }
+        let mut allocated = 0u32;
+        let first_word = first / 32;
+        let mut word = first_word;
+        while word < BITMAP_WORDS {
+            let mut bits = core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[word]));
+            if word == first_word && first % 32 != 0 { bits &= u32::MAX << (first % 32); }
+            allocated = allocated.checked_add(bits.count_ones())?;
+            word += 1;
+        }
+        let managed = (MAX_FRAMES - first) as u32;
+        let reserved = managed.checked_sub(free.checked_add(allocated)?)?;
+        Some(AllocatorMetrics { managed_frames: managed, free_frames: free, allocated_frames: allocated, reserved_frames: reserved })
+    }
 }
 
 /// Return a consistent fragmentation snapshot of the initialized frame allocator.

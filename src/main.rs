@@ -2319,6 +2319,28 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                 halt_forever();
             }
             serial_write("[ OK ] Bounded zeroed contiguous allocation clears recycled frames and preserves ceiling/accounting invariants\n");
+            let allocator_snapshot_test = memory::allocator_metrics().map_or(false, |before| {
+                before.managed_frames == before.free_frames + before.allocated_frames + before.reserved_frames
+                    && before.free_frames == memory::free_frame_count()
+                    && memory::allocate_frame().map_or(false, |frame| {
+                        let during = memory::allocator_metrics();
+                        let exact_delta = during.map_or(false, |metrics| {
+                            metrics.managed_frames == before.managed_frames
+                                && metrics.free_frames + 1 == before.free_frames
+                                && metrics.allocated_frames == before.allocated_frames + 1
+                                && metrics.reserved_frames == before.reserved_frames
+                        });
+                        memory::free_frame(frame)
+                            && exact_delta
+                            && memory::allocator_metrics() == Some(before)
+                            && memory::invariants_hold()
+                    })
+            });
+            if !allocator_snapshot_test {
+                serial_write("[FAIL] Physical allocator capacity snapshot disagreed with live ownership accounting\n");
+                halt_forever();
+            }
+            serial_write("[ OK ] Physical allocator capacity snapshot separates free, allocated and reserved frames and restores exact totals\n");
             if paging::self_test() {
                 serial_write("[ OK ] PAE map/write/read/unmap self-test passed\n");
                 serial_write("[ OK ] MMIO NX policy rejects missing NX on capable CPUs and unexpected NX on legacy CPUs without losing mappings\n");

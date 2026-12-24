@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=293" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=294" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -542,3 +542,6 @@ The physical frame allocator now exposes an allocator-wide mapping-reference aud
 
 
 The contiguous-frame allocator self-test now exercises a mapping-pin conflict inside a three-frame owned run. While the middle frame has an outstanding mapping reference, releasing the whole run must fail without changing the free-frame count, bitmap ownership, or the neighboring frames. After the reference is dropped, the complete run must release successfully and restore the exact original allocator accounting. This verifies the all-or-nothing release contract under the paging ownership protocol; it does not represent completion of a new roadmap milestone, so progress remains approximately 54%.
+
+
+The physical allocator now exposes a consistent capacity snapshot separating managed frames into free, allocation-owned, and policy-reserved totals. The diagnostic validates the full bitmap/ownership/mapping-pin invariants under the allocator lock before publishing counts; QEMU checks the exact one-frame allocation delta and restoration after release. This improves memory-pressure observability without claiming completion of the physical-memory subsystem; overall kernel progress remains approximately 54%.
