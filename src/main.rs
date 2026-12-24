@@ -1385,7 +1385,36 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] Set 1 Pause sequence is validated and malformed continuations resynchronize\n");
 
-    serial_write("[ OK ] PS/2 Set 1 decoder make/break, E0, Pause, independent modifiers and Caps Lock tests passed\n");
+    let mut print_screen_decoder = arch::keyboard::ScancodeDecoder::new();
+    let print_screen_make = [
+        print_screen_decoder.feed(0xE0),
+        print_screen_decoder.feed(0x2A),
+        print_screen_decoder.feed(0xE0),
+        print_screen_decoder.feed(0x37),
+    ];
+    let print_screen_break = [
+        print_screen_decoder.feed(0xE0),
+        print_screen_decoder.feed(0xB7),
+        print_screen_decoder.feed(0xE0),
+        print_screen_decoder.feed(0xAA),
+    ];
+    if print_screen_make[0].is_some()
+        || print_screen_make[1].is_some()
+        || print_screen_make[2].is_some()
+        || print_screen_make[3].map(|event| (event.scancode, event.extended, event.pressed))
+            != Some((0x37, true, true))
+        || print_screen_break[0].is_some()
+        || print_screen_break[1].map(|event| (event.scancode, event.extended, event.pressed))
+            != Some((0x37, true, false))
+        || print_screen_break[2].is_some()
+        || print_screen_break[3].is_some()
+    {
+        serial_write("[FAIL] Print Screen fake-shift framing leaked or key transition was lost\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Set 1 Print Screen make/break suppresses fake Shift framing bytes\\n");
+
+    serial_write("[ OK ] PS/2 Set 1 decoder make/break, E0, Pause, Print Screen, independent modifiers and Caps Lock tests passed\n");
 
     let mut keymap_decoder = arch::keyboard::ScancodeDecoder::new();
     let lower_a = keymap_decoder.feed(0x1E).unwrap();

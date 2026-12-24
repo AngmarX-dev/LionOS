@@ -1328,6 +1328,12 @@ impl ScancodeDecoder {
         let extended = core::mem::replace(&mut self.extended_pending, false);
         let pressed = byte & 0x80 == 0;
         let scancode = byte & 0x7F;
+        // Set 1 Print Screen wraps its make/break code in fake E0 Shift
+        // transitions (E0 2A / E0 AA). They are framing bytes, not keys or
+        // modifiers; suppress them while allowing E0 37 / E0 B7 through.
+        if extended && scancode == 0x2A {
+            return None;
+        }
         match (extended, scancode) {
             (false, 0x2A) => self.left_shift = pressed,
             (false, 0x36) => self.right_shift = pressed,
