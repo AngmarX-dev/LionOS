@@ -200,6 +200,80 @@ const _: [(); 0] = [(); frame_initialization_bit_unowned(1, 0) as usize];
 const _: [(); 0] = [(); frame_initialization_bit_unowned(0x8000_0000, 31) as usize];
 const _: [(); 0] = [(); frame_initialization_bit_unowned(0, 32) as usize];
 
+/// Compute an idempotent boot-time reservation change before publishing either
+/// the reservation bitmap or free-frame count. Allocation ownership must be clear.
+/// The boolean selects reservation (true) or release to the usable pool (false).
+const fn frame_initialization_transition(
+    bitmap_word: u32,
+    allocated_word: u32,
+    bit: u32,
+    free_frames: u32,
+    first_frame: usize,
+    reserve: bool,
+) -> Option<(u32, u32)> {
+    if bit >= 32
+        || !frame_initialization_bit_unowned(allocated_word, bit)
+        || !free_count_within_capacity(free_frames, first_frame)
+    {
+        return None;
+    }
+    let mask = 1u32 << bit;
+    if reserve {
+        if bitmap_word & mask != 0 {
+            Some((bitmap_word, free_frames))
+        } else {
+            match free_count_after_reservation(free_frames, first_frame) {
+                Some(next_free_frames) => Some((bitmap_word | mask, next_free_frames)),
+                None => None,
+            }
+        }
+    } else if bitmap_word & mask == 0 {
+        Some((bitmap_word, free_frames))
+    } else {
+        match free_count_after_release(free_frames, first_frame) {
+            Some(next_free_frames) => Some((bitmap_word & !mask, next_free_frames)),
+            None => None,
+        }
+    }
+}
+
+// Pin both real transitions, idempotent overlaps, ownership rejection and
+// accounting boundaries without mutating allocator globals.
+const _: [(); 1] = [(); match frame_initialization_transition(0, 0, 0, 4, 256, true) {
+    Some((1, 3)) => 1,
+    _ => 0,
+}];
+const _: [(); 1] = [(); match frame_initialization_transition(1, 0, 0, 4, 256, true) {
+    Some((1, 4)) => 1,
+    _ => 0,
+}];
+const _: [(); 1] = [(); match frame_initialization_transition(1, 0, 0, 4, 256, false) {
+    Some((0, 5)) => 1,
+    _ => 0,
+}];
+const _: [(); 1] = [(); match frame_initialization_transition(0, 0, 0, 4, 256, false) {
+    Some((0, 4)) => 1,
+    _ => 0,
+}];
+const _: [(); 1] = [(); match frame_initialization_transition(1, 1, 0, 4, 256, false) {
+    None => 1,
+    _ => 0,
+}];
+const _: [(); 1] = [(); match frame_initialization_transition(0, 0, 32, 4, 256, true) {
+    None => 1,
+    _ => 0,
+}];
+const _: [(); 1] = [(); match frame_initialization_transition(0, 0, 0, 0, 256, true) {
+    None => 1,
+    _ => 0,
+}];
+const _: [(); 1] = [(); match frame_initialization_transition(
+    1, 0, 0, (MAX_FRAMES - 256) as u32, 256, false,
+) {
+    None => 1,
+    _ => 0,
+}];
+
 /// A frame may become allocation-owned only when it is reserved and has
 /// no existing owner. Keep this predicate pure so transition boundaries can
 /// be checked at compile time without mutating allocator globals.
@@ -432,58 +506,45 @@ const _: [(); 1] = [(); frame_index_matches(frame_index_for_address(0x0FFF_F000,
 const _: [(); 1] = [(); frame_index_matches(frame_index_for_address(0x0010_0000, 65_536), None) as usize];
 
 #[inline]
-unsafe fn mark_free(frame: usize) -> bool {
+unsafe fn initialization_transition(frame: usize, reserve: bool) -> bool {
     if !frame_index_in_range(frame) {
         return false;
     }
     let word_index = frame / 32;
     let bit = (frame % 32) as u32;
+    let bitmap_word = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[word_index]));
     let allocated_word = core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[word_index]));
-    if !frame_initialization_bit_unowned(allocated_word, bit) {
-        return false;
-    }
-    let mask = 1u32 << bit;
-    let word = &mut *core::ptr::addr_of_mut!(FRAME_BITMAP[word_index]);
-    if (*word & mask) == 0 {
-        return true;
-    }
-
+    let free_frames = core::ptr::read_volatile(core::ptr::addr_of!(FREE_FRAMES));
     let first_frame = core::ptr::read_volatile(core::ptr::addr_of!(FIRST_RUNTIME_FRAME));
-    let Some(next_free_frames) = free_count_after_release(FREE_FRAMES, first_frame) else {
+    let Some((next_bitmap_word, next_free_frames)) = frame_initialization_transition(
+        bitmap_word,
+        allocated_word,
+        bit,
+        free_frames,
+        first_frame,
+        reserve,
+    ) else {
         return false;
     };
 
-    // Publish the count and bitmap together while the allocator lock is held.
-    *word &= !mask;
-    FREE_FRAMES = next_free_frames;
+    // Publish the prevalidated bitmap and accounting replacements together
+    // while the allocator initialization lock is held.
+    core::ptr::write_volatile(
+        core::ptr::addr_of_mut!(FRAME_BITMAP[word_index]),
+        next_bitmap_word,
+    );
+    core::ptr::write_volatile(core::ptr::addr_of_mut!(FREE_FRAMES), next_free_frames);
     true
 }
 
 #[inline]
+unsafe fn mark_free(frame: usize) -> bool {
+    initialization_transition(frame, false)
+}
+
+#[inline]
 unsafe fn mark_used(frame: usize) -> bool {
-    if !frame_index_in_range(frame) {
-        return false;
-    }
-    let word_index = frame / 32;
-    let bit = (frame % 32) as u32;
-    let allocated_word = core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[word_index]));
-    if !frame_initialization_bit_unowned(allocated_word, bit) {
-        return false;
-    }
-    let mask = 1u32 << bit;
-    let word = &mut *core::ptr::addr_of_mut!(FRAME_BITMAP[word_index]);
-    if (*word & mask) != 0 {
-        return true;
-    }
-
-    let first_frame = core::ptr::read_volatile(core::ptr::addr_of!(FIRST_RUNTIME_FRAME));
-    let Some(next_free_frames) = free_count_after_reservation(FREE_FRAMES, first_frame) else {
-        return false;
-    };
-
-    *word |= mask;
-    FREE_FRAMES = next_free_frames;
-    true
+    initialization_transition(frame, true)
 }
 
 /// Convert an available byte range into fully covered, allocatable frames.
