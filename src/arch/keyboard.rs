@@ -1633,6 +1633,7 @@ pub const fn key_event_to_ascii(event: KeyEvent) -> Option<u8> {
             0x1B => Some(29),       // Ctrl+] -> GS
             0x07 => Some(30),       // Ctrl+6 / Ctrl+^ -> RS
             0x0C => Some(31),       // Ctrl+- / Ctrl+_ -> US
+            0x0E => Some(127),      // Ctrl+Backspace -> DEL
             0x35 => Some(127),      // Ctrl+/ or Ctrl+? -> DEL
             _ => None,
         };
@@ -1792,6 +1793,10 @@ const _: [(); 1] = [(); matches!(
 const _: [(); 1] = [(); matches!(
     key_event_to_ascii(KeyEvent { scancode: 0x0C, extended: false, pressed: true, modifiers: KeyModifiers(MOD_CTRL | MOD_SHIFT) }),
     Some(31)
+) as usize];
+const _: [(); 1] = [(); matches!(
+    key_event_to_ascii(KeyEvent { scancode: 0x0E, extended: false, pressed: true, modifiers: KeyModifiers(MOD_CTRL) }),
+    Some(127)
 ) as usize];
 const _: [(); 1] = [(); matches!(
     key_event_to_ascii(KeyEvent { scancode: 0x35, extended: false, pressed: true, modifiers: KeyModifiers(MOD_CTRL | MOD_SHIFT) }),

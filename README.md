@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=274" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=280" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -500,3 +500,6 @@ A follow-up edge-case guard keeps E0-prefixed (extended) key events out of the C
 
 
 The keyboard's Ctrl translation now includes the conventional terminal control aliases in addition to Ctrl+A–Z: Ctrl+Space/2 emits NUL, Ctrl+[ through Ctrl+] emit ESC/FS/GS, Ctrl+6 and Ctrl+- emit RS/US, and Ctrl+/ emits DEL. The mappings intentionally ignore Shift for these control aliases and remain limited to non-extended Set 1 keys. Compile-time fixtures cover every added control range. This improves the kernel input translation contract without claiming a completed console or changing the progress estimate (54%).
+
+
+The Set 1 ASCII translator now treats Ctrl+Backspace as the DEL control byte (127), alongside Ctrl+/ and Ctrl+?. A compile-time regression fixture pins the Backspace alias while preserving the ordinary unmodified Backspace mapping; the migration estimate remains approximately 54% because this is an input-translation refinement, not a completed kernel subsystem.
