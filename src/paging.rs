@@ -753,6 +753,72 @@ pub unsafe fn set_kernel_page_writable(virtual_address: u32, writable: bool) -> 
     true
 }
 
+/// Resolve a byte range only when every covered MMIO page is mapped to a
+/// physically contiguous run with identical permission/cache flags.
+///
+/// The mapping lock is held for the complete walk, so the result describes one
+/// consistent page-table snapshot. The range must be non-empty and remain
+/// inside the reserved MMIO virtual window. The returned physical address
+/// includes the first byte's page offset.
+pub fn mapped_kernel_range(virtual_address: u32, length: usize) -> Option<(u64, u32)> {
+    if length == 0 || PAGING_STATE.load(Ordering::Acquire) != 2 {
+        return None;
+    }
+    let length = u64::try_from(length).ok()?;
+    let last_virtual = (virtual_address as u64).checked_add(length - 1)?;
+    if last_virtual > u32::MAX as u64 {
+        return None;
+    }
+    let first_page = virtual_address & !(PAGE_SIZE - 1);
+    let offset = (virtual_address & (PAGE_SIZE - 1)) as u64;
+    let covered_bytes = offset.checked_add(length)?;
+    let rounded = covered_bytes.checked_add(PAGE_SIZE as u64 - 1)?;
+    let page_count = rounded / PAGE_SIZE as u64;
+    if page_count == 0 || page_count > (MMIO_PT_COUNT * 512) as u64 {
+        return None;
+    }
+
+    let _mapping_guard = MMIO_MAPPING_LOCK.lock();
+    if PAGING_STATE.load(Ordering::Acquire) != 2 {
+        return None;
+    }
+    let bits = PHYSICAL_ADDRESS_BITS.load(Ordering::Acquire);
+    let (first_physical, flags) = mapped_kernel_page_locked(first_page, bits)?;
+    let mut page_index = 1u64;
+    while page_index < page_count {
+        let virtual_offset = page_index.checked_mul(PAGE_SIZE as u64)?;
+        let page_virtual = (first_page as u64).checked_add(virtual_offset)?;
+        if page_virtual > u32::MAX as u64 {
+            return None;
+        }
+        let (physical, page_flags) = mapped_kernel_page_locked(page_virtual as u32, bits)?;
+        if page_flags != flags || physical != first_physical.checked_add(virtual_offset)? {
+            return None;
+        }
+        page_index += 1;
+    }
+    let physical_start = first_physical.checked_add(offset)?;
+    physical_start.checked_add(length - 1)?;
+    Some((physical_start, flags))
+}
+
+/// Inspect one MMIO PTE while the caller holds MMIO_MAPPING_LOCK.
+fn mapped_kernel_page_locked(virtual_address: u32, physical_address_bits: u8) -> Option<(u64, u32)> {
+    let (table_index, pt_index) = mmio_page_indices(virtual_address)?;
+    let table = unsafe {
+        core::ptr::addr_of_mut!(MMIO_PT).cast::<PageTable>().add(table_index)
+    };
+    let entry = unsafe { table_ptr(table).add(pt_index).read_volatile() };
+    if !mmio_pte_entry_valid(entry, physical_address_bits) {
+        return None;
+    }
+    let physical_address = entry & physical_address_mask(physical_address_bits);
+    if !crate::memory::mapping_reference_matches(physical_address) {
+        return None;
+    }
+    Some((physical_address, (entry & FLAGS_MASK) as u32))
+}
+
 /// Return the physical page and caller-controlled flags for a valid MMIO mapping.
 ///
 /// The returned physical address is page-aligned. The flags exclude PRESENT,
@@ -769,21 +835,8 @@ pub fn mapped_kernel_page(virtual_address: u32) -> Option<(u64, u32)> {
     if PAGING_STATE.load(Ordering::Acquire) != 2 {
         return None;
     }
-    let pt = unsafe {
-        core::ptr::addr_of_mut!(MMIO_PT).cast::<PageTable>().add(table_index)
-    };
-    let entry = unsafe { table_ptr(pt).add(pt_index).read_volatile() };
     let physical_address_bits = PHYSICAL_ADDRESS_BITS.load(Ordering::Acquire);
-    if !mmio_pte_entry_valid(entry, physical_address_bits) {
-        return None;
-    }
-    // Structural PTE validity is not enough: an allocator-owned backing frame
-    // must still carry a live mapping pin, while free/corrupt frames are rejected.
-    let physical_address = entry & physical_address_mask(physical_address_bits);
-    if !crate::memory::mapping_reference_matches(physical_address) {
-        return None;
-    }
-    Some((physical_address, (entry & FLAGS_MASK) as u32))
+    mapped_kernel_page_locked(virtual_address, physical_address_bits)
 }
 
 /// Translate any byte address in the reserved MMIO virtual window.
@@ -933,6 +986,13 @@ fn mmio_page_table_boundary_self_test() -> bool {
         return false;
     }
 
+    let byte_range_matches = mapped_kernel_range(LEFT_VIRTUAL + 17, 64)
+        == Some((left_frame as u64 + 17, WRITABLE as u32));
+    let discontinuous_range_rejected =
+        mapped_kernel_range(LEFT_VIRTUAL, PAGE_SIZE as usize + 1).is_none();
+    let empty_range_rejected = mapped_kernel_range(LEFT_VIRTUAL, 0).is_none();
+    let unmapped_range_rejected = mapped_kernel_range(LEFT_VIRTUAL - PAGE_SIZE, 1).is_none();
+
     let (
         left_observed,
         right_observed,
@@ -965,6 +1025,10 @@ fn mmio_page_table_boundary_self_test() -> bool {
         && right_unmapped
         && right_freed
         && left_freed
+        && byte_range_matches
+        && discontinuous_range_rejected
+        && empty_range_rejected
+        && unmapped_range_rejected
 }
 
 fn identity_pte_for_address(virtual_address: u32) -> Option<u64> {
@@ -1798,6 +1862,7 @@ pub fn self_test() -> bool {
     if passed {
         crate::serial_write("[ OK ] MMIO mappings support validated read-only and writable permission transitions without changing NX policy\n");
         crate::serial_write("[ OK ] MMIO address translation preserves byte offsets and rejects unmapped pages\n");
+        crate::serial_write("[ OK ] MMIO range translation requires complete, physically contiguous pages with identical flags\n");
         crate::serial_write("[ OK ] MMIO mapping audit counts live mappings and rejects malformed PTEs\n");
     }
     passed

@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=301" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=302" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -562,3 +562,6 @@ The physical frame allocator now provides `allocate_zeroed_contiguous_frames_wit
 
 
 The frame allocator now exposes `allocate_zeroed_contiguous_frames_below_with_boundary(count, alignment_frames, max_address_exclusive, boundary_frames)` for devices that impose both an address ceiling and a no-crossing boundary. The first-fit search enforces both constraints before publishing ownership, and the complete run is cleared before return. QEMU coverage checks zero/too-small ceilings, invalid boundary/count combinations, the 16 MiB ceiling, 64 KiB boundary containment, stale-content clearing, and exact allocator restoration. This is a combined DMA-oriented allocation primitive, not a DMA mapping or IOMMU implementation; estimated kernel progress remains approximately 54%.
+
+
+The MMIO translation API now resolves a complete byte range only when every covered virtual page is present, allocator-pin consistent, physically contiguous, and uses identical permission/cache flags. The range walk holds the mapping lock for one coherent page-table snapshot, checks virtual and physical arithmetic boundaries, and rejects empty, unmapped, discontinuous, or out-of-window ranges. QEMU coverage exercises an unaligned byte range, a cross-page physical discontinuity, zero length, and an unmapped first page. This is a validated translation primitive, not a DMA mapping or device-driver subsystem completion; kernel progress remains approximately 54%.
