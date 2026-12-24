@@ -226,7 +226,7 @@ const _: [(); 1] = [(); matches!(elapsed_microseconds(10, 11, 11_932), Some(10_0
 const _: [(); 1] = [(); matches!(elapsed_microseconds(u32::MAX, 0, 11_932), Some(10_000)) as usize];
 const _: [(); 1] = [(); matches!(elapsed_microseconds(7, 7, 11_932), Some(0)) as usize];
 const _: [(); 1] = [(); matches!(elapsed_microseconds(0, 1, 0), None) as usize];
-const _: [(); 1] = [(); matches!(elapsed_microseconds(0, u32::MAX, 1), Some(3_599_591_292)) as usize];
+const _: [(); 1] = [(); matches!(elapsed_microseconds(0, u32::MAX, 1), Some(3_599_591_089)) as usize];
 
 // Millisecond conversion uses the actual reload divisor and wrapping delta.
 const _: [(); 1] = [(); matches!(elapsed_milliseconds(10, 11, 11_932), Some(10)) as usize];

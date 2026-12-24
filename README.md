@@ -403,3 +403,6 @@ Diagnostic ordering correction: the MMIO permission-transition success marker is
 
 
 The PIT timekeeping API now also exposes wrapping elapsed-microsecond conversion and a snapshot-based convenience function. It uses the configured reload divisor and splits whole seconds from remaining input clocks before scaling, keeping the full u32 tick interval within u64 arithmetic without claiming sub-tick precision. Compile-time fixtures cover one-tick timing, counter wrap, zero intervals, an invalid divisor and the maximum interval. Progress remains approximately 54%.
+
+
+A CI compile-time fixture correction pins the full-u32-range microsecond conversion at 3,599,591,089 µs for reload divisor 1 (floor of the PIT-clock conversion). The conversion implementation is unchanged; the approximate kernel progress remains 54%.
