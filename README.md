@@ -1,4 +1,4 @@
-ACPI firmware discovery now validates bounded RSDT/XSDT System Description Tables after RSDP parsing: the 36-byte SDT header, declared length, checksum, root-entry stride and non-null physical addresses are checked, and indexed entry reads revalidate the supplied byte slice. This is a safe parser for already-mapped bytes only; it does not map or dereference firmware physical addresses. Migration progress remains approximately 54%.
+ACPI support now includes a reusable bounded System Description Table (SDT) header parser exposing signature, revision, length and OEM identifiers. RSDT/XSDT validation builds on that shared parser and continues checking entry stride and non-null addresses. All routines operate only on caller-provided mapped byte slices; firmware physical mapping and table traversal remain future work. Migration progress remains approximately 54%.
 
 # LionOS Rust Kernel Migration
 
@@ -7,7 +7,7 @@ ACPI firmware discovery now validates bounded RSDT/XSDT System Description Table
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=327" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=328" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 

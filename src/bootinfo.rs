@@ -228,9 +228,41 @@ fn parse_acpi_rsdp_checked(bytes: &[u8]) -> Result<AcpiRsdpInfo, BootInfoError> 
 }
 
 
+/// Metadata decoded from the fixed ACPI System Description Table header.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AcpiSdtInfo {
+    pub signature: [u8; 4],
+    pub revision: u8,
+    pub length: u32,
+    pub oem_id: [u8; 6],
+    pub oem_table_id: [u8; 8],
+}
+
+/// Validate a complete ACPI SDT in a caller-bounded byte slice.
+/// This routine never follows physical addresses or maps firmware memory.
+pub fn parse_acpi_sdt(bytes: &[u8]) -> Option<AcpiSdtInfo> {
+    const SDT_HEADER_LENGTH: usize = 36;
+    if bytes.len() < SDT_HEADER_LENGTH {
+        return None;
+    }
+    let length = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
+    let length_usize = length as usize;
+    if length_usize < SDT_HEADER_LENGTH || length_usize > bytes.len() {
+        return None;
+    }
+    if !checksum_is_zero(&bytes[..length_usize]) {
+        return None;
+    }
+    Some(AcpiSdtInfo {
+        signature: [bytes[0], bytes[1], bytes[2], bytes[3]],
+        revision: bytes[8],
+        length,
+        oem_id: [bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]],
+        oem_table_id: [bytes[16], bytes[17], bytes[18], bytes[19], bytes[20], bytes[21], bytes[22], bytes[23]],
+    })
+}
+
 /// Validated metadata for an ACPI System Description Table root (RSDT/XSDT).
-/// The table bytes must already be available in a bounded readable mapping;
-/// this parser never follows physical addresses or maps firmware memory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AcpiRootTableInfo {
     pub signature: [u8; 4],
@@ -240,42 +272,27 @@ pub struct AcpiRootTableInfo {
     pub entry_width: u8,
 }
 
-/// Parse and validate an ACPI root table from a caller-bounded byte slice.
-/// The standard 36-byte SDT header, declared length and checksum are checked;
-/// RSDT entries are 32-bit and XSDT entries are 64-bit physical addresses.
+/// Parse and validate an RSDT/XSDT and all of its non-null physical entries.
+/// The generic SDT header, declared length and checksum are validated first.
 pub fn parse_acpi_root_table(bytes: &[u8]) -> Option<AcpiRootTableInfo> {
-    const SDT_HEADER_LENGTH: usize = 36;
-    if bytes.len() < SDT_HEADER_LENGTH {
-        return None;
-    }
-    let signature = [bytes[0], bytes[1], bytes[2], bytes[3]];
-    let entry_width = match &signature {
+    let header = parse_acpi_sdt(bytes)?;
+    let entry_width = match &header.signature {
         b"RSDT" => 4usize,
         b"XSDT" => 8usize,
         _ => return None,
     };
-    let length = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
-    let length_usize = length as usize;
-    if length_usize < SDT_HEADER_LENGTH || length_usize > bytes.len() {
-        return None;
-    }
-    if !checksum_is_zero(&bytes[..length_usize]) {
-        return None;
-    }
-    let entries_length = length_usize - SDT_HEADER_LENGTH;
+    let length_usize = header.length as usize;
+    let entries_length = length_usize.checked_sub(36)?;
     if entries_length % entry_width != 0 {
         return None;
     }
     let entry_count = entries_length / entry_width;
-    // A root table must not contain a null physical table address. Do not
-    // impose guessed alignment or address-width limits here; mapping policy
+    // Do not impose guessed alignment or address-width limits; mapping policy
     // belongs to the architecture-specific physical-memory layer.
     for index in 0..entry_count {
-        let offset = SDT_HEADER_LENGTH + index * entry_width;
+        let offset = 36usize.checked_add(index.checked_mul(entry_width)?)?;
         let address = if entry_width == 4 {
-            u32::from_le_bytes([
-                bytes[offset], bytes[offset + 1], bytes[offset + 2], bytes[offset + 3],
-            ]) as u64
+            u32::from_le_bytes([bytes[offset], bytes[offset + 1], bytes[offset + 2], bytes[offset + 3]]) as u64
         } else {
             u64::from_le_bytes([
                 bytes[offset], bytes[offset + 1], bytes[offset + 2], bytes[offset + 3],
@@ -287,9 +304,9 @@ pub fn parse_acpi_root_table(bytes: &[u8]) -> Option<AcpiRootTableInfo> {
         }
     }
     Some(AcpiRootTableInfo {
-        signature,
-        revision: bytes[8],
-        length,
+        signature: header.signature,
+        revision: header.revision,
+        length: header.length,
         entry_count: entry_count as u32,
         entry_width: entry_width as u8,
     })
@@ -455,6 +472,31 @@ pub fn self_test_failure_code() -> u32 {
     unknown_root_signature[9] = 0u8.wrapping_sub(unknown_root_signature.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
     if parse_acpi_root_table(&unknown_root_signature).is_some() { return 38; }
     if parse_acpi_root_table(&rsdt[..35]).is_some() { return 39; }
+
+    // Generic ACPI SDT validation accepts non-root tables while retaining
+    // strict header bounds and checksum validation.
+    let mut facp = [0u8; 36];
+    facp[..4].copy_from_slice(b"FACP");
+    facp[4..8].copy_from_slice(&36u32.to_le_bytes());
+    facp[8] = 6;
+    facp[10..16].copy_from_slice(b"OPENAI");
+    facp[16..24].copy_from_slice(b"LIONFACP");
+    facp[9] = 0u8.wrapping_sub(facp.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
+    if !matches!(parse_acpi_sdt(&facp), Some(info) if info.signature == *b"FACP" && info.revision == 6 && info.length == 36 && info.oem_id == *b"OPENAI" && info.oem_table_id == *b"LIONFACP") { return 40; }
+    let mut short_sdt = facp;
+    short_sdt[4..8].copy_from_slice(&35u32.to_le_bytes());
+    short_sdt[9] = 0;
+    short_sdt[9] = 0u8.wrapping_sub(short_sdt[..35].iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
+    if parse_acpi_sdt(&short_sdt).is_some() { return 41; }
+    let mut truncated_sdt = facp;
+    truncated_sdt[4..8].copy_from_slice(&37u32.to_le_bytes());
+    truncated_sdt[9] = 0;
+    truncated_sdt[9] = 0u8.wrapping_sub(truncated_sdt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
+    if parse_acpi_sdt(&truncated_sdt).is_some() { return 42; }
+    let mut corrupt_sdt = facp;
+    corrupt_sdt[35] ^= 1;
+    if parse_acpi_sdt(&corrupt_sdt).is_some() { return 43; }
+    if parse_acpi_sdt(&facp[..35]).is_some() { return 44; }
 
     // i686 SysV stack locals may be only 4-byte aligned. Multiboot2 requires
     // the information block to be 8-byte aligned, so enforce it explicitly.
