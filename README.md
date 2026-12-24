@@ -1,3 +1,5 @@
+Multiboot2 memory-map validation now also requires entries to be sorted by physical base and non-overlapping. The same invariant is enforced by the ACPI physical-memory authorization scan, with a QEMU fixture proving overlapping descriptors fail closed.
+
 Multiboot2 boot-info validation now rejects duplicate memory-map tags, preventing ambiguous physical-memory descriptions from reaching allocator or firmware authorization consumers. A QEMU boot self-test builds two individually valid map tags and verifies fail-closed rejection. This is input-validation hardening only; kernel migration progress remains approximately 53%.
 
 MADT processor-record validation now rejects reserved flag bits for both legacy Local APIC (type 0) and x2APIC (type 9) records. The in-memory iterator/parser and physical-firmware identity scan share the same rule; checksum-correct regression fixtures cover both encodings. This closes a firmware-input validation gap without enabling APIC hardware or claiming subsystem completion. Progress has been conservatively recalibrated to approximately 53% after closing the newly identified processor-flag validation gap.
@@ -49,7 +51,7 @@ The paging layer now provides a bounded physical-range copy primitive for firmwa
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=357" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=358" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress — approximately 53%</strong></p>
 

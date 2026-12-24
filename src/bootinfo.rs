@@ -92,6 +92,17 @@ const _: [(); 1] = [(); memory_map_entry_valid(u64::MAX - 1, 1, 1, 0) as usize];
 const _: [(); 1] = [(); memory_map_entry_valid(0, u64::MAX, 1, 0) as usize];
 const _: [(); 0] = [(); memory_map_entry_valid(u64::MAX, 1, 1, 0) as usize];
 
+/// Multiboot2 memory-map entries must be ordered and must not overlap.
+/// Compare against the previous exclusive end to avoid addition overflow in
+/// the ordering check (entry validity has already checked that addition).
+pub(crate) const fn memory_map_entry_follows(previous_end: Option<u64>, base: u64) -> bool {
+    match previous_end { Some(end) => base >= end, None => true }
+}
+const _: [(); 1] = [(); memory_map_entry_follows(None, 0) as usize];
+const _: [(); 1] = [(); memory_map_entry_follows(Some(0x2000), 0x2000) as usize];
+const _: [(); 1] = [(); memory_map_entry_follows(Some(0x2000), 0x3000) as usize];
+const _: [(); 0] = [(); memory_map_entry_follows(Some(0x2001), 0x2000) as usize];
+
 /// ACPI tables may reside in firmware-reserved, ACPI-reclaimable or ACPI-NVS
 /// memory. Never treat usable RAM, bad memory, or an unmapped hole as firmware.
 pub(crate) const fn acpi_firmware_region_contains(
@@ -436,13 +447,17 @@ unsafe fn acpi_physical_range_is_firmware(
             let entry_version = unsafe { read_unaligned(tag.add(12).cast::<u32>()) };
             if !memory_map_layout_valid(size, entry_size, entry_version) { return false; }
             let mut entry_offset = 16usize;
+            let mut previous_end = None;
             while entry_offset < size {
                 let entry = unsafe { tag.add(entry_offset) };
                 let region_base = unsafe { read_unaligned(entry.cast::<u64>()) };
                 let region_length = unsafe { read_unaligned(entry.add(8).cast::<u64>()) };
                 let region_type = unsafe { read_unaligned(entry.add(16).cast::<u32>()) };
                 let reserved = unsafe { read_unaligned(entry.add(20).cast::<u32>()) };
-                if !memory_map_entry_valid(region_base, region_length, region_type, reserved) { return false; }
+                if !memory_map_entry_valid(region_base, region_length, region_type, reserved)
+                    || !memory_map_entry_follows(previous_end, region_base)
+                { return false; }
+                previous_end = region_base.checked_add(region_length);
                 let overlaps = acpi_memory_ranges_overlap(
                     region_base, region_length, address, length as u64,
                 );
@@ -1631,14 +1646,13 @@ pub fn self_test_failure_code() -> u32 {
         // competing physical-memory descriptions.
         let duplicate_maps_base = duplicate_memory_maps.0.as_mut_ptr().cast::<u8>();
         write_unaligned(duplicate_maps_base.cast::<u32>(), 96);
-        for (tag_offset, end_offset) in [(8usize, 88usize), (48usize, 88usize)] {
+        for tag_offset in [8usize, 48usize] {
             write_unaligned(duplicate_maps_base.add(tag_offset).cast::<u32>(), TAG_MEMORY_MAP);
             write_unaligned(duplicate_maps_base.add(tag_offset + 4).cast::<u32>(), 40);
             write_unaligned(duplicate_maps_base.add(tag_offset + 8).cast::<u32>(), 24);
             write_unaligned(duplicate_maps_base.add(tag_offset + 16).cast::<u64>(), 0x0010_0000);
             write_unaligned(duplicate_maps_base.add(tag_offset + 24).cast::<u64>(), 0x1000);
             write_unaligned(duplicate_maps_base.add(tag_offset + 32).cast::<u32>(), 1);
-            let _ = end_offset;
         }
         write_unaligned(duplicate_maps_base.add(88).cast::<u32>(), TAG_END);
         write_unaligned(duplicate_maps_base.add(92).cast::<u32>(), 8);
@@ -1750,7 +1764,7 @@ pub fn self_test_failure_code() -> u32 {
             return 78;
         }
         if !matches!(validate(firmware_memory_map_address as u32), Ok(summary) if summary.memory_map_entries == 1)
-            || !matches!(validate(overlapping_memory_map_address as u32), Ok(summary) if summary.memory_map_entries == 2)
+            || !matches!(validate(overlapping_memory_map_address as u32), Err(BootInfoError::InvalidMemoryMap))
         { return 61; }
         if !acpi_physical_range_is_firmware(
             firmware_memory_map_address as u32, 56, 0x0020_0800, 0x1000,
@@ -1889,15 +1903,19 @@ pub unsafe fn validate(address: u32) -> Result<BootInfoSummary, BootInfoError> {
                     return Err(BootInfoError::InvalidMemoryMap);
                 }
                 let mut entry_offset = 16usize;
+                let mut previous_end = None;
                 while entry_offset < size {
                     let entry = tag.add(entry_offset);
                     let region_base = read_unaligned(entry.cast::<u64>());
                     let region_length = read_unaligned(entry.add(8).cast::<u64>());
                     let region_type = read_unaligned(entry.add(16).cast::<u32>());
                     let reserved = read_unaligned(entry.add(20).cast::<u32>());
-                    if !memory_map_entry_valid(region_base, region_length, region_type, reserved) {
+                    if !memory_map_entry_valid(region_base, region_length, region_type, reserved)
+                        || !memory_map_entry_follows(previous_end, region_base)
+                    {
                         return Err(BootInfoError::InvalidMemoryMap);
                     }
+                    previous_end = region_base.checked_add(region_length);
                     entry_offset += entry_size;
                 }
                 memory_map_entries = memory_map_entries.saturating_add(((size - 16) / entry_size) as u32);
