@@ -214,6 +214,41 @@ const fn every_irq_round_trip_valid() -> bool {
 
 const _: [(); 1] = [(); every_irq_round_trip_valid() as usize];
 
+/// Verify that a mask transition changes only its requested line and, when
+/// required, the shared master cascade gate. All unrelated IRQ bits must stay
+/// untouched even when the incoming mask pair already has other lines enabled.
+const fn transition_preserves_unrelated_lines(
+    master: u8,
+    slave: u8,
+    irq: u8,
+    masked: bool,
+) -> bool {
+    let (next_master, next_slave) = match mask_transition(master, slave, irq, masked) {
+        Some(next) => next,
+        None => return false,
+    };
+    let mut line = 0u8;
+    while line < 16 {
+        if line != irq && line != CASCADE_IRQ {
+            let unchanged = if line < 8 {
+                (master ^ next_master) & (1u8 << line) == 0
+            } else {
+                (slave ^ next_slave) & (1u8 << (line - 8)) == 0
+            };
+            if !unchanged { return false; }
+        }
+        line += 1;
+    }
+    // A live slave line must never be stranded behind a masked cascade.
+    next_slave == 0xFF || next_master & CASCADE_MASK == 0
+}
+
+const _: [(); 1] = [(); transition_preserves_unrelated_lines(0xFA, 0xFD, 0, true) as usize];
+const _: [(); 1] = [(); transition_preserves_unrelated_lines(0xFB, 0xFD, 9, true) as usize];
+const _: [(); 1] = [(); transition_preserves_unrelated_lines(0xFF, 0xFF, 10, false) as usize];
+const _: [(); 1] = [(); transition_preserves_unrelated_lines(0xFB, 0xF9, 2, false) as usize];
+
+
 // Keep the cascade open while any slave IRQ remains enabled, including when
 // multiple slave lines are enabled and then masked in different orders.
 const _: [(); 1] = [(); mask_transition_matches(0xFF, 0xFF, 9, false, 0xFB, 0xFD, true) as usize];
