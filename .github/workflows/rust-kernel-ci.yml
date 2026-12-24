@@ -227,6 +227,7 @@ jobs:
           grep -F "[ OK ] Physical frame allocate/free/reinit self-test passed" build/rust-serial.log
           grep -F "[ OK ] PAE paging enabled; 256 MiB identity map and MMIO window installed" build/rust-serial.log
           grep -F "[ OK ] PAE map/write/read/unmap self-test passed" build/rust-serial.log
+          grep -F "[ OK ] PAE MMIO PTE validation enforces the CPUID physical-address width" build/rust-serial.log
           grep -F "[ OK ] Atomic SpinLock acquire/try_lock/release self-test passed" build/rust-serial.log
           grep -F "[ OK ] IRQ-safe SpinLock masks local IRQs and restores prior IF state" build/rust-serial.log
           grep -F "[ OK ] IRQ-safe SpinLock restores IF=1 after guard release" build/rust-serial.log

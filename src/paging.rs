@@ -24,18 +24,17 @@ const WRITABLE: u64 = 2;
 const ACCESSED: u64 = 1 << 5;
 const DIRTY: u64 = 1 << 6;
 const PTE_HARDWARE_FLAGS: u64 = ACCESSED | DIRTY;
-// Use the architectural PAE baseline (36 physical address bits) until CPUID
-// leaf 0x80000008 is wired into paging initialization. This deliberately
-// rejects higher MMIO addresses rather than emitting PTEs the CPU may not
-// support.
+// The page-table structures and bootstrap identity map remain below 256 MiB.
+// Dynamic MMIO PTE validation uses the physical width discovered through CPUID.
 const ADDRESS_MASK: u64 = 0x0000_000F_FFFF_F000;
+const PAE_MAX_ADDRESS_MASK: u64 = 0x000F_FFFF_FFFF_F000;
 // Caller-controlled PTE flags: writable, write-through and cache-disable.
 // Present is set internally; U/S is forbidden; global is excluded because
 // CR4.PGE is not enabled by init and accepting it would imply unsupported semantics.
 const FLAGS_MASK: u64 = 0x01A;
 
-// The PAE address field occupies physical bits 12..35. Keep it page-aligned,
-// bounded to the documented 36-bit baseline, and disjoint from software flags.
+// The conservative compile-time fixtures use the 36-bit PAE baseline. Runtime
+// mapping validation narrows the full PAE address field to the CPU's CPUID width.
 // The accepted flag mask intentionally permits only RW, PWT and PCD.
 const PAE_PHYSICAL_LIMIT: u64 = 1u64 << 36;
 const _: [(); 1] = [(); ((ADDRESS_MASK & (PAGE_SIZE as u64 - 1)) == 0) as usize];
@@ -68,26 +67,54 @@ const fn kernel_pte_flags_supported(flags: u32) -> bool {
 
 /// Validate that a physical address names one aligned page in the PAE address
 /// range supported by this kernel's conservative 36-bit baseline.
-const fn physical_page_address_valid(address: u64) -> bool {
-    address != 0
+const fn physical_address_mask(bits: u8) -> u64 {
+    if bits < 36 || bits > 52 { 0 }
+    else { ((1u64 << bits) - 1) & !(PAGE_SIZE as u64 - 1) }
+}
+
+const fn physical_page_address_valid_for_bits(address: u64, bits: u8) -> bool {
+    let mask = physical_address_mask(bits);
+    mask != 0 && address != 0
         && address & (PAGE_SIZE as u64 - 1) == 0
-        && address & !ADDRESS_MASK == 0
+        && address & !mask == 0
+}
+
+const fn physical_page_address_valid(address: u64) -> bool {
+    physical_page_address_valid_for_bits(address, 36)
 }
 
 const _: [(); 0] = [(); physical_page_address_valid(0) as usize];
 const _: [(); 1] = [(); physical_page_address_valid(0x0000_000F_FFFF_F000) as usize];
 const _: [(); 0] = [(); physical_page_address_valid(1) as usize];
 const _: [(); 0] = [(); physical_page_address_valid(0x0000_0010_0000_0000) as usize];
+const _: [(); 1] = [(); physical_page_address_valid_for_bits(0x0000_00FF_FFFF_F000, 40) as usize];
+const _: [(); 0] = [(); physical_page_address_valid_for_bits(0x0000_00FF_FFFF_F000, 36) as usize];
+const _: [(); 1] = [(); physical_page_address_valid_for_bits(0x000F_FFFF_FFFF_F000, 52) as usize];
+const _: [(); 0] = [(); physical_page_address_valid_for_bits(0x000F_FFFF_FFFF_F000, 51) as usize];
+const _: [(); 0] = [(); physical_page_address_valid_for_bits(0x0000_0000_0000_1000, 35) as usize];
+const _: [(); 0] = [(); physical_page_address_valid_for_bits(0x0000_0000_0000_1000, 53) as usize];
+const _: [(); 1] = [(); kernel_pte_entry_valid_for_bits(0x0000_00FF_FFFF_F000 | PRESENT | WRITABLE, 40) as usize];
+const _: [(); 0] = [(); kernel_pte_entry_valid_for_bits(0x0000_00FF_FFFF_F000 | PRESENT | WRITABLE, 36) as usize];
+const _: [(); 1] = [(); kernel_pte_entry_valid_for_bits(0x000F_FFFF_FFFF_F000 | PRESENT | WRITABLE, 52) as usize];
+const _: [(); 0] = [(); kernel_pte_entry_valid_for_bits(0x000F_FFFF_FFFF_F000 | PRESENT | WRITABLE, 51) as usize];
 
 /// Accept only PTEs produced by map_kernel_page plus hardware Accessed/Dirty bits.
 /// Unexpected software or reserved bits indicate corrupted page-table metadata.
 const PTE_ENTRY_ALLOWED: u64 =
-    ADDRESS_MASK | FLAGS_MASK | PRESENT | ACCESSED | DIRTY;
+    PAE_MAX_ADDRESS_MASK | FLAGS_MASK | PRESENT | ACCESSED | DIRTY;
+
+const fn kernel_pte_entry_valid_for_bits(entry: u64, bits: u8) -> bool {
+    let address_mask = physical_address_mask(bits);
+    address_mask != 0
+        && entry & PRESENT != 0
+        && entry & !(address_mask | FLAGS_MASK | PRESENT | ACCESSED | DIRTY) == 0
+        && kernel_pte_mapping_supported_for_bits(
+            entry & address_mask, (entry & FLAGS_MASK) as u32, bits,
+        )
+}
 
 const fn kernel_pte_entry_valid(entry: u64) -> bool {
-    entry & PRESENT != 0
-        && entry & !PTE_ENTRY_ALLOWED == 0
-        && kernel_pte_mapping_supported(entry & ADDRESS_MASK, (entry & FLAGS_MASK) as u32)
+    kernel_pte_entry_valid_for_bits(entry, 36)
 }
 
 const _: [(); 1] = [(); kernel_pte_entry_valid(0x0010_0000 | PRESENT | WRITABLE) as usize];
@@ -130,6 +157,8 @@ static mut MMIO_PT: [PageTable; MMIO_PT_COUNT] = [PageTable([0; 512]); MMIO_PT_C
 // 0 = uninitialized, 1 = initialization in progress, 2 = active. The
 // intermediate state prevents concurrent callers from rebuilding live tables.
 static PAGING_STATE: AtomicU8 = AtomicU8::new(0);
+// Published before PAGING_STATE becomes active; live PTE operations use this width.
+static PHYSICAL_ADDRESS_BITS: AtomicU8 = AtomicU8::new(0);
 // Serialize shared MMIO PTE updates and mask local IRQs while holding the lock.
 // This lock does not perform a remote TLB shootdown; the MMIO API remains BSP-only
 // until per-CPU invalidation/IPI support is implemented.
@@ -180,11 +209,16 @@ const _: [(); 0] = [(); paging_structure_range_valid(0x1000_0000, 32, 32) as usi
 /// PWT/PCD are therefore allowed only for physical pages outside that alias.
 const CACHE_POLICY_FLAGS: u32 = (1 << 3) | (1 << 4);
 
-const fn kernel_pte_mapping_supported(physical_address: u64, flags: u32) -> bool {
-    if !physical_page_address_valid(physical_address) || !kernel_pte_flags_supported(flags) {
-        return false;
-    }
+const fn kernel_pte_mapping_supported_for_bits(
+    physical_address: u64, flags: u32, bits: u8,
+) -> bool {
+    if !physical_page_address_valid_for_bits(physical_address, bits)
+        || !kernel_pte_flags_supported(flags) { return false; }
     physical_address >= IDENTITY_MAP_LIMIT || flags & CACHE_POLICY_FLAGS == 0
+}
+
+const fn kernel_pte_mapping_supported(physical_address: u64, flags: u32) -> bool {
+    kernel_pte_mapping_supported_for_bits(physical_address, flags, 36)
 }
 
 const _: [(); 1] = [(); kernel_pte_mapping_supported(0x0010_0000, WRITABLE as u32) as usize];
@@ -347,6 +381,7 @@ pub unsafe fn init(pae_supported: bool, physical_address_bits: u8) -> Result<(),
     cr0 |= (1 << 31) | (1 << 16);
     asm!("mov cr0, {0:e}", in(reg) cr0, options(nostack, preserves_flags));
     asm!("jmp 2f; 2:", options(nostack));
+    PHYSICAL_ADDRESS_BITS.store(physical_address_bits, Ordering::Release);
     PAGING_STATE.store(2, Ordering::Release);
     Ok(())
 }
@@ -370,7 +405,8 @@ pub unsafe fn map_kernel_page(virtual_address: u32, physical_address: u64, flags
     if PAGING_STATE.load(Ordering::Acquire) != 2 {
         return false;
     }
-    if !kernel_pte_mapping_supported(physical_address, flags) { return false; }
+    let physical_address_bits = PHYSICAL_ADDRESS_BITS.load(Ordering::Acquire);
+    if !kernel_pte_mapping_supported_for_bits(physical_address, flags, physical_address_bits) { return false; }
     let Some((table_index, pt_index)) = mmio_page_indices(virtual_address) else { return false; };
     let _mapping_guard = MMIO_MAPPING_LOCK.lock();
     // Recheck after acquiring the lock so initialization cannot race a mapping
@@ -391,7 +427,8 @@ pub unsafe fn map_kernel_page(virtual_address: u32, physical_address: u64, flags
         return false;
     }
     entry.write_volatile(
-        (physical_address & ADDRESS_MASK) | ((flags as u64) & FLAGS_MASK) | PRESENT,
+        (physical_address & physical_address_mask(physical_address_bits))
+            | ((flags as u64) & FLAGS_MASK) | PRESENT,
     );
     asm!("invlpg [{0:e}]", in(reg) virtual_address, options(nostack, preserves_flags));
     true
@@ -415,12 +452,13 @@ pub fn mapped_kernel_page(virtual_address: u32) -> Option<(u64, u32)> {
         core::ptr::addr_of_mut!(MMIO_PT).cast::<PageTable>().add(table_index)
     };
     let entry = unsafe { table_ptr(pt).add(pt_index).read_volatile() };
-    if !kernel_pte_entry_valid(entry) {
+    let physical_address_bits = PHYSICAL_ADDRESS_BITS.load(Ordering::Acquire);
+    if !kernel_pte_entry_valid_for_bits(entry, physical_address_bits) {
         return None;
     }
     // Structural PTE validity is not enough: an allocator-owned backing frame
     // must still carry a live mapping pin, while free/corrupt frames are rejected.
-    let physical_address = entry & ADDRESS_MASK;
+    let physical_address = entry & physical_address_mask(physical_address_bits);
     if !crate::memory::mapping_reference_matches(physical_address) {
         return None;
     }
@@ -450,17 +488,19 @@ pub unsafe fn unmap_kernel_page(virtual_address: u32) -> bool {
     // Refuse to clear absent or malformed entries. In particular, do not
     // hide reserved-bit corruption by treating any PRESENT bit as a valid map.
     let current_entry = entry.read_volatile();
-    if !kernel_pte_entry_valid(current_entry) { return false; }
+    let physical_address_bits = PHYSICAL_ADDRESS_BITS.load(Ordering::Acquire);
+    if !kernel_pte_entry_valid_for_bits(current_entry, physical_address_bits) { return false; }
     // Validate allocator ownership and the live mapping pin before removing
     // the PTE. A metadata mismatch must leave the translation intact so a
     // failed unpin cannot silently discard the only record of this mapping.
-    if !crate::memory::mapping_reference_matches(current_entry & ADDRESS_MASK) {
+    let current_physical_address = current_entry & physical_address_mask(physical_address_bits);
+    if !crate::memory::mapping_reference_matches(current_physical_address) {
         return false;
     }
     entry.write_volatile(0);
     asm!("invlpg [{0:e}]", in(reg) virtual_address, options(nostack, preserves_flags));
     // Drop the reference only after removing the PTE and invalidating this CPU.
-    if crate::memory::unpin_frame_mapping(current_entry & ADDRESS_MASK).is_none() {
+    if crate::memory::unpin_frame_mapping(current_physical_address).is_none() {
         return false;
     }
     true
@@ -553,6 +593,14 @@ fn mmio_page_table_boundary_self_test() -> bool {
 }
 
 pub fn self_test() -> bool {
+    let physical_address_bits = PHYSICAL_ADDRESS_BITS.load(Ordering::Acquire);
+    if physical_address_bits < 36 || physical_address_bits > 52
+        || physical_address_mask(physical_address_bits) == 0
+    {
+        crate::serial_write("[TRACE] PAE self-test found invalid published physical-address width\\n");
+        return false;
+    }
+    crate::serial_write("[ OK ] PAE MMIO PTE validation enforces the CPUID physical-address width\\n");
     // Temporary boot diagnostics identify which PAE invariant rejects the live hierarchy.
     let report_failure = |stage: u32| {
         crate::serial_write("[TRACE] PAE self-test stage failed: ");
