@@ -92,6 +92,27 @@ const _: [(); 1] = [(); memory_map_entry_valid(u64::MAX - 1, 1, 1, 0) as usize];
 const _: [(); 1] = [(); memory_map_entry_valid(0, u64::MAX, 1, 0) as usize];
 const _: [(); 0] = [(); memory_map_entry_valid(u64::MAX, 1, 1, 0) as usize];
 
+/// ACPI tables may reside in firmware-reserved, ACPI-reclaimable or ACPI-NVS
+/// memory. Never treat usable RAM, bad memory, or an unmapped hole as firmware.
+pub(crate) const fn acpi_firmware_region_contains(
+    base: u64, length: u64, region_type: u32, address: u64, request_length: usize,
+) -> bool {
+    if region_type != 2 && region_type != 3 && region_type != 4 { return false; }
+    if length == 0 || request_length == 0 { return false; }
+    let region_end = match base.checked_add(length) { Some(end) => end, None => return false };
+    let request_end = match address.checked_add(request_length as u64) { Some(end) => end, None => return false };
+    address >= base && request_end <= region_end
+}
+const _: [(); 1] = [(); acpi_firmware_region_contains(0x1000, 0x1000, 2, 0x1100, 0x100) as usize];
+const _: [(); 1] = [(); acpi_firmware_region_contains(0x1000, 0x1000, 3, 0x1F00, 0x100) as usize];
+const _: [(); 1] = [(); acpi_firmware_region_contains(0x1000, 0x1000, 4, 0x1000, 0x1000) as usize];
+const _: [(); 0] = [(); acpi_firmware_region_contains(0x1000, 0x1000, 1, 0x1100, 0x100) as usize];
+const _: [(); 0] = [(); acpi_firmware_region_contains(0x1000, 0x1000, 5, 0x1100, 0x100) as usize];
+const _: [(); 0] = [(); acpi_firmware_region_contains(0x1000, 0x1000, 2, 0x0FFF, 0x100) as usize];
+const _: [(); 0] = [(); acpi_firmware_region_contains(0x1000, 0x1000, 2, 0x1FFF, 2) as usize];
+const _: [(); 0] = [(); acpi_firmware_region_contains(u64::MAX - 7, 16, 2, u64::MAX - 7, 8) as usize];
+
+
 pub(crate) const fn module_command_line_terminated(command_line: &[u8]) -> bool {
     let mut index = 0usize;
     while index < command_line.len() {
@@ -335,48 +356,96 @@ pub fn acpi_root_table_entry(bytes: &[u8], index: u32) -> Option<u64> {
 
 const MAX_PHYSICAL_ACPI_TABLE_BYTES: usize = 64 * 1024;
 
-/// Read a bounded ACPI SDT header through the temporary physical mapping.
-unsafe fn read_physical_acpi_header(address: u64) -> Option<([u8; 36], usize)> {
+/// A validated Multiboot memory-map view used to authorize firmware reads.
+#[derive(Clone, Copy)]
+struct AcpiPhysicalMemory { boot_info: u32, total_size: u32 }
+
+impl AcpiPhysicalMemory {
+    unsafe fn range_is_firmware(&self, address: u64, length: usize) -> bool {
+        unsafe { acpi_physical_range_is_firmware(self.boot_info, self.total_size, address, length) }
+    }
+    unsafe fn copy(&self, address: u64, destination: &mut [u8]) -> bool {
+        if !unsafe { self.range_is_firmware(address, destination.len()) } { return false; }
+        unsafe { crate::paging::copy_physical_range(address, destination) }
+    }
+}
+
+/// Locate a complete byte range in one type-2, type-3 or type-4 Multiboot region.
+/// The caller has already run validate; tag and entry bounds are rechecked here
+/// because this is the authorization gate immediately preceding physical reads.
+unsafe fn acpi_physical_range_is_firmware(
+    boot_info: u32, total_size: u32, address: u64, length: usize,
+) -> bool {
+    if !boot_info_range_valid(boot_info, total_size) || length == 0
+        || address.checked_add(length as u64).is_none() { return false; }
+    let base = boot_info as *const u8;
+    let limit = total_size as usize;
+    let mut offset = 8usize;
+    while offset.checked_add(8).map_or(false, |end| end <= limit) {
+        let tag = unsafe { base.add(offset) };
+        let kind = unsafe { read_unaligned(tag.cast::<u32>()) };
+        let size = unsafe { read_unaligned(tag.add(4).cast::<u32>()) } as usize;
+        if size < 8 || offset.checked_add(size).map_or(true, |end| end > limit) { return false; }
+        if kind == TAG_MEMORY_MAP {
+            if size < 16 { return false; }
+            let entry_size = unsafe { read_unaligned(tag.add(8).cast::<u32>()) } as usize;
+            let entry_version = unsafe { read_unaligned(tag.add(12).cast::<u32>()) };
+            if !memory_map_layout_valid(size, entry_size, entry_version) { return false; }
+            let mut entry_offset = 16usize;
+            while entry_offset < size {
+                let entry = unsafe { tag.add(entry_offset) };
+                let region_base = unsafe { read_unaligned(entry.cast::<u64>()) };
+                let region_length = unsafe { read_unaligned(entry.add(8).cast::<u64>()) };
+                let region_type = unsafe { read_unaligned(entry.add(16).cast::<u32>()) };
+                let reserved = unsafe { read_unaligned(entry.add(20).cast::<u32>()) };
+                if !memory_map_entry_valid(region_base, region_length, region_type, reserved) { return false; }
+                if acpi_firmware_region_contains(region_base, region_length, region_type, address, length) { return true; }
+                entry_offset += entry_size;
+            }
+        }
+        if kind == TAG_END { break; }
+        offset = aligned_tag_end(offset, size, limit);
+        if offset == 0 { return false; }
+    }
+    false
+}
+
+/// Read a bounded ACPI SDT header only after firmware-region authorization.
+unsafe fn read_physical_acpi_header(
+    memory: &AcpiPhysicalMemory, address: u64,
+) -> Option<([u8; 36], usize)> {
     let mut header = [0u8; 36];
-    if address == 0 || !unsafe {
-        crate::paging::copy_physical_range(address, &mut header)
-    } {
-        return None;
-    }
+    if address == 0 || !unsafe { memory.copy(address, &mut header) } { return None; }
     let length = u32::from_le_bytes([header[4], header[5], header[6], header[7]]) as usize;
-    if length < header.len() || length > MAX_PHYSICAL_ACPI_TABLE_BYTES {
-        return None;
-    }
+    if length < header.len() || length > MAX_PHYSICAL_ACPI_TABLE_BYTES
+        || !unsafe { memory.range_is_firmware(address, length) } { return None; }
     Some((header, length))
 }
 
 /// Validate an SDT checksum without allocating a buffer proportional to its length.
-unsafe fn physical_acpi_checksum(address: u64, length: usize) -> Option<bool> {
-    if length < 36 || length > MAX_PHYSICAL_ACPI_TABLE_BYTES {
-        return None;
-    }
+unsafe fn physical_acpi_checksum(
+    memory: &AcpiPhysicalMemory, address: u64, length: usize,
+) -> Option<bool> {
+    if length < 36 || length > MAX_PHYSICAL_ACPI_TABLE_BYTES
+        || !unsafe { memory.range_is_firmware(address, length) } { return None; }
     let mut chunk = [0u8; 256];
     let mut offset = 0usize;
     let mut sum = 0u8;
     while offset < length {
         let count = core::cmp::min(chunk.len(), length - offset);
         let current = address.checked_add(offset as u64)?;
-        if !unsafe {
-            crate::paging::copy_physical_range(current, &mut chunk[..count])
-        } {
-            return None;
-        }
-        for byte in &chunk[..count] {
-            sum = sum.wrapping_add(*byte);
-        }
+        if !unsafe { memory.copy(current, &mut chunk[..count]) } { return None; }
+        for byte in &chunk[..count] { sum = sum.wrapping_add(*byte); }
         offset = offset.checked_add(count)?;
     }
     Some(sum == 0)
 }
 
 /// Validate an RSDT/XSDT in physical memory, including its checksum and every entry.
-unsafe fn read_physical_acpi_root(address: u64) -> Option<AcpiRootTableInfo> {
-    let (header, length) = unsafe { read_physical_acpi_header(address)? };
+unsafe fn read_physical_acpi_root(
+    memory: &AcpiPhysicalMemory, address: u64,
+) -> Option<AcpiRootTableInfo> {
+    let (header, length) = unsafe { read_physical_acpi_header(memory, address)? };
     let signature = [header[0], header[1], header[2], header[3]];
     let entry_width = match &signature {
         b"RSDT" => 4usize,
@@ -385,7 +454,7 @@ unsafe fn read_physical_acpi_root(address: u64) -> Option<AcpiRootTableInfo> {
     };
     let entries_length = length.checked_sub(36)?;
     if entries_length % entry_width != 0
-        || !unsafe { physical_acpi_checksum(address, length)? }
+        || !unsafe { physical_acpi_checksum(memory, address, length)? }
     {
         return None;
     }
@@ -396,10 +465,7 @@ unsafe fn read_physical_acpi_root(address: u64) -> Option<AcpiRootTableInfo> {
         let entry_address = address.checked_add(offset as u64)?;
         let mut bytes = [0u8; 8];
         if !unsafe {
-            crate::paging::copy_physical_range(
-                entry_address,
-                &mut bytes[..entry_width],
-            )
+            memory.copy(entry_address, &mut bytes[..entry_width])
         } {
             return None;
         }
@@ -424,6 +490,7 @@ unsafe fn read_physical_acpi_root(address: u64) -> Option<AcpiRootTableInfo> {
 
 /// Read one root-table entry after the complete root table has been validated.
 unsafe fn read_physical_acpi_root_entry(
+    memory: &AcpiPhysicalMemory,
     address: u64,
     info: AcpiRootTableInfo,
     index: u32,
@@ -436,7 +503,7 @@ unsafe fn read_physical_acpi_root_entry(
     let source = address.checked_add(offset as u64)?;
     let mut bytes = [0u8; 8];
     if !unsafe {
-        crate::paging::copy_physical_range(source, &mut bytes[..width])
+        memory.copy(source, &mut bytes[..width])
     } {
         return None;
     }
@@ -455,10 +522,10 @@ unsafe fn read_physical_acpi_root_entry(
 /// The table checksum is streamed in fixed-size chunks. Variable-length records
 /// are then read one at a time, so even a large MADT does not consume a large
 /// kernel-stack buffer. No APIC MMIO registers are accessed or enabled.
-unsafe fn read_physical_acpi_madt(address: u64) -> Option<AcpiMadtInfo> {
-    let (header, length) = unsafe { read_physical_acpi_header(address)? };
+unsafe fn read_physical_acpi_madt(memory: &AcpiPhysicalMemory, address: u64) -> Option<AcpiMadtInfo> {
+    let (header, length) = unsafe { read_physical_acpi_header(memory, address)? };
     if header[..4] != *b"APIC" || length < 44
-        || !unsafe { physical_acpi_checksum(address, length)? }
+        || !unsafe { physical_acpi_checksum(memory, address, length)? }
     {
         return None;
     }
@@ -468,7 +535,7 @@ unsafe fn read_physical_acpi_madt(address: u64) -> Option<AcpiMadtInfo> {
     let fixed_address = address.checked_add(36)?;
     let mut fixed = [0u8; 8];
     if !unsafe {
-        crate::paging::copy_physical_range(fixed_address, &mut fixed)
+        memory.copy(fixed_address, &mut fixed)
     } {
         return None;
     }
@@ -493,7 +560,7 @@ unsafe fn read_physical_acpi_madt(address: u64) -> Option<AcpiMadtInfo> {
         let record_address = address.checked_add(offset as u64)?;
         let mut prefix = [0u8; 2];
         if !unsafe {
-            crate::paging::copy_physical_range(record_address, &mut prefix)
+            memory.copy(record_address, &mut prefix)
         } {
             return None;
         }
@@ -510,7 +577,7 @@ unsafe fn read_physical_acpi_madt(address: u64) -> Option<AcpiMadtInfo> {
             address_override_seen = true;
             let mut record = [0u8; 12];
             if !unsafe {
-                crate::paging::copy_physical_range(record_address, &mut record)
+                memory.copy(record_address, &mut record)
             } {
                 return None;
             }
@@ -539,28 +606,31 @@ unsafe fn read_physical_acpi_madt(address: u64) -> Option<AcpiMadtInfo> {
 /// # Safety
 /// The RSDP must come from a successfully validated Multiboot ACPI tag, and the
 /// firmware must provide readable ACPI table memory at its advertised pointers.
-pub unsafe fn discover_acpi_madt(rsdp: AcpiRsdpInfo) -> Option<AcpiMadtInfo> {
+pub unsafe fn discover_acpi_madt(
+    rsdp: AcpiRsdpInfo, boot_info: u32, total_size: u32,
+) -> Option<AcpiMadtInfo> {
+    let memory = AcpiPhysicalMemory { boot_info, total_size };
     let roots = [
         rsdp.xsdt_address,
         if rsdp.rsdt_address != 0 { Some(rsdp.rsdt_address as u64) } else { None },
     ];
     for root_address in roots.into_iter().flatten() {
-        let Some(root_info) = (unsafe { read_physical_acpi_root(root_address) }) else {
+        let Some(root_info) = (unsafe { read_physical_acpi_root(&memory, root_address) }) else {
             continue;
         };
         for index in 0..root_info.entry_count {
             let Some(table_address) = (unsafe {
-                read_physical_acpi_root_entry(root_address, root_info, index)
+                read_physical_acpi_root_entry(&memory, root_address, root_info, index)
             }) else {
                 continue;
             };
             let mut signature = [0u8; 4];
             if !unsafe {
-                crate::paging::copy_physical_range(table_address, &mut signature)
+                memory.copy(table_address, &mut signature)
             } || signature != *b"APIC" {
                 continue;
             }
-            if let Some(madt) = unsafe { read_physical_acpi_madt(table_address) } {
+            if let Some(madt) = unsafe { read_physical_acpi_madt(&memory, table_address) } {
                 return Some(madt);
             }
         }

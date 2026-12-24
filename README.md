@@ -15,7 +15,7 @@ The paging layer now provides a bounded physical-range copy primitive for firmwa
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=339" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=340" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -618,3 +618,6 @@ CI compile repair: the physical MADT reader now reads its 8-byte table-specific 
 
 
 CI compile repair: the MADT Local APIC address is mutable because a validated type-5 Local APIC Address Override may replace the fixed-header address. The previous CI failure was an immutable-binding assignment error; this change preserves the override behavior and leaves progress at approximately 54%.
+
+
+ACPI physical reads are now gated by the validated Multiboot memory map: the complete SDT range must fit inside one firmware-reserved, ACPI-reclaimable or ACPI-NVS region before any checksum or record read. Usable RAM, bad-memory entries and holes are rejected. APIC activation remains disabled; progress remains approximately 54%.

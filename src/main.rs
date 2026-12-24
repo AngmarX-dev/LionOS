@@ -2521,7 +2521,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                 halt_forever();
             }
             match acpi_rsdp {
-                Some(rsdp) => match unsafe { bootinfo::discover_acpi_madt(rsdp) } {
+                Some(rsdp) => match unsafe { bootinfo::discover_acpi_madt(rsdp, boot_info, info.total_size) } {
                     Some(madt) => {
                         serial_write("[ OK ] ACPI physical RSDT/XSDT traversal validated checksums and discovered MADT; entries=");
                         serial_hex(madt.entry_count);
