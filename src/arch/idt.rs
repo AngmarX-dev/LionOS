@@ -1423,7 +1423,7 @@ pub extern "C" fn lionos_irq_handler(frame: *const InterruptContextFrame) {
         Some(LegacyIrqRoute::Keyboard) => super::keyboard::handle_irq(validated_irq),
         Some(LegacyIrqRoute::Unhandled) => {},
         None => {
-            crate::serial_write("[IRQ] validated line has no legacy route\\n");
+            crate::serial_write("[IRQ] validated line has no legacy route\n");
             crate::halt_forever();
         }
     }
