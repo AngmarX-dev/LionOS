@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=176" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=177" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -290,3 +290,5 @@ The follow-up QEMU CI failure was caused by a stale workflow grep for the previo
 
 
 The runtime scheduler now exposes an explicit cooperative `yield_current_and_schedule` operation. It hands off to the next round-robin task without requiring a pending timer/IRQ request, preserves the current task's live ESP across the switch, and remains a strict no-op when the caller is the only runnable task. QEMU runtime coverage exercises both the single-task no-op and a real two-task voluntary handoff. This is a new cooperative scheduling API, but timer-driven preemption remains disabled and the approximate migration estimate remains 52%.
+
+The scheduler runtime now exposes `exit_current_and_schedule() -> !` as an explicit task-termination API. The architecture return trampoline delegates to this same lifecycle path, avoiding separate exit semantics; runtime coverage explicitly terminates one task and verifies that its stack is reclaimed only after execution has moved to the bootstrap/reaper stack. The existing cooperative yield API remains covered independently. Timer-driven preemption remains disabled; the approximate migration estimate is unchanged at 52%.

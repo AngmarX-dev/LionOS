@@ -2483,7 +2483,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] Scheduler runtime dispatch/yield/exit/reap integration test failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] Scheduler runtime exercised voluntary yield without IRQ requests, idle-to-task handoff, round-robin dispatch/resume, and safe task-stack reaping\n");
+    serial_write("[ OK ] Scheduler runtime exercised voluntary yield without IRQ requests, explicit task exit, idle-to-task handoff, round-robin dispatch/resume, and safe task-stack reaping\n");
 
     // Production boot prepares the dedicated idle context after the runtime
     // self-tests return all temporary stacks. This registers the idle stack

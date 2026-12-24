@@ -1898,6 +1898,9 @@ extern "C" fn task_a_entry() {
         halt_forever();
     }
     unsafe { TASK_A_PHASE = 2; }
+    // Exercise the explicit task-exit API rather than relying on the return
+    // trampoline for this task's final lifecycle transition.
+    exit_current_and_schedule();
 }
 
 extern "C" fn task_b_entry() {
@@ -1913,13 +1916,12 @@ unsafe fn run_task(saved_esp: &mut u32, phase: &mut u32) {
     // retires this task and switches to the bootstrap/reaper stack.
 }
 
-/// Non-returning Rust half of the architecture task-return trampoline.
+/// Explicitly terminate the currently running task and transfer control to a safe stack.
 ///
-/// The current task is marked Exited while its stack remains allocated. The
-/// switch saves its final ESP into the stable scheduler slot, then returns to
-/// the bootstrap stack; only that caller may reap and release the stack.
-#[no_mangle]
-pub extern "C" fn lionos_task_returned() -> ! {
+/// The task is marked Exited before switching away, but its stack remains
+/// allocated until the idle/bootstrap reaper runs after the handoff completes.
+/// This function never returns to the terminating task.
+pub fn exit_current_and_schedule() -> ! {
     let mut scheduler = SCHEDULER.lock();
     let saved_esp = match scheduler.current_saved_esp_ptr() {
         Some(pointer) => pointer,
@@ -1949,14 +1951,13 @@ pub extern "C" fn lionos_task_returned() -> ! {
     halt_forever()
 }
 
-fn yield_to_bootstrap(saved_esp: &mut u32) -> bool {
-    let scheduler = SCHEDULER.lock();
-    if scheduler.current().is_none() {
-        return false;
-    }
-    let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
-    unsafe { switch_to_bootstrap(saved_esp, flags); }
-    true
+/// Non-returning Rust half of the architecture task-return trampoline.
+///
+/// Returning from a task entry uses the same lifecycle path as an explicit
+/// task exit, so stack retirement and reaping rules cannot diverge.
+#[no_mangle]
+pub extern "C" fn lionos_task_returned() -> ! {
+    exit_current_and_schedule()
 }
 
 fn halt_forever() -> ! {
