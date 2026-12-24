@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=282" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=283" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -509,3 +509,6 @@ Keyboard input API clarification: `try_pop_ascii_character` and the foreground A
 
 
 The PIT timekeeping API now estimates remaining milliseconds until a wrapping deadline, rounding positive intervals upward just like the microsecond and nanosecond helpers. Reached/past deadlines return zero; zero divisors and ambiguous half-range deadlines are rejected. Compile-time fixtures cover rounding, wraparound, expiry and invalid inputs, and the QEMU boot self-test exercises the live configured-divisor path. This adds a time-conversion API but does not enable timer preemption or complete the scheduler; progress remains approximately 54%.
+
+
+CI regression fix: the QEMU serial-output assertion now checks the current PIT live-deadline success marker, including millisecond, microsecond and nanosecond ceiling conversion. The previous assertion still expected the pre-millisecond wording, so the QEMU validation itself passed but the final grep failed. No kernel behavior changed in this correction; estimated progress remains approximately 54%.
