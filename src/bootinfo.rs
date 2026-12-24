@@ -61,6 +61,22 @@ const _: [(); 0] = [(); aligned_tag_end(8, 8, 15)];
 const _: [(); 0] = [(); aligned_tag_end(9, 8, 24)];
 const _: [(); 0] = [(); aligned_tag_end(usize::MAX - 3, 8, usize::MAX)];
 
+/// Add parser counters without silently saturating and losing exact metadata.
+/// The boot-info size bound makes overflow unreachable for valid blocks, but
+/// malformed future extensions must still fail closed if that bound changes.
+const fn checked_count_add(current: u32, additional: u32) -> Option<u32> {
+    current.checked_add(additional)
+}
+
+const _: [(); 1] = [(); match checked_count_add(u32::MAX - 1, 1) {
+    Some(u32::MAX) => 1,
+    _ => 0,
+}];
+const _: [(); 1] = [(); match checked_count_add(u32::MAX, 1) {
+    None => 1,
+    _ => 0,
+}];
+
 /// Multiboot2 version-zero memory-map tags have fixed header length 16 bytes.
 pub(crate) const fn memory_map_layout_valid(size: usize, entry_size: usize, entry_version: u32) -> bool {
     size >= 16 && entry_size >= 24 && entry_version == 0
@@ -1871,7 +1887,7 @@ pub unsafe fn validate(address: u32) -> Result<BootInfoSummary, BootInfoError> {
         if size < 8 || offset.checked_add(size).map_or(true, |end| end > limit) {
             return Err(BootInfoError::InvalidTagSize);
         }
-        tag_count = tag_count.saturating_add(1);
+        tag_count = checked_count_add(tag_count, 1).ok_or(BootInfoError::InvalidTagSize)?;
 
         match kind {
             TAG_END => {
@@ -1892,7 +1908,7 @@ pub unsafe fn validate(address: u32) -> Result<BootInfoSummary, BootInfoError> {
                 if !module_range_valid(module_start, module_end) {
                     return Err(BootInfoError::InvalidModuleRange);
                 }
-                modules = modules.saturating_add(1);
+                modules = checked_count_add(modules, 1).ok_or(BootInfoError::InvalidModuleRange)?;
             }
             TAG_MEMORY_MAP => {
                 if memory_map_seen || size < 16 { return Err(BootInfoError::InvalidMemoryMap); }
@@ -1918,7 +1934,10 @@ pub unsafe fn validate(address: u32) -> Result<BootInfoSummary, BootInfoError> {
                     previous_end = region_base.checked_add(region_length);
                     entry_offset += entry_size;
                 }
-                memory_map_entries = memory_map_entries.saturating_add(((size - 16) / entry_size) as u32);
+                let entry_count = u32::try_from((size - 16) / entry_size)
+                    .map_err(|_| BootInfoError::InvalidMemoryMap)?;
+                memory_map_entries = checked_count_add(memory_map_entries, entry_count)
+                    .ok_or(BootInfoError::InvalidMemoryMap)?;
             }
             TAG_ACPI_OLD | TAG_ACPI_NEW => {
                 let payload = core::slice::from_raw_parts(tag.add(8), size - 8);

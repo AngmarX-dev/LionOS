@@ -1,3 +1,5 @@
+BootInfo summary counters now use checked arithmetic instead of saturating increments. Tag, module, and memory-map entry totals either remain exact or reject malformed metadata with the corresponding validation error; compile-time boundary checks cover counter overflow. The migration estimate remains approximately 52% because this tightens validation rather than completing a new kernel subsystem.
+
 The physical allocator now independently rejects duplicate Multiboot2 memory-map tags and entries that are unsorted or overlap, before mutating allocator state. This keeps `memory::init` fail-closed even when called without the higher-level BootInfo parser. The additional validation boundary was previously unaccounted for, so the estimate is conservatively recalibrated from approximately 53% to 52%; this change does not complete a subsystem.
 
 Multiboot2 memory-map validation now also requires entries to be sorted by physical base and non-overlapping. The same invariant is enforced by the ACPI physical-memory authorization scan, with a QEMU fixture proving overlapping descriptors fail closed.
@@ -53,7 +55,7 @@ The paging layer now provides a bounded physical-range copy primitive for firmwa
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=359" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=360" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress — approximately 52%</strong></p>
 
