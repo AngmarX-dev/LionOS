@@ -563,6 +563,11 @@ pub fn features() -> CpuFeatures {
         } else {
             None
         };
+        // Avoid the legacy CPUID read unless the preferred leaf is absent or
+        // fails validation; valid extended topology remains the fast path.
+        if extended.map_or(false, |candidate| candidate.topology_leaf_supported) {
+            return extended.unwrap_or(result);
+        }
         let legacy = if maximum >= 0xB {
             Some(enumerate_topology_leaf(result, 0xB, false))
         } else {
