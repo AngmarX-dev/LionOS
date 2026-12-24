@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=257" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=258" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -451,3 +451,6 @@ PIT timing diagnostics now expose the actual channel-0 output frequency in milli
 
 
 PIT frequency fixture correction: the 100 Hz request's rounded hardware rate is 99,998 millihertz for divisor 11,932 (not 100,015); the expected value now matches the PIT input-clock calculation. Overall kernel progress remains approximately 54%.
+
+
+PIT divisor-boundary fixture corrected: divisor 65,535 yields 18,207 millihertz after nearest-millihertz rounding from the 1,193,182 Hz input clock. The previous expected value was one millihertz low and caused a compile-time assertion failure. Kernel progress remains approximately 54%.

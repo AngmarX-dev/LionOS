@@ -128,7 +128,7 @@ pub fn configured_frequency_millihz() -> Option<u32> {
 const _: [(); 1] = [(); matches!(frequency_millihz(0), None) as usize];
 const _: [(); 1] = [(); matches!(frequency_millihz(11_932), Some(99_998)) as usize];
 const _: [(); 1] = [(); matches!(frequency_millihz(1_193), Some(1_000_153)) as usize];
-const _: [(); 1] = [(); matches!(frequency_millihz(u16::MAX), Some(18_206)) as usize];
+const _: [(); 1] = [(); matches!(frequency_millihz(u16::MAX), Some(18_207)) as usize];
 
 /// Return the reload divisor from the most recent successful PIT setup.
 /// A value of None means the kernel has not configured channel 0 yet.
