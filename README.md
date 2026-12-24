@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=183" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=184" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -306,3 +306,6 @@ PAE initialization now enables EFER.NXE only when CPUID independently advertises
 A follow-up compile audit corrected the CPUID MSR feature initializer and updated the paging reinitialization guard to use the expanded initialization signature. The feature bit is decoded from CPUID leaf 1, while the unavailable-CPUID fallback remains false. NXE activation remains gated by both hardware capabilities; progress remains 52%.
 
 The CPUID self-test now sets the architectural MSR bit in its supported-CPU fixture and separately verifies that the NX capability can be present while MSR access is absent; the NXE path therefore requires both independent feature bits. EFER is now touched only after all paging-structure address/alignment preflight checks succeed, avoiding an MSR side effect on a rejected paging layout. The boot message also describes NXE activation without claiming per-page NX permissions are already applied. Progress remains 52%.
+
+
+PAE now applies the architectural PTE.NX bit automatically to every mapping in the reserved MMIO window whenever EFER.NXE was successfully enabled. The permanent identity map containing kernel code remains executable, while MMIO mappings are explicitly non-executable; query and unmap paths validate that live PTEs preserve the selected NX policy, and QEMU boot self-tests reject a corrupted MMIO entry with its NX bit removed without destroying the mapping. CPUs without NX support retain the legacy PTE format. This closes the first per-page execute-disable policy for data/device mappings; broader kernel section permissions and executable mapping APIs remain outstanding, so the approximate migration estimate stays at 52%.

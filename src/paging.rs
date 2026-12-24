@@ -26,6 +26,8 @@ const DIRTY: u64 = 1 << 6;
 const PTE_HARDWARE_FLAGS: u64 = ACCESSED | DIRTY;
 const IA32_EFER: u32 = 0xC000_0080;
 const EFER_NXE: u64 = 1 << 11;
+/// PAE PTE execute-disable bit; meaningful only while EFER.NXE is enabled.
+const PTE_NX: u64 = 1 << 63;
 // The page-table structures and bootstrap identity map remain below 256 MiB.
 // Dynamic MMIO PTE validation uses the physical width discovered through CPUID.
 const ADDRESS_MASK: u64 = 0x0000_000F_FFFF_F000;
@@ -103,7 +105,7 @@ const _: [(); 0] = [(); kernel_pte_entry_valid_for_bits(0x000F_FFFF_FFFF_F000 | 
 /// Accept only PTEs produced by map_kernel_page plus hardware Accessed/Dirty bits.
 /// Unexpected software or reserved bits indicate corrupted page-table metadata.
 const PTE_ENTRY_ALLOWED: u64 =
-    PAE_MAX_ADDRESS_MASK | FLAGS_MASK | PRESENT | ACCESSED | DIRTY;
+    PAE_MAX_ADDRESS_MASK | FLAGS_MASK | PRESENT | ACCESSED | DIRTY | PTE_NX;
 
 const fn kernel_pte_entry_valid_for_bits(entry: u64, bits: u8) -> bool {
     let address_mask = physical_address_mask(bits);
@@ -119,9 +121,23 @@ const fn kernel_pte_entry_valid(entry: u64) -> bool {
     kernel_pte_entry_valid_for_bits(entry, 36)
 }
 
+/// A live MMIO PTE must match the execute-disable policy selected at paging init.
+/// NX is mandatory for every MMIO mapping when EFER.NXE is active and forbidden
+/// when the CPU/kernel could interpret bit 63 as reserved.
+fn mmio_pte_entry_valid_for_bits(entry: u64, bits: u8) -> bool {
+    kernel_pte_entry_valid_for_bits(entry, bits)
+        && ((entry & PTE_NX != 0) == (NX_ENABLED.load(Ordering::Acquire) == 1))
+}
+
 const _: [(); 1] = [(); kernel_pte_entry_valid(0x0010_0000 | PRESENT | WRITABLE) as usize];
 const _: [(); 1] = [(); kernel_pte_entry_valid(
     0x0010_0000 | PRESENT | WRITABLE | ACCESSED | DIRTY
+) as usize];
+const _: [(); 1] = [(); kernel_pte_entry_valid(
+    0x0010_0000 | PRESENT | WRITABLE | PTE_NX
+) as usize];
+const _: [(); 0] = [(); kernel_pte_entry_valid(
+    0x0010_0000 | PRESENT | WRITABLE | (1u64 << 62)
 ) as usize];
 const _: [(); 0] = [(); kernel_pte_entry_valid(0) as usize];
 const _: [(); 0] = [(); kernel_pte_entry_valid(0x0010_0000 | WRITABLE) as usize];
@@ -491,18 +507,22 @@ pub unsafe fn map_kernel_page(virtual_address: u32, physical_address: u64, flags
     if crate::memory::pin_frame_mapping(physical_address).is_none() {
         return false;
     }
+    // The reserved MMIO window is data/device memory, never executable code.
+    // Preserve executable identity mappings for the kernel image itself.
+    let execute_disable = if NX_ENABLED.load(Ordering::Acquire) == 1 { PTE_NX } else { 0 };
     entry.write_volatile(
         (physical_address & physical_address_mask(physical_address_bits))
-            | ((flags as u64) & FLAGS_MASK) | PRESENT,
+            | ((flags as u64) & FLAGS_MASK) | PRESENT | execute_disable,
     );
     asm!("invlpg [{0:e}]", in(reg) virtual_address, options(nostack, preserves_flags));
     true
 }
 /// Return the physical page and caller-controlled flags for a valid MMIO mapping.
 ///
-/// The returned physical address is page-aligned. The flags exclude PRESENT
-/// and hardware-maintained Accessed/Dirty bits, matching the arguments accepted
-/// by map_kernel_page. Invalid addresses, absent entries, and corrupted PTEs
+/// The returned physical address is page-aligned. The flags exclude PRESENT,
+/// hardware-maintained Accessed/Dirty bits, and the internal NX policy bit.
+/// NX is applied automatically to MMIO pages when EFER.NXE is enabled;
+/// invalid addresses, absent entries, and corrupted PTEs
 /// return None without modifying page-table state.
 pub fn mapped_kernel_page(virtual_address: u32) -> Option<(u64, u32)> {
     if PAGING_STATE.load(Ordering::Acquire) != 2 {
@@ -518,7 +538,7 @@ pub fn mapped_kernel_page(virtual_address: u32) -> Option<(u64, u32)> {
     };
     let entry = unsafe { table_ptr(pt).add(pt_index).read_volatile() };
     let physical_address_bits = PHYSICAL_ADDRESS_BITS.load(Ordering::Acquire);
-    if !kernel_pte_entry_valid_for_bits(entry, physical_address_bits) {
+    if !mmio_pte_entry_valid_for_bits(entry, physical_address_bits) {
         return None;
     }
     // Structural PTE validity is not enough: an allocator-owned backing frame
@@ -554,7 +574,7 @@ pub unsafe fn unmap_kernel_page(virtual_address: u32) -> bool {
     // hide reserved-bit corruption by treating any PRESENT bit as a valid map.
     let current_entry = entry.read_volatile();
     let physical_address_bits = PHYSICAL_ADDRESS_BITS.load(Ordering::Acquire);
-    if !kernel_pte_entry_valid_for_bits(current_entry, physical_address_bits) { return false; }
+    if !mmio_pte_entry_valid_for_bits(current_entry, physical_address_bits) { return false; }
     // Validate allocator ownership and the live mapping pin before removing
     // the PTE. A metadata mismatch must leave the translation intact so a
     // failed unpin cannot silently discard the only record of this mapping.
@@ -909,6 +929,19 @@ pub fn self_test() -> bool {
             .add(test_table_index);
         let test_pte = table_ptr(test_table).add(test_page_index);
         let valid_test_pte = test_pte.read_volatile();
+        let nx_policy_applied = (valid_test_pte & PTE_NX != 0) == nx_enabled();
+        // When NXE is active, removing NX from a live MMIO PTE is corruption:
+        // both inspection and teardown must reject it without losing the mapping.
+        let missing_nx_pte = valid_test_pte & !PTE_NX;
+        test_pte.write_volatile(missing_nx_pte);
+        let missing_nx_rejected = if nx_enabled() {
+            mapped_kernel_page(TEST_VIRTUAL).is_none()
+                && !unmap_kernel_page(TEST_VIRTUAL)
+                && test_pte.read_volatile() == missing_nx_pte
+        } else {
+            true
+        };
+        test_pte.write_volatile(valid_test_pte);
         // Real hardware sets Accessed during translation and Dirty after the
         // write above. The query must accept those CPU-maintained bits while
         // returning only the flags originally requested by the caller.
@@ -1062,6 +1095,7 @@ pub fn self_test() -> bool {
             && cache_disable_live_unmap_rejected
             && cache_alias_mapping_restored
             && hardware_bits_query_matches
+            && nx_policy_applied && missing_nx_rejected
             && malformed_empty_slot_rejected && nonpresent_garbage_query_rejected
             && initial_mapping_query
             && observed == PATTERN
