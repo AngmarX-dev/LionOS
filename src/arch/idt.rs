@@ -34,7 +34,7 @@ const fn idt_mutation_allowed(eflags: u32) -> bool {
 }
 
 const _: [(); 1] = [(); idt_mutation_allowed(0x0000_0002) as usize];
-const _: [(); 1] = [(); idt_mutation_allowed(0x0000_0202) as usize];
+const _: [(); 0] = [(); idt_mutation_allowed(0x0000_0202) as usize];
 const _: [(); 0] = [(); idt_mutation_allowed(0x0000_0000 | EFLAGS_INTERRUPT_ENABLE) as usize];
 
 /// Return the architectural name for an exception vector in protected mode.
@@ -1521,7 +1521,7 @@ pub(crate) unsafe fn init() {
         asm!("pushfd", "pop {0:e}", out(reg) current_eflags, options(preserves_flags));
     }
     if !idt_mutation_allowed(current_eflags) {
-        crate::serial_write("[FAIL] IDT initialization requires maskable interrupts disabled\\n");
+        crate::serial_write("[FAIL] IDT initialization requires maskable interrupts disabled\n");
         crate::halt_forever();
     }
     if !frame_validation_self_test() {
