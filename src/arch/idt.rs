@@ -1393,9 +1393,21 @@ fn exception_frame_validation_self_test() -> bool {
         let accepted = unsafe { validate_exception_frame_ptr(frame_ptr) }.is_some();
         let nonzero_error_code_is_architecturally_valid =
             exception_vector_has_error_code(vector)
-                && !exception_vector_has_selector_error_code(vector)
                 && !exception_vector_has_fixed_zero_error_code(vector);
         if accepted != nonzero_error_code_is_architecturally_valid {
+            return false;
+        }
+
+        // Selector-error vectors accept low-bit payloads, but their reserved
+        // upper half must be rejected by the same runtime frame validator.
+        frame.error_code = 0x0001_0000;
+        let reserved_selector_bits_accepted =
+            unsafe { validate_exception_frame_ptr(frame_ptr) }.is_some();
+        let reserved_selector_bits_are_valid =
+            exception_vector_has_error_code(vector)
+                && !exception_vector_has_selector_error_code(vector)
+                && !exception_vector_has_fixed_zero_error_code(vector);
+        if reserved_selector_bits_accepted != reserved_selector_bits_are_valid {
             return false;
         }
     }

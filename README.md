@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=161" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=162" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -255,3 +255,5 @@ The QEMU job completed the Print Screen self-test, but its final serial-log asse
 The protected-mode selector exceptions (#TS, #NP, #SS and #GP) now decode their shared error-code format into external-event, IDT/LDT/GDT-or-null table reference, and selector index fields. A boot-time self-test checks each flag independently, the maximum selector index and the combined encoding; exception reporting emits these fields for those vectors. This improves fault diagnosis without changing the fail-stop policy or completing a new subsystem, so progress remains 50%.
 
 Exception-frame validation now rejects reserved upper-half bits in the CPU error codes for #TS, #NP, #SS and #GP, while retaining the full 32-bit page-fault and other architecturally defined error-code paths. Compile-time fixtures cover all four selector vectors and the exhaustive vector audit verifies the reserved-bit rule. This is a validation hardening change, not a completed subsystem; progress remains 50%.
+
+The QEMU exception-frame self-test exposed an incorrect expectation for selector exceptions: #TS, #NP, #SS and #GP do push error codes, and low-bit values are valid even though the upper 16 bits are reserved. The runtime audit now accepts a nonzero low-bit code for every variable CPU-pushed error-code vector, then separately verifies that upper-half bits are rejected only for selector vectors. This fixes the boot-time IDT self-test without changing exception handling policy; progress remains 50%.
