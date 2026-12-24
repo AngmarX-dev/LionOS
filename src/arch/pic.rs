@@ -248,6 +248,47 @@ const _: [(); 1] = [(); transition_preserves_unrelated_lines(0xFB, 0xFD, 9, true
 const _: [(); 1] = [(); transition_preserves_unrelated_lines(0xFF, 0xFF, 10, false) as usize];
 const _: [(); 1] = [(); transition_preserves_unrelated_lines(0xFB, 0xF9, 2, false) as usize];
 
+/// Check the mask transition across representative valid controller states,
+/// every IRQ line, and both requested mask directions. The sole rejected
+/// operation is closing IRQ2 while a slave line remains enabled.
+const fn mask_transition_matrix_valid() -> bool {
+    let mut state = 0u8;
+    while state < 4 {
+        let (master, slave) = match state {
+            0 => (0xFF, 0xFF),
+            1 => (0xFB, 0xFD),
+            2 => (0xFA, 0xA5),
+            _ => (0xF3, 0x00),
+        };
+        let mut irq = 0u8;
+        while irq < 16 {
+            let mut direction = 0u8;
+            while direction < 2 {
+                let masked = direction != 0;
+                match mask_transition(master, slave, irq, masked) {
+                    Some(_) => {
+                        if !transition_preserves_unrelated_lines(master, slave, irq, masked) {
+                            return false;
+                        }
+                    }
+                    None => {
+                        if irq != CASCADE_IRQ || !masked || slave == 0xFF {
+                            return false;
+                        }
+                    }
+                }
+                direction += 1;
+            }
+            irq += 1;
+        }
+        state += 1;
+    }
+    true
+}
+
+const _: [(); 1] = [(); mask_transition_matrix_valid() as usize];
+
+
 
 // Keep the cascade open while any slave IRQ remains enabled, including when
 // multiple slave lines are enabled and then masked in different orders.
