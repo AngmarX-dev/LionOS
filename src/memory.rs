@@ -294,17 +294,34 @@ const _: [(); 1] = [(); frame_index_matches(frame_index_for_address(0x0FFF_F000,
 const _: [(); 1] = [(); frame_index_matches(frame_index_for_address(0x0010_0000, 65_536), None) as usize];
 
 #[inline]
-unsafe fn mark_allocated(frame: usize) {
+unsafe fn mark_allocated(frame: usize) -> bool {
+    // Keep this private mutation boundary safe even if a future caller forgets
+    // to validate the frame before forming a raw bitmap pointer.
+    if !frame_index_in_range(frame) {
+        return false;
+    }
     let mask = 1u32 << (frame % 32);
-    let word = &mut *core::ptr::addr_of_mut!(ALLOCATED_BITMAP[frame / 32]);
-    *word |= mask;
+    let frame_word = &mut *core::ptr::addr_of_mut!(FRAME_BITMAP[frame / 32]);
+    let allocated_word = &mut *core::ptr::addr_of_mut!(ALLOCATED_BITMAP[frame / 32]);
+    if (*frame_word & mask) == 0 || (*allocated_word & mask) != 0 {
+        return false;
+    }
+    *allocated_word |= mask;
+    true
 }
 
 #[inline]
-unsafe fn clear_allocated(frame: usize) {
+unsafe fn clear_allocated(frame: usize) -> bool {
+    if !frame_index_in_range(frame) {
+        return false;
+    }
     let mask = 1u32 << (frame % 32);
     let word = &mut *core::ptr::addr_of_mut!(ALLOCATED_BITMAP[frame / 32]);
+    if (*word & mask) == 0 {
+        return false;
+    }
     *word &= !mask;
+    true
 }
 
 #[inline]
@@ -753,7 +770,11 @@ pub fn allocate_frame() -> Option<u32> {
                     if !mark_used(frame) {
                         return None;
                     }
-                    mark_allocated(frame);
+                    // If ownership publication detects corruption, leave the
+                    // frame reserved rather than returning an untracked page.
+                    if !mark_allocated(frame) {
+                        return None;
+                    }
                     return Some((frame as u32) * PAGE_SIZE);
                 }
             }
@@ -795,10 +816,15 @@ pub fn free_frame(address: u32) -> bool {
         if !frame_release_is_valid(bitmap_word, allocated_word, (frame % 32) as u32) {
             return false;
         }
+        // Clear ownership first: if the count transition unexpectedly
+        // fails, the still-reserved frame is leaked safely instead of leaving
+        // a free bitmap bit paired with stale allocation ownership.
+        if !clear_allocated(frame) {
+            return false;
+        }
         if !mark_free(frame) {
             return false;
         }
-        clear_allocated(frame);
     }
     true
 }
