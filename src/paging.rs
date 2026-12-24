@@ -6,6 +6,9 @@ const PAGE_SIZE: u32 = 4096;
 const IDENTITY_PT_COUNT: usize = 128;
 const MMIO_PT_COUNT: usize = 128;
 const MMIO_BASE: u32 = 0xF000_0000;
+// Dedicated scratch page for bounded firmware/physical-memory reads.
+const PHYSICAL_COPY_VIRTUAL: u32 = 0xFFFF_E000;
+const MAX_PHYSICAL_COPY_BYTES: usize = 64 * 1024;
 const MMIO_FIRST_PDE: usize = 384;
 
 // Pin the paging geometry to the ranges consumed by init(): the identity
@@ -331,6 +334,8 @@ static NX_ENABLED: AtomicU8 = AtomicU8::new(0);
 // This lock does not perform a remote TLB shootdown; the MMIO API remains BSP-only
 // until per-CPU invalidation/IPI support is implemented.
 static MMIO_MAPPING_LOCK: IrqSpinLock<()> = IrqSpinLock::new(());
+// Serializes use of the one-page scratch mapping across complete copy operations.
+static PHYSICAL_COPY_LOCK: IrqSpinLock<()> = IrqSpinLock::new(());
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PagingError { UnsupportedPae, UnsupportedPhysicalAddressWidth, InvalidStructures, InvalidKernelSections, NxEnableFailed, ControlRegisterActivationFailed, AlreadyInitialized }
 
@@ -671,6 +676,104 @@ pub fn paging_is_active() -> bool {
 /// Report whether EFER.NXE was successfully enabled during paging setup.
 pub fn nx_enabled() -> bool {
     paging_is_active() && NX_ENABLED.load(Ordering::Acquire) == 1
+}
+
+
+/**
+ * Copy a bounded physical byte range through a dedicated temporary MMIO mapping.
+ *
+ * The operation maps one physical page at a time, reads bytes with volatile
+ * accesses, and removes each temporary mapping before advancing. It does not
+ * assume that firmware memory is inside the early identity map and never
+ * returns a direct physical pointer. The destination is caller-owned storage.
+ *
+ * # Safety
+ * The complete physical range must be readable RAM or firmware memory reserved
+ * by the platform and must remain stable for the duration of the copy. The
+ * destination must be writable and must not overlap the dedicated scratch
+ * virtual page. Call only from boot/foreground context, never from an IRQ
+ * handler. The caller must not independently map the reserved scratch page.
+ */
+pub unsafe fn copy_physical_range(
+    physical_address: u64,
+    destination: &mut [u8],
+) -> bool {
+    if physical_address == 0
+        || destination.is_empty()
+        || destination.len() > MAX_PHYSICAL_COPY_BYTES
+        || PAGING_STATE.load(Ordering::Acquire) != 2
+    {
+        return false;
+    }
+    let bits = PHYSICAL_ADDRESS_BITS.load(Ordering::Acquire);
+    if bits < 36 || bits > 52 {
+        return false;
+    }
+    let length = destination.len() as u64;
+    let end = match physical_address.checked_add(length) {
+        Some(value) if value <= (1u64 << bits) => value,
+        _ => return false,
+    };
+    if end <= physical_address {
+        return false;
+    }
+
+    let _copy_guard = PHYSICAL_COPY_LOCK.lock();
+    let mut copied = 0usize;
+    while copied < destination.len() {
+        let current = match physical_address.checked_add(copied as u64) {
+            Some(value) => value,
+            None => return false,
+        };
+        let page_address = current & !(PAGE_SIZE as u64 - 1);
+        let page_offset = (current & (PAGE_SIZE as u64 - 1)) as usize;
+        let chunk = core::cmp::min(
+            PAGE_SIZE as usize - page_offset,
+            destination.len() - copied,
+        );
+        if !unsafe { map_kernel_page(PHYSICAL_COPY_VIRTUAL, page_address, 0) } {
+            return false;
+        }
+        let source = (PHYSICAL_COPY_VIRTUAL as *const u8).wrapping_add(page_offset);
+        for index in 0..chunk {
+            destination[copied + index] = unsafe { source.add(index).read_volatile() };
+        }
+        if !unsafe { unmap_kernel_page(PHYSICAL_COPY_VIRTUAL) } {
+            return false;
+        }
+        copied += chunk;
+    }
+    true
+}
+
+/// Exercise physical-range copying across a page boundary and verify that
+/// temporary mappings release their allocator pins before frames are freed.
+fn physical_copy_self_test() -> bool {
+    const COPY_OFFSET: usize = PAGE_SIZE as usize - 11;
+    const COPY_LENGTH: usize = 32;
+    let Some(start) = crate::memory::allocate_contiguous_frames(2, 1) else {
+        return false;
+    };
+    let mut expected = [0u8; COPY_LENGTH];
+    let mut observed = [0u8; COPY_LENGTH];
+    for index in 0..COPY_LENGTH {
+        expected[index] = (index as u8).wrapping_mul(7).wrapping_add(3);
+        unsafe {
+            ((start as *mut u8).add(COPY_OFFSET + index)).write_volatile(expected[index]);
+        }
+    }
+    let copied = unsafe {
+        copy_physical_range(start as u64 + COPY_OFFSET as u64, &mut observed)
+    };
+    let bytes_match = observed == expected;
+    let first_unpinned = crate::memory::allocated_frame_mapping_refs_match(start as u64, 0);
+    let second_unpinned = crate::memory::allocated_frame_mapping_refs_match(
+        (start + PAGE_SIZE) as u64, 0,
+    );
+    let scratch_unmapped = mapped_kernel_page(PHYSICAL_COPY_VIRTUAL).is_none();
+    let released = first_unpinned && second_unpinned && scratch_unmapped
+        && crate::memory::free_contiguous_frames(start, 2);
+    copied && bytes_match && released && mapped_kernel_page_count() == Some(0)
 }
 
 /// Map one page in the reserved MMIO window with supervisor-only permissions.
@@ -2042,6 +2145,10 @@ pub fn self_test() -> bool {
             }
      };
     let range_permissions_valid = mmio_range_permission_self_test();
+    let physical_copy_valid = physical_copy_self_test();
+    if passed && range_permissions_valid && physical_copy_valid {
+        crate::serial_write("[ OK ] Bounded physical-range copy maps page fragments temporarily, handles page crossings, and releases every mapping pin\\n");
+    }
     if passed && range_permissions_valid {
         crate::serial_write("[ OK ] MMIO range permission updates preflight every page, preserve mapping attributes, and reject mixed-flag or unmapped-tail ranges\n");
     }
@@ -2051,5 +2158,5 @@ pub fn self_test() -> bool {
         crate::serial_write("[ OK ] MMIO range translation requires complete, physically contiguous pages with identical flags\n");
         crate::serial_write("[ OK ] MMIO mapping audit counts live mappings and rejects malformed PTEs\n");
     }
-    passed && range_permissions_valid
+    passed && range_permissions_valid && physical_copy_valid
 }

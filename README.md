@@ -8,14 +8,14 @@ ACPI MADT processor records now expose a common decoded identity for legacy Loca
 
 ACPI support now validates bounded MADT (Multiple APIC Description Table) record streams, including known fixed record sizes, unknown-record skipping, and the optional local-APIC address override. The parser exposes allocation-free iteration and rejects truncated, zero-length, undersized, or duplicate override records. It only parses caller-provided mapped bytes; firmware mapping, APIC MMIO access, and interrupt-controller activation remain future work. A QEMU fixture byte-order error in the local-APIC address-override test was corrected; the parser implementation is unchanged. Migration progress remains approximately 54%.
 
-# LionOS Rust Kernel Migration
+The paging layer now provides a bounded physical-range copy primitive for firmware data outside the early 256 MiB identity map. It maps one page fragment at a time through a dedicated scratch virtual page, performs volatile reads, and removes each mapping before advancing; QEMU boot self-test covers an unaligned range crossing a page boundary and verifies mapping-pin cleanup. This is the physical-access foundation for ACPI table traversal, not full ACPI discovery, so overall progress remains approximately 54%.\n\n# LionOS Rust Kernel Migration
 
 <p align="center">
   <strong>Kernel migration roadmap</strong><br>
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=334" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=335" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
