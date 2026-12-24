@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=300" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=301" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -559,3 +559,6 @@ The physical frame allocator now provides `allocate_contiguous_frames_with_bound
 
 
 The physical frame allocator now provides `allocate_zeroed_contiguous_frames_with_boundary(count, alignment_frames, boundary_frames)`. It combines power-of-two device-boundary containment with whole-run ownership publication and clears the complete range before returning it; it is available only after PAE paging is active and the run fits the writable identity map. The QEMU self-test poisons and releases a valid run, requests it through the zeroed API, checks every byte before release, rejects malformed boundary/count inputs without accounting changes, and verifies exact free-frame restoration. This is a safe allocator primitive for future DMA integration, not a complete DMA/IOMMU subsystem; overall kernel progress remains approximately 54%.
+
+
+The frame allocator now exposes `allocate_zeroed_contiguous_frames_below_with_boundary(count, alignment_frames, max_address_exclusive, boundary_frames)` for devices that impose both an address ceiling and a no-crossing boundary. The first-fit search enforces both constraints before publishing ownership, and the complete run is cleared before return. QEMU coverage checks zero/too-small ceilings, invalid boundary/count combinations, the 16 MiB ceiling, 64 KiB boundary containment, stale-content clearing, and exact allocator restoration. This is a combined DMA-oriented allocation primitive, not a DMA mapping or IOMMU implementation; estimated kernel progress remains approximately 54%.

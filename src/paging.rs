@@ -1188,6 +1188,10 @@ fn boundary_contiguous_allocation_self_test() -> bool {
         || crate::memory::allocate_zeroed_contiguous_frames_with_boundary(3, 1, 0).is_some()
         || crate::memory::allocate_zeroed_contiguous_frames_with_boundary(3, 1, 12).is_some()
         || crate::memory::allocate_zeroed_contiguous_frames_with_boundary(17, 1, 16).is_some()
+        || crate::memory::allocate_zeroed_contiguous_frames_below_with_boundary(3, 1, 0, 16).is_some()
+        || crate::memory::allocate_zeroed_contiguous_frames_below_with_boundary(3, 1, (2 * PAGE_SIZE), 16).is_some()
+        || crate::memory::allocate_zeroed_contiguous_frames_below_with_boundary(3, 1, 16 * 1024 * 1024, 12).is_some()
+        || crate::memory::allocate_zeroed_contiguous_frames_below_with_boundary(17, 1, 16 * 1024 * 1024, 16).is_some()
         || crate::memory::free_frame_count() != baseline
         || !crate::memory::invariants_hold()
     {
@@ -1217,14 +1221,19 @@ fn boundary_contiguous_allocation_self_test() -> bool {
         return false;
     }
 
+    const DMA_TEST_CEILING: u32 = 16 * 1024 * 1024;
     let Some(zeroed) =
-        crate::memory::allocate_zeroed_contiguous_frames_with_boundary(3, 1, 16)
+        crate::memory::allocate_zeroed_contiguous_frames_below_with_boundary(
+            3, 1, DMA_TEST_CEILING, 16,
+        )
     else {
         return false;
     };
     let zeroed_first = (zeroed / PAGE_SIZE) as usize;
     let zeroed_last = zeroed_first + 2;
+    let zeroed_end = zeroed as u64 + (3 * PAGE_SIZE) as u64;
     let mut all_zero = zeroed == poisoned
+        && zeroed_end <= DMA_TEST_CEILING as u64
         && zeroed_first / 16 == zeroed_last / 16
         && crate::memory::free_frame_count() == baseline - 3
         && crate::memory::invariants_hold();
@@ -1323,7 +1332,7 @@ pub fn self_test() -> bool {
         crate::serial_write("[TRACE] PAE boundary-constrained contiguous allocation self-test failed\n");
         return report_failure(0x12);
     }
-    crate::serial_write("[ OK ] Zeroed contiguous allocations stay within power-of-two device boundaries, clear every byte before publication, and restore allocator accounting\n");
+    crate::serial_write("[ OK ] Zeroed contiguous allocations enforce address ceilings and power-of-two device boundaries, clear every byte before publication, and restore allocator accounting\n");
     if !identity_section_permissions_self_test() {
         crate::serial_write("[TRACE] PAE linker-section permission audit failed\n");
         return report_failure(0x10);

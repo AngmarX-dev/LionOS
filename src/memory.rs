@@ -1690,6 +1690,57 @@ pub fn allocate_zeroed_contiguous_frames_with_boundary(
     Some(address)
 }
 
+/// Allocate a zeroed contiguous run below an exclusive address ceiling and
+/// within one power-of-two device boundary.
+///
+/// The complete run must fit below both the caller's ceiling and the writable
+/// bootstrap identity-map limit. `boundary_frames` is measured in 4 KiB
+/// frames (16 frames represent a 64 KiB boundary). The run is reserved as one
+/// ownership unit and cleared before it is returned.
+pub fn allocate_zeroed_contiguous_frames_below_with_boundary(
+    count: usize,
+    alignment_frames: usize,
+    max_address_exclusive: u32,
+    boundary_frames: usize,
+) -> Option<u32> {
+    if !crate::paging::paging_is_active()
+        || max_address_exclusive == 0
+        || count == 0
+        || count > MAX_FRAMES
+        || boundary_frames == 0
+        || !boundary_frames.is_power_of_two()
+        || count > boundary_frames
+    {
+        return None;
+    }
+    let byte_len = count.checked_mul(PAGE_SIZE as usize)?;
+    let ceiling = core::cmp::min(max_address_exclusive as u64, IDENTITY_MAP_LIMIT) as u32;
+    let max_frame_exclusive = (ceiling / PAGE_SIZE) as usize;
+    let address = allocate_contiguous_frames_bounded_with_boundary(
+        count,
+        alignment_frames,
+        max_frame_exclusive,
+        Some(boundary_frames),
+    )?;
+    let end = address as u64 + byte_len as u64;
+    let first_frame = (address / PAGE_SIZE) as usize;
+    let last_frame_exclusive = first_frame + count;
+    if address == 0
+        || end > ceiling as u64
+        || end > IDENTITY_MAP_LIMIT
+        || first_frame / boundary_frames
+            != (last_frame_exclusive - 1) / boundary_frames
+    {
+        let _ = free_contiguous_frames(address, count);
+        return None;
+    }
+    // SAFETY: paging is active, the complete range is below the effective
+    // ceiling, inside the writable identity map and one device boundary,
+    // and this call owns every frame in the run.
+    unsafe { core::ptr::write_bytes(address as *mut u8, 0, byte_len); }
+    Some(address)
+}
+
 /// Return a previously allocated frame to the allocator.
 ///
 /// The result must be checked: `false` means the address was not a live frame
