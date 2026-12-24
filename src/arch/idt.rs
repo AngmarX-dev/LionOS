@@ -27,6 +27,36 @@ const EXCEPTION_VECTOR_COUNT: usize = 32;
 const LEGACY_PIC_IRQ_COUNT: usize = 16;
 const LEGACY_PIC_VECTOR_BASE: u32 = 32;
 
+/// Device class serviced by the legacy IRQ dispatcher.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LegacyIrqRoute {
+    Pit,
+    Keyboard,
+    Unhandled,
+}
+
+/// Keep device ownership explicit: only IRQ0 advances PIT time and only IRQ1
+/// touches the PS/2 controller. Other valid PIC lines are acknowledged but
+/// have no registered device handler yet.
+const fn legacy_irq_route(irq: u8) -> Option<LegacyIrqRoute> {
+    if irq >= LEGACY_PIC_IRQ_COUNT as u8 {
+        None
+    } else {
+        Some(match irq {
+            0 => LegacyIrqRoute::Pit,
+            1 => LegacyIrqRoute::Keyboard,
+            _ => LegacyIrqRoute::Unhandled,
+        })
+    }
+}
+
+const _: [(); 1] = [(); matches!(legacy_irq_route(0), Some(LegacyIrqRoute::Pit)) as usize];
+const _: [(); 1] = [(); matches!(legacy_irq_route(1), Some(LegacyIrqRoute::Keyboard)) as usize];
+const _: [(); 1] = [(); matches!(legacy_irq_route(2), Some(LegacyIrqRoute::Unhandled)) as usize];
+const _: [(); 1] = [(); matches!(legacy_irq_route(7), Some(LegacyIrqRoute::Unhandled)) as usize];
+const _: [(); 1] = [(); matches!(legacy_irq_route(15), Some(LegacyIrqRoute::Unhandled)) as usize];
+const _: [(); 1] = [(); matches!(legacy_irq_route(16), None) as usize];
+
 // Compile-time checks tie the IDTR limit to the exact table extent and ensure
 // all exception and remapped PIC vectors fit in the installed IDT.
 const _: [(); 256] = [(); IDT_ENTRY_COUNT];
@@ -1385,10 +1415,18 @@ pub extern "C" fn lionos_irq_handler(frame: *const InterruptContextFrame) {
         return;
     }
 
-    // Service the device while the PIC still marks this IRQ in service. The
-    // opaque, single-use token binds the eventual EOI to this exact IRQ line.
-    super::pit::handle_irq(validated_irq);
-    super::keyboard::handle_irq(validated_irq);
+    // Route only to the device owned by this line while the PIC still marks
+    // the IRQ in service. Unregistered lines are acknowledged without touching
+    // unrelated device controllers.
+    match legacy_irq_route(validated_irq) {
+        Some(LegacyIrqRoute::Pit) => super::pit::handle_irq(validated_irq),
+        Some(LegacyIrqRoute::Keyboard) => super::keyboard::handle_irq(validated_irq),
+        Some(LegacyIrqRoute::Unhandled) => {},
+        None => {
+            crate::serial_write("[IRQ] validated line has no legacy route\\n");
+            crate::halt_forever();
+        }
+    }
     if !unsafe { super::pic::finish_irq(completion) } {
         crate::serial_write("[IRQ] failed to complete PIC acknowledgement\n");
         crate::halt_forever();

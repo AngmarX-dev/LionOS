@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=134" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=135" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -211,3 +211,5 @@ The IDT setup now audits all 256 processor-visible descriptors before executing 
 The IDT descriptor-audit failure path now emits a real line terminator after the rejected vector number, keeping serial diagnostics readable when the pre-`LIDT` integrity check halts boot. The migration estimate remains 50%.
 The hardware PIT self-test now expresses tick/dispatch agreement as one pure invariant with compile-time positive and negative cases (zero, exact, under-count and over-count). The post-IRQ counter read remains explicitly optional; a missing observation fails the test instead of being silently replaced with the pre-IRQ value, while IRQ0 is still remasked before the result is evaluated. This tightens validation only, so the migration estimate remains 50%.
 The PIC EOI policy now has an exhaustive compile-time audit across all 256 possible u8 IRQ values. It cross-checks real-interrupt EOI plans against the legacy port mapping and verifies the asymmetric spurious IRQ7/IRQ15 rules, while proving every out-of-range value is rejected. This is controller validation hardening, so the migration estimate remains 50%.
+
+The legacy IRQ dispatcher now has an explicit, compile-time-checked device routing table: IRQ0 alone reaches the PIT handler, IRQ1 alone reaches the PS/2 handler, other valid legacy lines are acknowledged without probing unrelated devices, and out-of-range values are rejected. The migration estimate remains 50% because this is interrupt-path isolation, not completion of a new kernel subsystem.
