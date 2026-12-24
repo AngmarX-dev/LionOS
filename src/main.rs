@@ -434,6 +434,36 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                             && memory::free_frame_count() == before
                             && memory::invariants_hold()
                     });
+                    // Exercise the all-or-nothing release path across bitmap words.
+                    // The pinned member is deliberately in the second word of a 34-frame run.
+                    const MULTIWORD_RUN_FRAMES: usize = 34;
+                    let multiword_release_atomic =
+                        memory::allocate_contiguous_frames(MULTIWORD_RUN_FRAMES, 1)
+                            .map_or(false, |start| {
+                                let first_index = start / memory::PAGE_SIZE;
+                                let last_index = first_index + MULTIWORD_RUN_FRAMES as u32 - 1;
+                                let crosses_bitmap_word = first_index / 32 != last_index / 32;
+                                let boundary_member = (start + 32 * memory::PAGE_SIZE) as u64;
+                                let pin_acquired = memory::pin_frame_mapping(boundary_member).is_some();
+                                let rejected_without_mutation = crosses_bitmap_word
+                                    && pin_acquired
+                                    && !memory::free_contiguous_frames(start, MULTIWORD_RUN_FRAMES)
+                                    && memory::free_frame_count() == before - MULTIWORD_RUN_FRAMES as u32
+                                    && memory::invariants_hold()
+                                    && memory::allocated_frame_mapping_refs_match(boundary_member, 1);
+                                let unpinned = pin_acquired
+                                    && memory::unpin_frame_mapping(boundary_member).is_some();
+                                let released = if unpinned || !pin_acquired {
+                                    memory::free_contiguous_frames(start, MULTIWORD_RUN_FRAMES)
+                                } else {
+                                    false
+                                };
+                                rejected_without_mutation
+                                    && unpinned
+                                    && released
+                                    && memory::free_frame_count() == before
+                                    && memory::invariants_hold()
+                            });
                     let bounded_run = memory::allocate_contiguous_frames_below(
                         3, 4, 16 * 1024 * 1024,
                     );
@@ -454,6 +484,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                         || !malformed_contiguous_release_rejected || !partial_release
                         || !partial_run_rejected || !partial_remainder_released
                         || !atomic_run_released || !pinned_run_rejected_atomically
+                        || !multiword_release_atomic
                         || !bounded_run_valid || !invalid_bound_preserves_allocator
                     {
                         serial_write("[FAIL] Contiguous frame allocation/release atomicity or ownership invariant failed\n");
@@ -461,6 +492,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                     }
                     serial_write("[ OK ] Physical allocator allocates aligned contiguous runs and atomically releases only complete unpinned owned runs\n");
                     serial_write("[ OK ] Contiguous release rejects a pinned member without freeing neighboring frames\n");
+                    serial_write("[ OK ] Contiguous release remains atomic across physical-frame bitmap word boundaries\n");
 
                     serial_write("[ OK ] Contiguous frame allocation honors exclusive physical-address ceilings and preserves allocator accounting\n");
                     match memory::allocate_frame() {

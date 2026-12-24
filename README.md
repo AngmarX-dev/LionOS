@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=303" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=304" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -568,3 +568,6 @@ The MMIO translation API now resolves a complete byte range only when every cove
 
 
 MMIO range-test fixture hardening: the two adjacent virtual pages now map to the first and third frames of a three-frame physical allocation, leaving the middle frame deliberately unmapped. This guarantees the cross-page query exercises physical discontinuity instead of relying on allocator placement. All three frames are released only after safe mapping teardown; the 54% estimate is unchanged.
+
+
+The contiguous-frame release regression suite now includes a 34-frame allocation that crosses a physical allocator bitmap-word boundary. A mapping pin is placed in the second bitmap word; the all-or-nothing release must reject the entire run without changing the free count or ownership invariants, then succeed after the pin is removed. This validates the multiword preflight/publication path rather than only short runs contained in one bitmap word. Progress remains approximately 54% because this is allocator correctness coverage, not a new completed subsystem.
