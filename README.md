@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=270" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=271" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -478,3 +478,6 @@ A boot-test expectation was corrected to account for the two frames that remain 
 
 
 The QEMU run exposed a serial-diagnostic formatting regression: two newly added allocator test messages used a double-escaped newline, which the CI source check correctly rejects. Both messages now use the same newline escape convention as the existing boot diagnostics. No allocator logic or progress estimate changed.
+
+
+The zeroed contiguous-frame allocator now treats a run as one ownership unit during rollback and release: an out-of-identity-map result is returned through the all-or-nothing contiguous-release API rather than a sequence of individual frees. Its QEMU boot self-test also verifies that zero-length and non-power-of-two alignment requests are rejected without changing free-frame accounting, then confirms that a valid zeroed run can be released atomically and cannot be released twice. The migration estimate remains approximately 54%; this tightens an existing allocator contract rather than completing a new kernel milestone.

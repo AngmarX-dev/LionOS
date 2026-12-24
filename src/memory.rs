@@ -1427,8 +1427,8 @@ pub fn allocate_zeroed_frame() -> Option<u32> {
 /// Allocate an aligned contiguous run and clear every byte before returning it.
 ///
 /// This API is available only after PAE paging is active and the complete run
-/// is covered by the writable bootstrap identity map. The caller owns each
-/// frame in the run and must release them individually with free_frame.
+/// is covered by the writable bootstrap identity map. The caller owns the
+/// complete run and should release it atomically with free_contiguous_frames.
 pub fn allocate_zeroed_contiguous_frames(count: usize, alignment_frames: usize) -> Option<u32> {
     if !crate::paging::paging_is_active() || count == 0 || count > MAX_FRAMES {
         return None;
@@ -1437,10 +1437,9 @@ pub fn allocate_zeroed_contiguous_frames(count: usize, alignment_frames: usize) 
     let address = allocate_contiguous_frames(count, alignment_frames)?;
     let end = address as u64 + byte_len as u64;
     if address == 0 || end > IDENTITY_MAP_LIMIT {
-        for offset in 0..count {
-            let frame = address + (offset as u32) * PAGE_SIZE;
-            let _ = free_frame(frame);
-        }
+        // The run was allocated as one ownership unit. Roll it back with the
+        // same all-or-nothing contract instead of exposing partial release.
+        let _ = free_contiguous_frames(address, count);
         return None;
     }
     // SAFETY: paging is active, the complete range is inside the writable

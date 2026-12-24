@@ -80,6 +80,11 @@ fn test_zeroed_contiguous_frame_allocation() -> bool {
     const FRAME_COUNT: usize = 3;
     const ALIGNMENT_FRAMES: usize = 4;
     let before = memory::free_frame_count();
+    let invalid_zeroed_requests_rejected =
+        memory::allocate_zeroed_contiguous_frames(0, ALIGNMENT_FRAMES).is_none()
+            && memory::allocate_zeroed_contiguous_frames(FRAME_COUNT, 3).is_none()
+            && memory::free_frame_count() == before
+            && memory::invariants_hold();
     let poisoned = match memory::allocate_contiguous_frames(FRAME_COUNT, ALIGNMENT_FRAMES) {
         Some(address) => address,
         None => return false,
@@ -104,11 +109,9 @@ fn test_zeroed_contiguous_frame_allocation() -> bool {
         let value = unsafe { core::ptr::read_volatile((zeroed as *const u8).add(offset)) };
         if value != 0 { all_bytes_zero = false; break; }
     }
-    let mut released = true;
-    for index in 0..FRAME_COUNT {
-        released &= memory::free_frame(zeroed + index as u32 * memory::PAGE_SIZE);
-    }
-    aligned && all_bytes_zero && released
+    let released = memory::free_contiguous_frames(zeroed, FRAME_COUNT)
+        && !memory::free_contiguous_frames(zeroed, FRAME_COUNT);
+    invalid_zeroed_requests_rejected && aligned && all_bytes_zero && released
         && memory::free_frame_count() == before && memory::invariants_hold()
 }
 
