@@ -471,12 +471,15 @@ const fn finish_free_run_word_scan(scan: FreeRunScan) -> FreeRunMetrics {
 /// per-frame reference over every pair of repeated four-bit patterns. This
 /// covers empty/full words, isolated runs, and runs that join at bit 31/bit 0.
 pub fn free_run_word_scan_self_test() -> bool {
+    // Every byte value is repeated across each 32-bit word. Testing all
+    // 256 x 256 word pairs broadens the previous four-bit-pattern matrix
+    // while keeping the boot-time differential check bounded.
     let mut left = 0u32;
-    while left < 16 {
-        let first_word = left * 0x1111_1111;
+    while left < 256 {
+        let first_word = left * 0x0101_0101;
         let mut right = 0u32;
-        while right < 16 {
-            let second_word = right * 0x1111_1111;
+        while right < 256 {
+            let second_word = right * 0x0101_0101;
             let mut expected = empty_free_run_scan();
             let words = [first_word, second_word];
             let mut word_index = 0usize;
