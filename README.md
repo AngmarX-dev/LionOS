@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=110" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=111" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -179,3 +179,5 @@ The MMIO mapping query now cross-checks each structurally valid PTE against allo
 The mapping-query consistency check now covers the tracked reserved prefix below the runtime allocator boundary as well: these frames must remain reserved, non-allocator-owned, and free of mapping references. Only physical frames beyond the allocator's tracked array retain the caller-owned device/reserved-memory bypass. This closes a metadata-validation gap without changing the 50% migration estimate.
 
 The reserved-prefix query also fails closed if the allocator's runtime-frame boundary itself is outside its permitted range, rather than trusting corrupted boundary metadata during a read-side PTE check.
+
+MMIO teardown now validates the backing frame's allocator ownership and mapping-reference state before clearing its PTE. If the reference metadata is inconsistent, unmap fails without discarding the translation; the reference is still released only after PTE removal and local TLB invalidation.

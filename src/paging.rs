@@ -435,6 +435,12 @@ pub unsafe fn unmap_kernel_page(virtual_address: u32) -> bool {
     // hide reserved-bit corruption by treating any PRESENT bit as a valid map.
     let current_entry = entry.read_volatile();
     if !kernel_pte_entry_valid(current_entry) { return false; }
+    // Validate allocator ownership and the live mapping pin before removing
+    // the PTE. A metadata mismatch must leave the translation intact so a
+    // failed unpin cannot silently discard the only record of this mapping.
+    if !crate::memory::mapping_reference_matches(current_entry & ADDRESS_MASK) {
+        return false;
+    }
     entry.write_volatile(0);
     asm!("invlpg [{0:e}]", in(reg) virtual_address, options(nostack, preserves_flags));
     // Drop the reference only after removing the PTE and invalidating this CPU.
