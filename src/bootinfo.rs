@@ -252,6 +252,10 @@ pub enum BootInfoError {
     InvalidModuleRange,
     MissingEndTag,
     InvalidAcpiRsdp,
+    InvalidAcpiRsdpSignature,
+    InvalidAcpiRsdpChecksum,
+    InvalidAcpiRsdpLength,
+    InvalidAcpiRsdpRootPointer,
 }
 
 /// Validate tag bounds and known tag minimum sizes before any subsystem consumes them.
