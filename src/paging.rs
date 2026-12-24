@@ -927,7 +927,7 @@ pub fn self_test() -> bool {
         return report_failure(0x10);
     }
     crate::serial_write("[ OK ] PAE identity map enforces read-only executable text, read-only rodata, and writable data/BSS with NX when supported\n");
-    crate::serial_write("[ OK ] PAE section audit rejects middle-page permission corruption and restores the original PTEs\\n");
+    crate::serial_write("[ OK ] PAE section audit rejects middle-page permission corruption and restores the original PTEs\n");
     // Validate the identity-map edges after paging activation: null stays
     // absent, the first usable page maps to itself, and the final tracked
     // page still maps the top of the 256 MiB window.
