@@ -21,6 +21,19 @@ struct TaskStateSegment {
 // The 32-bit architectural TSS layout is consumed directly by the CPU.
 // Pin every architectural field offset so edits cannot silently corrupt the
 // descriptor layout used by privilege transitions and hardware task state.
+const TSS_DESCRIPTOR_LIMIT: u32 = (size_of::<TaskStateSegment>() - 1) as u32;
+const TSS_IO_MAP_BASE: u16 = size_of::<TaskStateSegment>() as u16;
+
+/// A bitmap base beyond the descriptor limit means no I/O bitmap is present;
+/// the processor therefore denies port-I/O instructions at CPL3.
+const fn tss_io_bitmap_denies_user_io(io_map_base: u16, descriptor_limit: u32) -> bool {
+    io_map_base as u32 > descriptor_limit
+}
+
+const _: [(); 1] = [(); tss_io_bitmap_denies_user_io(TSS_IO_MAP_BASE, TSS_DESCRIPTOR_LIMIT) as usize];
+const _: [(); 0] = [(); tss_io_bitmap_denies_user_io(103, 103) as usize];
+const _: [(); 0] = [(); tss_io_bitmap_denies_user_io(104, 104) as usize];
+const _: [(); 0] = [(); tss_io_bitmap_denies_user_io(0, TSS_DESCRIPTOR_LIMIT) as usize];
 const _: [(); 104] = [(); size_of::<TaskStateSegment>()];
 const _: [(); 0] = [(); core::mem::offset_of!(TaskStateSegment, previous_task)];
 const _: [(); 4] = [(); core::mem::offset_of!(TaskStateSegment, esp0)];
@@ -60,7 +73,7 @@ impl TaskStateSegment {
             es:0,reserved4:0,cs:0,reserved5:0,ss:0,reserved6:0,
             ds:0,reserved7:0,fs:0,reserved8:0,gs:0,reserved9:0,
             ldt_selector:0,reserved10:0,trap:0,
-            io_map_base:size_of::<Self>() as u16,
+            io_map_base:TSS_IO_MAP_BASE,
         }
     }
 }
@@ -116,7 +129,7 @@ const _: [(); 0] = [(); tss_stack_update_allowed(TSS_ACTIVE, 0x0010_0004) as usi
 /// Returns false without modifying the TSS when the supplied stack pointer is invalid.
 #[must_use = "TSS initialization must succeed before privilege transitions can rely on ESP0"]
 pub(crate) unsafe fn init(kernel_stack_top: u32) -> bool {
-    if !kernel_stack_pointer_valid(kernel_stack_top) {
+    if !kernel_stack_pointer_valid(kernel_stack_top)\n        || !tss_io_bitmap_denies_user_io(TSS_IO_MAP_BASE, TSS_DESCRIPTOR_LIMIT)\n    {
         return false;
     }
     if TSS_STATE.compare_exchange(
@@ -135,12 +148,19 @@ pub(crate) unsafe fn init(kernel_stack_top: u32) -> bool {
     core::ptr::write_volatile(core::ptr::addr_of_mut!((*tss_ptr).ss0), 0x10);
     core::ptr::write_volatile(
         core::ptr::addr_of_mut!((*tss_ptr).io_map_base),
-        size_of::<TaskStateSegment>() as u16,
+        TSS_IO_MAP_BASE,
     );
     if !crate::arch::gdt::install_tss_descriptor(
         tss_ptr as u32,
-        (size_of::<TaskStateSegment>() - 1) as u32,
+        TSS_DESCRIPTOR_LIMIT,
     ) {
+        TSS_STATE.store(TSS_UNINITIALIZED, Ordering::Release);
+        return false;
+    }
+    let installed_io_map_base = core::ptr::read_volatile(
+        core::ptr::addr_of!((*tss_ptr).io_map_base),
+    );
+    if !tss_io_bitmap_denies_user_io(installed_io_map_base, TSS_DESCRIPTOR_LIMIT) {
         TSS_STATE.store(TSS_UNINITIALIZED, Ordering::Release);
         return false;
     }

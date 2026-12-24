@@ -15,10 +15,11 @@ pub(crate) unsafe fn early_init(kernel_stack_top: u32) -> bool {
     gdt::init();
     crate::serial_write("[TRACE] early_init: GDT setup returned\n");
     if !tss::init(kernel_stack_top) {
-        crate::serial_write("[FAIL] early_init: TSS rejected the bootstrap kernel stack pointer\n");
+        crate::serial_write("[FAIL] early_init: TSS rejected the bootstrap stack or I/O isolation policy\n");
         return false;
     }
     crate::serial_write("[TRACE] early_init: TSS setup returned\n");
+    crate::serial_write("[ OK ] TSS I/O bitmap boundary denies ring-3 port access\n");
     idt::init();
     crate::serial_write("[TRACE] early_init: IDT setup returned\n");
     let pic_ready = pic::init();

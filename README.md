@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=162" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=163" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -257,3 +257,5 @@ The protected-mode selector exceptions (#TS, #NP, #SS and #GP) now decode their 
 Exception-frame validation now rejects reserved upper-half bits in the CPU error codes for #TS, #NP, #SS and #GP, while retaining the full 32-bit page-fault and other architecturally defined error-code paths. Compile-time fixtures cover all four selector vectors and the exhaustive vector audit verifies the reserved-bit rule. This is a validation hardening change, not a completed subsystem; progress remains 50%.
 
 The QEMU exception-frame self-test exposed an incorrect expectation for selector exceptions: #TS, #NP, #SS and #GP do push error codes, and low-bit values are valid even though the upper 16 bits are reserved. The runtime audit now accepts a nonzero low-bit code for every variable CPU-pushed error-code vector, then separately verifies that upper-half bits are rejected only for selector vectors. This fixes the boot-time IDT self-test without changing exception handling policy; progress remains 50%.
+
+The 32-bit TSS now names its I/O-map base and descriptor limit explicitly and validates the architectural no-bitmap boundary before loading TR. Because the base is one byte beyond the descriptor limit, user-mode port-I/O instructions remain denied; compile-time boundary fixtures and a post-write readback guard prevent a future TSS-size or limit change from silently enabling an unintended I/O bitmap. This is privilege-boundary hardening, not completion of ring-3 support; progress remains 50%.
