@@ -1498,7 +1498,29 @@ fn allocate_contiguous_frames_bounded(
     }
 }
 
-/// Allocate one physical frame and clear all 4 KiB before exposing it.
+/// Allocate one zeroed frame below an exclusive physical-address ceiling.
+ ///
+ /// The complete 4 KiB frame must fit below both the caller's ceiling and the
+ /// writable bootstrap identity-map limit. The allocator reserves the frame
+ /// before clearing it and releases it again if the final range audit fails.
+ pub fn allocate_zeroed_frame_below(max_address_exclusive: u32) -> Option<u32> {
+     if !crate::paging::paging_is_active() || max_address_exclusive == 0 {
+         return None;
+     }
+     let ceiling = core::cmp::min(max_address_exclusive as u64, IDENTITY_MAP_LIMIT) as u32;
+     let address = allocate_contiguous_frames_below(1, 1, ceiling)?;
+     let end = address as u64 + PAGE_SIZE as u64;
+     if !zeroed_frame_address_valid(address) || end > ceiling as u64 {
+         let _ = free_frame(address);
+         return None;
+     }
+     // SAFETY: paging is active, the complete frame is inside the writable
+     // identity map and caller ceiling, and the allocator exclusively owns it.
+     unsafe { core::ptr::write_bytes(address as *mut u8, 0, PAGE_SIZE as usize); }
+     Some(address)
+ }
+
+ /// Allocate one physical frame and clear all 4 KiB before exposing it.
 ///
 /// This API is intentionally unavailable until PAE paging is active: the
 /// allocator's complete managed window is identity-mapped only after paging

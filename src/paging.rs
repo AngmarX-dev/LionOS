@@ -1204,7 +1204,15 @@ fn zeroed_frame_reuse_self_test() -> bool {
     {
         return false;
     }
-    let Some(recycled) = crate::memory::allocate_zeroed_frame() else {
+    // A ceiling below the first complete frame must fail without changing
+    // allocator state; the usable ceiling must return the same recycled frame.
+    if crate::memory::allocate_zeroed_frame_below(crate::memory::PAGE_SIZE) .is_some()
+        || crate::memory::free_frame_count() != baseline_free
+        || !crate::memory::invariants_hold()
+    {
+        return false;
+    }
+    let Some(recycled) = crate::memory::allocate_zeroed_frame_below(0x1000_0000) else {
         return false;
     };
     let mut all_zero = recycled == frame
@@ -1246,7 +1254,7 @@ pub fn self_test() -> bool {
         crate::serial_write("[TRACE] PAE zeroed-frame reuse self-test failed\n");
         return report_failure(0x11);
     }
-    crate::serial_write("[ OK ] Zeroed-frame reuse preserves allocator bitmap, ownership, mapping-pin and free-count invariants\n");
+    crate::serial_write("[ OK ] Ceiling-bounded zeroed-frame reuse preserves identity-map bounds, allocator ownership and free-count invariants\n");
     if !identity_section_permissions_self_test() {
         crate::serial_write("[TRACE] PAE linker-section permission audit failed\n");
         return report_failure(0x10);

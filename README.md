@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=296" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=297" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -550,3 +550,5 @@ The physical allocator now exposes a consistent capacity snapshot separating man
 Contiguous physical-run allocation now advances directly beyond the first occupied, owned, or pinned frame that blocks a candidate. Since every aligned candidate starting at or before that blocker would overlap it, the skip preserves first-fit ordering and alignment while avoiding repeated rescans of the same blocked prefix. Allocation remains fully preflighted under the allocator lock, with no metadata publication on failure; progress remains approximately 54%.
 
 Contiguous-run allocation now preflights reservation and ownership state with masked 32-frame bitmap-word reads, then publishes each intersecting word mask only after mapping-reference validation succeeds. This removes per-frame bitmap read/modify/write traffic while preserving first-blocker selection, alignment, lock coverage and all-or-nothing publication. Compile-time fixtures cover cross-word, partial-word, full-word and empty ranges; existing QEMU allocator lifecycle tests exercise the runtime path. Overall kernel progress remains approximately 54%.
+
+The physical allocator now exposes `allocate_zeroed_frame_below(max_address_exclusive)` for callers that need one cleared frame within a DMA/device address ceiling. It clamps the requested ceiling to the writable bootstrap identity map, validates the complete frame interval, and rolls ownership back if the final range check fails. The PAE QEMU self-test rejects a ceiling too small for a complete frame without changing accounting, then verifies recycled-frame zeroing under the full identity-map ceiling. This adds a bounded allocation capability but does not complete the broader DMA/IOMMU subsystem; progress remains approximately 54%.
