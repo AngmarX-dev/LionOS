@@ -209,6 +209,13 @@ pub(crate) unsafe fn init(stack_bottom: u32, stack_top: u32) -> bool {
         return false;
     }
     asm!("ltr ax", in("ax") TSS_SELECTOR, options(nostack, preserves_flags));
+    // LTR must convert the GDT entry from available (type 0x9) to busy
+    // (type 0xB). If the descriptor no longer matches this exact TSS base and
+    // limit, fail closed: the task register may already be loaded, so leave
+    // the one-way lifecycle in INITIALIZING rather than permitting a retry.
+    if !crate::arch::gdt::tss_descriptor_is_busy(tss_ptr as u32, TSS_DESCRIPTOR_LIMIT) {
+        return false;
+    }
     TSS_STATE.store(TSS_ACTIVE, Ordering::Release);
     true
 }

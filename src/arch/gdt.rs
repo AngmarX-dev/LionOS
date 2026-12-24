@@ -65,6 +65,42 @@ const _: [(); 1] = [(); (match encode_tss_descriptor(0xFFFF_FFFF, 1) { None => t
 const _: [(); 1] = [(); (match encode_tss_descriptor(0xFFFF_FFFF, 0) { None => true, Some(_) => false }) as usize];
 const _: [(); 1] = [(); (match encode_tss_descriptor(0x1234_5678, 0x66) { None => true, Some(_) => false }) as usize];
 const _: [(); 1] = [(); (match encode_tss_descriptor(0x1234_5678, 0x67) { Some(_) => true, None => false }) as usize];
+
+// LTR changes an available 32-bit TSS descriptor (type 0x9) to busy (0xB).
+// Verify the exact descriptor after loading TR instead of publishing TSS_ACTIVE
+// based only on the fact that the LTR instruction returned.
+const fn busy_tss_descriptor_matches(base: u32, limit: u32, actual: u64) -> bool {
+    match encode_tss_descriptor(base, limit) {
+        Some(available) => actual == (available | (0x2u64 << 40)),
+        None => false,
+    }
+}
+
+const _: [(); 1] = [(); busy_tss_descriptor_matches(
+    0x1234_5678, 0x67, 0x1202_8B34_5678_0067,
+) as usize];
+const _: [(); 0] = [(); busy_tss_descriptor_matches(
+    0x1234_5678, 0x67, 0x1200_8934_5678_0067,
+) as usize];
+const _: [(); 0] = [(); busy_tss_descriptor_matches(
+    0x1234_5679, 0x67, 0x1202_8B34_5678_0067,
+) as usize];
+const _: [(); 0] = [(); busy_tss_descriptor_matches(
+    0x1234_5678, 0x66, 0x1202_8B34_5678_0067,
+) as usize];
+
+/// Confirm that LTR published the exact busy descriptor for this TSS.
+///
+/// The expected value includes the base, inclusive limit, present bit, and
+/// busy 32-bit TSS type; checking only the type would accept a corrupted
+/// descriptor that points at another object or truncates the TSS.
+pub(crate) fn tss_descriptor_is_busy(base: u32, limit: u32) -> bool {
+    let actual = unsafe {
+        core::ptr::read_volatile(core::ptr::addr_of!(GDT[TSS_DESCRIPTOR_INDEX]))
+    };
+    busy_tss_descriptor_matches(base, limit, actual)
+}
+
 // The inclusive descriptor limit may end at the final 32-bit address, but
 // advancing the same range by one byte must be rejected rather than wrapping.
 const _: [(); 1] = [(); (match encode_tss_descriptor(0xFFFF_FF98, 0x67) { Some(_) => true, None => false }) as usize];
