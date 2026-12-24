@@ -1966,7 +1966,14 @@ pub fn poll_next_ascii_character_with_led_sync(
     decoder: &mut ScancodeDecoder,
 ) -> KeyboardAsciiPollWithLedSync {
     let input = poll_next_ascii_character(decoder);
-    let led_sync = sync_keyboard_leds_at_safe_point(decoder);
+    // Do not start a device command when the poll prerequisites failed:
+    // an active IRQ producer or an uninitialized device is not a safe
+    // foreground polling state for this combined operation.
+    let led_sync = match input.controller {
+        KeyboardPollResult::IrqNotMasked => Err(KeyboardLedError::IrqNotMasked),
+        KeyboardPollResult::NotInitialized => Err(KeyboardLedError::NotInitialized),
+        _ => sync_keyboard_leds_at_safe_point(decoder),
+    };
     KeyboardAsciiPollWithLedSync { input, led_sync }
 }
 
