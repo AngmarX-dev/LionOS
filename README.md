@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=256" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=257" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -448,3 +448,6 @@ The RTC snapshot now also samples MC146818 Status D and rejects data unless the 
 
 
 PIT timing diagnostics now expose the actual channel-0 output frequency in millihertz, calculated from the programmed reload divisor and the PIT input clock with nearest-millihertz rounding. The live accessor reports the configured hardware rate rather than echoing the requested nominal rate, making divisor quantization visible to timeout and scheduler diagnostics. Compile-time fixtures cover zero and representative divisors; this does not enable timer-driven preemption, and overall kernel progress remains approximately 54%.
+
+
+PIT frequency fixture correction: the 100 Hz request's rounded hardware rate is 99,998 millihertz for divisor 11,932 (not 100,015); the expected value now matches the PIT input-clock calculation. Overall kernel progress remains approximately 54%.

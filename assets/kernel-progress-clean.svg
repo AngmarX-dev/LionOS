@@ -66,4 +66,5 @@
   <metadata>RTC CI fixture correction: binary century value 0xFF is the documented absent-register sentinel and falls back to 2000–2099, matching BCD behavior; decoder unchanged, progress remains approximately 54%.</metadata>
   <metadata>RTC snapshots now require Status D.VRT (valid RAM) and reject samples when the hardware reports invalid battery-backed state; decoder fixture covers VRT clear, QEMU live RTC check remains enabled, progress approximately 54%.</metadata>
   <metadata>PIT channel 0 reports its actual divisor-derived output frequency in millihertz with nearest-unit rounding; configured-frequency accessor and compile-time fixtures added; timer-driven preemption remains disabled; progress approximately 54%.</metadata>
+  <metadata>PIT 100 Hz divisor fixture corrected to 99,998 millihertz from the 1,193,182 Hz input clock; progress approximately 54%.</metadata>
 </svg>
