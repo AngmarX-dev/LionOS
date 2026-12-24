@@ -501,6 +501,27 @@ fn cpuid_instruction_supported() -> bool {
     (original_flags ^ observed_flags) & (1 << 21) != 0
 }
 
+/// Select the best validated topology candidate without publishing a partial leaf.
+/// A malformed preferred 0x1F leaf falls back to a complete 0xB leaf; if both
+/// candidates are invalid or unavailable, preserve the original leaf-1 data.
+fn select_topology_features(
+    fallback: CpuFeatures,
+    extended: Option<CpuFeatures>,
+    legacy: Option<CpuFeatures>,
+) -> CpuFeatures {
+    if let Some(candidate) = extended {
+        if candidate.topology_leaf_supported {
+            return candidate;
+        }
+    }
+    if let Some(candidate) = legacy {
+        if candidate.topology_leaf_supported {
+            return candidate;
+        }
+    }
+    fallback
+}
+
 /// Read CPUID leaf 1 and prefer V2 extended topology (0x1F) over leaf 0xB.
 pub fn features() -> CpuFeatures {
     #[cfg(target_arch = "x86")]
@@ -537,18 +558,17 @@ pub fn features() -> CpuFeatures {
             extended_features_edx,
         );
 
-        if maximum >= 0x1F {
-            let extended = enumerate_topology_leaf(result, 0x1F, true);
-            if extended.topology_leaf_supported {
-                return extended;
-            }
-        }
-
-        if maximum >= 0xB {
-            return enumerate_topology_leaf(result, 0xB, false);
-        }
-
-        return result;
+        let extended = if maximum >= 0x1F {
+            Some(enumerate_topology_leaf(result, 0x1F, true))
+        } else {
+            None
+        };
+        let legacy = if maximum >= 0xB {
+            Some(enumerate_topology_leaf(result, 0xB, false))
+        } else {
+            None
+        };
+        return select_topology_features(result, extended, legacy);
     }
 
     #[allow(unreachable_code)]
@@ -615,6 +635,12 @@ pub fn self_test() -> bool {
             _ => TopologyRegisters { eax: 0, ebx: 0, ecx: 3, edx: 0x5678 },
         }
     });
+    // Prefer a complete 0x1F hierarchy, fall back to a complete 0xB
+    // hierarchy when 0x1F is malformed, and retain leaf-1 identity if neither
+    // topology source is trustworthy.
+    let preferred_topology = select_topology_features(all, Some(synthetic_v2), Some(synthetic_v1));
+    let legacy_fallback_topology = select_topology_features(all, Some(malformed_v2), Some(synthetic_v1));
+    let leaf1_fallback_topology = select_topology_features(all, Some(malformed_v2), Some(malformed_v1));
 
     // A malformed later level or terminator invalidates the entire leaf,
     // rather than publishing a plausible but incomplete topology prefix.
@@ -793,6 +819,12 @@ pub fn self_test() -> bool {
         && malformed_v2.initial_apic_id == 0x2A
         && synthetic_v1.topology_leaf_supported
         && synthetic_v1.initial_apic_id == 0x5678
+        && preferred_topology.topology_leaf_supported
+        && preferred_topology.initial_apic_id == 0x1234
+        && legacy_fallback_topology.topology_leaf_supported
+        && legacy_fallback_topology.initial_apic_id == 0x5678
+        && !leaf1_fallback_topology.topology_leaf_supported
+        && leaf1_fallback_topology.initial_apic_id == all.initial_apic_id
         && !malformed_v1.topology_leaf_supported
         && malformed_v1.initial_apic_id == 0x2A
         && !descending_shift_v2.topology_leaf_supported
