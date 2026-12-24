@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=233" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=234" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -25,7 +25,7 @@
 
 The Set 1 decoder now tracks Scroll Lock with edge-triggered make/release handling, ignores E0-prefixed lookalikes, clears uncertain lock state after queue overflow, and exposes a three-LED mask matching Caps Lock, Num Lock and Scroll Lock. The QEMU boot audit checks repeat suppression, release/re-press, extended-key isolation, LED-mask values and overflow recovery. Hardware LED synchronization remains a caller-owned operation outside IRQ context; progress remains approximately 54%.
 
-The PS/2 LED acknowledgement cache is now invalidated whenever controller preparation begins or a new keyboard reset/BAT initialization session starts. This prevents a reconnect or reinitialization from inheriting a stale 'already synchronized' result and silently skipping the required hardware update. The existing foreground safe-point synchronizer will therefore resend the current decoder mask after a device lifecycle transition. Progress remains approximately 54%.
+The PS/2 LED acknowledgement cache is also invalidated by the public device-command path before transmitting the keyboard reset command (`0xFF`), including when the reset exchange subsequently times out. This closes the lower-level reset path so callers cannot bypass cache invalidation by issuing a reset directly. The PS/2 LED acknowledgement cache is now invalidated whenever controller preparation begins or a new keyboard reset/BAT initialization session starts. This prevents a reconnect or reinitialization from inheriting a stale 'already synchronized' result and silently skipping the required hardware update. The existing foreground safe-point synchronizer will therefore resend the current decoder mask after a device lifecycle transition. Progress remains approximately 54%.
 
 The PS/2 keyboard driver now provides a foreground safe-point LED synchronization API. It compares the decoder's Caps/Num/Scroll mask with the last acknowledged device mask, skips redundant commands, temporarily masks PIC IRQ1 only for a bounded ED-command transaction, and restores the previous IRQ1 delivery state. It explicitly rejects use from IRQ context or concurrent polling; hardware synchronization remains outside the interrupt handler. This completes the caller-side bridge between decoded lock state and the existing device command without enabling timer preemption or changing the approximate 54% estimate.
 

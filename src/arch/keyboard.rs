@@ -737,6 +737,11 @@ pub fn send_keyboard_command_byte(command: u8) -> Result<(), DeviceCommandIoErro
         if unsafe { super::pic::is_masked(1) } != Some(true) {
             return Err(DeviceCommandIoError::IrqNotMasked);
         }
+        // A device reset can clear or reinitialize its lock indicators even if
+        // the command later times out. Invalidate the cache before transmitting.
+        if command == 0xFF {
+            KEYBOARD_LED_MASK_SYNCED.store(0xFF, Ordering::Release);
+        }
         let mut ack = CommandAckTracker::new(DEVICE_COMMAND_MAX_RESENDS);
 
         loop {
