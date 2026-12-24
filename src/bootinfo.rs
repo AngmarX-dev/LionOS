@@ -1108,6 +1108,13 @@ fn acpi_madt_record_flags_valid(entry_type: u8, record: &[u8]) -> bool {
     if record.len() <= high {
         return false;
     }
+    // Local APIC NMI records may target only LINT0 or LINT1.
+    // Other values are reserved by the MADT format.
+    if (entry_type == 4 && record[5] > 1)
+        || (entry_type == 10 && record[8] > 1)
+    {
+        return false;
+    }
     let flags = u16::from_le_bytes([record[low], record[high]]);
     acpi_madt_interrupt_flags_valid(flags)
 }
@@ -1660,6 +1667,20 @@ pub fn self_test_failure_code() -> u32 {
             || parse_acpi_madt(&invalid_routing).is_some()
         {
             return 69;
+        }
+    }
+    // Local NMI routing supports only the architecturally defined LINT0/LINT1 pins.
+    for (record_offset, lint_offset) in [(62usize, 5usize), (68usize, 8usize)] {
+        let mut invalid_lint = routing_madt;
+        invalid_lint[record_offset + lint_offset] = 2;
+        invalid_lint[9] = 0;
+        invalid_lint[9] = 0u8.wrapping_sub(
+            invalid_lint[..80].iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)),
+        );
+        if AcpiMadtEntries::new(&invalid_lint).is_some()
+            || parse_acpi_madt(&invalid_lint).is_some()
+        {
+            return 82;
         }
     }
     let fabricated = AcpiMadtEntry { entry_type: 9, record: &[9, 2] };

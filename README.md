@@ -1,3 +1,5 @@
+MADT Local APIC and x2APIC NMI routing records now reject reserved LINT pin values; only LINT0 and LINT1 are accepted. Both in-memory parsing and physical-firmware validation share this check, with regression fixtures for both record formats. This is validation hardening, so estimated kernel migration progress remains approximately 52%.
+
 ACPI root-table discovery now rejects multiple MADT (APIC) entries within the same RSDT/XSDT instead of silently selecting the first valid interrupt topology. The check is per root table, preserving normal XSDT preference and RSDT fallback; APIC activation remains unimplemented. Validation hardening only; progress remains approximately 52%.
 
 MADT validation now also requires I/O APIC GSI bases to be unique, alongside controller IDs and physical MMIO bases. The in-memory parser and physical-firmware reader enforce all three identities; regression fixtures independently exercise duplicate IDs, MMIO addresses, and GSI bases. This remains ACPI input validation only—controller discovery, MMIO mapping, APIC activation, and interrupt routing are not implemented, so estimated kernel migration progress stays approximately 52%.
@@ -61,7 +63,7 @@ The paging layer now provides a bounded physical-range copy primitive for firmwa
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=362" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=363" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress — approximately 52%</strong></p>
 
