@@ -1,3 +1,5 @@
+QEMU regression fix: the synthetic MADT routing fixture now declares its actual 80-byte table length, excluding four unused zero bytes that were parsed as an invalid trailing record. The QEMU failure code 0x37 is covered by rerunning the full boot test; kernel behavior and migration progress remain approximately 54%.
+
 ACPI MADT decoding now covers interrupt-source overrides (type 2), system-wide NMI sources (type 3), and processor-local NMI routes for both Local APIC (type 4) and x2APIC (type 10). Public decode helpers also fail closed on manually constructed undersized entries instead of indexing malformed slices. QEMU fixtures validate field offsets and little-endian decoding; reserved flag semantics are preserved raw for later policy validation. No interrupt-controller programming or APIC activation is performed. Progress remains approximately 54%.
 
 ACPI MADT processor records now expose a common decoded identity for legacy Local APIC (type 0) and x2APIC (type 9) entries: firmware processor UID, normalized APIC ID, flags, enabled/online-capable state, and record kind. Non-processor records return no processor identity. QEMU fixtures cover both formats; this remains metadata parsing only, with no APIC activation or firmware physical mapping. Progress remains approximately 54%.
@@ -11,7 +13,7 @@ ACPI support now validates bounded MADT (Multiple APIC Description Table) record
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=332" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=333" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 

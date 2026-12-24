@@ -794,7 +794,7 @@ pub fn self_test_failure_code() -> u32 {
     // touching controller hardware or interpreting reserved flag encodings.
     let mut routing_madt = [0u8; 84];
     routing_madt[..4].copy_from_slice(b"APIC");
-    routing_madt[4..8].copy_from_slice(&84u32.to_le_bytes());
+    routing_madt[4..8].copy_from_slice(&80u32.to_le_bytes());
     routing_madt[36..40].copy_from_slice(&0xFEE0_0000u32.to_le_bytes());
     routing_madt[44..54].copy_from_slice(&[2, 10, 0, 9, 0x78, 0x56, 0x34, 0x12, 0x0F, 0x00]);
     routing_madt[54..62].copy_from_slice(&[3, 8, 0x05, 0x00, 0xEF, 0xCD, 0xAB, 0x90]);
