@@ -727,6 +727,34 @@ pub fn self_test() -> bool {
         let mapping_restored_after_malformed_rejection =
             test_pte.read_volatile() == valid_test_pte;
 
+        // Exercise the cache-alias rule against a live PTE, not only the
+        // pure compile-time predicate. The backing frame is in the permanent
+        // write-back identity map, so either cache override must make reads
+        // and teardown fail closed without destroying the original mapping.
+        let write_through_alias_pte = valid_test_pte | (1 << 3);
+        test_pte.write_volatile(write_through_alias_pte);
+        let write_through_live_query_rejected =
+            mapped_kernel_page(TEST_VIRTUAL).is_none()
+                && test_pte.read_volatile() == write_through_alias_pte;
+        let write_through_live_unmap_rejected =
+            !unmap_kernel_page(TEST_VIRTUAL)
+                && test_pte.read_volatile() == write_through_alias_pte;
+        test_pte.write_volatile(valid_test_pte);
+
+        let cache_disable_alias_pte = valid_test_pte | (1 << 4);
+        test_pte.write_volatile(cache_disable_alias_pte);
+        let cache_disable_live_query_rejected =
+            mapped_kernel_page(TEST_VIRTUAL).is_none()
+                && test_pte.read_volatile() == cache_disable_alias_pte;
+        let cache_disable_live_unmap_rejected =
+            !unmap_kernel_page(TEST_VIRTUAL)
+                && test_pte.read_volatile() == cache_disable_alias_pte;
+        test_pte.write_volatile(valid_test_pte);
+        let cache_alias_mapping_restored =
+            test_pte.read_volatile() == valid_test_pte
+                && mapped_kernel_page(TEST_VIRTUAL)
+                    == Some((frame as u64, WRITABLE as u32));
+
         // Retire the valid mapping exactly once, then verify duplicate teardown
         // is rejected. The following garbage-entry test starts from a truly
         // vacant slot and must not overwrite its malformed metadata.
@@ -814,6 +842,11 @@ pub fn self_test() -> bool {
             && malformed_query_rejected && unmapped_query_rejected
             && invalid_mapping_queries_rejected
             && mapping_restored_after_malformed_rejection
+            && write_through_live_query_rejected
+            && write_through_live_unmap_rejected
+            && cache_disable_live_query_rejected
+            && cache_disable_live_unmap_rejected
+            && cache_alias_mapping_restored
             && hardware_bits_query_matches
             && malformed_empty_slot_rejected && nonpresent_garbage_query_rejected
             && initial_mapping_query
