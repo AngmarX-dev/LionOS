@@ -1210,7 +1210,7 @@ pub fn allocate_contiguous_frames(count: usize, alignment_frames: usize) -> Opti
         let free_frames = core::ptr::read_volatile(core::ptr::addr_of!(FREE_FRAMES));
         if !runtime_frame_boundary_valid(first_frame)
             || !free_count_within_capacity(free_frames, first_frame)
-            || free_frames as usize < count
+            || (free_frames as usize) < count
         { return None; }
 
         let mut candidate = first_frame;

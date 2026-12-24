@@ -30,4 +30,5 @@
   <metadata>Zeroed-frame address guard requires the full 4 KiB allocation to fit inside the 256 MiB identity map; compile-time fixtures cover alignment, lower/upper edges and boundary crossing. Progress remains approximately 54%.</metadata>
   <metadata>QEMU zeroed-frame lifecycle test now verifies allocator invariants and exact free-count restoration at allocation, release, zeroed reuse and final release boundaries. Progress remains approximately 54%.</metadata>
   <metadata>Physical allocator adds an aligned contiguous-run allocation API with whole-run preflight, no-partial-publication failure semantics, QEMU alignment/release checks, and exact free-count restoration. Kernel progress remains approximately 54%.</metadata>
+  <metadata>Documentation follow-up: normalize the contiguous-frame allocator entry to real Markdown paragraph breaks and make the cast comparison unambiguous to the Rust parser. Progress remains approximately 54%.</metadata>
 </svg>
