@@ -63,6 +63,7 @@ struct KernelSectionRange { start: u32, end: u32 }
 
 #[derive(Clone, Copy)]
 struct KernelSections {
+    multiboot: KernelSectionRange,
     text: KernelSectionRange,
     rodata: KernelSectionRange,
     data: KernelSectionRange,
@@ -78,10 +79,13 @@ const fn section_range_valid(range: KernelSectionRange) -> bool {
 }
 
 const fn kernel_sections_valid(sections: KernelSections) -> bool {
-    section_range_valid(sections.text)
+    section_range_valid(sections.multiboot)
+        && section_range_valid(sections.text)
         && section_range_valid(sections.rodata)
         && section_range_valid(sections.data)
         && section_range_valid(sections.bss)
+        && sections.multiboot.start < sections.multiboot.end
+        && sections.multiboot.end <= sections.text.start
         && sections.text.start < sections.text.end
         && sections.text.end <= sections.rodata.start
         && sections.rodata.end <= sections.data.start
@@ -101,17 +105,19 @@ const fn identity_pte_for_sections(
     nx_enabled: bool,
 ) -> u64 {
     if physical_address == 0 { return 0; }
-    let readonly = section_contains(sections.text, physical_address)
+    let readonly = section_contains(sections.multiboot, physical_address)
+        || section_contains(sections.text, physical_address)
         || section_contains(sections.rodata, physical_address);
-    let non_executable = section_contains(sections.rodata, physical_address)
-        || section_contains(sections.data, physical_address)
-        || section_contains(sections.bss, physical_address);
+    // Only kernel .text is executable. Every other identity-mapped page,
+    // including gaps and firmware/allocator memory, is NX when supported.
+    let non_executable = !section_contains(sections.text, physical_address);
     physical_address | PRESENT
         | (if readonly { 0 } else { WRITABLE })
         | (if nx_enabled && non_executable { PTE_NX } else { 0 })
 }
 
 const TEST_KERNEL_SECTIONS: KernelSections = KernelSections {
+    multiboot: KernelSectionRange { start: 0x0010_0000, end: 0x0010_1000 },
     text: KernelSectionRange { start: 0x0010_1000, end: 0x0010_3000 },
     rodata: KernelSectionRange { start: 0x0010_3000, end: 0x0010_4000 },
     data: KernelSectionRange { start: 0x0010_4000, end: 0x0010_5000 },
@@ -126,6 +132,8 @@ const _: [(); 0] = [(); kernel_sections_valid(KernelSections {
     rodata: KernelSectionRange { start: 0x0010_2000, end: 0x0010_4000 },
     ..TEST_KERNEL_SECTIONS
 }) as usize];
+const _: [(); 1] = [(); (identity_pte_for_sections(0x0010_0000, TEST_KERNEL_SECTIONS, true)
+    == (0x0010_0000 | PRESENT | PTE_NX)) as usize];
 const _: [(); 1] = [(); (identity_pte_for_sections(0x0010_1000, TEST_KERNEL_SECTIONS, true)
     == (0x0010_1000 | PRESENT)) as usize];
 const _: [(); 1] = [(); (identity_pte_for_sections(0x0010_3000, TEST_KERNEL_SECTIONS, true)
@@ -137,7 +145,9 @@ const _: [(); 1] = [(); (identity_pte_for_sections(0x0010_5000, TEST_KERNEL_SECT
 const _: [(); 1] = [(); (identity_pte_for_sections(0x0010_3000, TEST_KERNEL_SECTIONS, false)
     == (0x0010_3000 | PRESENT)) as usize];
 const _: [(); 1] = [(); (identity_pte_for_sections(0x0010_7000, TEST_KERNEL_SECTIONS, true)
-    == (0x0010_7000 | PRESENT | WRITABLE)) as usize];
+    == (0x0010_7000 | PRESENT | WRITABLE | PTE_NX)) as usize];
+const _: [(); 1] = [(); (identity_pte_for_sections(0x0200_0000, TEST_KERNEL_SECTIONS, true)
+    == (0x0200_0000 | PRESENT | WRITABLE | PTE_NX)) as usize];
 const _: [(); 1] = [(); (identity_pte(0) == 0) as usize];
 const _: [(); 1] = [(); (identity_pte(PAGE_SIZE as u64)
     == (PAGE_SIZE as u64 | PRESENT | WRITABLE)) as usize];
@@ -255,6 +265,8 @@ const _: [(); 0] = [(); kernel_pte_flags_supported(1 << 6) as usize];
 const _: [(); 0] = [(); kernel_pte_flags_supported(1 << 7) as usize];
 const _: [(); 0] = [(); kernel_pte_flags_supported(1 << 8) as usize];
 extern "C" {
+    static _multiboot_start: u8;
+    static _multiboot_end: u8;
     static _text_start: u8;
     static _text_end: u8;
     static _rodata_start: u8;
@@ -267,6 +279,10 @@ extern "C" {
 
 fn linker_kernel_sections() -> KernelSections {
     KernelSections {
+        multiboot: KernelSectionRange {
+            start: core::ptr::addr_of!(_multiboot_start) as u32,
+            end: core::ptr::addr_of!(_multiboot_end) as u32,
+        },
         text: KernelSectionRange {
             start: core::ptr::addr_of!(_text_start) as u32,
             end: core::ptr::addr_of!(_text_end) as u32,
@@ -881,6 +897,7 @@ fn identity_section_middle_page_corruption_self_test() -> bool {
     let nx_enabled = NX_ENABLED.load(Ordering::Acquire) == 1;
     let mut tested = false;
     for (range, writable, section_nx) in [
+        (sections.multiboot, false, nx_enabled),
         (sections.text, false, false),
         (sections.rodata, false, nx_enabled),
         (sections.data, true, nx_enabled),
@@ -895,10 +912,23 @@ fn identity_section_middle_page_corruption_self_test() -> bool {
     tested
 }
 
+fn identity_map_permissions_match(sections: KernelSections, nx_enabled: bool) -> bool {
+    let mut address = 0u32;
+    while (address as u64) < IDENTITY_MAP_LIMIT {
+        let Some(actual) = identity_pte_for_address(address) else { return false; };
+        let expected = identity_pte_for_sections(address as u64, sections, nx_enabled);
+        if actual & !PTE_HARDWARE_FLAGS != expected { return false; }
+        address += PAGE_SIZE;
+    }
+    true
+}
+
 fn identity_section_permissions_self_test() -> bool {
     let sections = linker_kernel_sections();
     let nx_enabled = NX_ENABLED.load(Ordering::Acquire) == 1;
     kernel_sections_valid(sections)
+        && identity_map_permissions_match(sections, nx_enabled)
+        && section_permission_matches(sections.multiboot, false, nx_enabled)
         && section_permission_matches(sections.text, false, false)
         && section_permission_matches(sections.rodata, false, nx_enabled)
         && section_permission_matches(sections.data, true, nx_enabled)
@@ -926,7 +956,8 @@ pub fn self_test() -> bool {
         crate::serial_write("[TRACE] PAE linker-section permission audit failed\n");
         return report_failure(0x10);
     }
-    crate::serial_write("[ OK ] PAE identity map enforces read-only executable text, read-only rodata, and writable data/BSS with NX when supported\n");
+    crate::serial_write("[ OK ] PAE identity map enforces read-only executable text, read-only NX multiboot/rodata, and NX on every non-text page when supported\n");
+    crate::serial_write("[ OK ] PAE identity-map audit verifies all 65,536 PTEs against the linker W^X policy\n");
     crate::serial_write("[ OK ] PAE section audit rejects middle-page permission corruption and restores the original PTEs\n");
     // Validate the identity-map edges after paging activation: null stays
     // absent, the first usable page maps to itself, and the final tracked

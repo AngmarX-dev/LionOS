@@ -7,7 +7,12 @@ SECTIONS
     . = 1M;
     _kernel_start = .;
 
-    .multiboot : ALIGN(8) { KEEP(*(.multiboot)) }
+    .multiboot : ALIGN(4K) {
+        _multiboot_start = .;
+        KEEP(*(.multiboot))
+        . = ALIGN(4K);
+        _multiboot_end = .;
+    }
     .text : ALIGN(4K) {
         _text_start = .;
         *(.text .text.*)

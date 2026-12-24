@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=192" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=193" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -331,3 +331,5 @@ The linker-section permission self-test now inspects every 4 KiB PTE in each `.t
 The PAE linker-section self-test now performs a controlled negative check on every section containing at least three pages: it flips the RW bit of a middle-page PTE, requires the full-range permission audit to reject the corrupted entry, and restores and verifies the exact original PTE before continuing. This exercises middle-page detection while leaving the live mapping unchanged after the test. CI requires the dedicated QEMU diagnostic. This strengthens verification of the existing W^X policy rather than completing a new kernel subsystem, so progress remains 52%.
 
 Follow-up source audit: normalized the new middle-page self-test serial message to use a single Rust newline escape, matching the repository serial-output convention. No kernel behavior or progress estimate changed; progress remains 52%.
+
+The early PAE identity map now treats only linker `.text` as executable. The Multiboot header is page-aligned and mapped read-only; `.rodata` is also read-only; every non-text identity page—including gaps, firmware and allocator memory—is NX when the CPU supports EFER.NXE. Boot validation now audits all 65,536 identity PTEs against the linker-derived policy, while section tests continue to exercise controlled middle-page permission corruption and exact PTE restoration. On CPUs without NXE, the read-only policy remains enforced where applicable, but hardware cannot enforce execute-disable. This closes a broad identity-map W^X gap and moves the kernel-only estimate to 54%.
