@@ -327,6 +327,76 @@ pub struct MemoryStats {
     pub bitmap_bytes: u32,
 }
 
+/// Consistent snapshot of free physical-memory fragmentation, measured in frames.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FreeRunMetrics {
+    pub free_frames: u32,
+    pub largest_contiguous_run: u32,
+    pub free_run_count: u32,
+}
+
+#[derive(Clone, Copy)]
+struct FreeRunScan {
+    metrics: FreeRunMetrics,
+    current_run: u32,
+}
+
+const fn empty_free_run_scan() -> FreeRunScan {
+    FreeRunScan {
+        metrics: FreeRunMetrics { free_frames: 0, largest_contiguous_run: 0, free_run_count: 0 },
+        current_run: 0,
+    }
+}
+
+/// Fold one frame into the scan; current_run deliberately survives bitmap-word boundaries.
+const fn free_run_scan_step(mut scan: FreeRunScan, is_free: bool) -> FreeRunScan {
+    if is_free {
+        scan.current_run += 1;
+        scan.metrics.free_frames += 1;
+        if scan.current_run > scan.metrics.largest_contiguous_run {
+            scan.metrics.largest_contiguous_run = scan.current_run;
+        }
+    } else {
+        if scan.current_run != 0 {
+            scan.metrics.free_run_count += 1;
+            scan.current_run = 0;
+        }
+    }
+    scan
+}
+
+const fn finish_free_run_scan(mut scan: FreeRunScan) -> FreeRunMetrics {
+    if scan.current_run != 0 { scan.metrics.free_run_count += 1; }
+    scan.metrics
+}
+
+const fn free_run_scan_fixture(mask: u16, length: u8) -> FreeRunMetrics {
+    let mut scan = empty_free_run_scan();
+    let mut bit = 0u8;
+    while bit < length {
+        scan = free_run_scan_step(scan, mask & (1u16 << bit) != 0);
+        bit += 1;
+    }
+    finish_free_run_scan(scan)
+}
+
+const _: [(); 1] = [(); {
+    let m = free_run_scan_fixture(0b1110_1110_0111, 12);
+    (m.free_frames == 9 && m.largest_contiguous_run == 4 && m.free_run_count == 3) as usize
+}];
+const _: [(); 1] = [(); {
+    let m = free_run_scan_fixture(0xFFFF, 16);
+    (m.free_frames == 16 && m.largest_contiguous_run == 16 && m.free_run_count == 1) as usize
+}];
+const _: [(); 1] = [(); {
+    let m = free_run_scan_fixture(0, 16);
+    (m.free_frames == 0 && m.largest_contiguous_run == 0 && m.free_run_count == 0) as usize
+}];
+const _: [(); 1] = [(); {
+    let m = free_run_scan_fixture(0b1010_0101, 8);
+    (m.free_frames == 4 && m.largest_contiguous_run == 1 && m.free_run_count == 4) as usize
+}];
+
 #[inline]
 fn bit_is_set(frame: usize) -> bool {
     unsafe { (FRAME_BITMAP[frame / 32] & (1u32 << (frame % 32))) != 0 }
@@ -1576,4 +1646,44 @@ pub fn invariants_hold() -> bool {
 pub fn free_frame_count() -> u32 {
     let _allocator_guard = ALLOCATOR_LOCK.lock();
     unsafe { core::ptr::read_volatile(core::ptr::addr_of!(FREE_FRAMES)) }
+}
+
+/// Return a consistent fragmentation snapshot of the initialized frame allocator.
+///
+/// The allocator lock is held for the complete scan, so concurrent allocations
+/// cannot split or merge runs halfway through the snapshot. None means the
+/// allocator is uninitialized or its ownership/accounting metadata is invalid.
+pub fn free_run_metrics() -> Option<FreeRunMetrics> {
+    let _allocator_guard = ALLOCATOR_LOCK.lock();
+    unsafe {
+        if !core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATOR_INITIALIZED)) {
+            return None;
+        }
+        let first_frame = core::ptr::read_volatile(core::ptr::addr_of!(FIRST_RUNTIME_FRAME));
+        let free_frames = core::ptr::read_volatile(core::ptr::addr_of!(FREE_FRAMES));
+        if !allocator_metadata_matches(first_frame, free_frames) {
+            return None;
+        }
+
+        let mut scan = empty_free_run_scan();
+        let first_word = first_frame / 32;
+        let mut word_index = first_word;
+        while word_index < BITMAP_WORDS {
+            let bitmap = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[word_index]));
+            let allocated = core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[word_index]));
+            let available = eligible_free_bits(word_index, first_frame, bitmap, allocated);
+            let mut bit = 0usize;
+            while bit < 32 {
+                let frame = word_index * 32 + bit;
+                if frame >= first_frame && frame < MAX_FRAMES {
+                    scan = free_run_scan_step(scan, available & (1u32 << bit) != 0);
+                }
+                bit += 1;
+            }
+            word_index += 1;
+        }
+
+        let metrics = finish_free_run_scan(scan);
+        if metrics.free_frames == free_frames { Some(metrics) } else { None }
+    }
 }

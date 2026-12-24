@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=261" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=262" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -456,3 +456,5 @@ PIT frequency fixture correction: the 100 Hz request's rounded hardware rate is 
 PIT divisor-boundary fixture corrected: divisor 65,535 yields 18,207 millihertz after nearest-millihertz rounding from the 1,193,182 Hz input clock. The previous expected value was one millihertz low and caused a compile-time assertion failure. Kernel progress remains approximately 54%.
 
 RTC CI assertion repair: the QEMU serial-log matcher now uses correctly escaped literal brackets, so it recognizes both the valid RTC snapshot and the documented optional-RTC fallback instead of failing before the remaining boot assertions. No kernel behavior changed; overall kernel progress remains approximately 54%.
+
+The physical frame allocator now exposes a consistent fragmentation snapshot: total free frames, the largest contiguous free run, and the number of maximal free runs. The scan holds the allocator lock for its full duration, validates allocator metadata before reporting, and preserves runs across bitmap-word boundaries. Compile-time fixtures cover empty, fully free, fragmented, and multi-frame-run patterns. Kernel progress remains approximately 54%; this is allocator observability, not a new allocation policy.
