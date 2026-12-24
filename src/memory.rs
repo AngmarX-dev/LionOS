@@ -189,6 +189,21 @@ const _: [(); 1] = [(); match mapping_unpin_transition(true, false, 0) { Some(0)
 const _: [(); 1] = [(); match mapping_unpin_transition(true, false, 1) { None => 1, _ => 0 }];
 const _: [(); 1] = [(); match mapping_unpin_transition(false, false, 0) { None => 1, _ => 0 }];
 
+/// A present allocator-window PTE must agree with the frame's ownership state.
+/// Allocated frames require at least one pin; reserved non-owned frames require
+/// zero pins; free or internally inconsistent frames are never valid mappings.
+const fn mapping_query_state_valid(bitmap_reserved: bool, allocated: bool, refs: u16) -> bool {
+    bitmap_reserved && if allocated { refs != 0 } else { refs == 0 }
+}
+
+const _: [(); 1] = [(); mapping_query_state_valid(true, true, 1) as usize];
+const _: [(); 1] = [(); mapping_query_state_valid(true, true, u16::MAX) as usize];
+const _: [(); 1] = [(); mapping_query_state_valid(true, false, 0) as usize];
+const _: [(); 0] = [(); mapping_query_state_valid(true, true, 0) as usize];
+const _: [(); 0] = [(); mapping_query_state_valid(true, false, 1) as usize];
+const _: [(); 0] = [(); mapping_query_state_valid(false, false, 0) as usize];
+const _: [(); 0] = [(); mapping_query_state_valid(false, true, 1) as usize];
+
 static mut FRAME_MAPPING_REFS: [u16; MAX_FRAMES] = [0; MAX_FRAMES];
 static mut FREE_FRAMES: u32 = 0;
 // Serialize allocator metadata across CPUs and prevent a local IRQ from
@@ -1188,6 +1203,28 @@ pub(crate) fn unpin_frame_mapping(address: u64) -> Option<()> {
         }
     }
     Some(())
+}
+
+/// Confirm that a page-table mapping is backed by a valid allocator state.
+/// Physical frames outside the allocator's managed window are caller-owned
+/// reserved/device memory and intentionally have no allocator reference count.
+pub(crate) fn mapping_reference_matches(address: u64) -> bool {
+    if address == 0 || address & (PAGE_SIZE as u64 - 1) != 0 { return false; }
+    if address > u32::MAX as u64 { return true; }
+    let _allocator_guard = ALLOCATOR_LOCK.lock();
+    unsafe {
+        if !core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATOR_INITIALIZED)) {
+            return false;
+        }
+        let first = core::ptr::read_volatile(core::ptr::addr_of!(FIRST_RUNTIME_FRAME));
+        let frame = (address as u32 / PAGE_SIZE) as usize;
+        if frame < first || frame >= MAX_FRAMES { return true; }
+        let mask = 1u32 << (frame % 32);
+        let bitmap = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[frame / 32]));
+        let allocated = core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[frame / 32]));
+        let refs = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_MAPPING_REFS[frame]));
+        mapping_query_state_valid(bitmap & mask != 0, allocated & mask != 0, refs)
+    }
 }
 
 /// Validate the physical-frame bitmap, allocation ownership map and free count.

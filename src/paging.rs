@@ -402,7 +402,13 @@ pub fn mapped_kernel_page(virtual_address: u32) -> Option<(u64, u32)> {
     if !kernel_pte_entry_valid(entry) {
         return None;
     }
-    Some((entry & ADDRESS_MASK, (entry & FLAGS_MASK) as u32))
+    // Structural PTE validity is not enough: an allocator-owned backing frame
+    // must still carry a live mapping pin, while free/corrupt frames are rejected.
+    let physical_address = entry & ADDRESS_MASK;
+    if !crate::memory::mapping_reference_matches(physical_address) {
+        return None;
+    }
+    Some((physical_address, (entry & FLAGS_MASK) as u32))
 }
 
 /// Remove a mapping from the reserved MMIO virtual window.

@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=107" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=108" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -172,3 +172,5 @@ interrupt-to-scheduler handoff are implemented and tested.
 
 
 Mapping-reference pin and unpin now share explicit pure state transitions. Compile-time fixtures cover allocator-owned frames, reserved non-owned frames, free frames, inconsistent bitmap/ownership combinations, and counter overflow/underflow. Runtime pin/unpin paths use those same transitions, so their accepted states and checked counter updates cannot drift apart. The migration estimate remains 50%; this is a memory-safety hardening step, not completion of a new kernel milestone.
+
+The MMIO mapping query now cross-checks each structurally valid PTE against allocator ownership: allocator-managed allocations must retain a nonzero mapping pin, reserved non-owned frames must have zero pins, and free or inconsistent frames are rejected. Frames outside the allocator's managed window retain the documented caller-owned device/reserved-memory contract. This closes the read-side consistency gap without changing the 50% migration estimate.
