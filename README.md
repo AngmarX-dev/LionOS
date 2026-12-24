@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=304" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=305" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -571,3 +571,6 @@ MMIO range-test fixture hardening: the two adjacent virtual pages now map to the
 
 
 The contiguous-frame release regression suite now includes a 34-frame allocation that crosses a physical allocator bitmap-word boundary. A mapping pin is placed in the second bitmap word; the all-or-nothing release must reject the entire run without changing the free count or ownership invariants, then succeed after the pin is removed. This validates the multiword preflight/publication path rather than only short runs contained in one bitmap word. Progress remains approximately 54% because this is allocator correctness coverage, not a new completed subsystem.
+
+
+The MMIO paging API now supports range-wide writable-permission transitions through `set_kernel_range_writable(virtual_address, length, writable)`. It preflights every covered page under one mapping-lock snapshot, requiring valid allocator pins, physical contiguity and identical permission/cache flags before changing any PTE. A second locked pass updates only the RW bit and invalidates each affected local TLB entry. QEMU coverage checks unaligned byte ranges, zero/out-of-window inputs, successful read-only/read-write transitions, and atomic rejection when one page has mismatched flags. This remains a BSP/single-core local-TLB API; remote shootdown and device-driver integration are not implemented. Estimated kernel progress remains approximately 54%.

@@ -753,6 +753,117 @@ pub unsafe fn set_kernel_page_writable(virtual_address: u32, writable: bool) -> 
     true
 }
 
+/// Change the writable permission of a complete MMIO byte range.
+///
+/// Every covered page is validated under one mapping-lock snapshot before any
+/// PTE is modified. Pages must be present, pin-consistent, physically contiguous,
+/// and have identical permission/cache flags; a mixed or malformed range is
+/// rejected without partial permission changes. Only the RW bit is modified.
+///
+/// # Safety
+/// The caller must coordinate all users and ensure no remote CPU can retain or
+/// use a cached translation. This performs local TLB invalidation only and is
+/// BSP/single-core only.
+pub unsafe fn set_kernel_range_writable(
+    virtual_address: u32,
+    length: usize,
+    writable: bool,
+) -> bool {
+    if length == 0 || PAGING_STATE.load(Ordering::Acquire) != 2 {
+        return false;
+    }
+    let length = match u64::try_from(length) {
+        Ok(value) => value,
+        Err(_) => return false,
+    };
+    let last_virtual = match (virtual_address as u64).checked_add(length - 1) {
+        Some(value) if value <= u32::MAX as u64 => value,
+        _ => return false,
+    };
+    let first_page = virtual_address & !(PAGE_SIZE - 1);
+    let offset = (virtual_address & (PAGE_SIZE - 1)) as u64;
+    let covered_bytes = match offset.checked_add(length) {
+        Some(value) => value,
+        None => return false,
+    };
+    let rounded = match covered_bytes.checked_add(PAGE_SIZE as u64 - 1) {
+        Some(value) => value,
+        None => return false,
+    };
+    let page_count = rounded / PAGE_SIZE as u64;
+    if page_count == 0 || page_count > (MMIO_PT_COUNT * 512) as u64
+        || mmio_page_indices(first_page).is_none()
+    {
+        return false;
+    }
+
+    let _mapping_guard = MMIO_MAPPING_LOCK.lock();
+    if PAGING_STATE.load(Ordering::Acquire) != 2 {
+        return false;
+    }
+    let bits = PHYSICAL_ADDRESS_BITS.load(Ordering::Acquire);
+    let (first_physical, flags) = match mapped_kernel_page_locked(first_page, bits) {
+        Some(value) => value,
+        None => return false,
+    };
+    let mut page_index = 1u64;
+    while page_index < page_count {
+        let virtual_offset = match page_index.checked_mul(PAGE_SIZE as u64) {
+            Some(value) => value,
+            None => return false,
+        };
+        let page_virtual = match (first_page as u64).checked_add(virtual_offset) {
+            Some(value) if value <= last_virtual.max(first_page as u64) + PAGE_SIZE as u64 => value,
+            _ => return false,
+        };
+        if page_virtual > u32::MAX as u64 {
+            return false;
+        }
+        let (physical, page_flags) = match mapped_kernel_page_locked(page_virtual as u32, bits) {
+            Some(value) => value,
+            None => return false,
+        };
+        let expected_physical = match first_physical.checked_add(virtual_offset) {
+            Some(value) => value,
+            None => return false,
+        };
+        if page_flags != flags || physical != expected_physical {
+            return false;
+        }
+        page_index += 1;
+    }
+    let physical_start = match first_physical.checked_add(offset) {
+        Some(value) => value,
+        None => return false,
+    };
+    if physical_start.checked_add(length - 1).is_none() {
+        return false;
+    }
+
+    // The full range has passed preflight. With the mapping lock held, the
+    // second walk cannot observe a mapping replacement between validation and
+    // publication, so each PTE update is infallible and preserves other bits.
+    page_index = 0;
+    while page_index < page_count {
+        let virtual_offset = page_index * PAGE_SIZE as u64;
+        let page_virtual = first_page as u64 + virtual_offset;
+        let (table_index, pt_index) = match mmio_page_indices(page_virtual as u32) {
+            Some(value) => value,
+            None => return false, // unreachable after complete preflight
+        };
+        let table = core::ptr::addr_of_mut!(MMIO_PT).cast::<PageTable>().add(table_index);
+        let entry = table_ptr(table).add(pt_index);
+        let current = entry.read_volatile();
+        let updated = if writable { current | WRITABLE } else { current & !WRITABLE };
+        if updated != current {
+            entry.write_volatile(updated);
+            asm!("invlpg [{0:e}]", in(reg) page_virtual as u32, options(nostack, preserves_flags));
+        }
+        page_index += 1;
+    }
+    true
+}
+
 /// Resolve a byte range only when every covered MMIO page is mapped to a
 /// physically contiguous run with identical permission/cache flags.
 ///
@@ -935,6 +1046,61 @@ pub unsafe fn unmap_kernel_page(virtual_address: u32) -> bool {
     }
     true
 }
+/// Verify range-wide permission changes preflight every page and never leave
+/// a partially modified range when one page has different attributes.
+fn mmio_range_permission_self_test() -> bool {
+    const VIRTUAL: u32 = MMIO_BASE + 0x0040_0000;
+    let Some(run_start) = crate::memory::allocate_contiguous_frames(2, 1) else {
+        return false;
+    };
+    let first_mapped = unsafe { map_kernel_page(VIRTUAL, run_start as u64, WRITABLE as u32) };
+    if !first_mapped {
+        release_self_test_frame(run_start + PAGE_SIZE);
+        release_self_test_frame(run_start);
+        return false;
+    }
+    let second_mapped = unsafe {
+        map_kernel_page(VIRTUAL + PAGE_SIZE, (run_start + PAGE_SIZE) as u64, WRITABLE as u32)
+    };
+    if !second_mapped {
+        let first_removed = unsafe { unmap_kernel_page(VIRTUAL) };
+        release_self_test_frame(run_start + PAGE_SIZE);
+        if first_removed { release_self_test_frame(run_start); }
+        return false;
+    }
+
+    let invalid_inputs_rejected = unsafe {
+        !set_kernel_range_writable(VIRTUAL, 0, false)
+            && !set_kernel_range_writable(MMIO_BASE - PAGE_SIZE, 1, false)
+            && !set_kernel_range_writable(0xFFFF_F000, PAGE_SIZE as usize + 1, false)
+    };
+    let range_read_only = unsafe {
+        set_kernel_range_writable(VIRTUAL + 7, PAGE_SIZE as usize, false)
+    } && mapped_kernel_page(VIRTUAL) == Some((run_start as u64, 0))
+        && mapped_kernel_page(VIRTUAL + PAGE_SIZE) == Some(((run_start + PAGE_SIZE) as u64, 0));
+
+    let second_made_writable = unsafe { set_kernel_page_writable(VIRTUAL + PAGE_SIZE, true) };
+    let mixed_range_rejected_atomically = second_made_writable
+        && !unsafe { set_kernel_range_writable(VIRTUAL, PAGE_SIZE as usize * 2, false) }
+        && mapped_kernel_page(VIRTUAL) == Some((run_start as u64, 0))
+        && mapped_kernel_page(VIRTUAL + PAGE_SIZE)
+            == Some(((run_start + PAGE_SIZE) as u64, WRITABLE as u32));
+
+    let normalized = unsafe { set_kernel_page_writable(VIRTUAL + PAGE_SIZE, false) };
+    let range_writable = normalized
+        && unsafe { set_kernel_range_writable(VIRTUAL, PAGE_SIZE as usize * 2, true) }
+        && mapped_kernel_page(VIRTUAL) == Some((run_start as u64, WRITABLE as u32))
+        && mapped_kernel_page(VIRTUAL + PAGE_SIZE)
+            == Some(((run_start + PAGE_SIZE) as u64, WRITABLE as u32));
+
+    let first_removed = unsafe { unmap_kernel_page(VIRTUAL) };
+    let second_removed = unsafe { unmap_kernel_page(VIRTUAL + PAGE_SIZE) };
+    let first_freed = first_removed && release_self_test_frame(run_start);
+    let second_freed = second_removed && release_self_test_frame(run_start + PAGE_SIZE);
+    invalid_inputs_rejected && range_read_only && mixed_range_rejected_atomically
+        && range_writable && first_freed && second_freed
+}
+
 /// Release a frame owned by a paging self-test and report allocator failures.
 ///
 /// Cleanup failures are never treated as successful test teardown: leaking a
@@ -1866,11 +2032,15 @@ pub fn self_test() -> bool {
                 if !boundary_valid { report_failure(7) } else { true }
             }
      };
-    if passed {
+    let range_permissions_valid = mmio_range_permission_self_test();
+    if passed && range_permissions_valid {
+        crate::serial_write("[ OK ] MMIO range permission updates preflight every page, preserve mapping attributes, and reject mixed-flag ranges\n");
+    }
+    if passed && range_permissions_valid {
         crate::serial_write("[ OK ] MMIO mappings support validated read-only and writable permission transitions without changing NX policy\n");
         crate::serial_write("[ OK ] MMIO address translation preserves byte offsets and rejects unmapped pages\n");
         crate::serial_write("[ OK ] MMIO range translation requires complete, physically contiguous pages with identical flags\n");
         crate::serial_write("[ OK ] MMIO mapping audit counts live mappings and rejects malformed PTEs\n");
     }
-    passed
+    passed && range_permissions_valid
 }
