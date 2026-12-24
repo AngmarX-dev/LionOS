@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=104" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=105" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -30,6 +30,8 @@ MMIO PTE validation now re-applies the same physical-frame/cache-policy predicat
 
 The PAE boot self-test now corrupts a live identity-mapped MMIO PTE with PWT and PCD separately. It verifies that both `mapped_kernel_page` and `unmap_kernel_page` reject each conflicting alias without erasing the PTE, then restores the original entry and confirms the mapping remains queryable before normal teardown. The mapping lifetime test also releases a frame to the allocator and verifies that the public mapping API refuses to map that now-free frame. This adds runtime coverage for cache-policy and frame-ownership validation; the progress estimate remains 50%.
 
+
+Reserved physical frames are still mappable without allocator ownership, but pin/unpin now verify their mapping-reference counter remains zero; unexpected references are treated as allocator corruption and rejected, matching the global invariant check. Compile-time cases cover valid reserved state and inconsistent bitmap/ownership/reference combinations. This is defensive validation only, so the migration estimate remains 50%.
 
 ## Migration roadmap
 

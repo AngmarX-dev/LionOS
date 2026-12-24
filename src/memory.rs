@@ -146,6 +146,18 @@ const _: [(); 1] = [(); match mapping_refs_after_unpin(0) {
     _ => 0,
 }];
 
+/// A reserved frame outside allocator ownership must never carry an allocator
+/// mapping reference. Treat any such metadata as corruption instead of silently
+/// bypassing the reference-count protocol.
+const fn reserved_frame_mapping_state_valid(bitmap_reserved: bool, allocated: bool, refs: u16) -> bool {
+    bitmap_reserved && !allocated && refs == 0
+}
+
+const _: [(); 1] = [(); reserved_frame_mapping_state_valid(true, false, 0) as usize];
+const _: [(); 0] = [(); reserved_frame_mapping_state_valid(true, false, 1) as usize];
+const _: [(); 0] = [(); reserved_frame_mapping_state_valid(false, false, 0) as usize];
+const _: [(); 0] = [(); reserved_frame_mapping_state_valid(true, true, 0) as usize];
+
 static mut FRAME_MAPPING_REFS: [u16; MAX_FRAMES] = [0; MAX_FRAMES];
 static mut FREE_FRAMES: u32 = 0;
 // Serialize allocator metadata across CPUs and prevent a local IRQ from
@@ -1096,8 +1108,14 @@ pub(crate) fn pin_frame_mapping(address: u64) -> Option<()> {
         let bitmap = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[frame / 32]));
         let allocated = core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[frame / 32]));
         if bitmap & mask == 0 { return None; }
-        if allocated & mask == 0 { return Some(()); }
         let refs = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_MAPPING_REFS[frame]));
+        if allocated & mask == 0 {
+            return if reserved_frame_mapping_state_valid(true, false, refs) {
+                Some(())
+            } else {
+                None
+            };
+        }
         let next = mapping_refs_after_pin(refs)?;
         core::ptr::write_volatile(core::ptr::addr_of_mut!(FRAME_MAPPING_REFS[frame]), next);
     }
@@ -1121,8 +1139,14 @@ pub(crate) fn unpin_frame_mapping(address: u64) -> Option<()> {
         let bitmap = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[frame / 32]));
         let allocated = core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[frame / 32]));
         if bitmap & mask == 0 { return None; }
-        if allocated & mask == 0 { return Some(()); }
         let refs = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_MAPPING_REFS[frame]));
+        if allocated & mask == 0 {
+            return if reserved_frame_mapping_state_valid(true, false, refs) {
+                Some(())
+            } else {
+                None
+            };
+        }
         let Some(next) = mapping_refs_after_unpin(refs) else { return None; };
         core::ptr::write_volatile(core::ptr::addr_of_mut!(FRAME_MAPPING_REFS[frame]), next);
     }
