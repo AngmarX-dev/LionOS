@@ -436,11 +436,9 @@ pub fn stale_handle_reuse_self_test() -> bool {
     let index = first.handle.index as usize;
     let probe_offsets = [0, STACK_SIZE / 2, STACK_SIZE - 1];
 
-    // Dirty the beginning, middle, and final byte before release. The release
-    // path must scrub the complete allocation before making the slot reusable.
-    for offset in probe_offsets {
-        pool.storage[index].0[offset] = 0xA5;
-    }
+    // Dirty every byte before release, not only boundary samples. This proves
+    // that the full stack allocation is scrubbed before the slot is reusable.
+    pool.storage[index].0.fill(0xA5);
     let first_release_scrubbed = unsafe { pool.release_reaped(first.handle) }
         && pool.storage[index].0.iter().all(|byte| *byte == 0);
     if !first_release_scrubbed {
