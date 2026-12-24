@@ -158,6 +158,37 @@ const _: [(); 0] = [(); reserved_frame_mapping_state_valid(true, false, 1) as us
 const _: [(); 0] = [(); reserved_frame_mapping_state_valid(false, false, 0) as usize];
 const _: [(); 0] = [(); reserved_frame_mapping_state_valid(true, true, 0) as usize];
 
+/// Compute the next mapping-reference count from the complete allocator state.
+/// Reserved, unowned frames are valid only with zero references; allocated
+/// frames must remain reserved and use checked increment/decrement semantics.
+const fn mapping_pin_transition(bitmap_reserved: bool, allocated: bool, refs: u16) -> Option<u16> {
+    if !bitmap_reserved { return None; }
+    if allocated { mapping_refs_after_pin(refs) }
+    else if refs == 0 { Some(0) }
+    else { None }
+}
+
+const fn mapping_unpin_transition(bitmap_reserved: bool, allocated: bool, refs: u16) -> Option<u16> {
+    if !bitmap_reserved { return None; }
+    if allocated { mapping_refs_after_unpin(refs) }
+    else if refs == 0 { Some(0) }
+    else { None }
+}
+
+// Pin/unpin state-machine fixtures cover free, allocated, reserved and
+// corrupted ownership combinations as well as counter overflow/underflow.
+const _: [(); 1] = [(); match mapping_pin_transition(true, true, 0) { Some(1) => 1, _ => 0 }];
+const _: [(); 1] = [(); match mapping_pin_transition(true, true, u16::MAX) { None => 1, _ => 0 }];
+const _: [(); 1] = [(); match mapping_pin_transition(true, false, 0) { Some(0) => 1, _ => 0 }];
+const _: [(); 1] = [(); match mapping_pin_transition(true, false, 1) { None => 1, _ => 0 }];
+const _: [(); 1] = [(); match mapping_pin_transition(false, false, 0) { None => 1, _ => 0 }];
+const _: [(); 1] = [(); match mapping_pin_transition(false, true, 1) { None => 1, _ => 0 }];
+const _: [(); 1] = [(); match mapping_unpin_transition(true, true, 1) { Some(0) => 1, _ => 0 }];
+const _: [(); 1] = [(); match mapping_unpin_transition(true, true, 0) { None => 1, _ => 0 }];
+const _: [(); 1] = [(); match mapping_unpin_transition(true, false, 0) { Some(0) => 1, _ => 0 }];
+const _: [(); 1] = [(); match mapping_unpin_transition(true, false, 1) { None => 1, _ => 0 }];
+const _: [(); 1] = [(); match mapping_unpin_transition(false, false, 0) { None => 1, _ => 0 }];
+
 static mut FRAME_MAPPING_REFS: [u16; MAX_FRAMES] = [0; MAX_FRAMES];
 static mut FREE_FRAMES: u32 = 0;
 // Serialize allocator metadata across CPUs and prevent a local IRQ from
@@ -1125,17 +1156,11 @@ pub(crate) fn pin_frame_mapping(address: u64) -> Option<()> {
         let mask = 1u32 << (frame % 32);
         let bitmap = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[frame / 32]));
         let allocated = core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[frame / 32]));
-        if bitmap & mask == 0 { return None; }
         let refs = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_MAPPING_REFS[frame]));
-        if allocated & mask == 0 {
-            return if reserved_frame_mapping_state_valid(true, false, refs) {
-                Some(())
-            } else {
-                None
-            };
+        let next = mapping_pin_transition(bitmap & mask != 0, allocated & mask != 0, refs)?;
+        if allocated & mask != 0 {
+            core::ptr::write_volatile(core::ptr::addr_of_mut!(FRAME_MAPPING_REFS[frame]), next);
         }
-        let next = mapping_refs_after_pin(refs)?;
-        core::ptr::write_volatile(core::ptr::addr_of_mut!(FRAME_MAPPING_REFS[frame]), next);
     }
     Some(())
 }
@@ -1156,17 +1181,11 @@ pub(crate) fn unpin_frame_mapping(address: u64) -> Option<()> {
         let mask = 1u32 << (frame % 32);
         let bitmap = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[frame / 32]));
         let allocated = core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[frame / 32]));
-        if bitmap & mask == 0 { return None; }
         let refs = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_MAPPING_REFS[frame]));
-        if allocated & mask == 0 {
-            return if reserved_frame_mapping_state_valid(true, false, refs) {
-                Some(())
-            } else {
-                None
-            };
+        let next = mapping_unpin_transition(bitmap & mask != 0, allocated & mask != 0, refs)?;
+        if allocated & mask != 0 {
+            core::ptr::write_volatile(core::ptr::addr_of_mut!(FRAME_MAPPING_REFS[frame]), next);
         }
-        let Some(next) = mapping_refs_after_unpin(refs) else { return None; };
-        core::ptr::write_volatile(core::ptr::addr_of_mut!(FRAME_MAPPING_REFS[frame]), next);
     }
     Some(())
 }
