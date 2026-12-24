@@ -68,4 +68,5 @@
   <metadata>PIT channel 0 reports its actual divisor-derived output frequency in millihertz with nearest-unit rounding; configured-frequency accessor and compile-time fixtures added; timer-driven preemption remains disabled; progress approximately 54%.</metadata>
   <metadata>PIT 100 Hz divisor fixture corrected to 99,998 millihertz from the 1,193,182 Hz input clock; progress approximately 54%.</metadata>
   <metadata>PIT maximum-divisor frequency fixture corrected to 18,207 millihertz; compile-time expected value now matches rounded integer arithmetic; progress approximately 54%.</metadata>
+  <metadata>CI repair: correctly escape literal brackets in the optional CMOS RTC serial assertion; no kernel capability change, overall progress remains approximately 54%.</metadata>
 </svg>
