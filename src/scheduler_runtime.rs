@@ -166,6 +166,14 @@ pub fn initialize_idle_context() -> Result<(), crate::scheduler::SchedulerError>
     register_runtime_idle_context(&mut scheduler)
 }
 
+/// Validate the actual saved frame for a registered idle context.
+fn idle_context_frame_is_valid(idle: crate::scheduler::IdleContext) -> bool {
+    let (stack_bottom, stack_top) = idle.stack_bounds();
+    unsafe {
+        context::idle_frame_pointer_valid(idle.saved_esp(), stack_bottom, stack_top)
+    }
+}
+
 /// Verify that production boot has one registered, dormant idle context.
 /// This is a read-only readiness check; it never dispatches or activates idle.
 pub fn idle_context_is_ready() -> bool {
@@ -182,7 +190,7 @@ pub fn idle_context_is_ready() -> bool {
         && saved_esp >= stack_bottom
         && saved_esp.checked_add(context::size_of_initial_frame())
             .map_or(false, |end| end <= stack_top)
-        && unsafe { context::idle_frame_pointer_valid(saved_esp, stack_bottom, stack_top) }
+        && idle_context_frame_is_valid(idle)
         && scheduler.invariants_hold()
 }
 
@@ -358,13 +366,33 @@ fn idle_context_initializer_self_test() -> bool {
         None => return false,
     };
 
-    scheduler.current().is_none()
+    let metadata_valid = scheduler.current().is_none()
         && !scheduler.idle_is_running()
         && idle.stack_bounds() == (stack_bottom, stack_top)
         && idle.saved_esp() >= stack_bottom
         && idle.saved_esp().checked_add(context::size_of_initial_frame())
             .map_or(false, |end| end <= stack_top)
-        && scheduler.invariants_hold()
+        && idle_context_frame_is_valid(idle)
+        && scheduler.invariants_hold();
+    if !metadata_valid {
+        return false;
+    }
+
+    // Corrupt each word in the real runtime idle frame independently. Every
+    // mutation must be rejected, then restored before the next case.
+    let frame = idle.saved_esp() as *mut u32;
+    for (index, replacement) in [1u32, 1, 1, 1, 0, 0].iter().copied().enumerate() {
+        let slot = unsafe { frame.add(index) };
+        let original = unsafe { core::ptr::read_volatile(slot) };
+        unsafe { core::ptr::write_volatile(slot, replacement); }
+        let rejected = !idle_context_frame_is_valid(idle);
+        unsafe { core::ptr::write_volatile(slot, original); }
+        if !rejected || !idle_context_frame_is_valid(idle) {
+            return false;
+        }
+    }
+
+    scheduler.invariants_hold()
         // A registered context that has never been dispatched is not active
         // and must not be retired through the runtime lifecycle helper.
         && retire_runtime_idle_context(&mut scheduler)
@@ -591,6 +619,7 @@ pub fn self_test() -> bool {
         crate::serial_write("[FAIL] Runtime idle-context initialization self-test failed\n");
         return false;
     }
+    crate::serial_write("[ OK ] Runtime idle-context validation rejects corrupted saved registers, EFLAGS and trampoline targets\n");
     if !invalid_block_frame_preserves_running_task_self_test() {
         crate::serial_write("[FAIL] Scheduler preserves Running task state after an invalid block stack save\n");
         return false;
@@ -1794,9 +1823,7 @@ pub fn block_current_and_schedule() -> bool {
         Err(crate::scheduler::SchedulerError::NoRunnableTask) => {
             if let Some(idle) = scheduler.idle_context() {
                 let (idle_bottom, idle_top) = idle.stack_bounds();
-                if !unsafe {
-                    context::idle_frame_pointer_valid(idle.saved_esp(), idle_bottom, idle_top)
-                } {
+                if !idle_context_frame_is_valid(idle) {
                     halt_forever();
                 }
                 let plan = match scheduler.plan_idle_dispatch() {

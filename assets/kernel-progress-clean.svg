@@ -35,4 +35,5 @@
   <metadata>README formatting correction: use actual paragraph breaks for the zeroed contiguous allocation note. Progress remains approximately 54%.</metadata>
   <metadata>MMIO NX fallback regression test now rejects both a missing NX bit when NXE is enabled and an unexpected NX bit when NXE is unavailable; query and teardown preserve the corrupted PTE, and QEMU CI requires the diagnostic. Validation hardening only; progress remains approximately 54%.</metadata>
   <metadata>Scheduler idle dispatch now validates the actual saved frame against the exact linked idle trampoline, IF-enabled 0x202 EFLAGS and zeroed callee-saved registers before activation. Invalid dormant idle frames fail closed; no timer preemption enabled. Progress remains approximately 54%.</metadata>
+  <metadata>Runtime idle-context self-test corrupts and restores each saved ABI word, requiring rejection for register, EFLAGS and trampoline corruption. Progress remains 54%.</metadata>
 </svg>

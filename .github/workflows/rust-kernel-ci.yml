@@ -253,6 +253,7 @@ jobs:
           grep -F "[ OK ] Architecture initial-frame bounds, alignment, exact-fit and high-address tests passed" build/rust-serial.log
           grep -F "[ OK ] Architecture initial-stack writer, entry/trampoline and canary tests passed" build/rust-serial.log
           grep -F "[ OK ] Architecture idle stack builder creates IF-enabled HLT trampoline frame and registers it" build/rust-serial.log
+          grep -F "[ OK ] Runtime idle-context validation rejects corrupted saved registers, EFLAGS and trampoline targets" build/rust-serial.log
           grep -F "[ OK ] Scheduler architecture-stack preparation integration test passed" build/rust-serial.log
           grep -F "[ OK ] Scheduler runnable selection skips tasks without saved stacks" build/rust-serial.log
           grep -F "[ OK ] Scheduler validates saved ESP bounds before dispatch" build/rust-serial.log
