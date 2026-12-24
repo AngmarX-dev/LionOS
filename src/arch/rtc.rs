@@ -35,6 +35,42 @@ pub struct RtcTime {
     pub second: u8,
 }
 
+impl RtcTime {
+    /// Convert this calendar value to seconds since 2000-01-01.
+    ///
+    /// This is a timezone-neutral civil-time count, not a Unix timestamp:
+    /// the RTC hardware does not identify whether its calendar is UTC or local.
+    /// Values outside the driver's documented 2000..=2099 year range are rejected.
+    pub const fn seconds_since_2000(self) -> Option<u64> {
+        if self.year < 2000 || self.year > 2099
+            || self.month == 0 || self.month > 12
+            || self.day == 0 || self.day > days_in_month(self.year, self.month)
+            || self.hour > 23 || self.minute > 59 || self.second > 59
+        {
+            return None;
+        }
+
+        let mut days = 0u64;
+        let mut year = 2000u16;
+        while year < self.year {
+            days += if leap_year(year) { 366 } else { 365 };
+            year += 1;
+        }
+
+        let mut month = 1u8;
+        while month < self.month {
+            days += days_in_month(self.year, month) as u64;
+            month += 1;
+        }
+        days += (self.day - 1) as u64;
+
+        Some(days * 86_400
+            + self.hour as u64 * 3_600
+            + self.minute as u64 * 60
+            + self.second as u64)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct RawTime {
     second: u8,
@@ -190,4 +226,14 @@ pub(crate) fn self_test() -> bool {
         && days_in_month(2100, 2) == 28
         && bcd_to_binary(0x59) == Some(59)
         && bcd_to_binary(0xFA).is_none()
+        && RtcTime { year: 2000, month: 2, day: 29, hour: 23, minute: 59, second: 58 }
+            .seconds_since_2000() == Some(5_183_998)
+        && RtcTime { year: 2001, month: 1, day: 1, hour: 0, minute: 0, second: 0 }
+            .seconds_since_2000() == Some(31_622_400)
+        && RtcTime { year: 2100, month: 1, day: 1, hour: 0, minute: 0, second: 0 }
+            .seconds_since_2000().is_none()
+        && RtcTime { year: 2000, month: 2, day: 30, hour: 0, minute: 0, second: 0 }
+            .seconds_since_2000().is_none()
+        && RtcTime { year: 2000, month: 1, day: 1, hour: 24, minute: 0, second: 0 }
+            .seconds_since_2000().is_none()
 }
