@@ -162,6 +162,55 @@ const _: [(); 0] = [(); framebuffer_tag_layout_valid(0, 33 + (u16::MAX as usize)
 const _: [(); 1] = [(); framebuffer_tag_layout_valid(0, 34, 0) as usize];
 const _: [(); 0] = [(); framebuffer_tag_layout_valid(0, 33, 0) as usize];
 
+const TAG_ACPI_OLD: u32 = 14;
+const TAG_ACPI_NEW: u32 = 15;
+
+/// Firmware root-table pointer advertised by a Multiboot2 ACPI tag.
+/// This validates the RSDP only; it does not dereference firmware table addresses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AcpiRsdpInfo {
+    pub revision: u8,
+    pub rsdt_address: u32,
+    pub xsdt_address: Option<u64>,
+    pub length: u32,
+}
+
+fn checksum_is_zero(bytes: &[u8]) -> bool {
+    bytes.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)) == 0
+}
+
+/// Validate an ACPI Root System Description Pointer supplied by the bootloader.
+/// Revision 0/1 uses the 20-byte ACPI 1.0 checksum; revision 2+ also validates
+/// the declared extended length, XSDT address and full extended checksum.
+pub fn parse_acpi_rsdp(bytes: &[u8]) -> Option<AcpiRsdpInfo> {
+    if bytes.len() < 20 || &bytes[..8] != b"RSD PTR " || !checksum_is_zero(&bytes[..20]) {
+        return None;
+    }
+    let revision = bytes[15];
+    let rsdt_address = u32::from_le_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+    if rsdt_address == 0 || rsdt_address & 3 != 0 {
+        return None;
+    }
+    if revision < 2 {
+        return Some(AcpiRsdpInfo { revision, rsdt_address, xsdt_address: None, length: 20 });
+    }
+    if bytes.len() < 36 {
+        return None;
+    }
+    let length = u32::from_le_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+    if length < 36 || length as usize > bytes.len() || !checksum_is_zero(&bytes[..length as usize]) {
+        return None;
+    }
+    let xsdt_address = u64::from_le_bytes([
+        bytes[24], bytes[25], bytes[26], bytes[27],
+        bytes[28], bytes[29], bytes[30], bytes[31],
+    ]);
+    if xsdt_address == 0 || xsdt_address & 7 != 0 {
+        return None;
+    }
+    Some(AcpiRsdpInfo { revision, rsdt_address, xsdt_address: Some(xsdt_address), length })
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct BootInfoSummary {
     pub total_size: u32,
@@ -169,6 +218,7 @@ pub struct BootInfoSummary {
     pub memory_map_entries: u32,
     pub modules: u32,
     pub has_framebuffer: bool,
+    pub acpi_rsdp: Option<AcpiRsdpInfo>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -182,6 +232,7 @@ pub enum BootInfoError {
     InvalidMemoryMap,
     InvalidModuleRange,
     MissingEndTag,
+    InvalidAcpiRsdp,
 }
 
 /// Validate tag bounds and known tag minimum sizes before any subsystem consumes them.
@@ -192,6 +243,30 @@ pub enum BootInfoError {
 /// The fixtures live on the current kernel stack, so this also exercises the
 /// same 32-bit pointer conversion and unaligned field reads used at boot.
 pub fn self_test_failure_code() -> u32 {
+    // ACPI 1.0 and 2.0+ RSDP fixtures validate both checksum domains and
+    // reject malformed extended lengths before any firmware address is used.
+    let mut legacy_rsdp = [0u8; 20];
+    legacy_rsdp[..8].copy_from_slice(b"RSD PTR ");
+    legacy_rsdp[15] = 0;
+    legacy_rsdp[16..20].copy_from_slice(&0x1000u32.to_le_bytes());
+    legacy_rsdp[8] = 0u8.wrapping_sub(legacy_rsdp.iter().fold(0u8, |s, b| s.wrapping_add(*b)));
+    if !matches!(parse_acpi_rsdp(&legacy_rsdp), Some(info) if info.revision == 0 && info.rsdt_address == 0x1000 && info.xsdt_address.is_none() && info.length == 20) { return 23; }
+    let mut extended_rsdp = [0u8; 36];
+    extended_rsdp[..8].copy_from_slice(b"RSD PTR ");
+    extended_rsdp[15] = 2;
+    extended_rsdp[16..20].copy_from_slice(&0x1000u32.to_le_bytes());
+    extended_rsdp[20..24].copy_from_slice(&36u32.to_le_bytes());
+    extended_rsdp[24..32].copy_from_slice(&0x2000u64.to_le_bytes());
+    extended_rsdp[8] = 0u8.wrapping_sub(extended_rsdp[..20].iter().fold(0u8, |s, b| s.wrapping_add(*b)));
+    extended_rsdp[32] = 0u8.wrapping_sub(extended_rsdp.iter().fold(0u8, |s, b| s.wrapping_add(*b)));
+    if !matches!(parse_acpi_rsdp(&extended_rsdp), Some(info) if info.revision == 2 && info.rsdt_address == 0x1000 && info.xsdt_address == Some(0x2000) && info.length == 36) { return 24; }
+    let mut bad_checksum = extended_rsdp;
+    bad_checksum[32] ^= 1;
+    if parse_acpi_rsdp(&bad_checksum).is_some() { return 25; }
+    let mut bad_length = extended_rsdp;
+    bad_length[20..24].copy_from_slice(&35u32.to_le_bytes());
+    if parse_acpi_rsdp(&bad_length).is_some() { return 26; }
+
     // i686 SysV stack locals may be only 4-byte aligned. Multiboot2 requires
     // the information block to be 8-byte aligned, so enforce it explicitly.
     #[repr(align(8))]
@@ -447,6 +522,7 @@ pub unsafe fn validate(address: u32) -> Result<BootInfoSummary, BootInfoError> {
     let mut memory_map_entries = 0u32;
     let mut modules = 0u32;
     let mut has_framebuffer = false;
+    let mut acpi_rsdp = None;
     let limit = total_size as usize;
     let mut end_seen = false;
 
@@ -504,6 +580,17 @@ pub unsafe fn validate(address: u32) -> Result<BootInfoSummary, BootInfoError> {
                 }
                 memory_map_entries = memory_map_entries.saturating_add(((size - 16) / entry_size) as u32);
             }
+            TAG_ACPI_OLD | TAG_ACPI_NEW => {
+                let payload = core::slice::from_raw_parts(tag.add(8), size - 8);
+                let info = parse_acpi_rsdp(payload).ok_or(BootInfoError::InvalidAcpiRsdp)?;
+                if (kind == TAG_ACPI_OLD && info.revision >= 2)
+                    || (kind == TAG_ACPI_NEW && info.revision < 2)
+                    || acpi_rsdp.is_some()
+                {
+                    return Err(BootInfoError::InvalidAcpiRsdp);
+                }
+                acpi_rsdp = Some(info);
+            }
             TAG_FRAMEBUFFER => {
                 if size < 32 { return Err(BootInfoError::InvalidTagSize); }
                 let framebuffer_type = tag.add(29).read();
@@ -538,5 +625,5 @@ pub unsafe fn validate(address: u32) -> Result<BootInfoSummary, BootInfoError> {
     }
 
     if !end_seen { return Err(BootInfoError::MissingEndTag); }
-    Ok(BootInfoSummary { total_size, tag_count, memory_map_entries, modules, has_framebuffer })
+    Ok(BootInfoSummary { total_size, tag_count, memory_map_entries, modules, has_framebuffer, acpi_rsdp })
 }

@@ -322,6 +322,19 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             serial_write("       modules: "); serial_hex(info.modules); serial_write("\n");
             serial_write("       framebuffer: ");
             serial_write(if info.has_framebuffer { "present\n" } else { "absent\n" });
+            serial_write("       ACPI RSDP: ");
+            match info.acpi_rsdp {
+                Some(rsdp) => {
+                    serial_write("revision "); serial_hex(rsdp.revision as u32);
+                    serial_write(" RSDT "); serial_hex(rsdp.rsdt_address);
+                    if let Some(xsdt) = rsdp.xsdt_address {
+                        serial_write(" XSDT high "); serial_hex((xsdt >> 32) as u32);
+                        serial_write(" low "); serial_hex(xsdt as u32);
+                    }
+                    serial_write("\n");
+                }
+                None => serial_write("absent\n"),
+            }
 
             match unsafe { memory::init(boot_info, info.total_size) } {
                 Ok(stats) => {
