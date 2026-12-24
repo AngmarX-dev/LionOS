@@ -7,7 +7,7 @@ Multiboot2 ACPI tags (types 14/15) are now validated as ACPI 1.0 or 2.0+ RSDPs, 
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=323" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=324" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -601,3 +601,6 @@ Multiboot2 ACPI compatibility handling now accepts both legacy and extended ACPI
 
 
 CI compile repair: explicitly type the Multiboot2 ACPI RSDP accumulator as `Option<AcpiRsdpInfo>`, allowing Rust 1.101 to infer the value type across the legacy/extended-tag match. This resolves E0282 without changing ACPI validation behavior or the approximately 54% progress estimate.
+
+
+ACPI boot diagnostics now preserve the exact RSDP validation failure (signature, checksum, length, or root-pointer alignment/presence) instead of collapsing every malformed descriptor into one generic error. The public Option-based parser remains compatible with its fixtures; Multiboot2 validation now reports the precise failure in the serial boot log. Progress remains approximately 54% because this is validation/diagnostic hardening, not ACPI table traversal.

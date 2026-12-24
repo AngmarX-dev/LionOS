@@ -182,27 +182,36 @@ fn checksum_is_zero(bytes: &[u8]) -> bool {
 /// Validate an ACPI Root System Description Pointer supplied by the bootloader.
 /// Revision 0/1 uses the 20-byte ACPI 1.0 checksum; revision 2+ also validates
 /// the declared extended length, XSDT address and full extended checksum.
-pub fn parse_acpi_rsdp(bytes: &[u8]) -> Option<AcpiRsdpInfo> {
-    if bytes.len() < 20 || &bytes[..8] != b"RSD PTR " || !checksum_is_zero(&bytes[..20]) {
-        return None;
+fn parse_acpi_rsdp_checked(bytes: &[u8]) -> Result<AcpiRsdpInfo, BootInfoError> {
+    if bytes.len() < 20 {
+        return Err(BootInfoError::InvalidAcpiRsdpLength);
+    }
+    if &bytes[..8] != b"RSD PTR " {
+        return Err(BootInfoError::InvalidAcpiRsdpSignature);
+    }
+    if !checksum_is_zero(&bytes[..20]) {
+        return Err(BootInfoError::InvalidAcpiRsdpChecksum);
     }
     let revision = bytes[15];
     let rsdt_address = u32::from_le_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
     if revision < 2 {
         if rsdt_address == 0 || rsdt_address & 3 != 0 {
-            return None;
+            return Err(BootInfoError::InvalidAcpiRsdpRootPointer);
         }
-        return Some(AcpiRsdpInfo { revision, rsdt_address, xsdt_address: None, length: 20 });
+        return Ok(AcpiRsdpInfo { revision, rsdt_address, xsdt_address: None, length: 20 });
     }
     if rsdt_address != 0 && rsdt_address & 3 != 0 {
-        return None;
+        return Err(BootInfoError::InvalidAcpiRsdpRootPointer);
     }
     if bytes.len() < 36 {
-        return None;
+        return Err(BootInfoError::InvalidAcpiRsdpLength);
     }
     let length = u32::from_le_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
-    if length < 36 || length as usize > bytes.len() || !checksum_is_zero(&bytes[..length as usize]) {
-        return None;
+    if length < 36 || length as usize > bytes.len() {
+        return Err(BootInfoError::InvalidAcpiRsdpLength);
+    }
+    if !checksum_is_zero(&bytes[..length as usize]) {
+        return Err(BootInfoError::InvalidAcpiRsdpChecksum);
     }
     let xsdt_address = u64::from_le_bytes([
         bytes[24], bytes[25], bytes[26], bytes[27],
@@ -211,9 +220,14 @@ pub fn parse_acpi_rsdp(bytes: &[u8]) -> Option<AcpiRsdpInfo> {
     if (xsdt_address != 0 && xsdt_address & 7 != 0)
         || (rsdt_address == 0 && xsdt_address == 0)
     {
-        return None;
+        return Err(BootInfoError::InvalidAcpiRsdpRootPointer);
     }
-    Some(AcpiRsdpInfo { revision, rsdt_address, xsdt_address: Some(xsdt_address), length })
+    Ok(AcpiRsdpInfo { revision, rsdt_address, xsdt_address: Some(xsdt_address), length })
+}
+
+/// Validate an ACPI RSDP, retaining the compact Option API for fixture callers.
+pub fn parse_acpi_rsdp(bytes: &[u8]) -> Option<AcpiRsdpInfo> {
+    parse_acpi_rsdp_checked(bytes).ok()
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -603,7 +617,7 @@ pub unsafe fn validate(address: u32) -> Result<BootInfoSummary, BootInfoError> {
             }
             TAG_ACPI_OLD | TAG_ACPI_NEW => {
                 let payload = core::slice::from_raw_parts(tag.add(8), size - 8);
-                let info = parse_acpi_rsdp(payload).ok_or(BootInfoError::InvalidAcpiRsdp)?;
+                let info = parse_acpi_rsdp_checked(payload)?;
                 if (kind == TAG_ACPI_OLD && info.revision >= 2)
                     || (kind == TAG_ACPI_NEW && info.revision < 2)
                 {

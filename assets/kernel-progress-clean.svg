@@ -119,4 +119,5 @@
   <metadata>ACPI RSDP compatibility: extended revision 2+ pointers may be XSDT-only or RSDT-only; at least one aligned nonzero root address is required. Legacy revision 0/1 still requires RSDT. QEMU fixtures cover XSDT-only and missing-root rejection. Firmware tables remain untraversed; progress stays approximately 54%.</metadata>
   <metadata>Multiboot2 may expose both ACPI compatibility tags. Validate both and prefer the extended ACPI 2.0+ RSDP; legacy descriptor is fallback only. Conflicting duplicate legacy descriptors remain rejected. No progress change; approximately 54%.</metadata>
   <metadata>CI compile repair: explicitly annotate the Multiboot2 ACPI RSDP accumulator as Option&lt;AcpiRsdpInfo&gt; to resolve Rust 1.101 E0282 inference across the tag-selection match. Runtime behavior and approximately 54% migration progress are unchanged.</metadata>
+  <metadata>ACPI boot diagnostics distinguish invalid RSDP signature, checksum, length and root pointer. This improves fault localization without claiming ACPI table traversal; migration progress remains approximately 54%.</metadata>
 </svg>

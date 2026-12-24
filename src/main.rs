@@ -657,6 +657,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                 bootinfo::BootInfoError::InvalidModuleRange => "invalid module address range",
                 bootinfo::BootInfoError::MissingEndTag => "missing end tag",
                 bootinfo::BootInfoError::InvalidAcpiRsdp => "invalid ACPI RSDP",
+                bootinfo::BootInfoError::InvalidAcpiRsdpSignature => "invalid ACPI RSDP signature",
+                bootinfo::BootInfoError::InvalidAcpiRsdpChecksum => "invalid ACPI RSDP checksum",
+                bootinfo::BootInfoError::InvalidAcpiRsdpLength => "invalid ACPI RSDP length",
+                bootinfo::BootInfoError::InvalidAcpiRsdpRootPointer => "invalid ACPI RSDP root pointer",
             });
             serial_write("\n");
             halt_forever();
