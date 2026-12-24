@@ -2148,8 +2148,10 @@ impl Scheduler {
     pub fn current_execution_saved_esp_ptr_self_test() -> bool {
         let mut idle_scheduler = Self::new();
         if idle_scheduler.current_execution_saved_esp_ptr().is_some()
+            || idle_scheduler.current_saved_esp_ptr().is_some()
             || unsafe { idle_scheduler.register_idle_context(0x8000, 0x9000, 0x8FE8, 0x202) }.is_err()
             || idle_scheduler.current_execution_saved_esp_ptr().is_some()
+            || idle_scheduler.current_saved_esp_ptr().is_some()
         {
             return false;
         }
@@ -2190,8 +2192,22 @@ impl Scheduler {
         };
         let task_index = task.slot as usize;
         let expected_task_ptr = core::ptr::addr_of_mut!(task_scheduler.slots[task_index].context.esp);
+        let task_only_ptr = match task_scheduler.current_saved_esp_ptr() {
+            Some(ptr) => ptr,
+            None => return false,
+        };
         if task_ptr != expected_task_ptr
+            || task_only_ptr != expected_task_ptr
             || unsafe { core::ptr::read_volatile(task_ptr) } != 0xAFE8
+            || !task_scheduler.invariants_hold()
+        {
+            return false;
+        }
+
+        // Once the task exits, neither accessor may expose its retired ESP slot.
+        if !task_scheduler.exit_current()
+            || task_scheduler.current_saved_esp_ptr().is_some()
+            || task_scheduler.current_execution_saved_esp_ptr().is_some()
             || !task_scheduler.invariants_hold()
         {
             return false;
@@ -2199,6 +2215,7 @@ impl Scheduler {
 
         task_scheduler.cursor = MAX_TASKS;
         task_scheduler.current_execution_saved_esp_ptr().is_none()
+            && task_scheduler.current_saved_esp_ptr().is_none()
     }
 
     /// Count only Ready tasks whose complete saved stack frame can be restored.

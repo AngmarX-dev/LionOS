@@ -38,4 +38,5 @@
   <metadata>Runtime idle-context self-test corrupts and restores each saved ABI word, requiring rejection for register, EFLAGS and trampoline corruption. Progress remains 54%.</metadata>
   <metadata>Scheduler dispatch-plan regression verifies a changed round-robin cursor invalidates the plan without mutating task state. Progress remains 54%.</metadata>
   <metadata>Scheduler ESP-slot accessor regression checks exact live Task and Idle storage ownership and rejects invalid scheduler metadata. Progress remains 54%.</metadata>
+  <metadata>Scheduler saved-ESP accessors are tested for Task-only access, active Idle/Task owner identity, pointer revocation after task exit, and fail-closed corrupted metadata. Progress remains 54%.</metadata>
 </svg>

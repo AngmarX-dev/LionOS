@@ -256,7 +256,7 @@ jobs:
           grep -F "[ OK ] Runtime idle-context validation rejects corrupted saved registers, EFLAGS and trampoline targets" build/rust-serial.log
           grep -F "[ OK ] Scheduler architecture-stack preparation integration test passed" build/rust-serial.log
           grep -F "[ OK ] Scheduler runnable selection skips tasks without saved stacks" build/rust-serial.log
-          grep -F "[ OK ] Scheduler live execution ESP-slot accessor selects the active Task or Idle owner and rejects invalid metadata" build/rust-serial.log
+          grep -F "[ OK ] Scheduler live execution ESP-slot accessors enforce Task-only, active-owner and post-exit lifetime contracts" build/rust-serial.log
           grep -F "[ OK ] Scheduler validates saved ESP bounds before dispatch" build/rust-serial.log
           grep -F "[ OK ] Scheduler preserves validated ESP across cooperative yield and resume" build/rust-serial.log
           grep -F "[ OK ] Scheduler round-robin fairness and per-task ESP preservation validated" build/rust-serial.log

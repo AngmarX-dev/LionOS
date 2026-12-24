@@ -530,7 +530,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] Scheduler live execution ESP-slot ownership validation failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] Scheduler live execution ESP-slot accessor selects the active Task or Idle owner and rejects invalid metadata\n");
+    serial_write("[ OK ] Scheduler live execution ESP-slot accessors enforce Task-only, active-owner and post-exit lifetime contracts\n");
     if !scheduler::Scheduler::dispatch_planning_error_self_test() {
         serial_write("[FAIL] Scheduler dispatch planning error classification failed\n");
         halt_forever();
