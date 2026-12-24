@@ -110,7 +110,7 @@ jobs:
               )
           print("[ OK ] Rust serial diagnostics use real newline escapes")
           PY
-          grep -F "[ OK ] CPUID topology enumerator accepts complete hierarchies and rejects malformed fallback" build/rust-serial.log
+          grep -F "[ OK ] CPUID topology enumerator validates complete and maximum-depth hierarchies, rejects malformed and unterminated leaves" build/rust-serial.log
           grep -F "[ OK ] IDT exception-frame validation checks all vectors, error-code layouts, ring-0 CS/EFLAGS and malformed frames" build/rust-serial.log
           grep -F "cld ; Rust exception ABI: clear direction flag before entering Rust." boot/boot.asm
           grep -F "cld ; Rust IRQ ABI: clear direction flag before entering Rust." boot/boot.asm

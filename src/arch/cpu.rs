@@ -508,6 +508,43 @@ pub fn self_test() -> bool {
         }
     });
 
+    // Exercise the maximum supported hierarchy: 32 valid levels followed by
+    // the type-zero terminator at subleaf 32. The reader also proves that the
+    // enumerator stops immediately after observing that terminator.
+    let mut maximum_reads = 0u32;
+    let maximum_v2 = enumerate_topology_leaf_with(all, 0x1F, true, |_, subleaf| {
+        maximum_reads += 1;
+        if subleaf == 32 {
+            return TopologyRegisters { eax: 0, ebx: 0, ecx: 32, edx: 0x9ABC };
+        }
+        let level_type = match subleaf {
+            0 => 1,
+            1 => 2,
+            _ => 3 + ((subleaf - 2) % 4) as u32,
+        };
+        TopologyRegisters {
+            eax: 1,
+            ebx: 2,
+            ecx: (subleaf << 8) | level_type,
+            edx: 0x9ABC,
+        }
+    });
+    let mut unterminated_reads = 0u32;
+    let unterminated_v2 = enumerate_topology_leaf_with(all, 0x1F, true, |_, subleaf| {
+        unterminated_reads += 1;
+        let level_type = match subleaf {
+            0 => 1,
+            1 => 2,
+            _ => 3 + ((subleaf - 2) % 4) as u32,
+        };
+        TopologyRegisters {
+            eax: 1,
+            ebx: 2,
+            ecx: (subleaf << 8) | level_type,
+            edx: 0x9ABC,
+        }
+    });
+
     all.cpuid
         && all.max_basic_leaf == 1
         && all.pse && all.pae && all.apic && all.sse && all.sse2
@@ -596,4 +633,10 @@ pub fn self_test() -> bool {
         && synthetic_v1.initial_apic_id == 0x5678
         && !malformed_v1.topology_leaf_supported
         && malformed_v1.initial_apic_id == 0x2A
+        && maximum_v2.topology_leaf_supported
+        && maximum_v2.initial_apic_id == 0x9ABC
+        && maximum_reads == 33
+        && !unterminated_v2.topology_leaf_supported
+        && unterminated_v2.initial_apic_id == 0x2A
+        && unterminated_reads == 33
 }
