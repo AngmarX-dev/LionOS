@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=214" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=215" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -23,7 +23,7 @@
 > and is not treated as a completed milestone. This is a kernel-only estimate,
 > not a claim that the entire operating system is finished.
 
-The scheduler now validates the dormant idle context's actual saved frame before treating it as ready or dispatching it from a blocked task. The validator requires the exact linked idle trampoline, the IF-enabled 0x202 EFLAGS image, and zeroed callee-saved registers; malformed entry targets, disabled interrupts and register garbage fail closed. A runtime-stack regression test independently corrupts each saved register, EFLAGS and the return target, verifies rejection, restores the original word, and revalidates the intact frame. This hardens the cooperative idle handoff without enabling timer-driven preemption, so overall progress remains approximately 54%.
+The scheduler now validates the dormant idle context's actual saved frame before treating it as ready or dispatching it from a blocked task. The validator requires the exact linked idle trampoline, the IF-enabled 0x202 EFLAGS image, and zeroed callee-saved registers; malformed entry targets, disabled interrupts and register garbage fail closed. A runtime-stack regression test independently corrupts each saved register, EFLAGS and the return target, verifies rejection, restores the original word, and revalidates the intact frame. Dispatch-plan coverage also changes the round-robin cursor after planning and verifies that the stale proposal is rejected without changing task state. This hardens cooperative scheduling without enabling timer-driven preemption, so overall progress remains approximately 54%.
 
 The MMIO mapping self-test now checks both sides of the negotiated NX capability: NX removal is rejected when EFER.NXE is active, while an unexpected NX bit is rejected on legacy CPUs where NXE is unavailable. Both query and unmap paths must preserve the corrupted PTE for diagnosis, and the CI boot-log audit requires this check. This closes a fallback-policy validation gap; no new subsystem is claimed, so progress remains approximately 54%.
 

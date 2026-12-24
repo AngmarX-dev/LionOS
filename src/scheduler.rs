@@ -1774,6 +1774,30 @@ impl Scheduler {
             return false;
         }
 
+        // A plan is bound to the round-robin cursor that selected it. If the
+        // cursor advances after planning, the old proposal must not commit.
+        let mut cursor_scheduler = Self::new();
+        let cursor_task = match cursor_scheduler.create_task(0x1080, 0x2200, 0x3200) {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        if unsafe { cursor_scheduler.set_initial_stack(cursor_task, 0x31E8) }.is_err() {
+            return false;
+        }
+        let cursor_plan = match cursor_scheduler.plan_next_runnable() {
+            Ok(plan) => plan,
+            Err(_) => return false,
+        };
+        cursor_scheduler.cursor = (cursor_scheduler.cursor + 1) % MAX_TASKS;
+        if cursor_scheduler.commit_dispatch_plan(cursor_plan)
+                != Err(SchedulerError::InvalidTransition)
+            || cursor_scheduler.current.is_some()
+            || cursor_scheduler.state(cursor_task) != Some(TaskState::Ready)
+            || !cursor_scheduler.invariants_hold()
+        {
+            return false;
+        }
+
         let mut replay_scheduler = Self::new();
         let replay_task = match replay_scheduler.create_task(0x1100, 0x4000, 0x5000) {
             Ok(id) => id,

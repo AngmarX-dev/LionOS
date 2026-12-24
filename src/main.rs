@@ -517,6 +517,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[ OK ] Scheduler dispatch plans reject changed frames and replayed commits\n");
+    serial_write("[ OK ] Scheduler dispatch plans reject stale round-robin cursor snapshots without changing task state\n");
     if !scheduler::Scheduler::metadata_corruption_self_test() {
         panic!("Scheduler metadata corruption self-test failed");
     }
