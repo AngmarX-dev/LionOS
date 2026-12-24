@@ -2019,11 +2019,12 @@ pub fn try_pop_key_event(decoder: &mut ScancodeDecoder) -> Option<KeyEvent> {
     try_pop_key_event_with_budget(decoder, &mut remaining)
 }
 
-/// Pop the next printable US-ASCII character from the shared keyboard queue.
+/// Pop the next US-ASCII byte from the shared keyboard queue, including control bytes.
 ///
-/// Modifier transitions, releases, extended keys and non-text keys are
-/// consumed without producing a character. The caller must retain one
-/// decoder instance across calls so modifier state remains consistent.
+/// Modifier transitions, releases, extended keys and unmapped keys are skipped.
+/// Ctrl combinations may produce control bytes 1..=26; NUL and DEL are also
+/// valid results. Retain one decoder instance across calls so modifier state
+/// remains consistent.
 /// The entire call consumes at most one queue-capacity worth of scancode bytes.
 pub fn try_pop_ascii_character(decoder: &mut ScancodeDecoder) -> Option<u8> {
     let mut remaining = SCANCODE_QUEUE_CAPACITY as usize;
@@ -2061,19 +2062,19 @@ pub fn poll_next_key_event(decoder: &mut ScancodeDecoder) -> KeyboardInputPoll {
     KeyboardInputPoll { controller, event }
 }
 
-/// Result of one bounded keyboard poll and its next printable ASCII character.
+/// Result of one bounded keyboard poll and its next US-ASCII byte.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct KeyboardAsciiPoll {
     /// Hardware polling outcome; unsafe poll states leave the queue untouched.
     pub controller: KeyboardPollResult,
-    /// Next printable US-ASCII character, if one was available.
+    /// Next US-ASCII byte, including control bytes, if one was available.
     pub character: Option<u8>,
 }
 
-/// Poll the controller once and consume queued input until a printable byte is found.
+/// Poll the controller once and consume queued input until an ASCII byte is found.
 ///
-/// Modifier transitions, releases, extended keys and non-text events are
-/// skipped. IRQ1 must remain masked and this must run only after device
+/// Modifier transitions, releases, extended keys and unmapped keys are
+/// skipped; control bytes are returned unchanged. IRQ1 must remain masked and this must run only after device
 /// initialization, outside PS/2 command transactions. Keep the decoder alive
 /// across calls to preserve modifier and prefix state.
 pub fn poll_next_ascii_character(decoder: &mut ScancodeDecoder) -> KeyboardAsciiPoll {

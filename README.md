@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=280" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=281" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -503,3 +503,6 @@ The keyboard's Ctrl translation now includes the conventional terminal control a
 
 
 The Set 1 ASCII translator now treats Ctrl+Backspace as the DEL control byte (127), alongside Ctrl+/ and Ctrl+?. A compile-time regression fixture pins the Backspace alias while preserving the ordinary unmodified Backspace mapping; the migration estimate remains approximately 54% because this is an input-translation refinement, not a completed kernel subsystem.
+
+
+Keyboard input API clarification: `try_pop_ascii_character` and the foreground ASCII polling helpers return an ASCII byte, not only a printable glyph. Ctrl combinations may produce control bytes (including NUL and DEL), while releases, modifier transitions, extended navigation keys, and unmapped keys are skipped. The API contract is now explicit; kernel progress remains approximately 54%.
