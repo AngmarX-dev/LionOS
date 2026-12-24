@@ -2220,6 +2220,19 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         }
         serial_write("[ OK ] Initialized keyboard polling returns printable ASCII and preserves IRQ1 masking\n");
 
+        // Earlier live polling tests may leave additional controller bytes in
+        // the software queue after consuming only one decoded event. IRQ1 is
+        // masked here, so discard that bounded residue before installing a
+        // deterministic synthetic fixture.
+        for _ in 0..arch::keyboard::SCANCODE_QUEUE_CAPACITY {
+            if arch::keyboard::try_pop_scancode().is_none() {
+                break;
+            }
+        }
+        if arch::keyboard::pending_scancodes() != 0 {
+            serial_write("[FAIL] Keyboard event batch fixture could not isolate the software queue\\n");
+            halt_forever();
+        }
         let mut batch_event_decoder = arch::keyboard::ScancodeDecoder::new();
         for byte in [0x2A, 0x1E, 0xAA, 0x30] {
             if !arch::keyboard::enqueue_scancode(byte) {
@@ -2243,6 +2256,17 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             halt_forever();
         }
 
+        // Keep the ASCII fixture independent of any bytes left by the
+        // preceding event fixture or a prior hardware poll.
+        for _ in 0..arch::keyboard::SCANCODE_QUEUE_CAPACITY {
+            if arch::keyboard::try_pop_scancode().is_none() {
+                break;
+            }
+        }
+        if arch::keyboard::pending_scancodes() != 0 {
+            serial_write("[FAIL] Keyboard ASCII batch fixture could not isolate the software queue\\n");
+            halt_forever();
+        }
         let mut batch_ascii_decoder = arch::keyboard::ScancodeDecoder::new();
         for byte in [0x1E, 0x30] {
             if !arch::keyboard::enqueue_scancode(byte) {
@@ -2257,7 +2281,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             serial_write("[FAIL] Polled keyboard ASCII batch output contract failed\n");
             halt_forever();
         }
-        serial_write("[ OK ] Keyboard queue batch consumers preserve fixture order and untouched output tails without reading live controller data\n");
+        serial_write("[ OK ] Keyboard batch fixtures drain stale queued hardware bytes before verifying synthetic event and ASCII batches\n");
     } else {
         if !arch::keyboard::enqueue_scancode(0x1E) {
             serial_write("[FAIL] Uninitialized keyboard test queue unexpectedly full\n");
