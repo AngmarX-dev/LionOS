@@ -1233,6 +1233,8 @@ pub fn initialize_keyboard_device() -> Result<KeyboardId, KeyboardInitError> {
         ).is_err() {
             return Err(KeyboardInitError::ControllerNotPrepared);
         }
+        // Reset/BAT starts a new device session; the previous LED cache is stale.
+        KEYBOARD_LED_MASK_SYNCED.store(0xFF, Ordering::Release);
 
         let result = (|| {
             enable_keyboard_port()?;
@@ -1439,6 +1441,9 @@ pub fn prepare_controller() -> Result<ControllerInfo, ControllerError> {
             return Err(ControllerError::IrqNotMasked);
         }
         KEYBOARD_LIFECYCLE.store(CONTROLLER_UNPREPARED, Ordering::Release);
+        // Controller preparation may reset or replace the attached device;
+        // never trust an LED acknowledgement from an earlier lifecycle.
+        KEYBOARD_LED_MASK_SYNCED.store(0xFF, Ordering::Release);
         if !controller_status_classification_is_valid() {
             return Err(ControllerError::StatusClassificationInvariantFailed);
         }
