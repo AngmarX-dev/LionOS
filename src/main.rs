@@ -612,6 +612,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || arch::tss::set_kernel_stack(stack | 4)
         || arch::tss::set_kernel_stack(stack_bottom)
         || arch::tss::set_kernel_stack(stack_bottom + 16)
+        || arch::tss::set_kernel_stack(stack_bottom + 20)
         || arch::tss::set_kernel_stack(stack + 16)
         || arch::tss::kernel_stack() != stack
         || !arch::tss::is_active()

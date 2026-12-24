@@ -97,9 +97,9 @@ const _: [(); 1] = [(); tss_initialization_can_start(TSS_UNINITIALIZED) as usize
 const _: [(); 0] = [(); tss_initialization_can_start(TSS_INITIALIZING) as usize];
 const _: [(); 0] = [(); tss_initialization_can_start(TSS_ACTIVE) as usize];
 
-/// The CPU pushes a five-dword privilege-transition frame before entering
-/// the handler. Keep at least that architectural frame inside the owned stack.
-const TSS_PRIVILEGE_FRAME_BYTES: u32 = 20;
+/// The CPU pushes five dwords on a privilege transition and some exception
+/// vectors push a sixth error-code dword. Reserve the larger architectural frame.
+const TSS_PRIVILEGE_FRAME_BYTES: u32 = 24;
 
 /// Validate a complete, aligned stack interval with room for the CPU frame.
 const fn kernel_stack_bounds_valid(stack_bottom: u32, stack_top: u32) -> bool {
@@ -137,13 +137,17 @@ const fn tss_stack_update_allowed(
 }
 
 const _: [(); 1] = [(); kernel_stack_bounds_valid(0x0010_0000, 0x0011_0000) as usize];
+const _: [(); 1] = [(); kernel_stack_bounds_valid(0x0010_0000, 0x0010_0018) as usize];
+const _: [(); 0] = [(); kernel_stack_bounds_valid(0x0010_0000, 0x0010_0014) as usize];
 const _: [(); 0] = [(); kernel_stack_bounds_valid(0, 0x0011_0000) as usize];
 const _: [(); 0] = [(); kernel_stack_bounds_valid(0x0010_0001, 0x0011_0000) as usize];
 const _: [(); 0] = [(); kernel_stack_bounds_valid(0x0010_0000, 0x000F_FFF0) as usize];
 const _: [(); 0] = [(); kernel_stack_bounds_valid(0xFFFF_FFF0, 0x0000_0000) as usize];
 const _: [(); 1] = [(); kernel_stack_pointer_valid(0x0011_0000, 0x0010_0000, 0x0011_0000) as usize];
 const _: [(); 1] = [(); kernel_stack_pointer_valid(0x0010_0020, 0x0010_0000, 0x0011_0000) as usize];
+const _: [(); 1] = [(); kernel_stack_pointer_valid(0x0010_0018, 0x0010_0000, 0x0011_0000) as usize];
 const _: [(); 0] = [(); kernel_stack_pointer_valid(0x0010_0010, 0x0010_0000, 0x0011_0000) as usize];
+const _: [(); 0] = [(); kernel_stack_pointer_valid(0x0010_0014, 0x0010_0000, 0x0011_0000) as usize];
 const _: [(); 0] = [(); kernel_stack_pointer_valid(0x000F_FFF0, 0x0010_0000, 0x0011_0000) as usize];
 const _: [(); 0] = [(); kernel_stack_pointer_valid(0x0011_0010, 0x0010_0000, 0x0011_0000) as usize];
 const _: [(); 0] = [(); kernel_stack_pointer_valid(0x0010_0021, 0x0010_0000, 0x0011_0000) as usize];
