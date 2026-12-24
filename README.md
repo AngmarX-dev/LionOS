@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=168" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=169" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -268,6 +268,8 @@ The pre-LIDT descriptor audit now rejects a null handler address even when the g
 
 The TSS now retains the exact bootstrap kernel-stack interval registered before loading TR. ESP0 initialization and later updates reject misaligned, inverted, out-of-range, or too-low pointers that would leave less than the maximum CPU entry frame (five privilege-transition dwords plus a possible exception error-code dword) inside the owned interval. Compile-time boundary fixtures and QEMU boot checks cover malformed intervals, insufficient frame headroom, and updates beyond either edge. This strengthens the existing privilege-transition boundary without claiming ring-3 support; progress remains approximately 50%.
 
-The TSS stack-headroom guard also reserves the optional CPU-pushed exception error-code word, not just the five-dword privilege-transition frame. Exact 24-byte and undersized 20-byte boundaries are covered by compile-time fixtures and the QEMU ESP0 rejection checks; progress remains approximately 50%.
+The TSS stack-headroom guard also reserves the optional CPU-pushed exception error-code word, not just the five-dword privilege-transition frame. Because both stack bounds and ESP0 must be 16-byte aligned, the first representable interval meeting the 24-byte architectural minimum is 32 bytes; compile-time and QEMU checks accept that boundary and reject the nearest smaller aligned interval of 16 bytes. Progress remains approximately 50%.
 
 The first CI compile of the bounded TSS change exposed two Rust compatibility issues: the linker stack symbol now has a collision-free Rust identifier, and the const stack-bound predicate uses an explicit checked-add match supported by the pinned compiler. The required 24-byte exception-entry headroom remains enforced; progress remains approximately 50%.
+
+The CI failure in the TSS boundary fixtures came from treating a 24-byte endpoint as valid despite the independent 16-byte alignment requirement. The fixtures now use the first aligned accepted interval (32 bytes) and the nearest aligned rejected interval (16 bytes), and the boot self-test explicitly checks that undersized interval before loading TR. Progress remains approximately 50%.

@@ -139,17 +139,16 @@ const fn tss_stack_update_allowed(
 }
 
 const _: [(); 1] = [(); kernel_stack_bounds_valid(0x0010_0000, 0x0011_0000) as usize];
-const _: [(); 1] = [(); kernel_stack_bounds_valid(0x0010_0000, 0x0010_0018) as usize];
-const _: [(); 0] = [(); kernel_stack_bounds_valid(0x0010_0000, 0x0010_0014) as usize];
+// With 16-byte alignment, 32 bytes is the first representable interval >= 24.
+const _: [(); 1] = [(); kernel_stack_bounds_valid(0x0010_0000, 0x0010_0020) as usize];
+const _: [(); 0] = [(); kernel_stack_bounds_valid(0x0010_0000, 0x0010_0010) as usize];
 const _: [(); 0] = [(); kernel_stack_bounds_valid(0, 0x0011_0000) as usize];
 const _: [(); 0] = [(); kernel_stack_bounds_valid(0x0010_0001, 0x0011_0000) as usize];
 const _: [(); 0] = [(); kernel_stack_bounds_valid(0x0010_0000, 0x000F_FFF0) as usize];
 const _: [(); 0] = [(); kernel_stack_bounds_valid(0xFFFF_FFF0, 0x0000_0000) as usize];
 const _: [(); 1] = [(); kernel_stack_pointer_valid(0x0011_0000, 0x0010_0000, 0x0011_0000) as usize];
 const _: [(); 1] = [(); kernel_stack_pointer_valid(0x0010_0020, 0x0010_0000, 0x0011_0000) as usize];
-const _: [(); 1] = [(); kernel_stack_pointer_valid(0x0010_0018, 0x0010_0000, 0x0011_0000) as usize];
 const _: [(); 0] = [(); kernel_stack_pointer_valid(0x0010_0010, 0x0010_0000, 0x0011_0000) as usize];
-const _: [(); 0] = [(); kernel_stack_pointer_valid(0x0010_0014, 0x0010_0000, 0x0011_0000) as usize];
 const _: [(); 0] = [(); kernel_stack_pointer_valid(0x000F_FFF0, 0x0010_0000, 0x0011_0000) as usize];
 const _: [(); 0] = [(); kernel_stack_pointer_valid(0x0011_0010, 0x0010_0000, 0x0011_0000) as usize];
 const _: [(); 0] = [(); kernel_stack_pointer_valid(0x0010_0021, 0x0010_0000, 0x0011_0000) as usize];

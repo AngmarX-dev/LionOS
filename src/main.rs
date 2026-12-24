@@ -581,6 +581,8 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || unsafe { arch::tss::init(stack_bottom, stack | 1) }
         || unsafe { arch::tss::init(stack_bottom + 1, stack) }
         || unsafe { arch::tss::init(stack, stack) }
+        // The nearest lower 16-byte-aligned interval is too small for 24 bytes.
+        || unsafe { arch::tss::init(stack_bottom, stack_bottom + 16) }
         // A four-byte-aligned value is still invalid for the Rust stack ABI.
         || unsafe { arch::tss::init(stack_bottom, stack | 4) }
         || arch::tss::is_active()
