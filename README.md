@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=118" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=119" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -25,7 +25,9 @@
 
 The compile-time frame-release rejection fixture now models a genuinely inconsistent state (ownership set while the reservation bit is clear), rather than accidentally supplying a valid allocated frame.
 
-The physical-address-to-frame resolver now validates the runtime allocator boundary itself before producing an index. Compile-time regression cases reject boundaries below the reserved 1 MiB floor and beyond the tracked 256 MiB window, so free-frame release cannot rely on a malformed boundary even when the candidate address is otherwise aligned and in range. The migration estimate remains 50%.\n\nFrame allocation now includes the candidate frame's mapping-reference count in the pure allocation transition itself. A free bitmap bit carrying any stale mapping pin (including a saturated counter) is rejected by compile-time transition fixtures, keeping bitmap ownership, free-count accounting and mapping lifetime validation in one pre-publication decision. Progress remains 50%.
+The physical-address-to-frame resolver now validates the runtime allocator boundary itself before producing an index. Compile-time regression cases reject boundaries below the reserved 1 MiB floor and beyond the tracked 256 MiB window, so free-frame release cannot rely on a malformed boundary even when the candidate address is otherwise aligned and in range. The migration estimate remains 50%.
+
+Frame allocation now includes the candidate frame's mapping-reference count in the pure allocation transition itself. A free bitmap bit carrying any stale mapping pin (including a saturated counter) is rejected by compile-time transition fixtures, keeping bitmap ownership, free-count accounting and mapping lifetime validation in one pre-publication decision. Progress remains 50%.
 
 Frame release now applies the same mapping-reference invariant inside its pure transition. `free_frame` reads the candidate pin count and passes it into the pre-publication decision; live or saturated pins reject release in compile-time fixtures, so ownership bits and free-frame accounting cannot be cleared while a mapping reference remains. Progress remains 50%.
 
