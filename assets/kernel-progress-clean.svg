@@ -121,4 +121,5 @@
   <metadata>CI compile repair: explicitly annotate the Multiboot2 ACPI RSDP accumulator as Option&lt;AcpiRsdpInfo&gt; to resolve Rust 1.101 E0282 inference across the tag-selection match. Runtime behavior and approximately 54% migration progress are unchanged.</metadata>
   <metadata>ACPI boot diagnostics distinguish invalid RSDP signature, checksum, length and root pointer. This improves fault localization without claiming ACPI table traversal; migration progress remains approximately 54%.</metadata>
   <metadata>CI compile repair: declare the four ACPI RSDP diagnostic variants in BootInfoError so checked parsing and serial error mapping compile consistently. No runtime behavior or kernel capability changed; progress remains approximately 54%.</metadata>
+  <metadata>ACPI RSDP correction: RSDT/XSDT address fields are validated for presence, not guessed alignment; added fixtures for non-aligned physical address values. Table mapping and dereference validation remain future work; progress stays approximately 54%.</metadata>
 </svg>

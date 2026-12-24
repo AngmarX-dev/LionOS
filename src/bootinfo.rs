@@ -195,13 +195,14 @@ fn parse_acpi_rsdp_checked(bytes: &[u8]) -> Result<AcpiRsdpInfo, BootInfoError> 
     let revision = bytes[15];
     let rsdt_address = u32::from_le_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
     if revision < 2 {
-        if rsdt_address == 0 || rsdt_address & 3 != 0 {
+        // The RSDT field is a physical address, not an inline pointer that
+        // this parser dereferences. ACPI defines no alignment constraint for
+        // this RSDP field, so validate presence here and defer table checks
+        // until a bounded ACPI table reader exists.
+        if rsdt_address == 0 {
             return Err(BootInfoError::InvalidAcpiRsdpRootPointer);
         }
         return Ok(AcpiRsdpInfo { revision, rsdt_address, xsdt_address: None, length: 20 });
-    }
-    if rsdt_address != 0 && rsdt_address & 3 != 0 {
-        return Err(BootInfoError::InvalidAcpiRsdpRootPointer);
     }
     if bytes.len() < 36 {
         return Err(BootInfoError::InvalidAcpiRsdpLength);
@@ -217,9 +218,10 @@ fn parse_acpi_rsdp_checked(bytes: &[u8]) -> Result<AcpiRsdpInfo, BootInfoError> 
         bytes[24], bytes[25], bytes[26], bytes[27],
         bytes[28], bytes[29], bytes[30], bytes[31],
     ]);
-    if (xsdt_address != 0 && xsdt_address & 7 != 0)
-        || (rsdt_address == 0 && xsdt_address == 0)
-    {
+    // RSDT/XSDT addresses are physical-address fields. Their alignment
+    // must not be inferred from the integer field width; the RSDP parser
+    // only verifies that at least one root-table address is present.
+    if rsdt_address == 0 && xsdt_address == 0 {
         return Err(BootInfoError::InvalidAcpiRsdpRootPointer);
     }
     Ok(AcpiRsdpInfo { revision, rsdt_address, xsdt_address: Some(xsdt_address), length })
@@ -305,6 +307,25 @@ pub fn self_test_failure_code() -> u32 {
     no_root[32] = 0;
     no_root[32] = 0u8.wrapping_sub(no_root.iter().fold(0u8, |s, b| s.wrapping_add(*b)));
     if parse_acpi_rsdp(&no_root).is_some() { return 28; }
+
+    // RSDP root-table fields carry physical addresses. Do not reject them
+    // solely because their low address bits are nonzero; table access will
+    // validate the actual mapped range and table header before dereferencing.
+    let mut unaligned_rsdt = extended_rsdp;
+    unaligned_rsdt[16..20].copy_from_slice(&0x1001u32.to_le_bytes());
+    unaligned_rsdt[8] = 0;
+    unaligned_rsdt[8] = 0u8.wrapping_sub(unaligned_rsdt[..20].iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
+    unaligned_rsdt[32] = 0;
+    unaligned_rsdt[32] = 0u8.wrapping_sub(unaligned_rsdt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
+    if !matches!(parse_acpi_rsdp(&unaligned_rsdt), Some(info) if info.rsdt_address == 0x1001 && info.xsdt_address == Some(0x2000)) { return 29; }
+
+    let mut unaligned_xsdt = xsdt_only;
+    unaligned_xsdt[24..32].copy_from_slice(&0x2001u64.to_le_bytes());
+    unaligned_xsdt[8] = 0;
+    unaligned_xsdt[8] = 0u8.wrapping_sub(unaligned_xsdt[..20].iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
+    unaligned_xsdt[32] = 0;
+    unaligned_xsdt[32] = 0u8.wrapping_sub(unaligned_xsdt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
+    if !matches!(parse_acpi_rsdp(&unaligned_xsdt), Some(info) if info.rsdt_address == 0 && info.xsdt_address == Some(0x2001)) { return 30; }
 
     // i686 SysV stack locals may be only 4-byte aligned. Multiboot2 requires
     // the information block to be 8-byte aligned, so enforce it explicitly.
