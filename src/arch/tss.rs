@@ -83,6 +83,9 @@ const TSS_UNINITIALIZED: u8 = 0;
 const TSS_INITIALIZING: u8 = 1;
 const TSS_ACTIVE: u8 = 2;
 static TSS_STATE: AtomicU8 = AtomicU8::new(TSS_UNINITIALIZED);
+// Immutable after publication of TSS_ACTIVE; only the BSP owns this TSS.
+static mut TSS_STACK_BOTTOM: u32 = 0;
+static mut TSS_STACK_LIMIT: u32 = 0;
 pub(crate) use super::gdt::TSS_SELECTOR;
 
 /// Validate the one-way TSS initialization state transition.
@@ -94,42 +97,70 @@ const _: [(); 1] = [(); tss_initialization_can_start(TSS_UNINITIALIZED) as usize
 const _: [(); 0] = [(); tss_initialization_can_start(TSS_INITIALIZING) as usize];
 const _: [(); 0] = [(); tss_initialization_can_start(TSS_ACTIVE) as usize];
 
-/// ESP0 must be a non-null, 16-byte-aligned kernel stack top.
-///
-/// The kernel's stack allocator and Rust call ABI use 16-byte stack boundaries;
-/// keeping the privilege-transition entry aligned makes TSS-backed stacks obey
-/// the same invariant as scheduler-managed stacks.
-const fn kernel_stack_pointer_valid(stack_top: u32) -> bool {
-    stack_top != 0 && stack_top & 0xF == 0
+/// The CPU pushes a five-dword privilege-transition frame before entering
+/// the handler. Keep at least that architectural frame inside the owned stack.
+const TSS_PRIVILEGE_FRAME_BYTES: u32 = 20;
+
+/// Validate a complete, aligned stack interval with room for the CPU frame.
+const fn kernel_stack_bounds_valid(stack_bottom: u32, stack_top: u32) -> bool {
+    stack_bottom != 0
+        && stack_bottom & 0xF == 0
+        && stack_top & 0xF == 0
+        && stack_top > stack_bottom
+        && stack_bottom.checked_add(TSS_PRIVILEGE_FRAME_BYTES)
+            .map_or(false, |minimum_top| stack_top >= minimum_top)
 }
 
-/// Runtime stack updates are accepted only after TR has been loaded.
-const fn tss_stack_update_allowed(state: u8, stack_top: u32) -> bool {
-    state == TSS_ACTIVE && kernel_stack_pointer_valid(stack_top)
+/// ESP0 must be aligned and leave the architectural privilege frame inside
+/// the exact stack interval registered during TSS initialization.
+const fn kernel_stack_pointer_valid(
+    stack_top: u32,
+    stack_bottom: u32,
+    stack_limit: u32,
+) -> bool {
+    kernel_stack_bounds_valid(stack_bottom, stack_limit)
+        && stack_top & 0xF == 0
+        && stack_top >= stack_bottom + TSS_PRIVILEGE_FRAME_BYTES
+        && stack_top <= stack_limit
 }
 
-const _: [(); 1] = [(); kernel_stack_pointer_valid(0x0010_0000) as usize];
-const _: [(); 1] = [(); kernel_stack_pointer_valid(0x0010_0010) as usize];
-const _: [(); 0] = [(); kernel_stack_pointer_valid(0) as usize];
-const _: [(); 0] = [(); kernel_stack_pointer_valid(0x0010_0001) as usize];
-// Four-byte alignment is insufficient for a kernel stack top.
-const _: [(); 0] = [(); kernel_stack_pointer_valid(0x0010_0004) as usize];
-const _: [(); 1] = [(); tss_stack_update_allowed(TSS_ACTIVE, 0x0010_0000) as usize];
-const _: [(); 0] = [(); tss_stack_update_allowed(TSS_UNINITIALIZED, 0x0010_0000) as usize];
-const _: [(); 0] = [(); tss_stack_update_allowed(TSS_INITIALIZING, 0x0010_0000) as usize];
-const _: [(); 0] = [(); tss_stack_update_allowed(TSS_ACTIVE, 0) as usize];
-const _: [(); 0] = [(); tss_stack_update_allowed(TSS_ACTIVE, 0x0010_0001) as usize];
-// Active ESP0 updates must reject pointers aligned only to four bytes.
-const _: [(); 0] = [(); tss_stack_update_allowed(TSS_ACTIVE, 0x0010_0004) as usize];
+/// Runtime stack updates are accepted only after TR has been loaded and only
+/// within the bootstrap stack interval registered before LTR.
+const fn tss_stack_update_allowed(
+    state: u8,
+    stack_top: u32,
+    stack_bottom: u32,
+    stack_limit: u32,
+) -> bool {
+    state == TSS_ACTIVE
+        && kernel_stack_pointer_valid(stack_top, stack_bottom, stack_limit)
+}
 
-/// Install the TSS descriptor and load TR. The initial ESP0 is the bootstrap stack.
+const _: [(); 1] = [(); kernel_stack_bounds_valid(0x0010_0000, 0x0011_0000) as usize];
+const _: [(); 0] = [(); kernel_stack_bounds_valid(0, 0x0011_0000) as usize];
+const _: [(); 0] = [(); kernel_stack_bounds_valid(0x0010_0001, 0x0011_0000) as usize];
+const _: [(); 0] = [(); kernel_stack_bounds_valid(0x0010_0000, 0x000F_FFF0) as usize];
+const _: [(); 0] = [(); kernel_stack_bounds_valid(0xFFFF_FFF0, 0x0000_0000) as usize];
+const _: [(); 1] = [(); kernel_stack_pointer_valid(0x0011_0000, 0x0010_0000, 0x0011_0000) as usize];
+const _: [(); 1] = [(); kernel_stack_pointer_valid(0x0010_0020, 0x0010_0000, 0x0011_0000) as usize];
+const _: [(); 0] = [(); kernel_stack_pointer_valid(0x0010_0010, 0x0010_0000, 0x0011_0000) as usize];
+const _: [(); 0] = [(); kernel_stack_pointer_valid(0x000F_FFF0, 0x0010_0000, 0x0011_0000) as usize];
+const _: [(); 0] = [(); kernel_stack_pointer_valid(0x0011_0010, 0x0010_0000, 0x0011_0000) as usize];
+const _: [(); 0] = [(); kernel_stack_pointer_valid(0x0010_0021, 0x0010_0000, 0x0011_0000) as usize];
+const _: [(); 1] = [(); tss_stack_update_allowed(TSS_ACTIVE, 0x0011_0000, 0x0010_0000, 0x0011_0000) as usize];
+const _: [(); 0] = [(); tss_stack_update_allowed(TSS_UNINITIALIZED, 0x0011_0000, 0x0010_0000, 0x0011_0000) as usize];
+const _: [(); 0] = [(); tss_stack_update_allowed(TSS_INITIALIZING, 0x0011_0000, 0x0010_0000, 0x0011_0000) as usize];
+const _: [(); 0] = [(); tss_stack_update_allowed(TSS_ACTIVE, 0x000F_FFF0, 0x0010_0000, 0x0011_0000) as usize];
+
+/// Install the TSS descriptor and load TR with an explicitly bounded bootstrap stack.
 ///
-/// This operation is crate-private so only the architecture bootstrap path can
-/// perform the one-time transition from an uninitialized TSS to an active one.
-/// Returns false without modifying the TSS when the supplied stack pointer is invalid.
+/// The interval is retained for subsequent ESP0 updates; a candidate pointer
+/// must remain inside it and leave room for the CPU's privilege frame. The
+/// operation is crate-private and performs the one-time transition to active.
 #[must_use = "TSS initialization must succeed before privilege transitions can rely on ESP0"]
-pub(crate) unsafe fn init(kernel_stack_top: u32) -> bool {
-    if !kernel_stack_pointer_valid(kernel_stack_top)
+pub(crate) unsafe fn init(stack_bottom: u32, stack_top: u32) -> bool {
+    if !kernel_stack_bounds_valid(stack_bottom, stack_top)
+        || !kernel_stack_pointer_valid(stack_top, stack_bottom, stack_top)
         || !tss_io_bitmap_denies_user_io(TSS_IO_MAP_BASE, TSS_DESCRIPTOR_LIMIT)
     {
         return false;
@@ -146,8 +177,10 @@ pub(crate) unsafe fn init(kernel_stack_top: u32) -> bool {
     }
 
     let tss_ptr = core::ptr::addr_of_mut!(TSS);
-    core::ptr::write_volatile(core::ptr::addr_of_mut!((*tss_ptr).esp0), kernel_stack_top);
+    core::ptr::write_volatile(core::ptr::addr_of_mut!((*tss_ptr).esp0), stack_top);
     core::ptr::write_volatile(core::ptr::addr_of_mut!((*tss_ptr).ss0), 0x10);
+    core::ptr::write_volatile(core::ptr::addr_of_mut!(TSS_STACK_BOTTOM), stack_bottom);
+    core::ptr::write_volatile(core::ptr::addr_of_mut!(TSS_STACK_LIMIT), stack_top);
     core::ptr::write_volatile(
         core::ptr::addr_of_mut!((*tss_ptr).io_map_base),
         TSS_IO_MAP_BASE,
@@ -156,6 +189,8 @@ pub(crate) unsafe fn init(kernel_stack_top: u32) -> bool {
         tss_ptr as u32,
         TSS_DESCRIPTOR_LIMIT,
     ) {
+        core::ptr::write_volatile(core::ptr::addr_of_mut!(TSS_STACK_BOTTOM), 0);
+        core::ptr::write_volatile(core::ptr::addr_of_mut!(TSS_STACK_LIMIT), 0);
         TSS_STATE.store(TSS_UNINITIALIZED, Ordering::Release);
         return false;
     }
@@ -163,6 +198,8 @@ pub(crate) unsafe fn init(kernel_stack_top: u32) -> bool {
         core::ptr::addr_of!((*tss_ptr).io_map_base),
     );
     if !tss_io_bitmap_denies_user_io(installed_io_map_base, TSS_DESCRIPTOR_LIMIT) {
+        core::ptr::write_volatile(core::ptr::addr_of_mut!(TSS_STACK_BOTTOM), 0);
+        core::ptr::write_volatile(core::ptr::addr_of_mut!(TSS_STACK_LIMIT), 0);
         TSS_STATE.store(TSS_UNINITIALIZED, Ordering::Release);
         return false;
     }
@@ -173,15 +210,20 @@ pub(crate) unsafe fn init(kernel_stack_top: u32) -> bool {
 
 /// Update ESP0 for the next privilege transition on the bootstrap CPU.
 ///
-/// This is an internal kernel operation, not a public crate API: callers must
-/// coordinate the stack lifetime with the active execution context.
-///
-/// The caller must provide the top of the kernel stack belonging to the
-/// execution context that will receive a ring transition. This global TSS is
-/// currently BSP-only; SMP requires one TSS per logical CPU.
+/// The candidate must remain within the stack interval registered by init and
+/// leave room for the CPU-pushed privilege frame. Callers must keep that stack
+/// alive for the complete period in which it can receive a ring transition.
+/// This global TSS is BSP-only; SMP requires one TSS and interval per CPU.
 #[must_use = "the privilege-transition stack update must be validated before continuing"]
 pub(crate) fn set_kernel_stack(kernel_stack_top: u32) -> bool {
-    if !tss_stack_update_allowed(TSS_STATE.load(Ordering::Acquire), kernel_stack_top) {
+    let state = TSS_STATE.load(Ordering::Acquire);
+    let stack_bottom = unsafe {
+        core::ptr::read_volatile(core::ptr::addr_of!(TSS_STACK_BOTTOM))
+    };
+    let stack_limit = unsafe {
+        core::ptr::read_volatile(core::ptr::addr_of!(TSS_STACK_LIMIT))
+    };
+    if !tss_stack_update_allowed(state, kernel_stack_top, stack_bottom, stack_limit) {
         return false;
     }
     unsafe {

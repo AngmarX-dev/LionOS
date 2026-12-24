@@ -110,7 +110,7 @@ pub(crate) fn serial_hex(value: u32) {
     }
 }
 
-extern "C" { static stack_top: u8; }
+extern "C" { static stack_bottom: u8; static stack_top: u8; }
 
 #[no_mangle]
 pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
@@ -561,6 +561,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] Scheduler pool-backed task creation, dispatch, exit and stack reap passed\n");
 
+    let stack_bottom = core::ptr::addr_of!(stack_bottom) as u32;
     let stack = core::ptr::addr_of!(stack_top) as u32;
     // Keep early descriptor-table bring-up in the kernel entry function.
     // The QEMU trace proved PIC setup returns, but returning through the
@@ -572,10 +573,12 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || arch::tss::kernel_stack() != 0
         || arch::tss::set_kernel_stack(stack)
         || arch::tss::kernel_stack() != 0
-        || unsafe { arch::tss::init(0) }
-        || unsafe { arch::tss::init(stack | 1) }
+        || unsafe { arch::tss::init(stack_bottom, 0) }
+        || unsafe { arch::tss::init(stack_bottom, stack | 1) }
+        || unsafe { arch::tss::init(stack_bottom + 1, stack) }
+        || unsafe { arch::tss::init(stack, stack) }
         // A four-byte-aligned value is still invalid for the Rust stack ABI.
-        || unsafe { arch::tss::init(stack | 4) }
+        || unsafe { arch::tss::init(stack_bottom, stack | 4) }
         || arch::tss::is_active()
         || arch::tss::kernel_stack() != 0
         || arch::tss::set_kernel_stack(stack)
@@ -584,11 +587,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] TSS accepted inactive stack update or invalid cold-start stack\n");
         halt_forever();
     }
-    serial_write("[ OK ] TSS rejects inactive stack updates and invalid cold-start stacks\n");
+    serial_write("[ OK ] TSS rejects inactive updates, malformed stack bounds and invalid cold-start ESP0 values\n");
     serial_write("[TRACE] kernel: entering GDT setup\n");
     unsafe { arch::gdt::init(); }
     serial_write("[TRACE] kernel: GDT setup returned\n");
-    if !unsafe { arch::tss::init(stack) } {
+    if !unsafe { arch::tss::init(stack_bottom, stack) } {
         serial_write("[FAIL] TSS rejected the bootstrap kernel stack pointer\n");
         halt_forever();
     }
@@ -599,7 +602,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     // LTR is a one-time operation: a second initialization must be rejected
     // before touching the already-busy descriptor or reloading TR.
-    if unsafe { arch::tss::init(stack) } || !arch::tss::is_active() {
+    if unsafe { arch::tss::init(stack_bottom, stack) } || !arch::tss::is_active() {
         serial_write("[FAIL] TSS accepted duplicate initialization or lost active state\n");
         halt_forever();
     }
@@ -607,6 +610,9 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     if arch::tss::set_kernel_stack(0)
         || arch::tss::set_kernel_stack(stack | 1)
         || arch::tss::set_kernel_stack(stack | 4)
+        || arch::tss::set_kernel_stack(stack_bottom)
+        || arch::tss::set_kernel_stack(stack_bottom + 16)
+        || arch::tss::set_kernel_stack(stack + 16)
         || arch::tss::kernel_stack() != stack
         || !arch::tss::is_active()
     {
@@ -626,7 +632,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] TSS failed to update and restore a valid ESP0 value\n");
         halt_forever();
     }
-    serial_write("[ OK ] TSS updates ESP0 to an alternate stack value and restores the bootstrap stack\n");
+    serial_write("[ OK ] TSS bounds ESP0 updates to the registered stack interval and restores the bootstrap stack\n");
     unsafe { arch::idt::init(); }
     serial_write("[TRACE] kernel: IDT setup returned\n");
     let architecture_ready = unsafe { arch::pic::init() };

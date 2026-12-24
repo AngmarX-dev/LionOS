@@ -10,11 +10,11 @@ pub mod tss;
 
 /// Install the kernel descriptor tables while maskable interrupts remain disabled.
 #[must_use = "GDT, TSS, IDT, and PIC initialization must succeed before interrupt delivery is enabled"]
-pub(crate) unsafe fn early_init(kernel_stack_top: u32) -> bool {
+pub(crate) unsafe fn early_init(stack_bottom: u32, stack_top: u32) -> bool {
     crate::serial_write("[TRACE] early_init: entering GDT setup\n");
     gdt::init();
     crate::serial_write("[TRACE] early_init: GDT setup returned\n");
-    if !tss::init(kernel_stack_top) {
+    if !tss::init(stack_bottom, stack_top) {
         crate::serial_write("[FAIL] early_init: TSS rejected the bootstrap stack or I/O isolation policy\n");
         return false;
     }

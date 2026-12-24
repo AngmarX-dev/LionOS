@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=165" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=166" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -264,3 +264,6 @@ The 32-bit TSS now names its I/O-map base and descriptor limit explicitly and va
 The TSS initialization compile failure caused by literal `\\n` text in the preflight condition is corrected: the condition now uses actual Rust line breaks. This restores parsing of the stack-pointer and no-I/O-bitmap checks; migration progress remains 50% because this is a build fix, not a completed subsystem.
 
 The pre-LIDT descriptor audit now rejects a null handler address even when the gate fields otherwise encode that address correctly. This closes a fail-closed gap where a corrupted zero entry in an exception/IRQ stub table could pass an equality-only descriptor audit and defer failure until the CPU dispatches through it. A compile-time negative fixture covers the null-target case; progress remains 50%.
+
+
+The TSS now retains the exact bootstrap kernel-stack interval registered before loading TR. ESP0 initialization and later updates reject misaligned, inverted, out-of-range, or too-low pointers that would leave less than the CPU's five-dword privilege-transition frame inside the owned interval. Compile-time boundary fixtures and QEMU boot checks cover malformed intervals, insufficient frame headroom, and updates beyond either edge. This strengthens the existing privilege-transition boundary without claiming ring-3 support; progress remains approximately 50%.
