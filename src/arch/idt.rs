@@ -641,6 +641,66 @@ const fn exception_error_code_layout_is_exhaustive() -> bool {
 
 const _: [(); 1] = [(); exception_error_code_layout_is_exhaustive() as usize];
 
+/// Decoded architectural page-fault error-code fields (Intel SDM, #PF).
+///
+/// Unknown/reserved bits are deliberately preserved in the raw frame and do
+/// not invalidate decoding: newer processors may define additional bits.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct PageFaultErrorCode {
+    protection_violation: bool,
+    write_access: bool,
+    user_access: bool,
+    reserved_bit_violation: bool,
+    instruction_fetch: bool,
+    protection_key_violation: bool,
+    shadow_stack_access: bool,
+    sgx_violation: bool,
+}
+
+const fn decode_page_fault_error_code(error_code: u32) -> PageFaultErrorCode {
+    PageFaultErrorCode {
+        protection_violation: error_code & (1 << 0) != 0,
+        write_access: error_code & (1 << 1) != 0,
+        user_access: error_code & (1 << 2) != 0,
+        reserved_bit_violation: error_code & (1 << 3) != 0,
+        instruction_fetch: error_code & (1 << 4) != 0,
+        protection_key_violation: error_code & (1 << 5) != 0,
+        shadow_stack_access: error_code & (1 << 6) != 0,
+        sgx_violation: error_code & (1 << 15) != 0,
+    }
+}
+
+/// Keep every currently architected page-fault flag independently testable.
+fn page_fault_error_code_self_test() -> bool {
+    let zero = decode_page_fault_error_code(0);
+    if zero.protection_violation || zero.write_access || zero.user_access
+        || zero.reserved_bit_violation || zero.instruction_fetch
+        || zero.protection_key_violation || zero.shadow_stack_access || zero.sgx_violation
+    { return false; }
+    let bits = [(1 << 0, 0), (1 << 1, 1), (1 << 2, 2), (1 << 3, 3),
+        (1 << 4, 4), (1 << 5, 5), (1 << 6, 6), (1 << 15, 7)];
+    let mut index = 0;
+    while index < bits.len() {
+        let d = decode_page_fault_error_code(bits[index].0);
+        let flags = [d.protection_violation, d.write_access, d.user_access,
+            d.reserved_bit_violation, d.instruction_fetch, d.protection_key_violation,
+            d.shadow_stack_access, d.sgx_violation];
+        let mut flag_index = 0;
+        while flag_index < flags.len() {
+            if flags[flag_index] != (flag_index == bits[index].1) { return false; }
+            flag_index += 1;
+        }
+        index += 1;
+    }
+    let combined = decode_page_fault_error_code(0x0000_807F);
+    combined.protection_violation && combined.write_access && combined.user_access
+        && combined.reserved_bit_violation && combined.instruction_fetch
+        && combined.protection_key_violation && combined.shadow_stack_access
+        && !combined.sgx_violation
+        && decode_page_fault_error_code(0x0000_8000).sgx_violation
+        && !decode_page_fault_error_code(0x0000_0080).sgx_violation
+}
+
 /// Validate the numeric shape of a raw exception frame before borrowing it.
 ///
 /// This rejects null, misaligned, wrapping, and out-of-range addresses, then
@@ -1259,6 +1319,11 @@ pub(crate) unsafe fn init() {
         crate::halt_forever();
     }
     crate::serial_write("[ OK ] IDT exception-frame validation checks all vectors, error-code layouts, ring-0 CS/EFLAGS and malformed frames\n");
+    if !page_fault_error_code_self_test() {
+        crate::serial_write("[FAIL] Page-fault error-code decoder self-test failed\\n");
+        crate::halt_forever();
+    }
+    crate::serial_write("[ OK ] Page-fault error-code decoder covers protection, access, privilege, reserved, fetch, key, shadow-stack and SGX flags\\n");
     crate::serial_write("[ OK ] IDT IRQ-frame validation rejects every forbidden EFLAGS bit and unsupported CS selector\n");
     crate::serial_write("[ OK ] IDT IRQ-frame validation preserves interrupted DF across CLD and IRETD\n");
     crate::serial_write("[TRACE] IDT: begin initialization\n");
@@ -1359,8 +1424,23 @@ pub extern "C" fn lionos_exception_handler(frame: *const InterruptContextFrame) 
         }
         crate::serial_write("[PAGE FAULT] cr2=");
         crate::serial_hex(fault_address);
-        crate::serial_write(" access=");
-        crate::serial_hex(frame.error_code);
+        let decoded = decode_page_fault_error_code(frame.error_code);
+        crate::serial_write(" cause=");
+        crate::serial_write(if decoded.protection_violation { "protection" } else { "not-present" });
+        crate::serial_write(" write=");
+        crate::serial_hex(decoded.write_access as u32);
+        crate::serial_write(" user=");
+        crate::serial_hex(decoded.user_access as u32);
+        crate::serial_write(" reserved=");
+        crate::serial_hex(decoded.reserved_bit_violation as u32);
+        crate::serial_write(" instruction-fetch=");
+        crate::serial_hex(decoded.instruction_fetch as u32);
+        crate::serial_write(" protection-key=");
+        crate::serial_hex(decoded.protection_key_violation as u32);
+        crate::serial_write(" shadow-stack=");
+        crate::serial_hex(decoded.shadow_stack_access as u32);
+        crate::serial_write(" sgx=");
+        crate::serial_hex(decoded.sgx_violation as u32);
         crate::serial_write("\n");
 
         if fault_address == 0xF000_0000 && frame.error_code & 1 == 0 {

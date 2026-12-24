@@ -112,6 +112,7 @@ jobs:
           PY
           grep -F "[ OK ] CPUID topology enumerator validates complete and maximum-depth hierarchies, rejects malformed and unterminated leaves" build/rust-serial.log
           grep -F "[ OK ] IDT exception-frame validation checks all vectors, error-code layouts, ring-0 CS/EFLAGS and malformed frames" build/rust-serial.log
+          grep -F "[ OK ] Page-fault error-code decoder covers protection, access, privilege, reserved, fetch, key, shadow-stack and SGX flags" build/rust-serial.log
           grep -F "cld ; Rust exception ABI: clear direction flag before entering Rust." boot/boot.asm
           grep -F "cld ; Rust IRQ ABI: clear direction flag before entering Rust." boot/boot.asm
           python3 - <<'PY'
