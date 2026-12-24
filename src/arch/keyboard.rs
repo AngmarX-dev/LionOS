@@ -1615,6 +1615,7 @@ pub const fn key_event_to_ascii(event: KeyEvent) -> Option<u8> {
         return None;
     }
     if event.modifiers.contains(MOD_CTRL) {
+        if event.extended { return None; }
         return match event.scancode {
             0x1E => Some(1), 0x30 => Some(2), 0x2E => Some(3),
             0x20 => Some(4), 0x12 => Some(5), 0x21 => Some(6),
@@ -1765,6 +1766,10 @@ const _: [(); 1] = [(); matches!(
 ) as usize];
 const _: [(); 1] = [(); matches!(
     key_event_to_ascii(KeyEvent { scancode: 0x1E, extended: false, pressed: false, modifiers: KeyModifiers(MOD_CTRL) }),
+    None
+) as usize];
+const _: [(); 1] = [(); matches!(
+    key_event_to_ascii(KeyEvent { scancode: 0x1E, extended: true, pressed: true, modifiers: KeyModifiers(MOD_CTRL) }),
     None
 ) as usize];
 
