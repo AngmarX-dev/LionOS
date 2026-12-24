@@ -121,12 +121,17 @@ const fn kernel_pte_entry_valid(entry: u64) -> bool {
     kernel_pte_entry_valid_for_bits(entry, 36)
 }
 
-/// A live MMIO PTE must match the execute-disable policy selected at paging init.
-/// NX is mandatory for every MMIO mapping when EFER.NXE is active and forbidden
-/// when the CPU/kernel could interpret bit 63 as reserved.
-fn mmio_pte_entry_valid_for_bits(entry: u64, bits: u8) -> bool {
+/// Validate the NX bit against an explicit capability state.
+/// Kept pure so both NX-capable and legacy PAE formats can be checked at
+/// compile time without depending on the live paging initialization state.
+const fn mmio_pte_entry_valid_for_bits(entry: u64, bits: u8, nx_enabled: bool) -> bool {
     kernel_pte_entry_valid_for_bits(entry, bits)
-        && ((entry & PTE_NX != 0) == (NX_ENABLED.load(Ordering::Acquire) == 1))
+        && ((entry & PTE_NX != 0) == nx_enabled)
+}
+
+/// Validate a live MMIO PTE against the policy published by paging init.
+fn mmio_pte_entry_valid(entry: u64, bits: u8) -> bool {
+    mmio_pte_entry_valid_for_bits(entry, bits, NX_ENABLED.load(Ordering::Acquire) == 1)
 }
 
 const _: [(); 1] = [(); kernel_pte_entry_valid(0x0010_0000 | PRESENT | WRITABLE) as usize];
@@ -148,6 +153,18 @@ const _: [(); 0] = [(); kernel_pte_entry_valid(
     0x0010_0000 | PRESENT | WRITABLE | (1 << 40)
 ) as usize];
 const _: [(); 0] = [(); kernel_pte_entry_valid(PRESENT | WRITABLE) as usize];
+const _: [(); 1] = [(); mmio_pte_entry_valid_for_bits(
+    0x0010_0000 | PRESENT | WRITABLE | PTE_NX, 36, true,
+) as usize];
+const _: [(); 0] = [(); mmio_pte_entry_valid_for_bits(
+    0x0010_0000 | PRESENT | WRITABLE | PTE_NX, 36, false,
+) as usize];
+const _: [(); 1] = [(); mmio_pte_entry_valid_for_bits(
+    0x0010_0000 | PRESENT | WRITABLE, 36, false,
+) as usize];
+const _: [(); 0] = [(); mmio_pte_entry_valid_for_bits(
+    0x0010_0000 | PRESENT | WRITABLE, 36, true,
+) as usize];
 
 const _: [(); 1] = [(); kernel_pte_flags_supported(WRITABLE as u32) as usize];
 const _: [(); 0] = [(); kernel_pte_flags_supported(PRESENT as u32) as usize];
@@ -538,7 +555,7 @@ pub fn mapped_kernel_page(virtual_address: u32) -> Option<(u64, u32)> {
     };
     let entry = unsafe { table_ptr(pt).add(pt_index).read_volatile() };
     let physical_address_bits = PHYSICAL_ADDRESS_BITS.load(Ordering::Acquire);
-    if !mmio_pte_entry_valid_for_bits(entry, physical_address_bits) {
+    if !mmio_pte_entry_valid(entry, physical_address_bits) {
         return None;
     }
     // Structural PTE validity is not enough: an allocator-owned backing frame
@@ -574,7 +591,7 @@ pub unsafe fn unmap_kernel_page(virtual_address: u32) -> bool {
     // hide reserved-bit corruption by treating any PRESENT bit as a valid map.
     let current_entry = entry.read_volatile();
     let physical_address_bits = PHYSICAL_ADDRESS_BITS.load(Ordering::Acquire);
-    if !mmio_pte_entry_valid_for_bits(current_entry, physical_address_bits) { return false; }
+    if !mmio_pte_entry_valid(current_entry, physical_address_bits) { return false; }
     // Validate allocator ownership and the live mapping pin before removing
     // the PTE. A metadata mismatch must leave the translation intact so a
     // failed unpin cannot silently discard the only record of this mapping.

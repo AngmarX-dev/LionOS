@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=185" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=186" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -312,3 +312,6 @@ PAE now applies the architectural PTE.NX bit automatically to every mapping in t
 
 
 The initial NX integration review caught a mismatch between the PTE allowlist and the width-aware validator: the validator must explicitly include bit 63 as an allowed architectural flag, then apply the runtime NXE policy separately. The entry mask now recognizes PTE.NX while the live MMIO validator still requires NX exactly when EFER.NXE is active. Progress remains 52%.
+
+
+NX PTE validation is now a pure predicate parameterized by the CPU's NXE state. Compile-time fixtures cover all four combinations (NX set/clear × NXE enabled/disabled), while live mapping inspection and teardown pass the capability state published by paging initialization. This prevents tests from depending on mutable global initialization state and explicitly verifies that bit 63 is rejected on legacy CPUs. Progress remains 52%; executable permissions for individual kernel sections are still pending.

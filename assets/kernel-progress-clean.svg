@@ -11,4 +11,5 @@
   <metadata>NXE activation requires NX and MSR; synthetic fixture covers missing MSR; EFER side effect follows structure preflight. Progress 52%.</metadata>
   <metadata>MMIO PTEs now receive NX when EFER.NXE is active; kernel identity/code mappings remain executable, and QEMU checks rejection of a live MMIO entry whose NX bit is cleared. Broader kernel section permissions remain outstanding; progress 52%.</metadata>
   <metadata>Follow-up validation fix: the width-aware PTE validator now includes bit 63 in its architectural allowlist, while the live MMIO policy still requires NX exactly when EFER.NXE is enabled. Progress remains 52%.</metadata>
+  <metadata>NX PTE policy validation is now pure and explicitly tested for NXE-on and NXE-off formats, including rejection of bit 63 on legacy CPUs. Live MMIO query and teardown use the initialized CPU capability. Kernel section permissions remain pending; progress 52%.</metadata>
 </svg>
