@@ -1948,6 +1948,28 @@ pub fn poll_next_ascii_character(decoder: &mut ScancodeDecoder) -> KeyboardAscii
     KeyboardAsciiPoll { controller, character }
 }
 
+/// Combined foreground poll result, including hardware lock-LED synchronization.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct KeyboardAsciiPollWithLedSync {
+    /// The ordinary bounded input poll result.
+    pub input: KeyboardAsciiPoll,
+    /// Whether the hardware LEDs were updated, or why synchronization failed.
+    pub led_sync: Result<bool, KeyboardLedError>,
+}
+
+/// Poll printable input and synchronize lock LEDs at the same foreground safe point.
+///
+/// This convenience API must be called outside IRQ handlers and PS/2 device-command
+/// transactions, with IRQ1 masked as required by the underlying polling API.
+/// Keep the decoder alive across calls so modifier and lock state remains coherent.
+pub fn poll_next_ascii_character_with_led_sync(
+    decoder: &mut ScancodeDecoder,
+) -> KeyboardAsciiPollWithLedSync {
+    let input = poll_next_ascii_character(decoder);
+    let led_sync = sync_keyboard_leds_at_safe_point(decoder);
+    KeyboardAsciiPollWithLedSync { input, led_sync }
+}
+
 // --- PS/2 device command response handling ---------------------------------
 
 /// Result of classifying the first byte returned for a device command.
