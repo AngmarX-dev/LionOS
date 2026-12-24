@@ -2134,6 +2134,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             );
             if !pit_deadline_api_valid
                 || arch::pit::deadline_after_microseconds_since_now(0) != Some(pit_snapshot)
+                || arch::pit::deadline_after_nanoseconds_since_now(0) != Some(pit_snapshot)
+                || arch::pit::deadline_after_nanoseconds_since_now(10_000_000) != Some(pit_deadline.unwrap())
+                || arch::pit::deadline_after_nanoseconds(pit_snapshot, 10_000_001, PIT_TICK_DIVISOR) != Some(pit_snapshot.wrapping_add(2))
+                || arch::pit::ticks_for_nanoseconds(10_000_001, PIT_TICK_DIVISOR) != Some(2)
+                || arch::pit::ticks_for_nanoseconds(u64::MAX, PIT_TICK_DIVISOR).is_some()
                 || arch::pit::ticks_for_microseconds(10_001, PIT_TICK_DIVISOR) != Some(2)
                 || arch::pit::elapsed_microseconds_since(pit_snapshot) != Some(0)
                 || arch::pit::elapsed_microseconds(
@@ -2154,10 +2159,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                     PIT_TICK_DIVISOR,
                 ) != Some(0)
             {
-                serial_write("[FAIL] PIT live deadline and microsecond timekeeping self-test failed\n");
+                serial_write("[FAIL] PIT live deadline and high-resolution timekeeping self-test failed\n");
                 halt_forever();
             }
-            serial_write("[ OK ] PIT live deadline snapshots, ceiling conversion, wrap-safe expiry and elapsed microseconds validated\n");
+            serial_write("[ OK ] PIT live deadline snapshots, microsecond and nanosecond ceiling conversion, wrap-safe expiry and elapsed-time queries validated\n");
         }
         _ => {
             serial_write("[FAIL] PIT channel 0 initialization failed\n");

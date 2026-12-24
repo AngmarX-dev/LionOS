@@ -241,6 +241,43 @@ pub fn deadline_after_microseconds_since_now(duration_us: u64) -> Option<u32> {
     deadline_after_microseconds(ticks(), duration_us, divisor)
 }
 
+/// Convert a requested delay in nanoseconds to PIT ticks, rounding upward.
+///
+/// The half-range limit keeps wrapping deadlines unambiguous. A zero divisor
+/// or a duration requiring more than i32::MAX ticks is rejected.
+pub const fn ticks_for_nanoseconds(duration_ns: u64, divisor: u16) -> Option<u32> {
+    if divisor == 0 {
+        return None;
+    }
+    let numerator = duration_ns as u128 * PIT_INPUT_HZ as u128;
+    let denominator = divisor as u128 * 1_000_000_000u128;
+    let ticks = (numerator + denominator - 1) / denominator;
+    if ticks > i32::MAX as u128 {
+        None
+    } else {
+        Some(ticks as u32)
+    }
+}
+
+/// Construct a wrapping PIT deadline for a nanosecond duration.
+pub const fn deadline_after_nanoseconds(
+    start: u32,
+    duration_ns: u64,
+    divisor: u16,
+) -> Option<u32> {
+    let delay = match ticks_for_nanoseconds(duration_ns, divisor) {
+        Some(value) => value,
+        None => return None,
+    };
+    deadline_after(start, delay)
+}
+
+/// Construct a nanosecond deadline relative to the live PIT tick snapshot.
+pub fn deadline_after_nanoseconds_since_now(duration_ns: u64) -> Option<u32> {
+    let divisor = configured_divisor()?;
+    deadline_after_nanoseconds(ticks(), duration_ns, divisor)
+}
+
 const fn optional_u32_matches(actual: Option<u32>, expected: Option<u32>) -> bool {
     match (actual, expected) {
         (None, None) => true,
@@ -257,6 +294,16 @@ const _: [(); 1] = [(); optional_u32_matches(ticks_for_microseconds(10_001, 11_9
 const _: [(); 1] = [(); optional_u32_matches(ticks_for_microseconds(1, 1), Some(2)) as usize];
 const _: [(); 1] = [(); optional_u32_matches(ticks_for_microseconds(1, 0), None) as usize];
 const _: [(); 1] = [(); optional_u32_matches(ticks_for_microseconds(u64::MAX, 11_932), None) as usize];
+const _: [(); 1] = [(); optional_u32_matches(ticks_for_nanoseconds(0, 11_932), Some(0)) as usize];
+const _: [(); 1] = [(); optional_u32_matches(ticks_for_nanoseconds(1, 11_932), Some(1)) as usize];
+const _: [(); 1] = [(); optional_u32_matches(ticks_for_nanoseconds(10_000_000, 11_932), Some(1)) as usize];
+const _: [(); 1] = [(); optional_u32_matches(ticks_for_nanoseconds(10_000_001, 11_932), Some(2)) as usize];
+const _: [(); 1] = [(); optional_u32_matches(ticks_for_nanoseconds(1, 1), Some(1)) as usize];
+const _: [(); 1] = [(); optional_u32_matches(ticks_for_nanoseconds(1, 0), None) as usize];
+const _: [(); 1] = [(); optional_u32_matches(ticks_for_nanoseconds(u64::MAX, 11_932), None) as usize];
+const _: [(); 1] = [(); optional_u32_matches(deadline_after_nanoseconds(u32::MAX, 10_000_000, 11_932), Some(0)) as usize];
+const _: [(); 1] = [(); optional_u32_matches(deadline_after_nanoseconds(10, 10_000_001, 11_932), Some(12)) as usize];
+const _: [(); 1] = [(); optional_u32_matches(deadline_after_nanoseconds(10, u64::MAX, 11_932), None) as usize];
 const _: [(); 1] = [(); optional_u32_matches(deadline_after_microseconds(u32::MAX, 10_000, 11_932), Some(0)) as usize];
 const _: [(); 1] = [(); optional_u32_matches(deadline_after_microseconds(10, 10_001, 11_932), Some(12)) as usize];
 const _: [(); 1] = [(); optional_u32_matches(deadline_after_microseconds(10, u64::MAX, 11_932), None) as usize];
