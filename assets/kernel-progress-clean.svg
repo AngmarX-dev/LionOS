@@ -4,7 +4,8 @@
   <rect x="0" y="0" width="600" height="38" rx="19" fill="#30363d"/>
   <path d="M19 0 H324 V38 H19 A19 19 0 0 1 0 19 A19 19 0 0 1 19 0 Z" fill="#2da44e"/>
   <metadata>PS/2 keyboard now switches safely between polling and IRQ1 mode: controller configuration readback precedes PIC unmask, and PIC masking precedes controller IRQ disable; QEMU verifies both transitions; no subsystem completion, progress remains approximately 54%.</metadata>
-  <metadata>MMIO permission self-test success diagnostic corrected to a single Rust newline escape after CI detected literal backslash-n output; no subsystem completion, progress remains approximately 54%.</metadata>
+
+  <metadata>PS/2 polling now supports bounded batches of up to 16 output bytes, with separate accounting for queued keyboard data, auxiliary bytes and controller errors; IRQ1 and local interrupt safety are maintained; progress remains approximately 54%.</metadata>  <metadata>MMIO permission self-test success diagnostic corrected to a single Rust newline escape after CI detected literal backslash-n output; no subsystem completion, progress remains approximately 54%.</metadata>
   <metadata>Runtime test task-to-bootstrap yielding now uses a checked Ready transition and bounded bootstrap-stack handoff; CI compile failure repair only, progress remains 52%.</metadata>
   <metadata>Bootstrap yield now saves the outgoing ESP before the bootstrap harness commits Running-to-Ready; fixes QEMU scheduler self-test handoff ordering, progress remains 52%.</metadata>
   <metadata>CPUID NX capability detection and synthetic supported/unsupported/unavailable-leaf fixtures; no NX paging activation yet, progress remains 52%.</metadata>

@@ -214,6 +214,7 @@ jobs:
           grep -F "[ OK ] PS/2 IRQ1 deactivation masked the PIC before disabling controller IRQ generation" build/rust-serial.log
           grep -F "[ OK ] PS/2 scancode queue capacity, FIFO ordering, overflow accounting and index wraparound passed" build/rust-serial.log
           grep -F "[ OK ] PS/2 polling status classifier exhaustively validates all 256 controller states" build/rust-serial.log
+          grep -F "[ OK ] PS/2 polling batches enforce a maximum 16-byte hardware-service budget" build/rust-serial.log
           grep -F "[ OK ] PS/2 IRQ status filter rejects empty, auxiliary, timeout and parity-error bytes" build/rust-serial.log
           grep -F "[ OK ] PS/2 controller disabled/enabled port-state predicates validated for all 256 configurations" build/rust-serial.log
           grep -F "[ OK ] PS/2 Set 1 negotiation always attempts scan recovery and preserves dual failures" build/rust-serial.log
