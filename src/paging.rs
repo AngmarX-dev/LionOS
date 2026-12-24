@@ -724,6 +724,35 @@ pub unsafe fn map_kernel_page(virtual_address: u32, physical_address: u64, flags
     asm!("invlpg [{0:e}]", in(reg) virtual_address, options(nostack, preserves_flags));
     true
 }
+/// Change the writable permission of an existing MMIO mapping without changing
+/// its physical frame, cache attributes, supervisor-only status, or NX policy.
+///
+/// The operation validates the complete live PTE and allocator mapping pin
+/// before changing only the RW bit. It invalidates the local TLB after publish.
+/// # Safety
+/// Paging must be active. The caller must coordinate all users of the mapping
+/// and ensure no other CPU can retain or use a cached translation; this API
+/// performs only a local TLB invalidation and is BSP/single-core only.
+pub unsafe fn set_kernel_page_writable(virtual_address: u32, writable: bool) -> bool {
+    if PAGING_STATE.load(Ordering::Acquire) != 2 { return false; }
+    let Some((table_index, pt_index)) = mmio_page_indices(virtual_address) else { return false; };
+    let _mapping_guard = MMIO_MAPPING_LOCK.lock();
+    if PAGING_STATE.load(Ordering::Acquire) != 2 { return false; }
+    let pt = core::ptr::addr_of_mut!(MMIO_PT).cast::<PageTable>().add(table_index);
+    let entry = table_ptr(pt).add(pt_index);
+    let current = entry.read_volatile();
+    let bits = PHYSICAL_ADDRESS_BITS.load(Ordering::Acquire);
+    if !mmio_pte_entry_valid(current, bits) { return false; }
+    let physical = current & physical_address_mask(bits);
+    if !crate::memory::mapping_reference_matches(physical) { return false; }
+    let updated = if writable { current | WRITABLE } else { current & !WRITABLE };
+    if updated != current {
+        entry.write_volatile(updated);
+        asm!("invlpg [{0:e}]", in(reg) virtual_address, options(nostack, preserves_flags));
+    }
+    true
+}
+
 /// Return the physical page and caller-controlled flags for a valid MMIO mapping.
 ///
 /// The returned physical address is page-aligned. The flags exclude PRESENT,
@@ -1179,6 +1208,7 @@ pub fn self_test() -> bool {
     crate::serial_write("[ OK ] PAE hierarchy audit validates all PDPT entries and 2,048 PDE slots for identity and MMIO mappings\n");
     crate::serial_write("[ OK ] PAE hierarchy audit rejects stray entries in unpublished page directories and restores them\n");
     crate::serial_write("[ OK ] PAE identity-map audit verifies all 65,536 PTEs against the linker W^X policy\n");
+    crate::serial_write("[ OK ] MMIO mappings support validated read-only and writable permission transitions without changing NX policy\\n");
     crate::serial_write("[ OK ] PAE section audit rejects middle-page permission corruption and restores the original PTEs\n");
     // Validate the identity-map edges after paging activation: null stays
     // absent, the first usable page maps to itself, and the final tracked
@@ -1516,21 +1546,29 @@ pub fn self_test() -> bool {
         let remap_query_matches = remapped
             && mapped_kernel_page(TEST_VIRTUAL)
                 == Some((replacement_frame as u64, REMAP_FLAGS));
+        let remap_read_only = remapped
+            && unsafe { set_kernel_page_writable(TEST_VIRTUAL, false) }
+            && mapped_kernel_page(TEST_VIRTUAL) == Some((replacement_frame as u64, 0));
+        let remap_read_only_idempotent = remap_read_only
+            && unsafe { set_kernel_page_writable(TEST_VIRTUAL, false) }
+            && mapped_kernel_page(TEST_VIRTUAL) == Some((replacement_frame as u64, 0));
+        let remap_writable_restored = remap_read_only_idempotent
+            && unsafe { set_kernel_page_writable(TEST_VIRTUAL, true) }
+            && mapped_kernel_page(TEST_VIRTUAL)
+                == Some((replacement_frame as u64, REMAP_FLAGS));
+        let invalid_permission_change_rejected =
+            !unsafe { set_kernel_page_writable(MMIO_BASE - PAGE_SIZE, false) }
+                && !unsafe { set_kernel_page_writable(TEST_VIRTUAL + 1, false) };
         let (remap_round_trip, remap_unmapped) = if remapped {
-            (TEST_VIRTUAL as *mut u32).write_volatile(REMAP_PATTERN);
-            let remap_observed = (TEST_VIRTUAL as *const u32).read_volatile();
-            let remap_backing_observed =
-                (replacement_frame as *const u32).read_volatile();
+            let round_trip = if remap_writable_restored {
+                (TEST_VIRTUAL as *mut u32).write_volatile(REMAP_PATTERN);
+                let observed = (TEST_VIRTUAL as *const u32).read_volatile();
+                let backing = (replacement_frame as *const u32).read_volatile();
+                observed == REMAP_PATTERN && backing == REMAP_PATTERN
+            } else { false };
             let removed = unmap_kernel_page(TEST_VIRTUAL);
-            (
-                remap_observed == REMAP_PATTERN
-                    && remap_backing_observed == REMAP_PATTERN
-                    && removed,
-                removed,
-            )
-        } else {
-            (false, true)
-        };
+            (round_trip && removed, removed)
+        } else { (false, true) };
 
         // Exercise the final page in the reserved 256 MiB MMIO window as well
         // as its first page. This covers the last page-table and PTE indices
@@ -1590,6 +1628,8 @@ pub fn self_test() -> bool {
             && backing_observed == PATTERN && unmapped
             && remap_flags_preserved && remap_query_matches
             && remap_round_trip && last_page_round_trip
+            && remap_read_only && remap_read_only_idempotent && remap_writable_restored
+            && invalid_permission_change_rejected
             && replacement_frame_freed && final_mapping_references_released && freed
             && {
                 let boundary_valid = mmio_page_table_boundary_self_test();

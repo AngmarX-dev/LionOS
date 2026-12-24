@@ -43,4 +43,5 @@
   <metadata>Boundary-fixture correction: the full u32 tick interval at reload divisor 1 converts to 3,599,591 milliseconds; the 64-bit conversion remains bounded and overflow-safe. Progress remains approximately 54%.</metadata>
   <metadata>UART diagnostics: bounded transmit polling returns success/failure, each timed-out byte increments an atomic counter, message and hexadecimal writers propagate status, and QEMU CI requires zero lost boot bytes before the deliberate page-fault test. Duplicate PIT initialization line removed. Progress remains approximately 54%.</metadata>
   <metadata>CI compile repair: UART newline and carriage-return byte literals now use single Rust escape sequences; no kernel capability change, progress remains approximately 54%.</metadata>
+  <metadata>MMIO mapping permissions can transition between read-only and writable in place; only RW changes, while frame pin, supervisor-only status, cache policy and mandatory NX remain validated. QEMU checks transitions and local TLB invalidation. BSP/single-core only pending remote TLB shootdowns; progress remains approximately 54%.</metadata>
 </svg>
