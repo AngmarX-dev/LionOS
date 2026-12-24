@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=242" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=243" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -411,4 +411,7 @@ A CI compile-time fixture correction pins the full-u32-range microsecond convers
 The PIT timekeeping API now converts requested microsecond delays into wrapping tick deadlines. Conversion rounds upward so a scheduled deadline cannot occur earlier than requested, rejects unconfigured/zero divisors and durations beyond the unambiguous half-range, and provides a convenience API relative to the current monotonic tick snapshot. Compile-time fixtures cover zero, sub-tick, exact-tick, rounding, wraparound and oversized-duration cases. This adds a usable deadline interface but does not enable timer-driven preemption; progress remains approximately 54%.
 
 
-The PIT deadline interface now also reports the estimated remaining microseconds until a wrapping deadline, using ceiling conversion so a positive interval is never rounded down to an early timeout. It returns zero for reached or past deadlines, rejects ambiguous half-range distances and invalid divisors, and includes a live-snapshot convenience function. This complements deadline creation without enabling timer-driven preemption; progress remains approximately 54%.
+The PIT deadline interface now also reports the estimated remaining microseconds until a wrapping deadline, using ceiling conversion so a positive interval is never rounded down to an early timeout. Its one- and two-tick fixtures use the actual 11,932-count reload period (10,001 µs per tick), rather than the nominal 10 ms request frequency. It returns zero for reached or past deadlines, rejects ambiguous half-range distances and invalid divisors, and includes a live-snapshot convenience function. This complements deadline creation without enabling timer-driven preemption; progress remains approximately 54%.
+
+
+CI fixture repair: the PIT remaining-time tests now expect the exact ceiling-converted duration of the programmed 11,932-count reload divisor (10,001 µs per tick), not the nominal 10 ms frequency label. The conversion code was correct; only three expected values were inaccurate. Progress remains approximately 54%.

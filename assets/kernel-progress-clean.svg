@@ -55,4 +55,5 @@
   <metadata>CI fixture correction: full-u32 tick interval at PIT divisor 1 is 3,599,591,089 microseconds using integer floor conversion; implementation unchanged, progress remains approximately 54%.</metadata>
   <metadata>PIT deadline API converts microsecond delays to wrapping tick deadlines with ceiling rounding, half-range rejection, and current-tick convenience; timer preemption remains disabled, progress approximately 54%.</metadata>
   <metadata>PIT deadline queries now expose remaining microseconds with ceiling rounding, wrap-safe reached/past handling, and rejection of ambiguous half-range distances or invalid divisors. Live snapshot convenience added; timer-driven preemption remains disabled and progress stays approximately 54%.</metadata>
+  <metadata>CI fixture correction: one and two ticks at the configured 11,932 reload divisor are 10,001 and 20,001 microseconds after ceiling conversion. Conversion logic unchanged; progress remains approximately 54%.</metadata>
 </svg>

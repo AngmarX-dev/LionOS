@@ -292,9 +292,9 @@ pub fn microseconds_until_deadline_since_now(deadline: u32) -> Option<u64> {
 // round a positive remaining interval down to an early timeout.
 const _: [(); 1] = [(); matches!(microseconds_until_deadline(10, 10, 11_932), Some(0)) as usize];
 const _: [(); 1] = [(); matches!(microseconds_until_deadline(11, 10, 11_932), Some(0)) as usize];
-const _: [(); 1] = [(); matches!(microseconds_until_deadline(10, 11, 11_932), Some(10_000)) as usize];
-const _: [(); 1] = [(); matches!(microseconds_until_deadline(10, 12, 11_932), Some(20_000)) as usize];
-const _: [(); 1] = [(); matches!(microseconds_until_deadline(u32::MAX, 0, 11_932), Some(10_000)) as usize];
+const _: [(); 1] = [(); matches!(microseconds_until_deadline(10, 11, 11_932), Some(10_001)) as usize];
+const _: [(); 1] = [(); matches!(microseconds_until_deadline(10, 12, 11_932), Some(20_001)) as usize];
+const _: [(); 1] = [(); matches!(microseconds_until_deadline(u32::MAX, 0, 11_932), Some(10_001)) as usize];
 const _: [(); 1] = [(); matches!(microseconds_until_deadline(0, 1, 1), Some(1)) as usize];
 const _: [(); 1] = [(); matches!(microseconds_until_deadline(0, 1, 0), None) as usize];
 const _: [(); 1] = [(); matches!(microseconds_until_deadline(0, 0x8000_0000, 11_932), None) as usize];
