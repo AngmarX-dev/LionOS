@@ -202,7 +202,7 @@ const _: [(); 1] = [(); matches!(elapsed_milliseconds(10, 11, 11_932), Some(10))
 const _: [(); 1] = [(); matches!(elapsed_milliseconds(u32::MAX, 0, 11_932), Some(10)) as usize];
 const _: [(); 1] = [(); matches!(elapsed_milliseconds(7, 7, 11_932), Some(0)) as usize];
 const _: [(); 1] = [(); matches!(elapsed_milliseconds(0, 1, 0), None) as usize];
-const _: [(); 1] = [(); matches!(elapsed_milliseconds(0, u32::MAX, 1), Some(3_599)) as usize];
+const _: [(); 1] = [(); matches!(elapsed_milliseconds(0, u32::MAX, 1), Some(3_599_591)) as usize];
 
 // Counter wraparound must preserve elapsed-time arithmetic.
 const _: [(); 1] = [(); (elapsed_ticks(0, 1) == 1) as usize];
