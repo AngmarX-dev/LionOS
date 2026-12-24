@@ -149,7 +149,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             serial_write("[ OK ] Multiboot2 information block validated\n");
             // The physical allocator must reject frame operations until its boot map
             // has been fully validated and published by memory::init.
-            if memory::allocate_frame().is_some() || memory::free_frame(0x0010_0000) {
+            if memory::allocate_frame().is_some()
+                || memory::allocate_zeroed_frame().is_some()
+                || memory::free_frame(0x0010_0000)
+            {
                 serial_write("[FAIL] Physical frame allocator accepted an operation before initialization\n");
                 halt_forever();
             }

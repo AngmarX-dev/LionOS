@@ -662,10 +662,15 @@ pub unsafe fn init(pae_supported: bool, physical_address_bits: u8, nx_supported:
     PAGING_STATE.store(2, Ordering::Release);
     Ok(())
 }
+/// Report whether the kernel's PAE address space is fully active.
+#[inline]
+pub fn paging_is_active() -> bool {
+    PAGING_STATE.load(Ordering::Acquire) == 2
+}
+
 /// Report whether EFER.NXE was successfully enabled during paging setup.
 pub fn nx_enabled() -> bool {
-    PAGING_STATE.load(Ordering::Acquire) == 2
-        && NX_ENABLED.load(Ordering::Acquire) == 1
+    paging_is_active() && NX_ENABLED.load(Ordering::Acquire) == 1
 }
 
 /// Map one page in the reserved MMIO window with supervisor-only permissions.
@@ -1096,6 +1101,33 @@ fn identity_section_permissions_self_test() -> bool {
         && identity_section_middle_page_corruption_self_test()
 }
 
+/// Verify that the zeroed-frame API clears stale contents before publishing
+/// a recycled allocator frame to its caller.
+fn zeroed_frame_reuse_self_test() -> bool {
+    let Some(frame) = crate::memory::allocate_frame() else { return false; };
+    // SAFETY: paging is active, and this frame is exclusively allocator-owned.
+    for offset in 0..PAGE_SIZE as usize {
+        unsafe { ((frame as *mut u8).add(offset)).write_volatile(0xA5); }
+    }
+    if !crate::memory::free_frame(frame) {
+        return false;
+    }
+    let Some(recycled) = crate::memory::allocate_zeroed_frame() else {
+        return false;
+    };
+    let mut all_zero = recycled == frame;
+    // Volatile reads make the boot test observe every byte, not merely an
+    // optimized-away sequence of ordinary loads.
+    for offset in 0..PAGE_SIZE as usize {
+        let value = unsafe { ((recycled as *const u8).add(offset)).read_volatile() };
+        if value != 0 {
+            all_zero = false;
+            break;
+        }
+    }
+    crate::memory::free_frame(recycled) && all_zero
+}
+
 pub fn self_test() -> bool {
     let physical_address_bits = PHYSICAL_ADDRESS_BITS.load(Ordering::Acquire);
     if physical_address_bits < 36 || physical_address_bits > 52
@@ -1105,6 +1137,11 @@ pub fn self_test() -> bool {
         return false;
     }
     crate::serial_write("[ OK ] PAE MMIO PTE validation enforces the CPUID physical-address width\n");
+    if !zeroed_frame_reuse_self_test() {
+        crate::serial_write("[TRACE] PAE zeroed-frame reuse self-test failed\n");
+        return report_failure(0x11);
+    }
+    crate::serial_write("[ OK ] Physical frame allocation clears recycled 4 KiB frames before returning them\n");
     // Temporary boot diagnostics identify which PAE invariant rejects the live hierarchy.
     let report_failure = |stage: u32| {
         crate::serial_write("[TRACE] PAE self-test stage failed: ");

@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=199" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=200" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -351,3 +351,6 @@ PAE activation now reads back CR4, CR3, and CR0 immediately after programming th
 
 
 MMIO unmapping now rolls back the PTE if the allocator refuses the final mapping-reference decrement. The PTE is restored byte-for-byte from the validated entry and the local TLB is invalidated again, preserving the invariant that a still-pinned allocator frame remains reachable through its mapping. The allocator unpin operation publishes no state change on failure, so this rollback does not duplicate or lose a reference. This is teardown-path fault containment, not a newly completed subsystem; progress remains approximately 54%.
+
+
+The physical allocator now exposes an opt-in zeroed-frame allocation API for use after PAE activation. It refuses to run before the low identity map is live, then clears the complete 4 KiB allocator-owned frame before returning it; the original early-boot allocator API and its lifecycle remain unchanged. A QEMU boot self-test dirties a frame, releases it, reacquires the recycled frame through the zeroed API, and checks every byte before release. The pre-paging boot check also verifies that zeroed allocation is unavailable before the identity map exists. This strengthens memory initialization and stale-data isolation but does not complete another roadmap milestone; progress remains approximately 54%.

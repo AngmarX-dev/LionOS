@@ -1160,6 +1160,29 @@ pub fn allocate_frame() -> Option<u32> {
     }
 }
 
+/// Allocate one physical frame and clear all 4 KiB before exposing it.
+///
+/// This API is intentionally unavailable until PAE paging is active: the
+/// allocator's complete managed window is identity-mapped only after paging
+/// initialization. The ordinary allocate_frame API remains usable during
+/// early boot and does not promise zero-filled contents.
+///
+/// The returned frame is allocator-owned and has no mapping references. Its
+/// identity alias is writable under the bootstrap page-table policy.
+pub fn allocate_zeroed_frame() -> Option<u32> {
+    if !crate::paging::paging_is_active() {
+        return None;
+    }
+    let address = allocate_frame()?;
+    // SAFETY: paging_is_active proves the low 256 MiB identity map is active;
+    // allocate_frame returns a nonzero, page-aligned frame inside that window,
+    // and the allocator has reserved it exclusively for this caller.
+    unsafe {
+        core::ptr::write_bytes(address as *mut u8, 0, PAGE_SIZE as usize);
+    }
+    Some(address)
+}
+
 /// Return a previously allocated frame to the allocator.
 ///
 /// The result must be checked: `false` means the address was not a live frame
