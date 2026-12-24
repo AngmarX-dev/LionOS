@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=203" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=204" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -22,6 +22,8 @@
 > below tracks eight major milestones; partial work contributes only a fraction
 > and is not treated as a completed milestone. This is a kernel-only estimate,
 > not a claim that the entire operating system is finished.
+
+The Set 1 keyboard text path now translates the two printable extended keypad keys (E0 Enter and E0 slash) while keeping extended navigation keys, releases, and Ctrl/Alt combinations out of the ASCII stream. Compile-time regression fixtures pin both accepted keys and the rejection policy. This is a bounded input-driver capability improvement; it does not complete a new kernel subsystem, so the estimate remains 54%.
 
 The MMIO page mapper now derives its accepted PTE physical-address field from the CPU's published CPUID width (36–52 bits), rather than validating only against a fixed 36-bit baseline. Map, query, and unmap paths share the same width-aware validation and extraction rules; compile-time boundary cases cover 36-, 40-, 51-, and 52-bit limits, and QEMU checks that the discovered width is published before mappings become available. Bootstrap page-table structures remain constrained to the low identity-mapped region. This completes integration of hardware physical-address discovery into live MMIO mapping and moves the kernel-only estimate to 52%.
 

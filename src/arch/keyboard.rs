@@ -1182,15 +1182,23 @@ pub struct KeyEvent {
 
 /// Translate a pressed Set 1 key event through the kernel's US ASCII keymap.
 ///
-/// Releases, extended keys, and Ctrl/Alt combinations are intentionally not
-/// translated. Caps Lock affects letters only; Shift selects punctuation and
-/// number-row symbols independently.
-pub fn key_event_to_ascii(event: KeyEvent) -> Option<u8> {
-    if !event.pressed || event.extended
+/// Releases and Ctrl/Alt combinations are not translated. The two printable
+/// E0 keypad keys (Enter and slash) are supported explicitly; navigation and
+/// other extended keys remain non-text input. Caps Lock affects letters only;
+/// Shift selects punctuation and number-row symbols independently.
+pub const fn key_event_to_ascii(event: KeyEvent) -> Option<u8> {
+    if !event.pressed
         || event.modifiers.contains(MOD_CTRL)
         || event.modifiers.contains(MOD_ALT)
     {
         return None;
+    }
+    if event.extended {
+        return match event.scancode {
+            0x1C => Some(10), // Keypad Enter
+            0x35 => Some(47), // Keypad slash
+            _ => None,
+        };
     }
 
     let shift = event.modifiers.contains(MOD_SHIFT);
@@ -1227,6 +1235,37 @@ pub fn key_event_to_ascii(event: KeyEvent) -> Option<u8> {
     };
     Some(if shift { pair.1 } else { pair.0 })
 }
+
+// Extended keypad text keys must remain usable without treating navigation
+// keys as printable input. These const fixtures also pin release/Ctrl/Alt policy.
+const _: [(); 1] = [(); matches!(
+    key_event_to_ascii(KeyEvent { scancode: 0x1C, extended: true, pressed: true, modifiers: KeyModifiers(0) }),
+    Some(10)
+) as usize];
+const _: [(); 1] = [(); matches!(
+    key_event_to_ascii(KeyEvent { scancode: 0x35, extended: true, pressed: true, modifiers: KeyModifiers(0) }),
+    Some(47)
+) as usize];
+const _: [(); 1] = [(); matches!(
+    key_event_to_ascii(KeyEvent { scancode: 0x4B, extended: true, pressed: true, modifiers: KeyModifiers(0) }),
+    None
+) as usize];
+const _: [(); 1] = [(); matches!(
+    key_event_to_ascii(KeyEvent { scancode: 0x1C, extended: true, pressed: false, modifiers: KeyModifiers(0) }),
+    None
+) as usize];
+const _: [(); 1] = [(); matches!(
+    key_event_to_ascii(KeyEvent { scancode: 0x1C, extended: true, pressed: true, modifiers: KeyModifiers(MOD_CTRL) }),
+    None
+) as usize];
+const _: [(); 1] = [(); matches!(
+    key_event_to_ascii(KeyEvent { scancode: 0x35, extended: true, pressed: true, modifiers: KeyModifiers(MOD_ALT) }),
+    None
+) as usize];
+const _: [(); 1] = [(); matches!(
+    key_event_to_ascii(KeyEvent { scancode: 0x1E, extended: false, pressed: true, modifiers: KeyModifiers(0) }),
+    Some(97)
+) as usize];
 
 #[derive(Clone, Copy, Debug)]
 pub struct ScancodeDecoder {
