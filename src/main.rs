@@ -145,7 +145,7 @@ pub(crate) fn serial_tx_timeout_count() -> u32 {
 pub(crate) fn serial_write(message: &str) -> bool {
     let mut complete = true;
     for byte in message.bytes() {
-        if byte == b'\\n' { complete &= serial_byte(b'\\r'); }
+        if byte == b'\n' { complete &= serial_byte(b'\r'); }
         complete &= serial_byte(byte);
     }
     complete

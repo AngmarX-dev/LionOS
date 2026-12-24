@@ -42,4 +42,5 @@
   <metadata>PIT timekeeping API: public monotonic tick snapshots, published configured divisor, wrapping elapsed-millisecond conversion using the PIT input clock and u64 intermediate, with zero-divisor and wraparound fixtures plus QEMU validation. No preemption claim; progress remains approximately 54%.</metadata>
   <metadata>Boundary-fixture correction: the full u32 tick interval at reload divisor 1 converts to 3,599,591 milliseconds; the 64-bit conversion remains bounded and overflow-safe. Progress remains approximately 54%.</metadata>
   <metadata>UART diagnostics: bounded transmit polling returns success/failure, each timed-out byte increments an atomic counter, message and hexadecimal writers propagate status, and QEMU CI requires zero lost boot bytes before the deliberate page-fault test. Duplicate PIT initialization line removed. Progress remains approximately 54%.</metadata>
+  <metadata>CI compile repair: UART newline and carriage-return byte literals now use single Rust escape sequences; no kernel capability change, progress remains approximately 54%.</metadata>
 </svg>
