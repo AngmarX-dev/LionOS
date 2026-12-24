@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=258" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=259" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -31,7 +31,7 @@ The PS/2 keyboard driver now exposes a bounded typematic configuration API using
 
 QEMU boot now exercises the PS/2 F3 typematic command and its parameter as two acknowledged device transactions while IRQ1 remains masked. The boot path requests the standard 500 ms / approximately 10.9 Hz setting and logs a warning rather than preventing keyboard availability if the device rejects it. Progress remains approximately 54%.
 
-The RTC boot path now goes beyond pure decoder fixtures: early boot performs a bounded live CMOS read, requires two matching calendar samples, and rejects a snapshot that cannot be converted into the driver's documented seconds-since-2000 range. The QEMU serial audit requires this hardware-backed check. This validates the read-only RTC path without changing the PIT time source or the approximate 54% kernel progress estimate.
+The RTC boot path performs a bounded live CMOS read and requires two matching calendar samples when a valid hardware clock is available. Because RTC hardware may be absent, unstable, or have invalid battery-backed data, an unavailable wall-clock snapshot is reported as a warning and no longer blocks kernel startup; PIT remains the monotonic timer source. CI accepts either the validated RTC snapshot or the explicit non-fatal fallback diagnostic. This keeps optional firmware hardware from becoming a boot dependency; progress remains approximately 54%.
 
 The Set 1 decoder now tracks Scroll Lock with edge-triggered make/release handling, ignores E0-prefixed lookalikes, clears uncertain lock state after queue overflow, and exposes a three-LED mask matching Caps Lock, Num Lock and Scroll Lock. The QEMU boot audit checks repeat suppression, release/re-press, extended-key isolation, LED-mask values and overflow recovery. Hardware LED synchronization remains a caller-owned operation outside IRQ context; progress remains approximately 54%.
 

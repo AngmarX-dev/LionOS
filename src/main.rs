@@ -179,18 +179,21 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[ OK ] RTC calendar decoder validates BCD/binary, 12/24-hour and Gregorian date fields\n");
-    let rtc_snapshot = match unsafe { arch::rtc::read_time() } {
-        Some(snapshot) if snapshot.seconds_since_2000().is_some() => snapshot,
-        _ => {
-            serial_write("[FAIL] CMOS RTC did not provide a stable, valid hardware snapshot\n");
-            halt_forever();
-        }
-    };
-    serial_write("[ OK ] CMOS RTC stable hardware snapshot validated; seconds since 2000=");
-    let rtc_seconds = rtc_snapshot.seconds_since_2000().unwrap();
-    serial_hex((rtc_seconds >> 32) as u32);
-    serial_hex(rtc_seconds as u32);
-    serial_write("\n");
+    // The RTC is optional platform hardware: an absent, invalid or unstable
+    // CMOS clock must not prevent the kernel from booting. PIT remains the
+    // monotonic timer source when no wall-clock snapshot is available.
+    match unsafe { arch::rtc::read_time() } {
+        Some(snapshot) => match snapshot.seconds_since_2000() {
+            Some(rtc_seconds) => {
+                serial_write("[ OK ] CMOS RTC stable hardware snapshot validated; seconds since 2000=");
+                serial_hex((rtc_seconds >> 32) as u32);
+                serial_hex(rtc_seconds as u32);
+                serial_write("\n");
+            }
+            None => serial_write("[WARN] CMOS RTC calendar is outside the supported range; continuing without wall-clock time (PIT remains monotonic)\n"),
+        },
+        None => serial_write("[WARN] CMOS RTC unavailable or invalid; continuing without wall-clock time (PIT remains monotonic)\n"),
+    }
     if !memops::self_test() {
         serial_write("[FAIL] Freestanding memory ABI self-test failed\n");
         halt_forever();
