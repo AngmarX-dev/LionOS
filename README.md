@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=119" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=120" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -31,6 +31,8 @@ Frame allocation now includes the candidate frame's mapping-reference count in t
 
 Frame release now applies the same mapping-reference invariant inside its pure transition. `free_frame` reads the candidate pin count and passes it into the pre-publication decision; live or saturated pins reject release in compile-time fixtures, so ownership bits and free-frame accounting cannot be cleared while a mapping reference remains. Progress remains 50%.
 
+
+The QEMU PAE allocator test now checks the state immediately after a rejected free of a mapped frame: the original PTE remains queryable and the allocator pin invariant still matches. It repeats that assertion after removing one of two aliases, proving that a partial unmap neither drops the remaining reference nor makes the frame releasable. Progress remains 50%.
 
 MMIO PTE validation now re-applies the same physical-frame/cache-policy predicate used when installing a mapping. A present entry with PWT or PCD set for a frame inside the permanent write-back identity map is therefore rejected by both mapping inspection and unmap validation, while an external MMIO frame with an allowed cache attribute remains valid. Compile-time cases cover both rejected aliases and the permitted external-frame case; the migration estimate remains unchanged.
 

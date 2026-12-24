@@ -708,11 +708,25 @@ pub fn self_test() -> bool {
     let initial_mapping_query = mapped_kernel_page(TEST_VIRTUAL)
         == Some((frame as u64, WRITABLE as u32));
     let free_while_mapped_rejected = !crate::memory::free_frame(frame);
+    // A rejected release must be observationally atomic: the original PTE
+    // remains queryable and its allocator pin still matches the live mapping.
+    let pinned_state_preserved_after_free_rejection =
+        free_while_mapped_rejected
+            && mapped_kernel_page(TEST_VIRTUAL)
+                == Some((frame as u64, WRITABLE as u32))
+            && crate::memory::mapping_reference_matches(frame as u64);
     const ALIAS_VIRTUAL: u32 = TEST_VIRTUAL + 2 * PAGE_SIZE;
     let alias_mapped = unsafe { map_kernel_page(ALIAS_VIRTUAL, frame as u64, WRITABLE as u32) };
     let alias_removed = alias_mapped && unsafe { unmap_kernel_page(ALIAS_VIRTUAL) };
     let free_after_one_alias_removed_rejected =
         alias_removed && !crate::memory::free_frame(frame);
+    // Removing one of two aliases must leave exactly a valid allocated/pinned
+    // state for the still-live TEST_VIRTUAL translation.
+    let remaining_alias_state_preserved =
+        free_after_one_alias_removed_rejected
+            && mapped_kernel_page(TEST_VIRTUAL)
+                == Some((frame as u64, WRITABLE as u32))
+            && crate::memory::mapping_reference_matches(frame as u64);
     let invalid_mapping_queries_rejected =
         mapped_kernel_page(MMIO_BASE - PAGE_SIZE).is_none()
             && mapped_kernel_page(TEST_VIRTUAL + 1).is_none();
@@ -896,8 +910,10 @@ pub fn self_test() -> bool {
             && invalid_mapping_queries_rejected
             && free_candidate_mapping_rejected
             && free_while_mapped_rejected
+            && pinned_state_preserved_after_free_rejection
             && alias_mapped && alias_removed
             && free_after_one_alias_removed_rejected
+            && remaining_alias_state_preserved
             && mapping_restored_after_malformed_rejection
             && write_through_live_query_rejected
             && write_through_live_unmap_rejected
