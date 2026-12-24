@@ -546,8 +546,9 @@ unsafe fn validate_boot_info(boot_info: u32, total_size: u32) -> Result<(), Memo
                 let entry = tag.add(entry_offset);
                 let region_base = read_unaligned(entry.cast::<u64>());
                 let region_length = read_unaligned(entry.add(8).cast::<u64>());
+                let region_type = read_unaligned(entry.add(16).cast::<u32>());
                 let reserved = read_unaligned(entry.add(20).cast::<u32>());
-                if !memory_map_entry_valid(region_base, region_length, reserved) {
+                if !memory_map_entry_valid(region_base, region_length, region_type, reserved) {
                     return Err(MemoryError::InvalidMemoryMap);
                 }
                 entry_offset += entry_size;
