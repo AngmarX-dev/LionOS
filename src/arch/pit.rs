@@ -493,6 +493,51 @@ const _: [(); 1] = [(); matches!(milliseconds_until_deadline(11, 10, 11_932), So
 const _: [(); 1] = [(); matches!(milliseconds_until_deadline(0, 1, 0), None) as usize];
 const _: [(); 1] = [(); matches!(milliseconds_until_deadline(0, 0x8000_0000, 11_932), None) as usize];
 
+
+/// Round the exact duration of a tick interval upward to the requested unit.
+const fn rounded_units_for_ticks(ticks: u32, divisor: u16, units_per_second: u64) -> u64 {
+    let numerator = ticks as u128 * divisor as u128 * units_per_second as u128;
+    ((numerator + PIT_INPUT_HZ as u128 - 1) / PIT_INPUT_HZ as u128) as u64
+}
+
+const MAX_REMAINING_US: u64 =
+    rounded_units_for_ticks(i32::MAX as u32, 11_932, 1_000_000);
+const MAX_REMAINING_MS: u64 =
+    rounded_units_for_ticks(i32::MAX as u32, 11_932, 1_000);
+const MAX_REMAINING_NS: u64 =
+    rounded_units_for_ticks(i32::MAX as u32, 11_932, 1_000_000_000);
+
+// All three remaining-time APIs accept the last unambiguous future deadline,
+// reject the exact half-range ambiguity, and retain correctness across wrap.
+const _: [(); 1] = [(); matches!(
+    microseconds_until_deadline(0, i32::MAX as u32, 11_932),
+    Some(MAX_REMAINING_US)
+) as usize];
+const _: [(); 1] = [(); matches!(
+    microseconds_until_deadline(u32::MAX - 10, (u32::MAX - 10).wrapping_add(i32::MAX as u32), 11_932),
+    Some(MAX_REMAINING_US)
+) as usize];
+const _: [(); 1] = [(); matches!(
+    microseconds_until_deadline(0, 0x8000_0000, 11_932),
+    None
+) as usize];
+const _: [(); 1] = [(); matches!(
+    milliseconds_until_deadline(0, i32::MAX as u32, 11_932),
+    Some(MAX_REMAINING_MS)
+) as usize];
+const _: [(); 1] = [(); matches!(
+    milliseconds_until_deadline(0, 0x8000_0000, 11_932),
+    None
+) as usize];
+const _: [(); 1] = [(); matches!(
+    nanoseconds_until_deadline(0, i32::MAX as u32, 11_932),
+    Some(MAX_REMAINING_NS)
+) as usize];
+const _: [(); 1] = [(); matches!(
+    nanoseconds_until_deadline(0, 0x8000_0000, 11_932),
+    None
+) as usize];
+
 // Remaining-time conversion must be zero at/past deadline, wrap-safe, and never
 // round a positive remaining interval down to an early timeout.
 const _: [(); 1] = [(); matches!(microseconds_until_deadline(10, 10, 11_932), Some(0)) as usize];
