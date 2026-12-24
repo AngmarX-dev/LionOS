@@ -107,8 +107,10 @@ const fn kernel_stack_bounds_valid(stack_bottom: u32, stack_top: u32) -> bool {
         && stack_bottom & 0xF == 0
         && stack_top & 0xF == 0
         && stack_top > stack_bottom
-        && stack_bottom.checked_add(TSS_PRIVILEGE_FRAME_BYTES)
-            .map_or(false, |minimum_top| stack_top >= minimum_top)
+        && match stack_bottom.checked_add(TSS_PRIVILEGE_FRAME_BYTES) {
+            Some(minimum_top) => stack_top >= minimum_top,
+            None => false,
+        }
 }
 
 /// ESP0 must be aligned and leave the architectural privilege frame inside

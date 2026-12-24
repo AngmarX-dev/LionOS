@@ -110,7 +110,11 @@ pub(crate) fn serial_hex(value: u32) {
     }
 }
 
-extern "C" { static stack_bottom: u8; static stack_top: u8; }
+extern "C" {
+    #[link_name = "stack_bottom"]
+    static BOOTSTRAP_STACK_BOTTOM: u8;
+    static stack_top: u8;
+}
 
 #[no_mangle]
 pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
@@ -561,7 +565,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] Scheduler pool-backed task creation, dispatch, exit and stack reap passed\n");
 
-    let stack_bottom = core::ptr::addr_of!(stack_bottom) as u32;
+    let stack_bottom = core::ptr::addr_of!(BOOTSTRAP_STACK_BOTTOM) as u32;
     let stack = core::ptr::addr_of!(stack_top) as u32;
     // Keep early descriptor-table bring-up in the kernel entry function.
     // The QEMU trace proved PIC setup returns, but returning through the
