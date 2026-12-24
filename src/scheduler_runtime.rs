@@ -1283,6 +1283,22 @@ fn idle_to_task_handoff_self_test() -> bool {
     valid
 }
 
+/// Require a nonzero, exact match between PIT ticks and fully completed IRQ0 dispatches.
+///
+/// Both counters are sampled with local interrupts disabled after the bounded
+/// delivery probe. A missing IRQ dispatch or a partial/mismatched count is a
+/// failed hardware-path observation, never a successful tick.
+const fn pit_dispatch_accounting_matches(elapsed_ticks: u32, completed_irqs: u32) -> bool {
+    elapsed_ticks != 0 && completed_irqs == elapsed_ticks
+}
+
+const _: [(); 0] = [(); pit_dispatch_accounting_matches(0, 0) as usize];
+const _: [(); 1] = [(); pit_dispatch_accounting_matches(1, 1) as usize];
+const _: [(); 1] = [(); pit_dispatch_accounting_matches(7, 7) as usize];
+const _: [(); 0] = [(); pit_dispatch_accounting_matches(1, 0) as usize];
+const _: [(); 0] = [(); pit_dispatch_accounting_matches(2, 1) as usize];
+const _: [(); 0] = [(); pit_dispatch_accounting_matches(1, 2) as usize];
+
 /// Deliver exactly one hardware PIT tick without risking an unbounded HLT wait.
 ///
 /// IRQ0 is remasked on every exit path. The bounded poll is used only by the
@@ -1314,8 +1330,13 @@ fn wait_for_one_hardware_pit_tick() -> bool {
 
     let ticks_after = crate::arch::pit::ticks();
     let elapsed_ticks = crate::arch::pit::ticks_since(ticks_before);
-    let irq_count_after = crate::arch::idt::legacy_irq_count(0).unwrap_or(irq_count_before);
-    let completed_irqs = irq_count_after.wrapping_sub(irq_count_before);
+    // Keep the post-delivery read optional: a missing counter is a distinct
+    // failure, not a fabricated zero-delta snapshot. IRQ0 is still remasked
+    // before any result is returned.
+    let irq_count_after = crate::arch::idt::legacy_irq_count(0);
+    let completed_irqs = irq_count_after
+        .map(|count| count.wrapping_sub(irq_count_before))
+        .unwrap_or(0);
     let remasked = unsafe { crate::arch::pic::mask_irq(0) }
         && unsafe { crate::arch::pic::is_masked(0) } == Some(true);
     // Under a loaded emulator, more than one 100 Hz tick can arrive between
@@ -1327,7 +1348,8 @@ fn wait_for_one_hardware_pit_tick() -> bool {
     // The IRQ counter advances only after the PIC completion token is consumed.
     // On this single CPU, CLI has stopped further delivery before both snapshots,
     // so every observed PIT tick must have one fully completed IRQ0 dispatch.
-    let dispatch_accounting_matches = completed_irqs != 0 && completed_irqs == elapsed_ticks;
+    let dispatch_accounting_matches = irq_count_after.is_some()
+        && pit_dispatch_accounting_matches(elapsed_ticks, completed_irqs);
     if !remasked || !tick_delivered || !dispatch_accounting_matches {
         crate::serial_write("[FAIL] Runtime PIT self-test timed out, failed to remask IRQ0, or observed incomplete dispatch accounting; ticks=");
         crate::serial_hex(elapsed_ticks);
