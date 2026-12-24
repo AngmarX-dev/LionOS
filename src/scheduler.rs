@@ -1445,144 +1445,129 @@ impl Scheduler {
             && scheduler.invariants_hold()
     }
 
-    /// Verify a blocked task becomes runnable only after wake, and that wake
-    /// requests deferred scheduling without changing the currently executing task.
+    /// Run the valid block/wake lifecycle in an isolated stack frame.
+    fn block_wake_valid_round_trip_case() -> bool {
+        let mut scheduler = Self::new();
+        let task = match scheduler.create_task(0x1000, 0x2000, 0x3000) {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        if unsafe { scheduler.set_initial_stack(task, 0x2FE8) }.is_err()
+            || scheduler.select_next_runnable() != Ok(task)
+            || scheduler.current != Some(task)
+            || scheduler.state(task) != Some(TaskState::Running)
+            || !scheduler.invariants_hold()
+        {
+            return false;
+        }
+
+        if scheduler.block_current_with_stack(0x2FD8) != Ok(task)
+            || scheduler.current.is_some()
+            || scheduler.state(task) != Some(TaskState::Blocked)
+            || !scheduler.invariants_hold()
+            || scheduler.select_next_runnable() != Err(SchedulerError::NoRunnableTask)
+        {
+            return false;
+        }
+
+        if !scheduler.wake(task)
+            || !reschedule_pending()
+            || scheduler.current.is_some()
+            || scheduler.state(task) != Some(TaskState::Ready)
+            || !scheduler.invariants_hold()
+        {
+            return false;
+        }
+
+        // Wake changes state and requests a later safe-point dispatch; it
+        // never performs a context switch from the wake path.
+        let deferred_dispatch_preserved =
+            scheduler.select_next_runnable() == Ok(task)
+                && scheduler.current == Some(task)
+                && scheduler.state(task) == Some(TaskState::Running)
+                && !scheduler.wake(task)
+                && reschedule_pending()
+                && scheduler.invariants_hold();
+        deferred_dispatch_preserved
+            && take_reschedule_request()
+            && !reschedule_pending()
+    }
+
+    /// Reject waking a blocked task that has no restorable stack frame.
+    fn block_wake_unprepared_case() -> bool {
+        let mut scheduler = Self::new();
+        let task = match scheduler.create_task(0x1100, 0x4000, 0x5000) {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+
+        // A Ready task without a complete saved frame is not dispatchable.
+        if scheduler.select_next_runnable() != Err(SchedulerError::NoRunnableTask)
+            || scheduler.current.is_some()
+            || scheduler.state(task) != Some(TaskState::Ready)
+            || reschedule_pending()
+            || !scheduler.invariants_hold()
+        {
+            return false;
+        }
+        if unsafe { scheduler.select_next_unchecked() } != Ok(task)
+            || !scheduler.block_current()
+            || scheduler.state(task) != Some(TaskState::Blocked)
+            || scheduler.saved_stack_is_valid(task)
+            || scheduler.wake(task)
+            || reschedule_pending()
+            || scheduler.state(task) != Some(TaskState::Blocked)
+        {
+            return false;
+        }
+        scheduler.invariants_hold()
+    }
+
+    /// Ensure a retired generation cannot wake a replacement task in its slot.
+    fn block_wake_stale_generation_case() -> bool {
+        let mut scheduler = Self::new();
+        let stale = match scheduler.create_task(0x1200, 0x6000, 0x7000) {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        if unsafe { scheduler.set_initial_stack(stale, 0x6FE8) }.is_err()
+            || scheduler.select_next_runnable() != Ok(stale)
+            || !scheduler.block_current()
+            || !scheduler.wake(stale)
+            || !take_reschedule_request()
+            || scheduler.select_next_runnable() != Ok(stale)
+            || !scheduler.exit_current()
+            || unsafe { scheduler.reap_exited(stale) }.is_err()
+        {
+            return false;
+        }
+
+        let replacement = match scheduler.create_task(0x1300, 0x8000, 0x9000) {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        replacement.shares_slot_with(stale)
+            && replacement != stale
+            && unsafe { scheduler.set_initial_stack(replacement, 0x8FE8) }.is_ok()
+            && scheduler.select_next_runnable() == Ok(replacement)
+            && scheduler.block_current()
+            && !scheduler.wake(stale)
+            && !reschedule_pending()
+            && scheduler.state(stale).is_none()
+            && scheduler.state(replacement) == Some(TaskState::Blocked)
+            && scheduler.invariants_hold()
+    }
+
+    /// Verify blocked tasks become runnable only after wake and dispatch at a
+    /// scheduler-safe point. Each case is a separate call frame so its large,
+    /// fixed-capacity Scheduler value cannot inflate this coordinator's frame.
     pub fn block_wake_round_trip_self_test() -> bool {
         // Preserve the shared deferred-reschedule signal for the surrounding
-        // boot sequence; this test must not consume another subsystem's request.
+        // boot sequence; failed cases are cleaned up before restoring it.
         let pending_before = take_reschedule_request();
-        let result = (|| {
-            // Keep each synthetic scheduler in a separate lexical scope. The
-            // scheduler contains fixed-capacity task metadata; retaining all
-            // three test instances at once needlessly increases boot-stack use.
-            {
-                let mut scheduler = Self::new();
-            let task = match scheduler.create_task(0x1000, 0x2000, 0x3000) {
-                Ok(id) => id,
-                Err(_) => return false,
-            };
-            if unsafe { scheduler.set_initial_stack(task, 0x2FE8) }.is_err()
-                || scheduler.select_next_runnable() != Ok(task)
-                || scheduler.current != Some(task)
-                || scheduler.state(task) != Some(TaskState::Running)
-                || !scheduler.invariants_hold()
-            {
-                return false;
-            }
-
-            if scheduler.block_current_with_stack(0x2FD8) != Ok(task)
-                || scheduler.current.is_some()
-                || scheduler.state(task) != Some(TaskState::Blocked)
-                || !scheduler.invariants_hold()
-                || scheduler.select_next_runnable() != Err(SchedulerError::NoRunnableTask)
-            {
-                return false;
-            }
-
-            if !scheduler.wake(task)
-                || !reschedule_pending()
-                || scheduler.current.is_some()
-                || scheduler.state(task) != Some(TaskState::Ready)
-                || !scheduler.invariants_hold()
-            {
-                return false;
-            }
-
-            // Wake is a state transition plus a deferred request, never a
-            // context switch. The safe-point selector performs dispatch later.
-            let valid_wake_preserved_deferred_dispatch =
-                scheduler.select_next_runnable() == Ok(task)
-                    && scheduler.current == Some(task)
-                    && scheduler.state(task) == Some(TaskState::Running)
-                    && !scheduler.wake(task)
-                    && reschedule_pending()
-                    && scheduler.invariants_hold();
-            if !valid_wake_preserved_deferred_dispatch
-                || !take_reschedule_request()
-                || reschedule_pending()
-            {
-                return false;
-            }
-
-            }
-
-            {
-            // A Blocked task with no saved stack frame is not safely
-            // resumable. Reject wake without publishing a deferred dispatch.
-            let mut unprepared_scheduler = Self::new();
-            let unprepared = match unprepared_scheduler.create_task(
-                0x1100, 0x4000, 0x5000,
-            ) {
-                Ok(id) => id,
-                Err(_) => return false,
-            };
-            // A Ready task without a complete saved frame is not
-            // dispatchable. Selection reports an empty runnable set without
-            // changing its state or publishing a reschedule request.
-            if unprepared_scheduler.select_next_runnable()
-                    != Err(SchedulerError::NoRunnableTask)
-                || unprepared_scheduler.current.is_some()
-                || unprepared_scheduler.state(unprepared) != Some(TaskState::Ready)
-                || reschedule_pending()
-                || !unprepared_scheduler.invariants_hold()
-            {
-                return false;
-            }
-            if unsafe { unprepared_scheduler.select_next_unchecked() } != Ok(unprepared)
-                || !unprepared_scheduler.block_current()
-                || unprepared_scheduler.state(unprepared) != Some(TaskState::Blocked)
-                || unprepared_scheduler.saved_stack_is_valid(unprepared)
-                || unprepared_scheduler.wake(unprepared)
-                || reschedule_pending()
-                || unprepared_scheduler.state(unprepared) != Some(TaskState::Blocked)
-                || !unprepared_scheduler.invariants_hold()
-            {
-                return false;
-            }
-
-            }
-
-            {
-            // Reuse a retired slot and ensure an old generation cannot wake
-            // the replacement task or publish a spurious reschedule request.
-            let mut reuse_scheduler = Self::new();
-            let stale = match reuse_scheduler.create_task(0x1200, 0x6000, 0x7000) {
-                Ok(id) => id,
-                Err(_) => return false,
-            };
-            if unsafe { reuse_scheduler.set_initial_stack(stale, 0x6FE8) }.is_err()
-                || reuse_scheduler.select_next_runnable() != Ok(stale)
-                || !reuse_scheduler.block_current()
-                || !reuse_scheduler.wake(stale)
-                || !take_reschedule_request()
-                || reuse_scheduler.select_next_runnable() != Ok(stale)
-                || !reuse_scheduler.exit_current()
-                || unsafe { reuse_scheduler.reap_exited(stale) }.is_err()
-            {
-                return false;
-            }
-            let replacement = match reuse_scheduler.create_task(
-                0x1300, 0x8000, 0x9000,
-            ) {
-                Ok(id) => id,
-                Err(_) => return false,
-            };
-            if !replacement.shares_slot_with(stale)
-                || replacement == stale
-                || unsafe { reuse_scheduler.set_initial_stack(replacement, 0x8FE8) }.is_err()
-                || reuse_scheduler.select_next_runnable() != Ok(replacement)
-                || !reuse_scheduler.block_current()
-                || reuse_scheduler.wake(stale)
-                || reschedule_pending()
-                || reuse_scheduler.state(stale).is_some()
-                || reuse_scheduler.state(replacement) != Some(TaskState::Blocked)
-                || !reuse_scheduler.invariants_hold()
-            {
-                return false;
-            }
-            }
-            true
-        })();
+        let result = Self::block_wake_valid_round_trip_case()
+            && Self::block_wake_unprepared_case()
+            && Self::block_wake_stale_generation_case();
         let _ = take_reschedule_request();
         if pending_before {
             request_reschedule();
