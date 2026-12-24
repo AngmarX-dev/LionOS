@@ -61,6 +61,26 @@ fn exception_vector_name(vector: u32) -> &'static str {
     }
 }
 
+/// Compare static diagnostic strings without emitting a libc memcmp/bcmp call.
+///
+/// This is used by boot-time self-tests in the freestanding kernel, where no
+/// hosted C string-comparison runtime is available.
+fn exception_names_equal(left: &str, right: &str) -> bool {
+    if left.len() != right.len() {
+        return false;
+    }
+    let left = left.as_bytes();
+    let right = right.as_bytes();
+    let mut index = 0;
+    while index < left.len() {
+        if left[index] != right[index] {
+            return false;
+        }
+        index += 1;
+    }
+    true
+}
+
 /// Validate the complete architectural exception-name table and its bounds.
 fn exception_vector_names_self_test() -> bool {
     let expected = [
@@ -77,13 +97,13 @@ fn exception_vector_names_self_test() -> bool {
     ];
     let mut vector = 0;
     while vector < EXCEPTION_VECTOR_COUNT {
-        if exception_vector_name(vector as u32) != expected[vector] {
+        if !exception_names_equal(exception_vector_name(vector as u32), expected[vector]) {
             return false;
         }
         vector += 1;
     }
-    exception_vector_name(32) == "Unknown Exception"
-        && exception_vector_name(u32::MAX) == "Unknown Exception"
+    exception_names_equal(exception_vector_name(32), "Unknown Exception")
+        && exception_names_equal(exception_vector_name(u32::MAX), "Unknown Exception")
 }
 
 /// Device class serviced by the legacy IRQ dispatcher.
