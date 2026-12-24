@@ -332,7 +332,33 @@ static NX_ENABLED: AtomicU8 = AtomicU8::new(0);
 // until per-CPU invalidation/IPI support is implemented.
 static MMIO_MAPPING_LOCK: IrqSpinLock<()> = IrqSpinLock::new(());
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PagingError { UnsupportedPae, UnsupportedPhysicalAddressWidth, InvalidStructures, InvalidKernelSections, NxEnableFailed, AlreadyInitialized }
+pub enum PagingError { UnsupportedPae, UnsupportedPhysicalAddressWidth, InvalidStructures, InvalidKernelSections, NxEnableFailed, ControlRegisterActivationFailed, AlreadyInitialized }
+
+
+const CR4_PAE: u32 = 1 << 5;
+const CR0_WP: u32 = 1 << 16;
+const CR0_PG: u32 = 1 << 31;
+
+/// Require the architectural control-register state written by paging init.
+/// Unrelated CR0/CR4 bits are preserved; CR3 must identify the exact PDPT.
+const fn paging_control_registers_match(cr0: u32, cr3: u32, cr4: u32, root: u32) -> bool {
+    cr4 & CR4_PAE != 0
+        && cr3 == root
+        && cr0 & (CR0_PG | CR0_WP) == (CR0_PG | CR0_WP)
+}
+
+const _: [(); 1] = [(); paging_control_registers_match(
+    CR0_PG | CR0_WP, 0x0010_0020, CR4_PAE, 0x0010_0020,
+) as usize];
+const _: [(); 0] = [(); paging_control_registers_match(
+    CR0_PG, 0x0010_0020, CR4_PAE, 0x0010_0020,
+) as usize];
+const _: [(); 0] = [(); paging_control_registers_match(
+    CR0_PG | CR0_WP, 0x0010_0020, 0, 0x0010_0020,
+) as usize];
+const _: [(); 0] = [(); paging_control_registers_match(
+    CR0_PG | CR0_WP, 0x0010_0020, CR4_PAE, 0x0010_0000,
+) as usize];
 
 /// The current PAE entry format reserves 36 physical-address bits; reject a
 /// CPU that cannot implement that baseline before touching paging structures.
@@ -605,13 +631,31 @@ pub unsafe fn init(pae_supported: bool, physical_address_bits: u8, nx_supported:
     }
     let mut cr4: u32;
     asm!("mov {0:e}, cr4", out(reg) cr4, options(nomem, nostack, preserves_flags));
-    cr4 |= 1 << 5;
+    cr4 |= CR4_PAE;
     asm!("mov cr4, {0:e}", in(reg) cr4, options(nostack, preserves_flags));
+    let mut observed_cr4: u32;
+    asm!("mov {0:e}, cr4", out(reg) observed_cr4, options(nomem, nostack, preserves_flags));
+
     asm!("mov cr3, {0:e}", in(reg) root_address, options(nostack, preserves_flags));
+    let mut observed_cr3: u32;
+    asm!("mov {0:e}, cr3", out(reg) observed_cr3, options(nomem, nostack, preserves_flags));
+
     let mut cr0: u32;
     asm!("mov {0:e}, cr0", out(reg) cr0, options(nomem, nostack, preserves_flags));
-    cr0 |= (1 << 31) | (1 << 16);
+    cr0 |= CR0_PG | CR0_WP;
     asm!("mov cr0, {0:e}", in(reg) cr0, options(nostack, preserves_flags));
+    let mut observed_cr0: u32;
+    asm!("mov {0:e}, cr0", out(reg) observed_cr0, options(nomem, nostack, preserves_flags));
+
+    if !paging_control_registers_match(
+        observed_cr0, observed_cr3, observed_cr4, root_address,
+    ) {
+        // Never permit a retry against potentially active or partially activated
+        // paging hardware. The caller treats this dedicated error as fatal.
+        PAGING_STATE.store(3, Ordering::Release);
+        return Err(PagingError::ControlRegisterActivationFailed);
+    }
+    // Serialize instruction fetch after enabling paging and supervisor write protection.
     asm!("jmp 2f; 2:", options(nostack));
     PHYSICAL_ADDRESS_BITS.store(physical_address_bits, Ordering::Release);
     NX_ENABLED.store(nx_enabled as u8, Ordering::Release);

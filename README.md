@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=197" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=198" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -345,3 +345,6 @@ The PAE hierarchy audit now compares page-directory entries using the architectu
 
 
 The PAE hierarchy regression is fixed by applying one shared PDPTE comparison rule to both hierarchy audits. QEMU's observed bit-5 update on present legacy-PAE PDPTEs is normalized consistently, while absent PDPT slots remain exact and all other unexpected bits in present entries are still rejected. Compile-time fixtures cover the observed present-entry bit, an unrelated flag mutation, and a nonzero absent slot. The QEMU failure was an inconsistency between two audits, not a change to the page-table layout; the kernel progress estimate remains approximately 54%.
+
+
+PAE activation now reads back CR4, CR3, and CR0 immediately after programming them. Initialization is published as active only when CR4.PAE is set, CR3 retains the exact aligned PDPT address, and CR0 retains both PG and WP; unrelated control-register bits are preserved. A mismatch enters a permanent failed initialization state and returns a dedicated error rather than advertising paging as ready or permitting an unsafe retry. Compile-time fixtures cover missing PAE, paging, write protection, and an incorrect root; QEMU CI requires the live readback diagnostic. This hardens the existing paging bring-up rather than completing a new subsystem, so progress remains approximately 54%.

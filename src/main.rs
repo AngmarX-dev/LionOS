@@ -1771,6 +1771,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     match unsafe { paging::init(cpu.pae, cpu.physical_address_bits, cpu.nx, cpu.msr) } {
         Ok(()) => {
             serial_write("[ OK ] PAE paging enabled; 256 MiB identity map and MMIO window installed\n");
+            serial_write("[ OK ] PAE activation readback verified CR4.PAE, CR3 root, CR0.PG and CR0.WP\n");
             serial_write(if paging::nx_enabled() { "[ OK ] EFER.NXE enabled; NX paging mode is available\n" } else { "[INFO] EFER.NXE unavailable; legacy executable-page policy retained\n" });
             if paging::self_test() {
                 serial_write("[ OK ] PAE map/write/read/unmap self-test passed\n");
@@ -1789,6 +1790,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             serial_write(match error {
                 paging::PagingError::UnsupportedPae => "CPU does not support PAE",
                 paging::PagingError::NxEnableFailed => "CPU did not retain EFER.NXE",
+                paging::PagingError::ControlRegisterActivationFailed => "CR0/CR3/CR4 did not retain the requested paging activation state",
                 paging::PagingError::UnsupportedPhysicalAddressWidth => "CPU physical-address width is below the PAE 36-bit baseline or invalid",
                 paging::PagingError::InvalidStructures => "page-table structure range or alignment invalid",
                 paging::PagingError::InvalidKernelSections => "linker kernel sections are malformed, overlapping, unaligned, or outside the identity map",

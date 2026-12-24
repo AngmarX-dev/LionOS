@@ -227,6 +227,7 @@ jobs:
           grep -F "[ OK ] Physical frame allocator initialized" build/rust-serial.log
           grep -F "[ OK ] Physical frame allocate/free/reinit self-test passed" build/rust-serial.log
           grep -F "[ OK ] PAE paging enabled; 256 MiB identity map and MMIO window installed" build/rust-serial.log
+          grep -F "[ OK ] PAE activation readback verified CR4.PAE, CR3 root, CR0.PG and CR0.WP" build/rust-serial.log
           grep -F "[ OK ] PAE map/write/read/unmap self-test passed" build/rust-serial.log
           grep -F "[ OK ] PAE identity map enforces read-only executable text, read-only NX multiboot/rodata, and NX on every non-text page when supported" build/rust-serial.log
           grep -F "[ OK ] PAE hierarchy audit validates all PDPT entries and 2,048 PDE slots for identity and MMIO mappings" build/rust-serial.log
