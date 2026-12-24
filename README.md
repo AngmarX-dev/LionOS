@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=288" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=289" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -527,3 +527,6 @@ The physical allocator now also exposes a zeroed contiguous-allocation variant w
 
 
 CI fix: the bounded zeroed-allocation QEMU test now runs only after PAE paging is active, matching the API's explicit precondition. Its accounting baseline is captured locally at the post-paging test point; the kernel progress estimate remains approximately 54%.
+
+
+The MMIO mapping query API now includes byte-address translation: it resolves an arbitrary virtual byte address to the corresponding physical byte address while retaining the validated page flags. QEMU verifies offsets zero, one and the final byte of a page, the final page of the MMIO window, and rejection of unmapped/out-of-window addresses. This extends existing MMIO observability; overall kernel progress remains approximately 54%.

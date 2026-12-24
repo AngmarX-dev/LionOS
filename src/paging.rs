@@ -786,6 +786,18 @@ pub fn mapped_kernel_page(virtual_address: u32) -> Option<(u64, u32)> {
     Some((physical_address, (entry & FLAGS_MASK) as u32))
 }
 
+/// Translate any byte address in the reserved MMIO virtual window.
+///
+/// The returned physical address includes the original page offset; the flags
+/// are the validated PTE permission/cache flags for the containing page.
+/// Unmapped pages and addresses outside the MMIO window return None.
+pub fn mapped_kernel_address(virtual_address: u32) -> Option<(u64, u32)> {
+    let page_address = virtual_address & !(PAGE_SIZE - 1);
+    let offset = (virtual_address & (PAGE_SIZE - 1)) as u64;
+    let (physical_page, flags) = mapped_kernel_page(page_address)?;
+    Some((physical_page.checked_add(offset)?, flags))
+}
+
 /// Remove a mapping from the reserved MMIO virtual window.
 ///
 /// # Safety
@@ -1367,6 +1379,14 @@ pub fn self_test() -> bool {
         == Some((frame as u64, WRITABLE as u32));
     let initial_mapping_reference_count_matches =
         crate::memory::allocated_frame_mapping_refs_match(frame as u64, 1);
+    let byte_translation_matches =
+        mapped_kernel_address(TEST_VIRTUAL) == Some((frame as u64, WRITABLE as u32))
+            && mapped_kernel_address(TEST_VIRTUAL + 1)
+                == Some((frame as u64 + 1, WRITABLE as u32))
+            && mapped_kernel_address(TEST_VIRTUAL + PAGE_SIZE - 1)
+                == Some((frame as u64 + PAGE_SIZE as u64 - 1, WRITABLE as u32))
+            && mapped_kernel_address(TEST_VIRTUAL + PAGE_SIZE).is_none()
+            && mapped_kernel_address(MMIO_BASE - 1).is_none();
     let free_while_mapped_rejected = !crate::memory::free_frame(frame);
     // A rejected release must be observationally atomic: the original PTE
     // remains queryable and its allocator pin still matches the live mapping.
@@ -1576,6 +1596,10 @@ pub fn self_test() -> bool {
         const LAST_MMIO_PAGE: u32 = 0xFFFF_F000;
         let last_page_mapped =
             map_kernel_page(LAST_MMIO_PAGE, frame as u64, WRITABLE as u32);
+        let last_page_offset_translation =
+            last_page_mapped
+                && mapped_kernel_address(LAST_MMIO_PAGE + PAGE_SIZE - 1)
+                    == Some((frame as u64 + PAGE_SIZE as u64 - 1, WRITABLE as u32));
         let (last_page_round_trip, last_page_unmapped) = if last_page_mapped {
             (LAST_MMIO_PAGE as *mut u32).write_volatile(!PATTERN);
             let last_observed = (LAST_MMIO_PAGE as *const u32).read_volatile();
@@ -1624,6 +1648,8 @@ pub fn self_test() -> bool {
             && nx_policy_applied && nx_policy_corruption_rejected
             && malformed_empty_slot_rejected && nonpresent_garbage_query_rejected
             && initial_mapping_query
+            && byte_translation_matches
+            && last_page_offset_translation
             && observed == PATTERN
             && backing_observed == PATTERN && unmapped
             && remap_flags_preserved && remap_query_matches
@@ -1638,6 +1664,7 @@ pub fn self_test() -> bool {
      };
     if passed {
         crate::serial_write("[ OK ] MMIO mappings support validated read-only and writable permission transitions without changing NX policy\n");
+        crate::serial_write("[ OK ] MMIO address translation preserves byte offsets and rejects unmapped pages\n");
     }
     passed
 }
