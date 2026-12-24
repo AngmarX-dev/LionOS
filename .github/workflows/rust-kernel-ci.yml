@@ -117,6 +117,53 @@ jobs:
           grep -F "cld ; Rust exception ABI: clear direction flag before entering Rust." boot/boot.asm
           grep -F "cld ; Rust IRQ ABI: clear direction flag before entering Rust." boot/boot.asm
           python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          asm = Path("boot/boot.asm").read_text()
+          rust = Path("src/arch/idt.rs").read_text()
+
+          def declared_vectors(macro_name):
+              pattern = rf"^\\s*{macro_name}\\s+(\\d+)\\s*$"
+              return {
+                  int(match.group(1))
+                  for match in re.finditer(pattern, asm, re.MULTILINE)
+              }
+
+          asm_error = declared_vectors("ISR_ERROR")
+          asm_no_error = declared_vectors("ISR_NO_ERROR")
+          expected_error = {8, 10, 11, 12, 13, 14, 17, 21, 29, 30}
+          all_vectors = set(range(32))
+          if asm_error != expected_error:
+              raise SystemExit(
+                  f"NASM CPU-error-code vectors differ: {sorted(asm_error)}"
+              )
+          if asm_no_error != all_vectors - expected_error:
+              raise SystemExit(
+                  f"NASM synthetic-error vectors differ: {sorted(asm_no_error)}"
+              )
+
+          rust_match = re.search(
+              r"const fn exception_vector_has_error_code\\(vector: u32\\) -> bool \\{(.*?)\\n\\}",
+              rust,
+              re.DOTALL,
+          )
+          if rust_match is None:
+              raise SystemExit("Rust exception error-code classifier not found")
+          rust_vectors = {
+              int(value)
+              for value in re.findall(r"(?<![\\w])\\d+(?![\\w])", rust_match.group(1))
+          }
+          if rust_vectors != expected_error:
+              raise SystemExit(
+                  f"Rust CPU-error-code vectors differ: {sorted(rust_vectors)}"
+              )
+
+          if asm_error & asm_no_error or asm_error | asm_no_error != all_vectors:
+              raise SystemExit("NASM exception stubs do not cover vectors 0..31 exactly once")
+          print("[ OK ] NASM exception stubs and Rust frame validator agree on CPU-pushed error-code vectors")
+          PY
+          python3 - <<'PY'
           from pathlib import Path
 
           source = Path("boot/boot.asm").read_text()

@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=153" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=154" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -24,6 +24,8 @@
 > not a claim that the entire operating system is finished.
 
 Exception diagnostics now attach an architectural name to every protected-mode CPU exception vector (0–31), including reserved and newer architectural slots, while unknown values receive an explicit fallback label. A boot self-test checks the complete 32-entry table and rejects out-of-range vectors. This improves fault triage without changing exception policy or claiming a new subsystem is complete; progress remains 50%.
+
+The exception-frame ABI now has a CI cross-language audit: it parses the NASM `ISR_ERROR`/`ISR_NO_ERROR` declarations, verifies exact one-time coverage of vectors 0–31, and compares the CPU-pushed error-code set with Rust's frame validator. This catches assembly/Rust stack-layout drift before QEMU boot; it does not change exception handling policy or increase the migration estimate, which remains 50%.
 
 The latest freestanding link exposed that Rust's optimized `str` equality in the exception-vector boot self-test emitted an unresolved `bcmp` reference. The self-test now compares the static diagnostic bytes with a small bounded loop, avoiding any hosted C runtime dependency while retaining the same full-table and fallback assertions. The migration estimate remains 50%; this is a freestanding-link compatibility fix, not a completed kernel subsystem.
 
