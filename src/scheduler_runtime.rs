@@ -19,21 +19,23 @@ unsafe fn switch_to_bootstrap(saved_esp: &mut u32, flags: u32) {
     context::switch_stack(saved_esp, BOOTSTRAP_ESP, bottom, top, flags);
 }
 
-/// Yield the active task back to the bootstrap test harness.
+/// Return to the bootstrap test harness while leaving scheduler state Running.
 ///
-/// The task remains Ready and its live ESP is saved by the architecture
-/// switch. The caller resumes here only when the scheduler dispatches it again.
+/// The bootstrap-side harness consumes the saved ESP and performs the explicit
+/// Running -> Ready transition with yield_current_with_stack. Keeping that
+/// transition on the bootstrap stack prevents the scheduler from advertising a
+/// task as restorable before the architecture switch has written its live ESP.
 fn yield_to_bootstrap(saved_esp: &mut u32) -> bool {
     let mut scheduler = SCHEDULER.lock();
-    let current_saved_esp = match scheduler.current_saved_esp_ptr() {
-        Some(pointer) if core::ptr::eq(pointer, saved_esp as *mut u32) => pointer,
+    let current = match scheduler.current() {
+        Some(id)
+            if scheduler.state(id) == Some(crate::scheduler::TaskState::Running)
+                && scheduler.invariants_hold() => id,
         _ => return false,
     };
-    if scheduler.current().is_none() || !scheduler.yield_current() {
-        return false;
-    }
+    let _ = current;
     let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
-    unsafe { switch_to_bootstrap(&mut *current_saved_esp, flags); }
+    unsafe { switch_to_bootstrap(saved_esp, flags); }
     true
 }
 

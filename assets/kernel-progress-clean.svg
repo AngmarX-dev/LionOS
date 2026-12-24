@@ -4,4 +4,5 @@
   <rect x="0" y="0" width="600" height="38" rx="19" fill="#30363d"/>
   <path d="M19 0 H312 V38 H19 A19 19 0 0 1 0 19 A19 19 0 0 1 19 0 Z" fill="#2da44e"/>
   <metadata>Runtime test task-to-bootstrap yielding now uses a checked Ready transition and bounded bootstrap-stack handoff; CI compile failure repair only, progress remains 52%.</metadata>
+  <metadata>Bootstrap yield now saves the outgoing ESP before the bootstrap harness commits Running-to-Ready; fixes QEMU scheduler self-test handoff ordering, progress remains 52%.</metadata>
 </svg>

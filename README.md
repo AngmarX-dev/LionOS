@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=178" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=179" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -295,3 +295,6 @@ The scheduler runtime now exposes `exit_current_and_schedule() -> !` as an expli
 
 
 The runtime self-test's task-to-bootstrap yield path is restored as a checked scheduler transition: it verifies the caller's saved-ESP slot matches the active task, marks that task Ready, and switches to the bounded bootstrap stack with interrupts kept disabled across the handoff. This fixes the CI compile failure caused by stale calls to the removed helper; migration progress remains approximately 52%.
+
+
+The bootstrap-return helper now leaves the active task in Running state while the architecture switch saves its live ESP into the harness slot. Only after execution reaches the bootstrap stack does the harness call `yield_current_with_stack` to publish the saved frame and transition the task to Ready. This preserves the scheduler's restorable-context invariant and fixes the QEMU hang introduced by transitioning the task before its outgoing ESP was saved. The change is a lifecycle-ordering repair; progress remains approximately 52%.
