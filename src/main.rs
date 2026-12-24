@@ -190,9 +190,9 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                 serial_hex(rtc_seconds as u32);
                 serial_write("\n");
             }
-            None => serial_write("[WARN] CMOS RTC calendar is outside the supported range; continuing without wall-clock time (PIT remains monotonic)\n"),
+            None => { serial_write("[WARN] CMOS RTC calendar is outside the supported range; continuing without wall-clock time (PIT remains monotonic)\n"); }
         },
-        None => serial_write("[WARN] CMOS RTC unavailable or invalid; continuing without wall-clock time (PIT remains monotonic)\n"),
+        None => { serial_write("[WARN] CMOS RTC unavailable or invalid; continuing without wall-clock time (PIT remains monotonic)\n"); }
     }
     if !memops::self_test() {
         serial_write("[FAIL] Freestanding memory ABI self-test failed\n");
