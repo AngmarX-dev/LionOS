@@ -938,7 +938,15 @@ fn pae_hierarchy_layout_matches() -> bool {
         } else {
             0
         };
-        if unsafe { pdpt.add(directory_index).read_volatile() } != expected_pdpt {
+        let actual_pdpt = unsafe { pdpt.add(directory_index).read_volatile() };
+        if actual_pdpt != expected_pdpt {
+            crate::serial_write("[TRACE] PAE hierarchy PDPT mismatch index=");
+            crate::serial_hex(directory_index as u32);
+            crate::serial_write(" actual=");
+            crate::serial_hex(actual_pdpt as u32);
+            crate::serial_write(" expected=");
+            crate::serial_hex(expected_pdpt as u32);
+            crate::serial_write("\n");
             return false;
         }
 
@@ -959,6 +967,15 @@ fn pae_hierarchy_layout_matches() -> bool {
             let actual = unsafe { table_ptr(directory).add(entry_index).read_volatile() };
             // Hardware may set the Accessed bit on a live PDE.
             if actual & !ACCESSED != expected_pde {
+                crate::serial_write("[TRACE] PAE hierarchy PDE mismatch directory=");
+                crate::serial_hex(directory_index as u32);
+                crate::serial_write(" index=");
+                crate::serial_hex(entry_index as u32);
+                crate::serial_write(" actual=");
+                crate::serial_hex(actual as u32);
+                crate::serial_write(" expected=");
+                crate::serial_hex(expected_pde as u32);
+                crate::serial_write("\n");
                 return false;
             }
         }
@@ -973,9 +990,15 @@ fn pae_hierarchy_rejects_stray_unpublished_entry() -> bool {
     let directory = unsafe { directories.add(1) };
     let entry = unsafe { table_ptr(directory).add(0) };
     let original = unsafe { entry.read_volatile() };
-    if original != 0 { return false; }
+    if original != 0 {
+        crate::serial_write("[TRACE] PAE unpublished directory test found a nonzero baseline entry\n");
+        return false;
+    }
     unsafe { entry.write_volatile(PRESENT | WRITABLE); }
     let rejected = !pae_hierarchy_layout_matches();
+    if !rejected {
+        crate::serial_write("[TRACE] PAE hierarchy audit accepted an injected unpublished PDE\n");
+    }
     unsafe { entry.write_volatile(original); }
     rejected && unsafe { entry.read_volatile() == original }
 }

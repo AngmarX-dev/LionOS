@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=194" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=195" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -336,3 +336,6 @@ The early PAE identity map now treats only linker `.text` as executable. The Mul
 
 
 The PAE boot audit now validates the complete upper-level translation hierarchy as well as the leaf PTEs: all four PDPT slots, all 2,048 PDE slots, the exact identity/MMIO page-table backing addresses, and the intentionally absent directory ranges. It tolerates only the hardware-maintained PDE Accessed bit. A negative QEMU self-test injects a stray present entry into an unpublished page directory, requires the hierarchy audit to reject it, and verifies exact restoration. This is hierarchy-integrity hardening rather than completion of another kernel subsystem, so the approximate progress remains 54%.
+
+
+QEMU exposed a failure in the newly added upper-level PAE audit while the freestanding build and ISO packaging remained successful. The audit now emits the exact PDPT/PDE index and actual-versus-expected entry when a mismatch occurs, and separately reports a failed negative-injection check. This diagnostic refinement keeps the 54% estimate unchanged until the runtime invariant is verified.
