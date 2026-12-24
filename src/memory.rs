@@ -583,7 +583,10 @@ const _: [(); 1] = [(); (eligible_free_bits(BITMAP_WORDS - 1, usize::MAX, 0, 0) 
 /// outside the tracked window, below that boundary, or not page-aligned are
 /// rejected before any bitmap index is formed.
 const fn frame_index_for_address(address: u32, first_frame: usize) -> Option<usize> {
-    if address == 0 || address & (PAGE_SIZE - 1) != 0 {
+    if address == 0
+        || address & (PAGE_SIZE - 1) != 0
+        || !runtime_frame_boundary_valid(first_frame)
+    {
         return None;
     }
     let frame = (address / PAGE_SIZE) as usize;
@@ -612,6 +615,14 @@ const _: [(); 1] = [(); frame_index_matches(frame_index_for_address(0x0FFF_F000,
 const _: [(); 1] = [(); frame_index_matches(frame_index_for_address(0x1000_0000, 256), None) as usize];
 const _: [(); 1] = [(); frame_index_matches(frame_index_for_address(0x0FFF_F000, 65_536), None) as usize];
 const _: [(); 1] = [(); frame_index_matches(frame_index_for_address(0x0010_0000, 65_536), None) as usize];
+const _: [(); 1] = [(); frame_index_matches(
+    frame_index_for_address(0x0010_0000, FIRST_ALLOCATABLE_FRAME - 1),
+    None,
+) as usize];
+const _: [(); 1] = [(); frame_index_matches(
+    frame_index_for_address(0x0010_0000, MAX_FRAMES + 1),
+    None,
+) as usize];
 
 #[inline]
 unsafe fn initialization_transition(frame: usize, reserve: bool) -> bool {
