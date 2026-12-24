@@ -830,7 +830,9 @@ pub fn mapped_kernel_page(virtual_address: u32) -> Option<(u64, u32)> {
     if PAGING_STATE.load(Ordering::Acquire) != 2 {
         return None;
     }
-    let (table_index, pt_index) = mmio_page_indices(virtual_address)?;
+    if mmio_page_indices(virtual_address).is_none() {
+        return None;
+    }
     let _mapping_guard = MMIO_MAPPING_LOCK.lock();
     if PAGING_STATE.load(Ordering::Acquire) != 2 {
         return None;
@@ -955,19 +957,21 @@ fn mmio_page_table_boundary_self_test() -> bool {
     const LEFT_PATTERN: u32 = 0x4C45_4654;
     const RIGHT_PATTERN: u32 = 0x5249_4748;
 
-    let Some(left_frame) = crate::memory::allocate_frame() else {
+    // Leave the middle physical frame unmapped so the two adjacent virtual
+    // pages are guaranteed not to form one physically contiguous range.
+    let Some(run_start) = crate::memory::allocate_contiguous_frames(3, 1) else {
         return false;
     };
-    let Some(right_frame) = crate::memory::allocate_frame() else {
-        release_self_test_frame(left_frame);
-        return false;
-    };
+    let left_frame = run_start;
+    let gap_frame = run_start + PAGE_SIZE;
+    let right_frame = run_start + PAGE_SIZE * 2;
 
     let left_mapped = unsafe {
         map_kernel_page(LEFT_VIRTUAL, left_frame as u64, WRITABLE as u32)
     };
     if !left_mapped {
         release_self_test_frame(right_frame);
+        release_self_test_frame(gap_frame);
         release_self_test_frame(left_frame);
         return false;
     }
@@ -980,6 +984,7 @@ fn mmio_page_table_boundary_self_test() -> bool {
         // reference it. A failed teardown is a safe leak, not use-after-free.
         let left_unmapped = unsafe { unmap_kernel_page(LEFT_VIRTUAL) };
         release_self_test_frame(right_frame);
+        release_self_test_frame(gap_frame);
         if left_unmapped {
             release_self_test_frame(left_frame);
         }
@@ -1016,6 +1021,7 @@ fn mmio_page_table_boundary_self_test() -> bool {
 
     // A frame is reusable only after its virtual mapping is confirmed absent.
     let right_freed = right_unmapped && release_self_test_frame(right_frame);
+    let gap_freed = release_self_test_frame(gap_frame);
     let left_freed = left_unmapped && release_self_test_frame(left_frame);
     left_observed == LEFT_PATTERN
         && right_observed == RIGHT_PATTERN
@@ -1024,6 +1030,7 @@ fn mmio_page_table_boundary_self_test() -> bool {
         && left_unmapped
         && right_unmapped
         && right_freed
+        && gap_freed
         && left_freed
         && byte_range_matches
         && discontinuous_range_rejected
