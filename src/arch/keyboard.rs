@@ -150,6 +150,8 @@ const CONTROLLER_PREPARED: u8 = 1;
 const KEYBOARD_INITIALIZING: u8 = 2;
 const KEYBOARD_READY: u8 = 3;
 static KEYBOARD_LIFECYCLE: AtomicU8 = AtomicU8::new(CONTROLLER_UNPREPARED);
+// 0xFF means hardware state is unknown and must be synchronized.
+static KEYBOARD_LED_MASK_SYNCED: AtomicU8 = AtomicU8::new(0xFF);
 
 /// Enqueue one raw set-1-compatible scancode from the active input producer.
 ///
@@ -822,6 +824,8 @@ pub enum KeyboardLedError {
     IrqNotMasked,
     Command(DeviceCommandIoError),
     Mask(DeviceCommandIoError),
+    /// PIC IRQ1 could not be masked or restored around the LED transaction.
+    IrqMaskTransitionFailed,
 }
 
 /// Set Caps Lock, Num Lock and Scroll Lock indicators using the PS/2 ED command.
@@ -843,11 +847,60 @@ pub fn set_keyboard_leds(
     } else {
         match send_keyboard_command_byte(0xED) {
             Err(error) => Err(KeyboardLedError::Command(error)),
-            Ok(()) => send_keyboard_command_byte(
-                keyboard_led_mask(caps_lock, num_lock, scroll_lock),
-            ).map_err(KeyboardLedError::Mask),
+            Ok(()) => {
+                let mask = keyboard_led_mask(caps_lock, num_lock, scroll_lock);
+                match send_keyboard_command_byte(mask) {
+                    Ok(()) => {
+                        KEYBOARD_LED_MASK_SYNCED.store(mask, Ordering::Release);
+                        Ok(())
+                    }
+                    Err(error) => Err(KeyboardLedError::Mask(error)),
+                }
+            },
         }
     };
+    unsafe { super::pic::irq_restore(flags); }
+    result
+}
+
+/// Synchronize hardware lock LEDs with the software decoder at a foreground safe point.
+///
+/// If IRQ1 is active, it is masked only for the bounded PS/2 command transaction
+/// and restored afterward. The operation must not be called from an IRQ handler
+/// or concurrently with the polling producer. Returns `Ok(false)` when the
+/// decoder's LED mask is already known to match the device.
+pub fn sync_keyboard_leds_at_safe_point(
+    decoder: &ScancodeDecoder,
+) -> Result<bool, KeyboardLedError> {
+    if !keyboard_is_ready() {
+        return Err(KeyboardLedError::NotInitialized);
+    }
+    let desired = decoder.lock_led_mask();
+    if KEYBOARD_LED_MASK_SYNCED.load(Ordering::Acquire) == desired {
+        return Ok(false);
+    }
+
+    let flags = unsafe { super::pic::irq_save_disable() };
+    let was_masked = match unsafe { super::pic::is_masked(1) } {
+        Some(value) => value,
+        None => {
+            unsafe { super::pic::irq_restore(flags); }
+            return Err(KeyboardLedError::IrqMaskTransitionFailed);
+        }
+    };
+    let masked = was_masked || unsafe { super::pic::mask_irq(1) };
+    let mut result = if !masked {
+        Err(KeyboardLedError::IrqMaskTransitionFailed)
+    } else {
+        set_keyboard_leds(
+            desired & (1 << 2) != 0,
+            desired & (1 << 1) != 0,
+            desired & 1 != 0,
+        ).map(|()| true)
+    };
+    if !was_masked && !unsafe { super::pic::unmask_irq(1) } {
+        result = Err(KeyboardLedError::IrqMaskTransitionFailed);
+    }
     unsafe { super::pic::irq_restore(flags); }
     result
 }
