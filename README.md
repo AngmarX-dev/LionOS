@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=123" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=124" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -201,3 +201,5 @@ The full physical-frame invariant scan now uses one pure per-frame metadata pred
 The PAE boot self-test now checks exact allocator mapping-reference counts across the full alias lifecycle: one pin after the first mapping, two after adding an alias, one after removing that alias, and zero after final teardown. The frame is released only after the final zero-reference assertion succeeds, making stale-pin cleanup an explicit runtime invariant rather than an indirect consequence of free-frame rejection. The migration estimate remains 50%.
 
 The physical allocator now runs its complete bitmap/ownership/pin/free-count invariant scan before publishing `ALLOCATOR_INITIALIZED`. Initialization and the public diagnostic share the same locked scan, so inconsistent reservation prefixes, stale mapping references, ownership bits, or free-count accounting fail closed and trigger initialization rollback rather than becoming visible to runtime allocation. The migration estimate remains 50%.
+
+The IDT setup now audits all 256 processor-visible descriptors before executing `LIDT`: exception vectors and remapped PIC IRQs must point to their exact stubs, all remaining vectors must retain the fatal fallback, and every entry must have the expected kernel selector, reserved byte, present bit and interrupt-gate type. A mismatch halts before the CPU consumes the table. Compile-time fixtures also verify target-address matching and reject empty or misdirected gates. The migration estimate remains 50%.

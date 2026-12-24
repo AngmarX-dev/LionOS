@@ -138,6 +138,23 @@ impl IdtEntry {
     }
 }
 
+/// Verify the exact processor-visible shape and target of an installed gate.
+const fn idt_gate_matches(entry: IdtEntry, handler: u32) -> bool {
+    entry.offset_low == handler as u16
+        && entry.selector == 0x08
+        && entry.zero == 0
+        && entry.attributes == 0x8E
+        && entry.offset_high == (handler >> 16) as u16
+}
+
+const _: [(); 1] = [(); idt_gate_matches(
+    IdtEntry::interrupt_gate(0x1234_5678), 0x1234_5678,
+) as usize];
+const _: [(); 0] = [(); idt_gate_matches(
+    IdtEntry::interrupt_gate(0x1234_5678), 0x1234_5679,
+) as usize];
+const _: [(); 0] = [(); idt_gate_matches(IdtEntry::EMPTY, 0x1234_5678) as usize];
+
 // Exercise the actual descriptor constructor at compile time. This catches
 // regressions in selector, present/type attributes, reserved byte, and the
 // split 32-bit handler address without requiring a boot-time IDT inspection.
@@ -1241,6 +1258,36 @@ pub(crate) unsafe fn init() {
     }
 
     crate::serial_write("[TRACE] IDT: IRQ gates installed\n");
+ 
+    // Audit the complete table before LIDT: every vector must resolve to its
+    // intended stub, use the kernel code selector and be a present 32-bit
+    // interrupt gate. Unused vectors remain bound to the fatal fallback.
+    for vector in 0..IDT_ENTRY_COUNT {
+        let expected_handler = if vector < EXCEPTION_VECTOR_COUNT {
+            core::ptr::read_volatile(
+                core::ptr::addr_of!(lionos_exception_stub_table).cast::<u32>().add(vector)
+            )
+        } else if vector >= LEGACY_PIC_VECTOR_BASE as usize
+            && vector < LEGACY_PIC_VECTOR_BASE as usize + LEGACY_PIC_IRQ_COUNT
+        {
+            core::ptr::read_volatile(
+                core::ptr::addr_of!(lionos_irq_stub_table).cast::<u32>()
+                    .add(vector - LEGACY_PIC_VECTOR_BASE as usize)
+            )
+        } else {
+            fallback
+        };
+        let installed = core::ptr::read_volatile(
+            core::ptr::addr_of!(IDT).cast::<IdtEntry>().add(vector)
+        );
+        if !idt_gate_matches(installed, expected_handler) {
+            crate::serial_write("[FAIL] IDT descriptor audit rejected vector ");
+            crate::serial_hex(vector as u32);
+            crate::serial_write("\\n");
+            crate::halt_forever();
+        }
+    }
+    crate::serial_write("[ OK ] IDT audit verified all 256 installed gates before LIDT\\n");
     let pointer = Idtr {
         limit: IDT_LIMIT,
         base: core::ptr::addr_of!(IDT) as u32,
