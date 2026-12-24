@@ -1771,7 +1771,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     match unsafe { paging::init(cpu.pae, cpu.physical_address_bits, cpu.nx, cpu.msr) } {
         Ok(()) => {
             serial_write("[ OK ] PAE paging enabled; 256 MiB identity map and MMIO window installed\n");
-            serial_write(if paging::nx_enabled() { "[ OK ] EFER.NXE enabled; non-executable PTE support is available\n" } else { "[INFO] EFER.NXE unavailable; legacy executable-page policy retained\n" });
+            serial_write(if paging::nx_enabled() { "[ OK ] EFER.NXE enabled; NX paging mode is available\n" } else { "[INFO] EFER.NXE unavailable; legacy executable-page policy retained\n" });
             if paging::self_test() {
                 serial_write("[ OK ] PAE map/write/read/unmap self-test passed\n");
             } else {

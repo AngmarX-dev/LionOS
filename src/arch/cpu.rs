@@ -529,18 +529,20 @@ pub fn features() -> CpuFeatures {
 
 /// Validate feature decoding, topology enumeration and fallback behavior.
 pub fn self_test() -> bool {
-    let edx = (1 << 3) | (1 << 6) | (1 << 9) | (1 << 25) | (1 << 26);
+    let edx = (1 << 3) | (1 << 5) | (1 << 6) | (1 << 9) | (1 << 25) | (1 << 26);
     let ecx = (1 << 0) | (1 << 9) | (1 << 19) | (1 << 20)
         | (1 << 26) | (1 << 27) | (1 << 28);
     let ebx = (12 << 16) | (0x2A << 24);
     let all = decode_features(1, ebx, ecx, edx);
 
     let no_osxsave = decode_features(1, ebx, ecx & !(1 << 27), edx);
+    let no_msr = decode_features(1, ebx, ecx, edx & !(1 << 5));
     let no_xsave = decode_features(1, ebx, ecx & !(1 << 26), edx);
     let no_leaf = decode_features(0, ebx, ecx, edx);
     let missing_topology = decode_features(1, 0, ecx, edx);
     let nx_supported = decode_extended_features(all, 0x8000_0001, 1 << 20);
     let nx_unsupported = decode_extended_features(all, 0x8000_0001, 0);
+    let nx_without_msr = decode_extended_features(no_msr, 0x8000_0001, 1 << 20);
     let nx_leaf_unavailable = decode_extended_features(all, 0x8000_0000, 1 << 20);
     let smt = apply_topology_level(all, 1, 0x1234);
     let package = apply_topology_level(smt, 2, 0x1234);
@@ -639,11 +641,14 @@ pub fn self_test() -> bool {
         && decode_physical_address_bits(0x8000_0008, 31, true) == 0
         && decode_physical_address_bits(0x8000_0008, 53, true) == 0
         && !all.nx
-        && !all.msr
+        && all.msr
+        && !no_msr.msr
         && nx_supported.nx
         && nx_supported.msr
         && !nx_unsupported.nx
         && !nx_leaf_unavailable.nx
+        && nx_without_msr.nx
+        && !nx_without_msr.msr
         && all.pse && all.pae && all.apic && all.sse && all.sse2
         && all.sse3 && all.ssse3 && all.sse41 && all.sse42
         && all.xsave && all.osxsave && all.avx_osxsave

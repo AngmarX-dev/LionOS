@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=182" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=183" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -304,3 +304,5 @@ CPUID extended-feature discovery now records the architectural NX capability fro
 PAE initialization now enables EFER.NXE only when CPUID independently advertises both NX and MSR support. The original EFER value is preserved, readback is verified, and an unsuccessful enable attempt restores the original value and aborts paging initialization. CPUs without either capability retain the legacy page policy. This commit does not yet set the PTE.NX bit on individual mappings; per-page execute permissions remain the next step, so the approximate progress stays at 52%.
 
 A follow-up compile audit corrected the CPUID MSR feature initializer and updated the paging reinitialization guard to use the expanded initialization signature. The feature bit is decoded from CPUID leaf 1, while the unavailable-CPUID fallback remains false. NXE activation remains gated by both hardware capabilities; progress remains 52%.
+
+The CPUID self-test now sets the architectural MSR bit in its supported-CPU fixture and separately verifies that the NX capability can be present while MSR access is absent; the NXE path therefore requires both independent feature bits. EFER is now touched only after all paging-structure address/alignment preflight checks succeed, avoiding an MSR side effect on a rejected paging layout. The boot message also describes NXE activation without claiming per-page NX permissions are already applied. Progress remains 52%.

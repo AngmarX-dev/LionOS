@@ -364,10 +364,6 @@ pub unsafe fn init(pae_supported: bool, physical_address_bits: u8, nx_supported:
     if PAGING_STATE.compare_exchange(0, 1, Ordering::Acquire, Ordering::Relaxed).is_err() {
         return Err(PagingError::AlreadyInitialized);
     }
-    let nx_enabled = match enable_nx_if_supported(nx_supported, msr_supported) {
-        Ok(enabled) => enabled,
-        Err(error) => { PAGING_STATE.store(0, Ordering::Release); return Err(error); }
-    };
     let root_address = core::ptr::addr_of!(PAGE_ROOT) as u32;
     let kernel_pd_address = core::ptr::addr_of!(KERNEL_PD) as u32;
     let identity_pt_address = core::ptr::addr_of!(IDENTITY_PT) as u32;
@@ -395,6 +391,10 @@ pub unsafe fn init(pae_supported: bool, physical_address_bits: u8, nx_supported:
         PAGING_STATE.store(0, Ordering::Release);
         return Err(PagingError::InvalidStructures);
     }
+    let nx_enabled = match enable_nx_if_supported(nx_supported, msr_supported) {
+        Ok(enabled) => enabled,
+        Err(error) => { PAGING_STATE.store(0, Ordering::Release); return Err(error); }
+    };
     let pdpt = core::ptr::addr_of_mut!(PAGE_ROOT.0).cast::<u64>();
     for i in 0..4 {
         write_entry(pdpt, i, 0);
