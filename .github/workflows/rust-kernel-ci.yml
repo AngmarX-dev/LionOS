@@ -261,7 +261,7 @@ jobs:
           grep -F "[ OK ] PAE hierarchy audit validates all PDPT entries and 2,048 PDE slots for identity and MMIO mappings" build/rust-serial.log
           grep -F "[ OK ] PAE hierarchy audit rejects stray entries in unpublished page directories and restores them" build/rust-serial.log
           grep -F "[ OK ] PAE identity-map audit verifies all 65,536 PTEs against the linker W^X policy" build/rust-serial.log
-          grep -F "[ OK ] MMIO range permission updates preflight every page, preserve mapping attributes, and reject mixed-flag ranges" build/rust-serial.log
+          grep -F "[ OK ] MMIO range permission updates preflight every page, preserve mapping attributes, and reject mixed-flag or unmapped-tail ranges" build/rust-serial.log
           grep -F "[ OK ] MMIO mappings support validated read-only and writable permission transitions without changing NX policy" build/rust-serial.log
           grep -F "[ OK ] MMIO address translation preserves byte offsets and rejects unmapped pages" build/rust-serial.log
           grep -F "[ OK ] MMIO range translation requires complete, physically contiguous pages with identical flags" build/rust-serial.log

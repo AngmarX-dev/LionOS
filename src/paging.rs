@@ -791,8 +791,10 @@ pub unsafe fn set_kernel_range_writable(
         None => return false,
     };
     let page_count = rounded / PAGE_SIZE as u64;
+    let last_page = (last_virtual as u32) & !(PAGE_SIZE - 1);
     if page_count == 0 || page_count > (MMIO_PT_COUNT * 512) as u64
         || mmio_page_indices(first_page).is_none()
+        || mmio_page_indices(last_page).is_none()
     {
         return false;
     }
@@ -813,7 +815,7 @@ pub unsafe fn set_kernel_range_writable(
             None => return false,
         };
         let page_virtual = match (first_page as u64).checked_add(virtual_offset) {
-            Some(value) if value <= last_virtual.max(first_page as u64) + PAGE_SIZE as u64 => value,
+            Some(value) if value <= last_page as u64 => value,
             _ => return false,
         };
         if page_virtual > u32::MAX as u64 {
@@ -1074,6 +1076,12 @@ fn mmio_range_permission_self_test() -> bool {
             && !set_kernel_range_writable(MMIO_BASE - PAGE_SIZE, 1, false)
             && !set_kernel_range_writable(0xFFFF_F000, PAGE_SIZE as usize + 1, false)
     };
+    let unmapped_tail_rejected_atomically = unsafe {
+        !set_kernel_range_writable(VIRTUAL, PAGE_SIZE as usize * 3, false)
+    } && mapped_kernel_page(VIRTUAL) == Some((run_start as u64, WRITABLE as u32))
+        && mapped_kernel_page(VIRTUAL + PAGE_SIZE)
+            == Some(((run_start + PAGE_SIZE) as u64, WRITABLE as u32));
+
     let range_read_only = unsafe {
         set_kernel_range_writable(VIRTUAL + 7, PAGE_SIZE as usize, false)
     } && mapped_kernel_page(VIRTUAL) == Some((run_start as u64, 0))
@@ -1097,7 +1105,8 @@ fn mmio_range_permission_self_test() -> bool {
     let second_removed = unsafe { unmap_kernel_page(VIRTUAL + PAGE_SIZE) };
     let first_freed = first_removed && release_self_test_frame(run_start);
     let second_freed = second_removed && release_self_test_frame(run_start + PAGE_SIZE);
-    invalid_inputs_rejected && range_read_only && mixed_range_rejected_atomically
+    invalid_inputs_rejected && unmapped_tail_rejected_atomically
+        && range_read_only && mixed_range_rejected_atomically
         && range_writable && first_freed && second_freed
 }
 
@@ -2034,7 +2043,7 @@ pub fn self_test() -> bool {
      };
     let range_permissions_valid = mmio_range_permission_self_test();
     if passed && range_permissions_valid {
-        crate::serial_write("[ OK ] MMIO range permission updates preflight every page, preserve mapping attributes, and reject mixed-flag ranges\n");
+        crate::serial_write("[ OK ] MMIO range permission updates preflight every page, preserve mapping attributes, and reject mixed-flag or unmapped-tail ranges\n");
     }
     if passed && range_permissions_valid {
         crate::serial_write("[ OK ] MMIO mappings support validated read-only and writable permission transitions without changing NX policy\n");
