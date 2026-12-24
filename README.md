@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=292" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=293" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -539,3 +539,6 @@ The MMIO paging diagnostics now expose `mapped_kernel_page_count()`. It serializ
 
 
 The physical frame allocator now exposes an allocator-wide mapping-reference audit. It reports the number of allocated runtime frames with active mappings, the total reference count across aliases, and the maximum references held by one frame. The scan holds the allocator lock and validates the complete bitmap/ownership/reference invariant before reporting. A QEMU boot self-test pins one fresh frame twice, checks the two-reference and one-reference states, unpins both aliases, and requires the exact original aggregate totals before releasing the frame. This is diagnostic coverage of the allocator/paging ownership contract, not a new roadmap milestone; kernel progress remains approximately 54%.
+
+
+The contiguous-frame allocator self-test now exercises a mapping-pin conflict inside a three-frame owned run. While the middle frame has an outstanding mapping reference, releasing the whole run must fail without changing the free-frame count, bitmap ownership, or the neighboring frames. After the reference is dropped, the complete run must release successfully and restore the exact original allocator accounting. This verifies the all-or-nothing release contract under the paging ownership protocol; it does not represent completion of a new roadmap milestone, so progress remains approximately 54%.

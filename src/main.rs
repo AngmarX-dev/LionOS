@@ -409,6 +409,31 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                             && !memory::free_contiguous_frames(start, 3)
                             && memory::invariants_hold()
                     });
+                    // A mapping pin on one member must prevent release of the complete run.
+                    let pinned_run = memory::allocate_contiguous_frames(3, 4);
+                    let pinned_run_rejected_atomically = pinned_run.map_or(false, |start| {
+                        let middle = (start + memory::PAGE_SIZE) as u64;
+                        let pin_acquired = memory::pin_frame_mapping(middle).is_some();
+                        let rejected_without_mutation = pin_acquired
+                            && !memory::free_contiguous_frames(start, 3)
+                            && memory::free_frame_count() == before - 3
+                            && memory::invariants_hold()
+                            && memory::allocated_frame_mapping_refs_match(middle, 1);
+                        let unpinned = pin_acquired
+                            && memory::unpin_frame_mapping(middle).is_some();
+                        let released = if unpinned {
+                            memory::free_contiguous_frames(start, 3)
+                        } else if pin_acquired {
+                            false
+                        } else {
+                            memory::free_contiguous_frames(start, 3)
+                        };
+                        rejected_without_mutation
+                            && unpinned
+                            && released
+                            && memory::free_frame_count() == before
+                            && memory::invariants_hold()
+                    });
                     let bounded_run = memory::allocate_contiguous_frames_below(
                         3, 4, 16 * 1024 * 1024,
                     );
@@ -428,12 +453,14 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                     if !invalid_contiguous_requests_rejected || !contiguous_allocated
                         || !malformed_contiguous_release_rejected || !partial_release
                         || !partial_run_rejected || !partial_remainder_released
-                        || !atomic_run_released || !bounded_run_valid || !invalid_bound_preserves_allocator
+                        || !atomic_run_released || !pinned_run_rejected_atomically
+                        || !bounded_run_valid || !invalid_bound_preserves_allocator
                     {
                         serial_write("[FAIL] Contiguous frame allocation/release atomicity or ownership invariant failed\n");
                         halt_forever();
                     }
                     serial_write("[ OK ] Physical allocator allocates aligned contiguous runs and atomically releases only complete unpinned owned runs\n");
+                    serial_write("[ OK ] Contiguous release rejects a pinned member without freeing neighboring frames\n");
 
                     serial_write("[ OK ] Contiguous frame allocation honors exclusive physical-address ceilings and preserves allocator accounting\n");
                     match memory::allocate_frame() {
