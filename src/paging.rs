@@ -152,7 +152,7 @@ const _: [(); 1] = [(); paging_structure_range_valid(0x0010_1000, 4096, 4096) as
 const _: [(); 1] = [(); paging_structure_range_valid(0xFFFF_F000, 4096, 4096) as usize];
 const _: [(); 0] = [(); paging_structure_range_valid(0, 32, 32) as usize];
 const _: [(); 0] = [(); paging_structure_range_valid(0x0010_0001, 32, 32) as usize];
-const _: [(); 0] = [(); paging_structure_range_valid(0x0010_1000, 4096, 2048) as usize];
+const _: [(); 0] = [(); paging_structure_range_valid(0x0010_1000, 4096, 8192) as usize];
 const _: [(); 0] = [(); paging_structure_range_valid(0x0010_1000, 0, 4096) as usize];
 const _: [(); 0] = [(); paging_structure_range_valid(0xFFFF_F000, 4097, 4096) as usize];
 
