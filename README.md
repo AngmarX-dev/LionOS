@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=195" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=196" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -339,3 +339,6 @@ The PAE boot audit now validates the complete upper-level translation hierarchy 
 
 
 QEMU exposed a failure in the newly added upper-level PAE audit while the freestanding build and ISO packaging remained successful. The audit now emits the exact PDPT/PDE index and actual-versus-expected entry when a mismatch occurs, and separately reports a failed negative-injection check. This diagnostic refinement keeps the 54% estimate unchanged until the runtime invariant is verified.
+
+
+The PAE hierarchy audit now compares page-directory entries using the architectural format for PDEs that reference 4-KiB page tables. It masks the hardware-maintained Accessed bit and the architecturally ignored bit 6 and bits 11:8, while continuing to compare the Present/Write flags and physical page-table address exactly. This avoids rejecting architecturally irrelevant bits without weakening the checks on actual mapping structure. Progress remains approximately 54%.

@@ -21,4 +21,5 @@
   <metadata>Identity-map W^X expanded: only .text is executable; Multiboot and rodata are read-only; every other identity page is NX when supported. Runtime audits all 65,536 identity PTEs. Kernel-only progress approximately 54%.</metadata>
   <metadata>PAE hierarchy integrity audit now validates all PDPT slots and all 2,048 PDE slots, checks exact backing-table addresses and absent directory ranges, and rejects/restores a stray entry in an unpublished directory. Validation hardening only; progress remains approximately 54%.</metadata>
   <metadata>QEMU PAE hierarchy mismatch diagnostics now report exact PDPT/PDE indices and actual-versus-expected values; negative-injection failure is distinguished. Progress remains approximately 54%.</metadata>
+  <metadata>PAE PDE comparison follows the Intel PAE format: ignore hardware Accessed and architecturally ignored bits 6 and 11:8; retain exact checks for mapping address and Present/Write flags. Progress remains approximately 54%.</metadata>
 </svg>

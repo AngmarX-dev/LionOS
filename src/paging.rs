@@ -22,6 +22,9 @@ const PRESENT: u64 = 1;
 const WRITABLE: u64 = 2;
 // Hardware may set Accessed (and, for PTEs, Dirty) while the mappings are in use.
 const ACCESSED: u64 = 1 << 5;
+// In PAE PDEs that reference 4-KiB page tables, bit 6 and bits 11:8 are
+// architecturally ignored; do not treat their values as mapping corruption.
+const PDE_IGNORED_FLAGS: u64 = (1 << 6) | (0xF << 8);
 const DIRTY: u64 = 1 << 6;
 const PTE_HARDWARE_FLAGS: u64 = ACCESSED | DIRTY;
 const IA32_EFER: u32 = 0xC000_0080;
@@ -966,7 +969,7 @@ fn pae_hierarchy_layout_matches() -> bool {
             };
             let actual = unsafe { table_ptr(directory).add(entry_index).read_volatile() };
             // Hardware may set the Accessed bit on a live PDE.
-            if actual & !ACCESSED != expected_pde {
+            if actual & !(ACCESSED | PDE_IGNORED_FLAGS) != expected_pde {
                 crate::serial_write("[TRACE] PAE hierarchy PDE mismatch directory=");
                 crate::serial_hex(directory_index as u32);
                 crate::serial_write(" index=");
