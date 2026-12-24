@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=269" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=270" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -475,3 +475,6 @@ Allocator fragmentation fix: bitmap-word scans count each free run at its start 
 
 
 A boot-test expectation was corrected to account for the two frames that remain allocated after one frame of a three-frame run is released. The allocator implementation is unchanged; the assertion now checks the exact intermediate free-frame count. Progress remains approximately 54%.
+
+
+The QEMU run exposed a serial-diagnostic formatting regression: two newly added allocator test messages used a double-escaped newline, which the CI source check correctly rejects. Both messages now use the same newline escape convention as the existing boot diagnostics. No allocator logic or progress estimate changed.

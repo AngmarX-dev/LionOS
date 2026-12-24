@@ -360,10 +360,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                         || !partial_run_rejected || !partial_remainder_released
                         || !atomic_run_released
                     {
-                        serial_write("[FAIL] Contiguous frame allocation/release atomicity or ownership invariant failed\\n");
+                        serial_write("[FAIL] Contiguous frame allocation/release atomicity or ownership invariant failed\n");
                         halt_forever();
                     }
-                    serial_write("[ OK ] Physical allocator allocates aligned contiguous runs and atomically releases only complete unpinned owned runs\\n");
+                    serial_write("[ OK ] Physical allocator allocates aligned contiguous runs and atomically releases only complete unpinned owned runs\n");
                     match memory::allocate_frame() {
                         Some(frame) => {
                             serial_write("[INFO] Frame allocation test address=");
