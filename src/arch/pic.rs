@@ -480,6 +480,34 @@ pub const fn eoi_plan(irq: u8, spurious: bool) -> Option<(Option<u16>, Option<u1
     }
 }
 
+/// Exhaustively verify real and spurious EOI plans over the entire u8 IRQ domain.
+///
+/// This guards both the 16 supported legacy lines and every out-of-range value,
+/// so a future edit cannot accidentally wrap an invalid IRQ into a valid port.
+const fn eoi_plan_domain_is_exact() -> bool {
+    let mut value = 0u16;
+    while value <= u8::MAX as u16 {
+        let irq = value as u8;
+        let real_ok = match (irq, eoi_plan(irq, false), eoi_ports(irq)) {
+            (0..=7, Some((Some(MASTER_COMMAND), None)), Some((MASTER_COMMAND, None))) => true,
+            (8..=15, Some((Some(SLAVE_COMMAND), Some(MASTER_COMMAND))), Some((SLAVE_COMMAND, Some(MASTER_COMMAND)))) => true,
+            (16..=u8::MAX, None, None) => true,
+            _ => false,
+        };
+        let spurious_ok = match (irq, eoi_plan(irq, true)) {
+            (7, Some((None, None))) => true,
+            (15, Some((Some(MASTER_COMMAND), None))) => true,
+            (0..=6, None) | (8..=14, None) | (16..=u8::MAX, None) => true,
+            _ => false,
+        };
+        if !real_ok || !spurious_ok { return false; }
+        value += 1;
+    }
+    true
+}
+
+const _: [(); 1] = [(); eoi_plan_domain_is_exact() as usize];
+
 // Compare EOI plans with const-compatible scalar matches. Rust stable does not
 // yet allow PartialEq for Option tuples in const expressions.
 const fn eoi_plan_matches(
