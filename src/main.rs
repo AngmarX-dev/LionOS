@@ -757,7 +757,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                     match arch::keyboard::set_keyboard_leds(false, false, false) {
                         Ok(()) => serial_write("[ OK ] PS/2 keyboard LED command acknowledged; lock indicators initialized\n"),
                         Err(_) => serial_write("[WARN] PS/2 keyboard LED initialization failed; keyboard input remains available\n"),
-                    }
+                    };
                     // Exercise the real controller/PIC transition, then return
                     // to the polling-safe state before the remaining boot audits.
                     if unsafe { arch::keyboard::enable_keyboard_irq() }.is_err()
