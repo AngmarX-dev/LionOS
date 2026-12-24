@@ -70,13 +70,17 @@ pub(crate) const fn memory_map_layout_valid(size: usize, entry_size: usize, entr
 /// Reject memory-map entries with a nonzero reserved field or an overflowing
 /// physical range. A malformed available entry must never expand allocator RAM.
 pub(crate) const fn memory_map_entry_valid(base: u64, length: u64, reserved: u32) -> bool {
-    reserved == 0 && base.checked_add(length).is_some()
+    // A zero-length region contributes no usable or reserved address range;
+    // reject it instead of allowing malformed firmware metadata downstream.
+    reserved == 0 && length != 0 && base.checked_add(length).is_some()
 }
 
 const _: [(); 1] = [(); memory_map_entry_valid(0x1000, 0x2000, 0) as usize];
 const _: [(); 0] = [(); memory_map_entry_valid(0x1000, 0x2000, 1) as usize];
 const _: [(); 0] = [(); memory_map_entry_valid(u64::MAX - 0xFFF, 0x2000, 0) as usize];
-const _: [(); 1] = [(); memory_map_entry_valid(0x1000, 0, 0) as usize];
+const _: [(); 0] = [(); memory_map_entry_valid(0x1000, 0, 0) as usize];
+const _: [(); 0] = [(); memory_map_entry_valid(0, 0, 0) as usize];
+const _: [(); 1] = [(); memory_map_entry_valid(0, 0x1000, 0) as usize];
 // Accept ranges whose exclusive end is exactly representable, but reject
 // the first range that would overflow the u64 physical-address domain.
 const _: [(); 1] = [(); memory_map_entry_valid(u64::MAX - 1, 1, 0) as usize];
