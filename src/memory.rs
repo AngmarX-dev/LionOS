@@ -5,7 +5,8 @@ use core::ptr::read_unaligned;
 use crate::sync::IrqSpinLock;
 
 use crate::bootinfo::{
-    aligned_tag_end, boot_info_range_valid, memory_map_entry_valid, memory_map_layout_valid,
+    aligned_tag_end, boot_info_range_valid, memory_map_entry_follows, memory_map_entry_valid,
+    memory_map_layout_valid,
     module_command_line_terminated, module_range_valid,
 };
 
@@ -1075,7 +1076,9 @@ unsafe fn validate_boot_info(boot_info: u32, total_size: u32) -> Result<(), Memo
         }
 
         if kind == TAG_MEMORY_MAP {
-            if size < 16 {
+            // The allocator is also a public validation boundary: do not rely
+            // on bootinfo::validate having run first to reject ambiguous maps.
+            if found_map || size < 16 {
                 return Err(MemoryError::InvalidMemoryMap);
             }
             let entry_size = read_unaligned(tag.add(8).cast::<u32>()) as usize;
@@ -1084,15 +1087,19 @@ unsafe fn validate_boot_info(boot_info: u32, total_size: u32) -> Result<(), Memo
                 return Err(MemoryError::InvalidMemoryMap);
             }
             let mut entry_offset = 16usize;
+            let mut previous_end = None;
             while entry_offset < size {
                 let entry = tag.add(entry_offset);
                 let region_base = read_unaligned(entry.cast::<u64>());
                 let region_length = read_unaligned(entry.add(8).cast::<u64>());
                 let region_type = read_unaligned(entry.add(16).cast::<u32>());
                 let reserved = read_unaligned(entry.add(20).cast::<u32>());
-                if !memory_map_entry_valid(region_base, region_length, region_type, reserved) {
+                if !memory_map_entry_valid(region_base, region_length, region_type, reserved)
+                    || !memory_map_entry_follows(previous_end, region_base)
+                {
                     return Err(MemoryError::InvalidMemoryMap);
                 }
+                previous_end = region_base.checked_add(region_length);
                 entry_offset += entry_size;
             }
             found_map = true;

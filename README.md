@@ -1,3 +1,5 @@
+The physical allocator now independently rejects duplicate Multiboot2 memory-map tags and entries that are unsorted or overlap, before mutating allocator state. This keeps `memory::init` fail-closed even when called without the higher-level BootInfo parser. The additional validation boundary was previously unaccounted for, so the estimate is conservatively recalibrated from approximately 53% to 52%; this change does not complete a subsystem.
+
 Multiboot2 memory-map validation now also requires entries to be sorted by physical base and non-overlapping. The same invariant is enforced by the ACPI physical-memory authorization scan, with a QEMU fixture proving overlapping descriptors fail closed.
 
 Multiboot2 boot-info validation now rejects duplicate memory-map tags, preventing ambiguous physical-memory descriptions from reaching allocator or firmware authorization consumers. A QEMU boot self-test builds two individually valid map tags and verifies fail-closed rejection. This is input-validation hardening only; kernel migration progress remains approximately 53%.
@@ -51,9 +53,9 @@ The paging layer now provides a bounded physical-range copy primitive for firmwa
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=358" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=359" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
-<p align="center"><strong>LionOS progress — approximately 53%</strong></p>
+<p align="center"><strong>LionOS progress — approximately 52%</strong></p>
 
 <p align="center">
   <a href="https://github.com/AngmarX-dev/LionOS/actions/workflows/rust-kernel-ci.yml?query=branch%3Amigration%2Frust-native-kernel">
