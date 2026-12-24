@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=139" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=140" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -222,3 +222,6 @@ The IRQ quarantine diagnostics now use actual newline escapes in the serial stri
 
 
 IRQ2 is now represented as the PIC cascade route rather than an unhandled device line. The dispatcher acknowledges it without quarantine, preserving the master-to-slave path required by enabled IRQ8–15; compile-time route checks distinguish IRQ2 from ordinary unregistered lines. The migration estimate remains 50% because this is interrupt-controller correctness hardening, not a completed subsystem.
+
+
+PIC mask updates now verify both controller registers after the ordered write sequence. A readback mismatch fails closed by masking the slave before the master cascade, rather than reporting a transition that hardware did not accept. The pure pair-comparison predicate has compile-time positive and per-controller mismatch checks. Progress remains 50%: this hardens existing interrupt-controller behavior without completing a new kernel subsystem.

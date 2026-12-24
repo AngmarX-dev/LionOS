@@ -301,6 +301,15 @@ const _: [(); 1] = [(); mask_transition_matches(0xFA, 0xFD, 0, true, 0xFB, 0xFD,
 // The cascade itself cannot be masked until every slave line is masked.
 const _: [(); 1] = [(); mask_transition_matches(0xFB, 0xF9, 2, true, 0, 0, false) as usize];
 
+/// Confirm that hardware accepted the exact master/slave mask pair.
+pub const fn mask_pair_matches(expected_master: u8, expected_slave: u8, actual_master: u8, actual_slave: u8) -> bool {
+    expected_master == actual_master && expected_slave == actual_slave
+}
+
+const _: [(); 1] = [(); mask_pair_matches(0xFB, 0xFD, 0xFB, 0xFD) as usize];
+const _: [(); 1] = [(); (!mask_pair_matches(0xFB, 0xFD, 0xFF, 0xFD)) as usize];
+const _: [(); 1] = [(); (!mask_pair_matches(0xFB, 0xFD, 0xFB, 0xFF)) as usize];
+
 /// Update a legacy IRQ mask while preserving the PIC cascade invariant.
 ///
 /// # Safety
@@ -323,7 +332,16 @@ pub(crate) unsafe fn set_irq_mask(irq: u8, masked: bool) -> bool {
         } else if next_master != master {
             outb(MASTER_DATA, next_master);
         }
-        true
+        let actual_master = inb(MASTER_DATA);
+        let actual_slave = inb(SLAVE_DATA);
+        if !mask_pair_matches(next_master, next_slave, actual_master, actual_slave) {
+            // Fail closed: mask slave sources before closing the master cascade.
+            outb(SLAVE_DATA, 0xFF);
+            outb(MASTER_DATA, 0xFF);
+            false
+        } else {
+            true
+        }
     } else { false };
     irq_restore(flags);
     result
