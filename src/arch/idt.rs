@@ -1283,7 +1283,7 @@ pub(crate) unsafe fn init() {
         if !idt_gate_matches(installed, expected_handler) {
             crate::serial_write("[FAIL] IDT descriptor audit rejected vector ");
             crate::serial_hex(vector as u32);
-            crate::serial_write("\\n");
+            crate::serial_write("\n");
             crate::halt_forever();
         }
     }
