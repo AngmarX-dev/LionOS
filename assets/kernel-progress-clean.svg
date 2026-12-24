@@ -32,4 +32,5 @@
   <metadata>Physical allocator adds an aligned contiguous-run allocation API with whole-run preflight, no-partial-publication failure semantics, QEMU alignment/release checks, and exact free-count restoration. Kernel progress remains approximately 54%.</metadata>
   <metadata>Documentation follow-up: normalize the contiguous-frame allocator entry to real Markdown paragraph breaks and make the cast comparison unambiguous to the Rust parser. Progress remains approximately 54%.</metadata>
   <metadata>Added post-PAE aligned zeroed contiguous allocation. QEMU poisons and recycles a three-frame run, verifies all bytes are cleared, and confirms allocator accounting is restored. Overall progress remains approximately 54%.</metadata>
+  <metadata>README formatting correction: use actual paragraph breaks for the zeroed contiguous allocation note. Progress remains approximately 54%.</metadata>
 </svg>
