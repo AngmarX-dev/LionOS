@@ -371,10 +371,9 @@ const fn free_run_scan_step(mut scan: FreeRunScan, is_free: bool) -> FreeRunScan
 const fn free_run_scan_word(mut scan: FreeRunScan, available: u32) -> FreeRunScan {
     scan.metrics.free_frames += available.count_ones();
     if available == 0 {
-        if scan.current_run != 0 {
-            scan.metrics.free_run_count += 1;
-            scan.current_run = 0;
-        }
+        // Every run is counted at its low-bit start; closing a suffix must
+        // only clear the carry, not count that run a second time.
+        scan.current_run = 0;
         return scan;
     }
 
@@ -418,6 +417,11 @@ const fn finish_free_run_scan(mut scan: FreeRunScan) -> FreeRunMetrics {
     scan.metrics
 }
 
+/// Bitmap-word scans count runs at their start bits, including a final open suffix.
+const fn finish_free_run_word_scan(scan: FreeRunScan) -> FreeRunMetrics {
+    scan.metrics
+}
+
 const fn free_run_scan_fixture(mask: u16, length: u8) -> FreeRunMetrics {
     let mut scan = empty_free_run_scan();
     let mut bit = 0u8;
@@ -447,19 +451,19 @@ const _: [(); 1] = [(); {
 const _: [(); 1] = [(); {
     let first = free_run_scan_word(empty_free_run_scan(), 0xFFFF_0000);
     let joined = free_run_scan_word(first, 0x0000_000F);
-    let m = finish_free_run_scan(joined);
+    let m = finish_free_run_word_scan(joined);
     (m.free_frames == 20 && m.largest_contiguous_run == 20 && m.free_run_count == 1) as usize
 }];
 const _: [(); 1] = [(); {
     let first = free_run_scan_word(empty_free_run_scan(), u32::MAX);
     let second = free_run_scan_word(first, u32::MAX);
-    let m = finish_free_run_scan(second);
+    let m = finish_free_run_word_scan(second);
     (m.free_frames == 64 && m.largest_contiguous_run == 64 && m.free_run_count == 1) as usize
 }];
 const _: [(); 1] = [(); {
     let first = free_run_scan_word(empty_free_run_scan(), 0xAAAA_AAAA);
     let second = free_run_scan_word(first, 0x5555_5555);
-    let m = finish_free_run_scan(second);
+    let m = finish_free_run_word_scan(second);
     (m.free_frames == 32 && m.largest_contiguous_run == 2 && m.free_run_count == 31) as usize
 }];
 
@@ -1743,7 +1747,7 @@ pub fn free_run_metrics() -> Option<FreeRunMetrics> {
             word_index += 1;
         }
 
-        let metrics = finish_free_run_scan(scan);
+        let metrics = finish_free_run_word_scan(scan);
         if metrics.free_frames == free_frames { Some(metrics) } else { None }
     }
 }

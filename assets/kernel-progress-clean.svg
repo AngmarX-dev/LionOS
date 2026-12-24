@@ -72,4 +72,5 @@
   <metadata>Physical allocator fragmentation snapshot added: consistent free-frame total, largest contiguous run, and maximal run count under allocator lock; progress approximately 54%.</metadata>
   <metadata>Fragmentation fixture corrected: the 12-bit pattern contains three runs of three free frames; no allocator behavior change; progress approximately 54%.</metadata>
   <metadata>CI fixture correction: adjacent free bits across the bitmap-word boundary form one two-frame run; the alternating-word fixture expects 32 free frames, largest run 2 and 31 runs. Scanner implementation unchanged; progress remains approximately 54%.</metadata>
+  <metadata>Allocator fragmentation fix: bitmap-word scans count each free run at its start bit, so closing an open suffix or finalizing the scan must not increment the run count again. Empty-word handling now only clears the carried suffix, and word-scan finalization is separate from the scalar reference scanner. Full-word, cross-word and alternating-word fixtures cover the corrected accounting; progress remains approximately 54%.</metadata>
 </svg>
