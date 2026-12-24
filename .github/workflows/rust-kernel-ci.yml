@@ -124,11 +124,13 @@ jobs:
           rust = Path("src/arch/idt.rs").read_text()
 
           def declared_vectors(macro_name):
-              pattern = rf"^\\s*{macro_name}\\s+(\\d+)\\s*$"
-              return {
-                  int(match.group(1))
-                  for match in re.finditer(pattern, asm, re.MULTILINE)
-              }
+              values = set()
+              prefix = macro_name + " "
+              for line in asm.splitlines():
+                  line = line.strip()
+                  if line.startswith(prefix):
+                      values.add(int(line[len(prefix):].strip()))
+              return values
 
           asm_error = declared_vectors("ISR_ERROR")
           asm_no_error = declared_vectors("ISR_NO_ERROR")
@@ -143,17 +145,19 @@ jobs:
                   f"NASM synthetic-error vectors differ: {sorted(asm_no_error)}"
               )
 
-          rust_match = re.search(
-              r"const fn exception_vector_has_error_code\\(vector: u32\\) -> bool \\{(.*?)\\n\\}",
-              rust,
-              re.DOTALL,
-          )
-          if rust_match is None:
+          rust_start = rust.find("const fn exception_vector_has_error_code(vector: u32) -> bool {")
+          if rust_start < 0:
               raise SystemExit("Rust exception error-code classifier not found")
-          rust_vectors = {
-              int(value)
-              for value in re.findall(r"(?<![\\w])\\d+(?![\\w])", rust_match.group(1))
-          }
+          rust_end = rust.find("\\n}", rust_start)
+          if rust_end < 0:
+              raise SystemExit("Rust exception error-code classifier is unterminated")
+          rust_block = rust[rust_start:rust_end]
+          rust_vectors = set()
+          for line in rust_block.splitlines():
+              line = line.strip()
+              if line.endswith("=> true,"):
+                  expression = line[:-len("=> true,")].strip()
+                  rust_vectors.update(int(value.strip()) for value in expression.split("|"))
           if rust_vectors != expected_error:
               raise SystemExit(
                   f"Rust CPU-error-code vectors differ: {sorted(rust_vectors)}"
