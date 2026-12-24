@@ -1,4 +1,6 @@
-The physical allocator's optimized free-run bitmap scanner now has a boot-time differential self-test. It compares the word-at-a-time algorithm with a simple per-frame reference for every pair of repeated four-bit word patterns, covering empty/full words, isolated runs, and runs joining across the 32-bit bitmap boundary. This validates fragmentation diagnostics only; estimated kernel migration progress remains approximately 52%.\n\nPhysical-copy request validation is now centralized in a checked, width-aware predicate. Compile-time boundary fixtures cover the 36/40-bit address limits, exact-end acceptance, overflow, zero/oversized lengths, and unsupported widths; the QEMU self-test also verifies invalid requests leave the reserved scratch mapping untouched. No subsystem completion is claimed; estimated kernel migration progress remains approximately 52%.
+The physical allocator's optimized free-run bitmap scanner now has a boot-time differential self-test. It compares the word-at-a-time algorithm with a simple per-frame reference for every pair of repeated four-bit word patterns, covering empty/full words, isolated runs, and runs joining across the 32-bit bitmap boundary. This validates fragmentation diagnostics only; estimated kernel migration progress remains approximately 52%.
+
+Physical-copy request validation is now centralized in a checked, width-aware predicate. Compile-time boundary fixtures cover the 36/40-bit address limits, exact-end acceptance, overflow, zero/oversized lengths, and unsupported widths; the QEMU self-test also verifies invalid requests leave the reserved scratch mapping untouched. No subsystem completion is claimed; estimated kernel migration progress remains approximately 52%.
 
 MMIO range-translation regression coverage now verifies byte-offset preservation across a page boundary and over a full two-page contiguous mapping. It also confirms that a physically contiguous range with mixed page permissions is rejected, while the existing non-contiguous-page fixture remains rejected. This strengthens the paging API's validation coverage without claiming a new subsystem milestone; estimated kernel migration progress remains approximately 52%.
 
@@ -71,7 +73,7 @@ The paging layer now provides a bounded physical-range copy primitive for firmwa
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=367" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=369" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress — approximately 52%</strong></p>
 
