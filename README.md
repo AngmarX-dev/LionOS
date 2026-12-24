@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=126" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=127" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -22,6 +22,8 @@
 > below tracks eight major milestones; partial work contributes only a fraction
 > and is not treated as a completed milestone. This is a kernel-only estimate,
 > not a claim that the entire operating system is finished.
+
+The PS/2 scancode consumer now validates the wrapping head/tail distance before reading a ring slot. Empty and over-capacity snapshots both fail closed, with compile-time cases covering full, empty, wraparound and corrupted distances; this prevents invalid queue metadata from exposing stale slot contents. The migration estimate remains 50%.
 
 The compile-time frame-release rejection fixture now models a genuinely inconsistent state (ownership set while the reservation bit is clear), rather than accidentally supplying a valid allocated frame.
 

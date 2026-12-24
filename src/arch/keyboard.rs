@@ -57,6 +57,23 @@ const _: [(); SCANCODE_QUEUE_CAPACITY as usize] =
 const _: [(); SCANCODE_QUEUE_CAPACITY as usize] =
     [(); queue_occupancy_or_full(0, 1) as usize];
 
+/// Return true only when a validated snapshot contains at least one byte.
+/// An over-capacity distance is corruption, not evidence that a slot is ready.
+const fn queue_pop_available(head: u8, tail: u8) -> bool {
+    match queue_occupancy(head, tail) {
+        Some(pending) => pending != 0,
+        None => false,
+    }
+}
+
+const _: [(); 0] = [(); queue_pop_available(0, 0) as usize];
+const _: [(); 1] = [(); queue_pop_available(1, 0) as usize];
+const _: [(); 1] = [(); queue_pop_available(64, 0) as usize];
+const _: [(); 1] = [(); queue_pop_available(0, 255) as usize];
+const _: [(); 0] = [(); queue_pop_available(65, 0) as usize];
+const _: [(); 0] = [(); queue_pop_available(0, 1) as usize];
+const _: [(); 0] = [(); queue_pop_available(0, 191) as usize];
+
 static SCANCODES: [AtomicU8; SCANCODE_QUEUE_CAPACITY as usize] = [
     AtomicU8::new(0),
     AtomicU8::new(0),
@@ -153,10 +170,14 @@ pub(crate) fn enqueue_scancode(scancode: u8) -> bool {
 }
 
 /// Remove the oldest queued scancode, if one is available.
+///
+/// A malformed producer/consumer distance is treated as empty. In particular,
+/// do not read a ring slot when the counters claim more entries than the
+/// bounded queue can contain.
 pub fn try_pop_scancode() -> Option<u8> {
     let tail = TAIL.load(Ordering::Relaxed);
     let head = HEAD.load(Ordering::Acquire);
-    if tail == head {
+    if !queue_pop_available(head, tail) {
         return None;
     }
     let scancode = SCANCODES[(tail & QUEUE_MASK) as usize].load(Ordering::Relaxed);
