@@ -303,8 +303,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[ OK ] Multiboot2 parser valid, malformed-tag and metadata self-tests passed\n");
+    let mut acpi_rsdp = None;
     match unsafe { bootinfo::validate(boot_info) } {
         Ok(info) => {
+            acpi_rsdp = info.acpi_rsdp;
             serial_write("[ OK ] Multiboot2 information block validated\n");
             // The physical allocator must reject frame operations until its boot map
             // has been fully validated and published by memory::init.
@@ -2518,7 +2520,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                 serial_write("[FAIL] PAE mapping self-test failed\n");
                 halt_forever();
             }
-            match info.acpi_rsdp {
+            match acpi_rsdp {
                 Some(rsdp) => match unsafe { bootinfo::discover_acpi_madt(rsdp) } {
                     Some(madt) => {
                         serial_write("[ OK ] ACPI physical RSDT/XSDT traversal validated checksums and discovered MADT; entries=");
@@ -2532,7 +2534,9 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                         serial_write("[WARN] ACPI root tables or MADT unavailable/invalid; continuing without APIC activation\n");
                     }
                 },
-                None => serial_write("[INFO] Multiboot supplied no ACPI RSDP; firmware table discovery skipped\n"),
+                None => {
+                    serial_write("[INFO] Multiboot supplied no ACPI RSDP; firmware table discovery skipped\n");
+                }
             }
             if !matches!(unsafe { paging::init(cpu.pae, cpu.physical_address_bits, cpu.nx, cpu.msr) }, Err(paging::PagingError::AlreadyInitialized)) {
                 serial_write("[FAIL] PAE paging reinitialization was not rejected\n");

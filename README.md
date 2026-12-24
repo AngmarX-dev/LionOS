@@ -15,7 +15,7 @@ The paging layer now provides a bounded physical-range copy primitive for firmwa
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=337" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=338" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -612,3 +612,6 @@ CI compile repair: explicitly type the Multiboot2 ACPI RSDP accumulator as `Opti
 
 
 ACPI boot diagnostics now preserve the exact RSDP validation failure (signature, checksum, length, or root-pointer alignment/presence) instead of collapsing every malformed descriptor into one generic error. The public Option-based parser remains compatible with its fixtures; Multiboot2 validation now reports the precise failure in the serial boot log. Progress remains approximately 54% because this is validation/diagnostic hardening, not ACPI table traversal.
+
+
+CI compile repair: the physical MADT reader now reads its 8-byte table-specific fixed payload after the 36-byte SDT header, avoiding out-of-bounds indexing. ACPI discovery retains the validated RSDP across the boot-info validation scope, and the absent-RSDP diagnostic match arm now returns unit consistently. No capability or progress percentage change; approximately 54%.

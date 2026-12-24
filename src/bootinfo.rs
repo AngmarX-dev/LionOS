@@ -462,11 +462,21 @@ unsafe fn read_physical_acpi_madt(address: u64) -> Option<AcpiMadtInfo> {
     {
         return None;
     }
-    let mut local_apic_address = u32::from_le_bytes([
-        header[36], header[37], header[38], header[39],
+    // The common SDT header is 36 bytes; the MADT-specific fixed
+    // payload (Local APIC address and flags) occupies the next 8 bytes.
+    // Read it separately rather than indexing beyond the 36-byte header.
+    let fixed_address = address.checked_add(36)?;
+    let mut fixed = [0u8; 8];
+    if !unsafe {
+        crate::paging::copy_physical_range(fixed_address, &mut fixed)
+    } {
+        return None;
+    }
+    let local_apic_address = u32::from_le_bytes([
+        fixed[0], fixed[1], fixed[2], fixed[3],
     ]) as u64;
     let flags = u32::from_le_bytes([
-        header[40], header[41], header[42], header[43],
+        fixed[4], fixed[5], fixed[6], fixed[7],
     ]);
     if local_apic_address == 0 {
         return None;
