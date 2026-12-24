@@ -70,4 +70,5 @@
   <metadata>PIT maximum-divisor frequency fixture corrected to 18,207 millihertz; compile-time expected value now matches rounded integer arithmetic; progress approximately 54%.</metadata>
   <metadata>CI repair: correctly escape literal brackets in the optional CMOS RTC serial assertion; no kernel capability change, overall progress remains approximately 54%.</metadata>
   <metadata>Physical allocator fragmentation snapshot added: consistent free-frame total, largest contiguous run, and maximal run count under allocator lock; progress approximately 54%.</metadata>
+  <metadata>Fragmentation fixture corrected: the 12-bit pattern contains three runs of three free frames; no allocator behavior change; progress approximately 54%.</metadata>
 </svg>

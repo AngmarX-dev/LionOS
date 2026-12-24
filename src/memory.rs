@@ -382,7 +382,7 @@ const fn free_run_scan_fixture(mask: u16, length: u8) -> FreeRunMetrics {
 
 const _: [(); 1] = [(); {
     let m = free_run_scan_fixture(0b1110_1110_0111, 12);
-    (m.free_frames == 9 && m.largest_contiguous_run == 4 && m.free_run_count == 3) as usize
+    (m.free_frames == 9 && m.largest_contiguous_run == 3 && m.free_run_count == 3) as usize
 }];
 const _: [(); 1] = [(); {
     let m = free_run_scan_fixture(0xFFFF, 16);
