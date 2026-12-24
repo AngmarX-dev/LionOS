@@ -129,7 +129,9 @@ const _: [(); 0] = [(); tss_stack_update_allowed(TSS_ACTIVE, 0x0010_0004) as usi
 /// Returns false without modifying the TSS when the supplied stack pointer is invalid.
 #[must_use = "TSS initialization must succeed before privilege transitions can rely on ESP0"]
 pub(crate) unsafe fn init(kernel_stack_top: u32) -> bool {
-    if !kernel_stack_pointer_valid(kernel_stack_top)\n        || !tss_io_bitmap_denies_user_io(TSS_IO_MAP_BASE, TSS_DESCRIPTOR_LIMIT)\n    {
+    if !kernel_stack_pointer_valid(kernel_stack_top)
+        || !tss_io_bitmap_denies_user_io(TSS_IO_MAP_BASE, TSS_DESCRIPTOR_LIMIT)
+    {
         return false;
     }
     if TSS_STATE.compare_exchange(

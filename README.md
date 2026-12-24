@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=163" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=164" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -259,3 +259,6 @@ Exception-frame validation now rejects reserved upper-half bits in the CPU error
 The QEMU exception-frame self-test exposed an incorrect expectation for selector exceptions: #TS, #NP, #SS and #GP do push error codes, and low-bit values are valid even though the upper 16 bits are reserved. The runtime audit now accepts a nonzero low-bit code for every variable CPU-pushed error-code vector, then separately verifies that upper-half bits are rejected only for selector vectors. This fixes the boot-time IDT self-test without changing exception handling policy; progress remains 50%.
 
 The 32-bit TSS now names its I/O-map base and descriptor limit explicitly and validates the architectural no-bitmap boundary before loading TR. Because the base is one byte beyond the descriptor limit, user-mode port-I/O instructions remain denied; compile-time boundary fixtures and a post-write readback guard prevent a future TSS-size or limit change from silently enabling an unintended I/O bitmap. This is privilege-boundary hardening, not completion of ring-3 support; progress remains 50%.
+
+
+The TSS initialization compile failure caused by literal `\\n` text in the preflight condition is corrected: the condition now uses actual Rust line breaks. This restores parsing of the stack-pointer and no-I/O-bitmap checks; migration progress remains 50% because this is a build fix, not a completed subsystem.
