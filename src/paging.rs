@@ -111,7 +111,7 @@ const fn kernel_pte_entry_valid_for_bits(entry: u64, bits: u8) -> bool {
     let address_mask = physical_address_mask(bits);
     address_mask != 0
         && entry & PRESENT != 0
-        && entry & !(address_mask | FLAGS_MASK | PRESENT | ACCESSED | DIRTY) == 0
+        && entry & !(address_mask | FLAGS_MASK | PRESENT | ACCESSED | DIRTY | PTE_NX) == 0
         && kernel_pte_mapping_supported_for_bits(
             entry & address_mask, (entry & FLAGS_MASK) as u32, bits,
         )

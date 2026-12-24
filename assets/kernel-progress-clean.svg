@@ -10,4 +10,5 @@
   <metadata>Compile audit: MSR feature bit decoded from CPUID leaf 1; both paging initialization call sites use NX and MSR capabilities. Progress 52%.</metadata>
   <metadata>NXE activation requires NX and MSR; synthetic fixture covers missing MSR; EFER side effect follows structure preflight. Progress 52%.</metadata>
   <metadata>MMIO PTEs now receive NX when EFER.NXE is active; kernel identity/code mappings remain executable, and QEMU checks rejection of a live MMIO entry whose NX bit is cleared. Broader kernel section permissions remain outstanding; progress 52%.</metadata>
+  <metadata>Follow-up validation fix: the width-aware PTE validator now includes bit 63 in its architectural allowlist, while the live MMIO policy still requires NX exactly when EFER.NXE is enabled. Progress remains 52%.</metadata>
 </svg>

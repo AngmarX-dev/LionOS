@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=184" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=185" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -309,3 +309,6 @@ The CPUID self-test now sets the architectural MSR bit in its supported-CPU fixt
 
 
 PAE now applies the architectural PTE.NX bit automatically to every mapping in the reserved MMIO window whenever EFER.NXE was successfully enabled. The permanent identity map containing kernel code remains executable, while MMIO mappings are explicitly non-executable; query and unmap paths validate that live PTEs preserve the selected NX policy, and QEMU boot self-tests reject a corrupted MMIO entry with its NX bit removed without destroying the mapping. CPUs without NX support retain the legacy PTE format. This closes the first per-page execute-disable policy for data/device mappings; broader kernel section permissions and executable mapping APIs remain outstanding, so the approximate migration estimate stays at 52%.
+
+
+The initial NX integration review caught a mismatch between the PTE allowlist and the width-aware validator: the validator must explicitly include bit 63 as an allowed architectural flag, then apply the runtime NXE policy separately. The entry mask now recognizes PTE.NX while the live MMIO validator still requires NX exactly when EFER.NXE is active. Progress remains 52%.
