@@ -8,6 +8,8 @@
 pub struct CpuFeatures {
     pub cpuid: bool,
     pub max_basic_leaf: u32,
+    /// Implemented physical-address width from CPUID 0x80000008 (or the PAE 36-bit baseline).
+    pub physical_address_bits: u8,
     pub pse: bool,
     pub pae: bool,
     pub apic: bool,
@@ -30,6 +32,7 @@ impl CpuFeatures {
         Self {
             cpuid: false,
             max_basic_leaf: 0,
+            physical_address_bits: 0,
             pse: false,
             pae: false,
             apic: false,
@@ -68,6 +71,7 @@ pub const fn decode_features(
     CpuFeatures {
         cpuid: true,
         max_basic_leaf,
+        physical_address_bits: 0,
         pse: leaf1_edx & (1 << 3) != 0,
         pae: leaf1_edx & (1 << 6) != 0,
         apic: leaf1_edx & (1 << 9) != 0,
@@ -84,6 +88,26 @@ pub const fn decode_features(
         logical_processors_per_package: if logical_count == 0 { 1 } else { logical_count },
         initial_apic_id: (leaf1_ebx >> 24) as u32,
     }
+}
+
+
+/// Validate the physical-address width reported by CPUID 0x80000008.
+const fn physical_address_width_valid(bits: u8) -> bool {
+    bits >= 32 && bits <= 52
+}
+
+/// Decode the architectural physical-address width. PAE predates the extended
+/// width leaf and guarantees a 36-bit minimum when that leaf is unavailable.
+const fn decode_physical_address_bits(
+    max_extended_leaf: u32,
+    leaf_80000008_eax: u32,
+    pae_supported: bool,
+) -> u8 {
+    if max_extended_leaf < 0x8000_0008 {
+        return if pae_supported { 36 } else { 0 };
+    }
+    let bits = (leaf_80000008_eax & 0xFF) as u8;
+    if physical_address_width_valid(bits) { bits } else { 0 }
 }
 
 /// Apply one valid CPUID 0xB topology level.
@@ -432,7 +456,18 @@ pub fn features() -> CpuFeatures {
         }
 
         let leaf = core::arch::x86::__cpuid(1);
-        let result = decode_features(maximum, leaf.ebx, leaf.ecx, leaf.edx);
+        let extended_maximum = core::arch::x86::__cpuid(0x8000_0000).eax;
+        let extended_width_eax = if extended_maximum >= 0x8000_0008 {
+            core::arch::x86::__cpuid(0x8000_0008).eax
+        } else {
+            0
+        };
+        let mut result = decode_features(maximum, leaf.ebx, leaf.ecx, leaf.edx);
+        result.physical_address_bits = decode_physical_address_bits(
+            extended_maximum,
+            extended_width_eax,
+            result.pae,
+        );
 
         if maximum >= 0x1F {
             let extended = enumerate_topology_leaf(result, 0x1F, true);
@@ -547,6 +582,19 @@ pub fn self_test() -> bool {
 
     all.cpuid
         && all.max_basic_leaf == 1
+        && all.physical_address_bits == 0
+        && physical_address_width_valid(32)
+        && physical_address_width_valid(36)
+        && physical_address_width_valid(52)
+        && !physical_address_width_valid(31)
+        && !physical_address_width_valid(53)
+        && decode_physical_address_bits(0x8000_0007, 0, true) == 36
+        && decode_physical_address_bits(0x8000_0007, 0, false) == 0
+        && decode_physical_address_bits(0x8000_0008, 36, true) == 36
+        && decode_physical_address_bits(0x8000_0008, 40, true) == 40
+        && decode_physical_address_bits(0x8000_0008, 52, true) == 52
+        && decode_physical_address_bits(0x8000_0008, 31, true) == 0
+        && decode_physical_address_bits(0x8000_0008, 53, true) == 0
         && all.pse && all.pae && all.apic && all.sse && all.sse2
         && all.sse3 && all.ssse3 && all.sse41 && all.sse42
         && all.xsave && all.osxsave && all.avx_osxsave

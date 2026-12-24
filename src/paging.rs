@@ -135,7 +135,20 @@ static PAGING_STATE: AtomicU8 = AtomicU8::new(0);
 // until per-CPU invalidation/IPI support is implemented.
 static MMIO_MAPPING_LOCK: IrqSpinLock<()> = IrqSpinLock::new(());
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PagingError { UnsupportedPae, InvalidStructures, AlreadyInitialized }
+pub enum PagingError { UnsupportedPae, UnsupportedPhysicalAddressWidth, InvalidStructures, AlreadyInitialized }
+
+/// The current PAE entry format reserves 36 physical-address bits; reject a
+/// CPU that cannot implement that baseline before touching paging structures.
+const fn physical_address_width_supported(bits: u8) -> bool {
+    bits >= 36 && bits <= 52
+}
+
+const _: [(); 1] = [(); physical_address_width_supported(36) as usize];
+const _: [(); 1] = [(); physical_address_width_supported(40) as usize];
+const _: [(); 1] = [(); physical_address_width_supported(52) as usize];
+const _: [(); 0] = [(); physical_address_width_supported(0) as usize];
+const _: [(); 0] = [(); physical_address_width_supported(35) as usize];
+const _: [(); 0] = [(); physical_address_width_supported(53) as usize];
 
 /// Validate one hardware-consumed paging structure before its address is
 /// truncated into a 32-bit page-table entry or the structure is modified.
@@ -255,8 +268,11 @@ const _: [(); 0] = [(); mmio_page_indices(0xFFFF_FFFF).is_some() as usize];
 /// identity-addressable while CR3 and CR0 are updated. This routine replaces
 /// the active address space and is not safe to call again after paging users
 /// have started relying on the existing mappings.
-pub unsafe fn init(pae_supported: bool) -> Result<(), PagingError> {
+pub unsafe fn init(pae_supported: bool, physical_address_bits: u8) -> Result<(), PagingError> {
     if !pae_supported { return Err(PagingError::UnsupportedPae); }
+    if !physical_address_width_supported(physical_address_bits) {
+        return Err(PagingError::UnsupportedPhysicalAddressWidth);
+    }
     if PAGING_STATE.compare_exchange(0, 1, Ordering::Acquire, Ordering::Relaxed).is_err() {
         return Err(PagingError::AlreadyInitialized);
     }

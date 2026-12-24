@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=169" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=170" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -22,6 +22,8 @@
 > below tracks eight major milestones; partial work contributes only a fraction
 > and is not treated as a completed milestone. This is a kernel-only estimate,
 > not a claim that the entire operating system is finished.
+
+CPU discovery now reads CPUID 0x80000008 when available, validates the reported physical-address width, and preserves the architectural 36-bit PAE minimum on older CPUs without that leaf. PAE activation is refused before page-table mutation when the discovered width is malformed or below the supported 36-bit baseline; compile-time and QEMU boot checks cover accepted, rejected, and legacy-fallback cases. This closes a hardware prerequisite in memory initialization and moves the kernel-only estimate to 51%.
 
 Exception diagnostics now attach an architectural name to every protected-mode CPU exception vector (0–31), including reserved and newer architectural slots, while unknown values receive an explicit fallback label. A boot self-test checks the complete 32-entry table and rejects out-of-range vectors. This improves fault triage without changing exception policy or claiming a new subsystem is complete; progress remains 50%.
 
