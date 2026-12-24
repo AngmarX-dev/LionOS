@@ -37,4 +37,5 @@
   <metadata>Scheduler idle dispatch now validates the actual saved frame against the exact linked idle trampoline, IF-enabled 0x202 EFLAGS and zeroed callee-saved registers before activation. Invalid dormant idle frames fail closed; no timer preemption enabled. Progress remains approximately 54%.</metadata>
   <metadata>Runtime idle-context self-test corrupts and restores each saved ABI word, requiring rejection for register, EFLAGS and trampoline corruption. Progress remains 54%.</metadata>
   <metadata>Scheduler dispatch-plan regression verifies a changed round-robin cursor invalidates the plan without mutating task state. Progress remains 54%.</metadata>
+  <metadata>Scheduler ESP-slot accessor regression checks exact live Task and Idle storage ownership and rejects invalid scheduler metadata. Progress remains 54%.</metadata>
 </svg>

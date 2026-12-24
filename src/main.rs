@@ -526,6 +526,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[ OK ] Scheduler runnable task count includes only restorable Ready tasks\n");
+    if !scheduler::Scheduler::current_execution_saved_esp_ptr_self_test() {
+        serial_write("[FAIL] Scheduler live execution ESP-slot ownership validation failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler live execution ESP-slot accessor selects the active Task or Idle owner and rejects invalid metadata\n");
     if !scheduler::Scheduler::dispatch_planning_error_self_test() {
         serial_write("[FAIL] Scheduler dispatch planning error classification failed\n");
         halt_forever();

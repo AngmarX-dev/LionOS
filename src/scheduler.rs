@@ -2144,6 +2144,63 @@ impl Scheduler {
             && scheduler.state(unprepared) == Some(TaskState::Ready)
     }
 
+    /// Verify the live ESP-slot accessor follows the active execution owner.
+    pub fn current_execution_saved_esp_ptr_self_test() -> bool {
+        let mut idle_scheduler = Self::new();
+        if idle_scheduler.current_execution_saved_esp_ptr().is_some()
+            || unsafe { idle_scheduler.register_idle_context(0x8000, 0x9000, 0x8FE8, 0x202) }.is_err()
+            || idle_scheduler.current_execution_saved_esp_ptr().is_some()
+        {
+            return false;
+        }
+        let idle_plan = match idle_scheduler.plan_idle_dispatch() {
+            Ok(plan) => plan,
+            Err(_) => return false,
+        };
+        if idle_scheduler.commit_idle_dispatch_plan(idle_plan) != Ok(0x8FE8) {
+            return false;
+        }
+        let idle_ptr = match idle_scheduler.current_execution_saved_esp_ptr() {
+            Some(ptr) => ptr,
+            None => return false,
+        };
+        let expected_idle_ptr = match idle_scheduler.idle_context.as_mut() {
+            Some(idle) => core::ptr::addr_of_mut!(idle.saved_esp),
+            None => return false,
+        };
+        if idle_ptr != expected_idle_ptr || unsafe { core::ptr::read_volatile(idle_ptr) } != 0x8FE8
+            || !idle_scheduler.invariants_hold()
+        {
+            return false;
+        }
+
+        let mut task_scheduler = Self::new();
+        let task = match task_scheduler.create_task(0x1000, 0xA000, 0xB000) {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        if unsafe { task_scheduler.set_initial_stack(task, 0xAFE8) }.is_err()
+            || task_scheduler.select_next_runnable() != Ok(task)
+        {
+            return false;
+        }
+        let task_ptr = match task_scheduler.current_execution_saved_esp_ptr() {
+            Some(ptr) => ptr,
+            None => return false,
+        };
+        let task_index = task.slot as usize;
+        let expected_task_ptr = core::ptr::addr_of_mut!(task_scheduler.slots[task_index].context.esp);
+        if task_ptr != expected_task_ptr
+            || unsafe { core::ptr::read_volatile(task_ptr) } != 0xAFE8
+            || !task_scheduler.invariants_hold()
+        {
+            return false;
+        }
+
+        task_scheduler.cursor = MAX_TASKS;
+        task_scheduler.current_execution_saved_esp_ptr().is_none()
+    }
+
     /// Count only Ready tasks whose complete saved stack frame can be restored.
     /// Invalid or non-runnable states must not inflate the diagnostic snapshot.
     pub fn runnable_task_count_self_test() -> bool {
