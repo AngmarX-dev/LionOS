@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=193" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=194" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -333,3 +333,6 @@ The PAE linker-section self-test now performs a controlled negative check on eve
 Follow-up source audit: normalized the new middle-page self-test serial message to use a single Rust newline escape, matching the repository serial-output convention. No kernel behavior or progress estimate changed; progress remains 52%.
 
 The early PAE identity map now treats only linker `.text` as executable. The Multiboot header is page-aligned and mapped read-only; `.rodata` is also read-only; every non-text identity page—including gaps, firmware and allocator memory—is NX when the CPU supports EFER.NXE. Boot validation now audits all 65,536 identity PTEs against the linker-derived policy, while section tests continue to exercise controlled middle-page permission corruption and exact PTE restoration. On CPUs without NXE, the read-only policy remains enforced where applicable, but hardware cannot enforce execute-disable. This closes a broad identity-map W^X gap and moves the kernel-only estimate to 54%.
+
+
+The PAE boot audit now validates the complete upper-level translation hierarchy as well as the leaf PTEs: all four PDPT slots, all 2,048 PDE slots, the exact identity/MMIO page-table backing addresses, and the intentionally absent directory ranges. It tolerates only the hardware-maintained PDE Accessed bit. A negative QEMU self-test injects a stray present entry into an unpublished page directory, requires the hierarchy audit to reject it, and verifies exact restoration. This is hierarchy-integrity hardening rather than completion of another kernel subsystem, so the approximate progress remains 54%.

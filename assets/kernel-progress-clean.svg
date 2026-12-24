@@ -19,4 +19,5 @@
   <metadata>QEMU negative test flips the RW bit in each eligible section middle-page PTE, verifies rejection by the full-range audit, and confirms exact PTE restoration. CI requires the diagnostic; progress remains 52%.</metadata>
   <metadata>Follow-up source audit normalizes the middle-page self-test diagnostic to a single Rust newline escape. No runtime behavior changed; progress remains 52%.</metadata>
   <metadata>Identity-map W^X expanded: only .text is executable; Multiboot and rodata are read-only; every other identity page is NX when supported. Runtime audits all 65,536 identity PTEs. Kernel-only progress approximately 54%.</metadata>
+  <metadata>PAE hierarchy integrity audit now validates all PDPT slots and all 2,048 PDE slots, checks exact backing-table addresses and absent directory ranges, and rejects/restores a stray entry in an unpublished directory. Validation hardening only; progress remains approximately 54%.</metadata>
 </svg>

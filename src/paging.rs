@@ -923,10 +923,69 @@ fn identity_map_permissions_match(sections: KernelSections, nx_enabled: bool) ->
     true
 }
 
+fn pae_hierarchy_layout_matches() -> bool {
+    let pdpt = unsafe { core::ptr::addr_of_mut!(PAGE_ROOT.0).cast::<u64>() };
+    let directories = unsafe { core::ptr::addr_of_mut!(KERNEL_PD).cast::<PageTable>() };
+    let identity_tables = unsafe { core::ptr::addr_of_mut!(IDENTITY_PT).cast::<PageTable>() };
+    let mmio_tables = unsafe { core::ptr::addr_of_mut!(MMIO_PT).cast::<PageTable>() };
+
+    // PAE PDPTEs publish only PD0 (identity) and PD3 (MMIO). PD1/PD2
+    // must remain absent, and no user/cache-control bits are accepted.
+    for directory_index in 0..4 {
+        let expected_pdpt = if directory_index == 0 || directory_index == 3 {
+            let directory = unsafe { directories.add(directory_index) };
+            (directory as u32 as u64 & ADDRESS_MASK) | PRESENT
+        } else {
+            0
+        };
+        if unsafe { pdpt.add(directory_index).read_volatile() } != expected_pdpt {
+            return false;
+        }
+
+        let directory = unsafe { directories.add(directory_index) };
+        for entry_index in 0..512 {
+            let expected_pde = if directory_index == 0 && entry_index < IDENTITY_PT_COUNT {
+                let table = unsafe { identity_tables.add(entry_index) };
+                (table as u32 as u64 & ADDRESS_MASK) | PRESENT | WRITABLE
+            } else if directory_index == 3
+                && entry_index >= MMIO_FIRST_PDE
+                && entry_index < MMIO_FIRST_PDE + MMIO_PT_COUNT
+            {
+                let table = unsafe { mmio_tables.add(entry_index - MMIO_FIRST_PDE) };
+                (table as u32 as u64 & ADDRESS_MASK) | PRESENT | WRITABLE
+            } else {
+                0
+            };
+            let actual = unsafe { table_ptr(directory).add(entry_index).read_volatile() };
+            // Hardware may set the Accessed bit on a live PDE.
+            if actual & !ACCESSED != expected_pde {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn pae_hierarchy_rejects_stray_unpublished_entry() -> bool {
+    let directories = unsafe { core::ptr::addr_of_mut!(KERNEL_PD).cast::<PageTable>() };
+    // PD1 is deliberately absent from the PDPT. A nonzero entry inside its
+    // backing directory is still stale/corrupt state and must be detected.
+    let directory = unsafe { directories.add(1) };
+    let entry = unsafe { table_ptr(directory).add(0) };
+    let original = unsafe { entry.read_volatile() };
+    if original != 0 { return false; }
+    unsafe { entry.write_volatile(PRESENT | WRITABLE); }
+    let rejected = !pae_hierarchy_layout_matches();
+    unsafe { entry.write_volatile(original); }
+    rejected && unsafe { entry.read_volatile() == original }
+}
+
 fn identity_section_permissions_self_test() -> bool {
     let sections = linker_kernel_sections();
     let nx_enabled = NX_ENABLED.load(Ordering::Acquire) == 1;
     kernel_sections_valid(sections)
+        && pae_hierarchy_layout_matches()
+        && pae_hierarchy_rejects_stray_unpublished_entry()
         && identity_map_permissions_match(sections, nx_enabled)
         && section_permission_matches(sections.multiboot, false, nx_enabled)
         && section_permission_matches(sections.text, false, false)
@@ -957,6 +1016,8 @@ pub fn self_test() -> bool {
         return report_failure(0x10);
     }
     crate::serial_write("[ OK ] PAE identity map enforces read-only executable text, read-only NX multiboot/rodata, and NX on every non-text page when supported\n");
+    crate::serial_write("[ OK ] PAE hierarchy audit validates all PDPT entries and 2,048 PDE slots for identity and MMIO mappings\n");
+    crate::serial_write("[ OK ] PAE hierarchy audit rejects stray entries in unpublished page directories and restores them\n");
     crate::serial_write("[ OK ] PAE identity-map audit verifies all 65,536 PTEs against the linker W^X policy\n");
     crate::serial_write("[ OK ] PAE section audit rejects middle-page permission corruption and restores the original PTEs\n");
     // Validate the identity-map edges after paging activation: null stays
