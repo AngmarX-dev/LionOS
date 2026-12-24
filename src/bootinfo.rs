@@ -188,11 +188,14 @@ pub fn parse_acpi_rsdp(bytes: &[u8]) -> Option<AcpiRsdpInfo> {
     }
     let revision = bytes[15];
     let rsdt_address = u32::from_le_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
-    if rsdt_address == 0 || rsdt_address & 3 != 0 {
-        return None;
-    }
     if revision < 2 {
+        if rsdt_address == 0 || rsdt_address & 3 != 0 {
+            return None;
+        }
         return Some(AcpiRsdpInfo { revision, rsdt_address, xsdt_address: None, length: 20 });
+    }
+    if rsdt_address != 0 && rsdt_address & 3 != 0 {
+        return None;
     }
     if bytes.len() < 36 {
         return None;
@@ -205,7 +208,9 @@ pub fn parse_acpi_rsdp(bytes: &[u8]) -> Option<AcpiRsdpInfo> {
         bytes[24], bytes[25], bytes[26], bytes[27],
         bytes[28], bytes[29], bytes[30], bytes[31],
     ]);
-    if xsdt_address == 0 || xsdt_address & 7 != 0 {
+    if (xsdt_address != 0 && xsdt_address & 7 != 0)
+        || (rsdt_address == 0 && xsdt_address == 0)
+    {
         return None;
     }
     Some(AcpiRsdpInfo { revision, rsdt_address, xsdt_address: Some(xsdt_address), length })
@@ -266,6 +271,22 @@ pub fn self_test_failure_code() -> u32 {
     let mut bad_length = extended_rsdp;
     bad_length[20..24].copy_from_slice(&35u32.to_le_bytes());
     if parse_acpi_rsdp(&bad_length).is_some() { return 26; }
+    // ACPI 2.0+ may provide only one root-table pointer. Accept XSDT-only
+    // and RSDT-only systems, but reject an RSDP with neither usable pointer.
+    let mut xsdt_only = extended_rsdp;
+    xsdt_only[16..20].fill(0);
+    xsdt_only[8] = 0;
+    xsdt_only[8] = 0u8.wrapping_sub(xsdt_only[..20].iter().fold(0u8, |s, b| s.wrapping_add(*b)));
+    xsdt_only[32] = 0;
+    xsdt_only[32] = 0u8.wrapping_sub(xsdt_only.iter().fold(0u8, |s, b| s.wrapping_add(*b)));
+    if !matches!(parse_acpi_rsdp(&xsdt_only), Some(info) if info.rsdt_address == 0 && info.xsdt_address == Some(0x2000)) { return 27; }
+    let mut no_root = xsdt_only;
+    no_root[24..32].fill(0);
+    no_root[8] = 0;
+    no_root[8] = 0u8.wrapping_sub(no_root[..20].iter().fold(0u8, |s, b| s.wrapping_add(*b)));
+    no_root[32] = 0;
+    no_root[32] = 0u8.wrapping_sub(no_root.iter().fold(0u8, |s, b| s.wrapping_add(*b)));
+    if parse_acpi_rsdp(&no_root).is_some() { return 28; }
 
     // i686 SysV stack locals may be only 4-byte aligned. Multiboot2 requires
     // the information block to be 8-byte aligned, so enforce it explicitly.
