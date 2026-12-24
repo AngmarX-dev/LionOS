@@ -331,21 +331,6 @@ unsafe fn mark_allocated(frame: usize) -> bool {
 }
 
 #[inline]
-unsafe fn clear_allocated(frame: usize) -> bool {
-    if !frame_index_in_range(frame) {
-        return false;
-    }
-    let mask = 1u32 << (frame % 32);
-    let frame_word = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[frame / 32]));
-    let allocated_word = &mut *core::ptr::addr_of_mut!(ALLOCATED_BITMAP[frame / 32]);
-    if !frame_release_is_valid(frame_word, *allocated_word, (frame % 32) as u32) {
-        return false;
-    }
-    *allocated_word &= !mask;
-    true
-}
-
-#[inline]
 unsafe fn mark_free(frame: usize) -> bool {
     if !frame_index_in_range(frame) {
         return false;
@@ -838,15 +823,28 @@ pub fn free_frame(address: u32) -> bool {
         if !frame_release_is_valid(bitmap_word, allocated_word, (frame % 32) as u32) {
             return false;
         }
-        // Clear ownership first: if the count transition unexpectedly
-        // fails, the still-reserved frame is leaked safely instead of leaving
-        // a free bitmap bit paired with stale allocation ownership.
-        if !clear_allocated(frame) {
+        // Preflight the complete state transition before the first write.
+        // With the allocator lock held, the following three stores cannot
+        // encounter a later validation failure or expose a partially released
+        // frame to another allocator operation.
+        let Some(next_free_frames) =
+            free_count_after_release(free_frames, first_runtime_frame)
+        else {
             return false;
-        }
-        if !mark_free(frame) {
-            return false;
-        }
+        };
+        let mask = 1u32 << (frame % 32);
+        core::ptr::write_volatile(
+            core::ptr::addr_of_mut!(ALLOCATED_BITMAP[word_index]),
+            allocated_word & !mask,
+        );
+        core::ptr::write_volatile(
+            core::ptr::addr_of_mut!(FRAME_BITMAP[word_index]),
+            bitmap_word & !mask,
+        );
+        core::ptr::write_volatile(
+            core::ptr::addr_of_mut!(FREE_FRAMES),
+            next_free_frames,
+        );
     }
     true
 }

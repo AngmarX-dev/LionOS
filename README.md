@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=90" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=91" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -39,7 +39,7 @@
 
 The PIT self-test failure diagnostic now uses the same actual newline escape as the other serial messages; this fixes the CI source-format check without changing interrupt behavior.
 
-The physical frame allocator checks free-count arithmetic before bitmap mutation, and initialization rolls back on accounting failure. Compile-time boundary checks use const-compatible pattern matching for supported Rust toolchains; boot diagnostics also report the dedicated accounting-overflow initialization error. Its full bitmap invariant scan now uses checked accumulation for per-word free counts and rejects overflow instead of saturating a corrupted total. All four internal bitmap mutation helpers reject frame indices outside the configured 256 MiB window before calculating a bitmap word or bit. Allocation ownership publication and ownership clearing now share pure, compile-time-checked transition predicates: publication accepts only reserved/unowned frames, while clearing requires both bitmaps to confirm a live allocation. Release still clears ownership before making the frame available, so an unexpected accounting failure leaves a safely reserved frame rather than a free-but-still-owned bitmap entry.
+The physical frame allocator checks free-count arithmetic before bitmap mutation, and initialization rolls back on accounting failure. Compile-time boundary checks use const-compatible pattern matching for supported Rust toolchains; boot diagnostics also report the dedicated accounting-overflow initialization error. Its full bitmap invariant scan now uses checked accumulation for per-word free counts and rejects overflow instead of saturating a corrupted total. All four internal bitmap mutation helpers reject frame indices outside the configured 256 MiB window before calculating a bitmap word or bit. Allocation ownership publication and release use pure, compile-time-checked transition predicates: publication accepts only reserved/unowned frames, while release requires both bitmaps to confirm a live allocation. Frame release now preflights the checked free-count increment before any write, then clears the allocation-ownership bit, clears the reserved bitmap bit and publishes the new free count as one non-fallible mutation sequence under the allocator lock. This removes the intermediate ownership-cleared/reserved-frame state from the normal release path; invalid ownership or accounting metadata leaves all three values unchanged.
 
 The first CI compile exposed an incorrect negative compile-time alignment case: a 4 KiB-aligned address is also valid for a 2 KiB alignment. The rejection assertion now uses an 8 KiB alignment, which the test address genuinely violates; the validator itself was already correct.
 
