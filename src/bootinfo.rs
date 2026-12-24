@@ -662,9 +662,11 @@ unsafe fn read_physical_acpi_madt(memory: &AcpiPhysicalMemory, address: u64) -> 
         }
         // Validate the same interrupt-polarity and trigger encodings as the
         // in-memory parser, using only the bounded fixed prefix we need.
-        if matches!(prefix[0], 1 | 2 | 3 | 4 | 5 | 10) {
-            let prefix_length = core::cmp::min(record_length, 12);
-            let mut record = [0u8; 12];
+        if matches!(prefix[0], 1 | 2 | 3 | 4 | 5 | 6 | 10) {
+            // I/O SAPIC records carry a 64-bit MMIO address through byte 15;
+            // other validated record kinds need at most the first 12 bytes.
+            let prefix_length = if prefix[0] == 6 { 16 } else { core::cmp::min(record_length, 12) };
+            let mut record = [0u8; 16];
             if !unsafe {
                 memory.copy(record_address, &mut record[..prefix_length])
             } || !acpi_madt_record_flags_valid(prefix[0], &record[..prefix_length]) {
@@ -1105,6 +1107,16 @@ fn acpi_madt_record_flags_valid(entry_type: u8, record: &[u8]) -> bool {
         let address = u64::from_le_bytes([
             record[4], record[5], record[6], record[7],
             record[8], record[9], record[10], record[11],
+        ]);
+        return apic_mmio_address_valid(address);
+    }
+    if entry_type == 6 {
+        if record.len() < 16 || record[3] != 0 {
+            return false;
+        }
+        let address = u64::from_le_bytes([
+            record[8], record[9], record[10], record[11],
+            record[12], record[13], record[14], record[15],
         ]);
         return apic_mmio_address_valid(address);
     }
@@ -1586,6 +1598,33 @@ pub fn self_test_failure_code() -> u32 {
     }
     let fabricated_io_apic = AcpiMadtEntry { entry_type: 1, record: &[1, 12, 3, 0, 0, 0] };
     if fabricated_io_apic.io_apic_info().is_some() { return 71; }
+    // I/O SAPIC records include a reserved byte and a 64-bit MMIO base.
+    let mut io_sapic_madt = [0u8; 60];
+    io_sapic_madt[..4].copy_from_slice(b"APIC");
+    io_sapic_madt[4..8].copy_from_slice(&60u32.to_le_bytes());
+    io_sapic_madt[36..40].copy_from_slice(&0xFEE0_0000u32.to_le_bytes());
+    io_sapic_madt[44..60].copy_from_slice(&[
+        6, 16, 4, 0, 0x20, 0, 0, 0, 0x00, 0x10, 0xC0, 0xFE, 0, 0, 0, 0,
+    ]);
+    io_sapic_madt[9] = 0u8.wrapping_sub(
+        io_sapic_madt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)),
+    );
+    if !matches!(parse_acpi_madt(&io_sapic_madt), Some(info) if info.entry_count == 1) {
+        return 86;
+    }
+    for (offset, value) in [(47usize, 1u8), (52, 1)] {
+        let mut invalid_io_sapic = io_sapic_madt;
+        invalid_io_sapic[offset] = value;
+        invalid_io_sapic[9] = 0;
+        invalid_io_sapic[9] = 0u8.wrapping_sub(
+            invalid_io_sapic.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)),
+        );
+        if AcpiMadtEntries::new(&invalid_io_sapic).is_some()
+            || parse_acpi_madt(&invalid_io_sapic).is_some()
+        {
+            return 87;
+        }
+    }
     // x2APIC records carry 32-bit APIC IDs and processor UIDs; normalize
     // both legacy and x2APIC records to the same processor-info interface.
     let mut x2_madt = [0u8; 60];
