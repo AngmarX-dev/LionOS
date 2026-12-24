@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=200" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=201" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -354,3 +354,6 @@ MMIO unmapping now rolls back the PTE if the allocator refuses the final mapping
 
 
 The physical allocator now exposes an opt-in zeroed-frame allocation API for use after PAE activation. It refuses to run before the low identity map is live, then clears the complete 4 KiB allocator-owned frame before returning it; the original early-boot allocator API and its lifecycle remain unchanged. A QEMU boot self-test dirties a frame, releases it, reacquires the recycled frame through the zeroed API, and checks every byte before release. The pre-paging boot check also verifies that zeroed allocation is unavailable before the identity map exists. This strengthens memory initialization and stale-data isolation but does not complete another roadmap milestone; progress remains approximately 54%.
+
+
+The zeroed-frame boot self-test now invokes its failure-reporting closure only after the closure has been defined. This corrects a Rust name-resolution error that prevented the prior commit from compiling; no progress percentage change is claimed.

@@ -1137,11 +1137,6 @@ pub fn self_test() -> bool {
         return false;
     }
     crate::serial_write("[ OK ] PAE MMIO PTE validation enforces the CPUID physical-address width\n");
-    if !zeroed_frame_reuse_self_test() {
-        crate::serial_write("[TRACE] PAE zeroed-frame reuse self-test failed\n");
-        return report_failure(0x11);
-    }
-    crate::serial_write("[ OK ] Physical frame allocation clears recycled 4 KiB frames before returning them\n");
     // Temporary boot diagnostics identify which PAE invariant rejects the live hierarchy.
     let report_failure = |stage: u32| {
         crate::serial_write("[TRACE] PAE self-test stage failed: ");
@@ -1149,6 +1144,11 @@ pub fn self_test() -> bool {
         crate::serial_write("\n");
         false
     };
+    if !zeroed_frame_reuse_self_test() {
+        crate::serial_write("[TRACE] PAE zeroed-frame reuse self-test failed\n");
+        return report_failure(0x11);
+    }
+    crate::serial_write("[ OK ] Physical frame allocation clears recycled 4 KiB frames before returning them\n");
     if !identity_section_permissions_self_test() {
         crate::serial_write("[TRACE] PAE linker-section permission audit failed\n");
         return report_failure(0x10);

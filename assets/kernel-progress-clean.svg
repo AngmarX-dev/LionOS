@@ -26,4 +26,5 @@
   <metadata>PAE activation hardening: read back CR4.PAE, exact CR3 PDPT root, and CR0.PG/CR0.WP before publishing paging as active; mismatches permanently fail initialization. QEMU CI asserts the live activation state. Progress remains approximately 54%.</metadata>
   <metadata>MMIO teardown fault containment: if allocator unpin fails after PTE removal, restore the exact validated PTE and invalidate the local TLB again, preserving the still-live frame pin/mapping pair. Progress remains approximately 54%.</metadata>
   <metadata>Added allocate_zeroed_frame for post-PAE allocations: requires active identity mapping, clears all 4096 bytes before returning an allocator-owned frame, and QEMU checks recycled-frame contents. Pre-paging rejection is also checked. Progress remains approximately 54%.</metadata>
+  <metadata>Build correction: define the PAE self-test failure reporter before the zeroed-frame test uses it. No progress percentage change.</metadata>
 </svg>
