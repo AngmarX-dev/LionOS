@@ -1165,15 +1165,25 @@ pub(crate) fn pin_frame_mapping(address: u64) -> Option<()> {
         return None;
     }
     let first = unsafe { core::ptr::read_volatile(core::ptr::addr_of!(FIRST_RUNTIME_FRAME)) };
+    if first < FIRST_ALLOCATABLE_FRAME || first > MAX_FRAMES { return None; }
     let frame = (address as u32 / PAGE_SIZE) as usize;
-    if frame < first || frame >= MAX_FRAMES { return Some(()); }
+    if frame >= MAX_FRAMES { return Some(()); }
     unsafe {
         let mask = 1u32 << (frame % 32);
         let bitmap = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[frame / 32]));
         let allocated = core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[frame / 32]));
         let refs = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_MAPPING_REFS[frame]));
-        let next = mapping_pin_transition(bitmap & mask != 0, allocated & mask != 0, refs)?;
-        if allocated & mask != 0 {
+        let is_reserved = bitmap & mask != 0;
+        let is_allocated = allocated & mask != 0;
+        if frame < first {
+            return if reserved_frame_mapping_state_valid(is_reserved, is_allocated, refs) {
+                Some(())
+            } else {
+                None
+            };
+        }
+        let next = mapping_pin_transition(is_reserved, is_allocated, refs)?;
+        if is_allocated {
             core::ptr::write_volatile(core::ptr::addr_of_mut!(FRAME_MAPPING_REFS[frame]), next);
         }
     }
@@ -1190,15 +1200,25 @@ pub(crate) fn unpin_frame_mapping(address: u64) -> Option<()> {
         return None;
     }
     let first = unsafe { core::ptr::read_volatile(core::ptr::addr_of!(FIRST_RUNTIME_FRAME)) };
+    if first < FIRST_ALLOCATABLE_FRAME || first > MAX_FRAMES { return None; }
     let frame = (address as u32 / PAGE_SIZE) as usize;
-    if frame < first || frame >= MAX_FRAMES { return Some(()); }
+    if frame >= MAX_FRAMES { return Some(()); }
     unsafe {
         let mask = 1u32 << (frame % 32);
         let bitmap = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[frame / 32]));
         let allocated = core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[frame / 32]));
         let refs = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_MAPPING_REFS[frame]));
-        let next = mapping_unpin_transition(bitmap & mask != 0, allocated & mask != 0, refs)?;
-        if allocated & mask != 0 {
+        let is_reserved = bitmap & mask != 0;
+        let is_allocated = allocated & mask != 0;
+        if frame < first {
+            return if reserved_frame_mapping_state_valid(is_reserved, is_allocated, refs) {
+                Some(())
+            } else {
+                None
+            };
+        }
+        let next = mapping_unpin_transition(is_reserved, is_allocated, refs)?;
+        if is_allocated {
             core::ptr::write_volatile(core::ptr::addr_of_mut!(FRAME_MAPPING_REFS[frame]), next);
         }
     }
