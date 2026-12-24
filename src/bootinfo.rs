@@ -235,6 +235,12 @@ fn parse_acpi_rsdp_checked(bytes: &[u8]) -> Result<AcpiRsdpInfo, BootInfoError> 
     if !checksum_is_zero(&bytes[..length as usize]) {
         return Err(BootInfoError::InvalidAcpiRsdpChecksum);
     }
+    // ACPI 2.0+ reserves bytes 33..36 of the RSDP. Keep the parser
+    // conservative: a nonzero reserved field is malformed, even when the
+    // checksum has been recomputed to match the modified structure.
+    if bytes[33..36].iter().any(|byte| *byte != 0) {
+        return Err(BootInfoError::InvalidAcpiRsdp);
+    }
     let xsdt_address = u64::from_le_bytes([
         bytes[24], bytes[25], bytes[26], bytes[27],
         bytes[28], bytes[29], bytes[30], bytes[31],
@@ -969,6 +975,12 @@ pub fn self_test_failure_code() -> u32 {
     let mut bad_length = extended_rsdp;
     bad_length[20..24].copy_from_slice(&35u32.to_le_bytes());
     if parse_acpi_rsdp(&bad_length).is_some() { return 26; }
+    // Reserved bytes must stay zero independently of checksum validity.
+    let mut nonzero_reserved = extended_rsdp;
+    nonzero_reserved[33] = 1;
+    nonzero_reserved[32] = 0;
+    nonzero_reserved[32] = 0u8.wrapping_sub(nonzero_reserved.iter().fold(0u8, |s, b| s.wrapping_add(*b)));
+    if parse_acpi_rsdp(&nonzero_reserved).is_some() { return 31; }
     // ACPI 2.0+ may provide only one root-table pointer. Accept XSDT-only
     // and RSDT-only systems, but reject an RSDP with neither usable pointer.
     let mut xsdt_only = extended_rsdp;

@@ -1,3 +1,5 @@
+ACPI RSDP extended-descriptor validation now rejects nonzero reserved bytes (33–35) even when the extended checksum is recomputed. A dedicated parser regression fixture covers this malformed-but-checksummed case; migration progress remains approximately 54%.
+
 QEMU fixture correction: MADT type-4 Local APIC NMI flags are stored little-endian in bytes 3–4. The test record now encodes 0x0FFF correctly (FF 0F), fixing the 0x3A assertion; kernel behavior and progress remain approximately 54%.
 
 QEMU regression fix: the synthetic MADT routing fixture now declares its actual 80-byte table length, excluding four unused zero bytes that were parsed as an invalid trailing record. The QEMU failure code 0x37 is covered by rerunning the full boot test; kernel behavior and migration progress remain approximately 54%.
@@ -15,7 +17,7 @@ The paging layer now provides a bounded physical-range copy primitive for firmwa
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=341" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=342" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
