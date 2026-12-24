@@ -7,7 +7,7 @@ Multiboot2 ACPI tags (types 14/15) are now validated as ACPI 1.0 or 2.0+ RSDPs, 
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=321" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=322" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -596,3 +596,5 @@ QEMU boot self-tests now exercise both keyboard batch consumers end to end. The 
 QEMU CI repair: keyboard batch self-test failure diagnostics now use single Rust newline escapes, so serial output contains actual line endings instead of literal `\n` text. The existing CI source guard remains enabled; no kernel capability or progress percentage changed (approximately 54%).
 
 The ACPI RSDP validator now follows the ACPI 2.0+ root-pointer fallback rules: an extended RSDP may omit either RSDT or XSDT, but it must provide at least one aligned nonzero root-table address. Legacy ACPI 1.0 still requires its RSDT pointer. Boot self-tests cover XSDT-only and no-root-pointer cases. This fixes the QEMU/GRUB boot rejection without dereferencing firmware tables; progress remains approximately 54%.
+
+Multiboot2 ACPI compatibility handling now accepts both legacy and extended ACPI tags when a bootloader publishes both, preferring the validated extended RSDP while retaining the legacy tag as fallback. Conflicting duplicate legacy descriptors remain rejected. This addresses bootloader tag coexistence without relaxing RSDP checksum or pointer validation; progress remains approximately 54%.

@@ -606,11 +606,19 @@ pub unsafe fn validate(address: u32) -> Result<BootInfoSummary, BootInfoError> {
                 let info = parse_acpi_rsdp(payload).ok_or(BootInfoError::InvalidAcpiRsdp)?;
                 if (kind == TAG_ACPI_OLD && info.revision >= 2)
                     || (kind == TAG_ACPI_NEW && info.revision < 2)
-                    || acpi_rsdp.is_some()
                 {
                     return Err(BootInfoError::InvalidAcpiRsdp);
                 }
-                acpi_rsdp = Some(info);
+                // A bootloader may publish both compatibility tags. Keep
+                // the extended descriptor when present; the legacy tag is
+                // only a fallback and must not make a valid new tag fail.
+                match (kind, acpi_rsdp) {
+                    (TAG_ACPI_OLD, Some(existing)) if existing.revision >= 2 => {}
+                    (TAG_ACPI_OLD, Some(_)) => return Err(BootInfoError::InvalidAcpiRsdp),
+                    (TAG_ACPI_NEW, _) => acpi_rsdp = Some(info),
+                    (TAG_ACPI_OLD, None) => acpi_rsdp = Some(info),
+                    _ => return Err(BootInfoError::InvalidAcpiRsdp),
+                }
             }
             TAG_FRAMEBUFFER => {
                 if size < 32 { return Err(BootInfoError::InvalidTagSize); }
