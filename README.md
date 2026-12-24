@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=271" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=272" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -481,3 +481,6 @@ The QEMU run exposed a serial-diagnostic formatting regression: two newly added 
 
 
 The zeroed contiguous-frame allocator now treats a run as one ownership unit during rollback and release: an out-of-identity-map result is returned through the all-or-nothing contiguous-release API rather than a sequence of individual frees. Its QEMU boot self-test also verifies that zero-length and non-power-of-two alignment requests are rejected without changing free-frame accounting, then confirms that a valid zeroed run can be released atomically and cannot be released twice. The migration estimate remains approximately 54%; this tightens an existing allocator contract rather than completing a new kernel milestone.
+
+
+A bitmap-word fragmentation scan previously counted a free run beginning at bit zero but could omit that low-bit prefix from the largest-contiguous-run metric when it did not join the preceding word. The scan now records standalone prefixes as candidates too. Compile-time fixtures cover both the first scanned word and a prefix following a fully occupied word; the cross-word merge fixture remains in place. This corrects allocator observability without changing allocation policy or the migration estimate (approximately 54%).

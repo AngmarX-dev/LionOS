@@ -386,6 +386,10 @@ const fn free_run_scan_word(mut scan: FreeRunScan, available: u32) -> FreeRunSca
         if combined > scan.metrics.largest_contiguous_run {
             scan.metrics.largest_contiguous_run = combined;
         }
+    } else if prefix > scan.metrics.largest_contiguous_run {
+        // A low-bit prefix is itself a complete run when the preceding word
+        // ends in a used frame (or this is the first scanned word).
+        scan.metrics.largest_contiguous_run = prefix;
     }
     scan.metrics.free_run_count += runs;
 
@@ -453,6 +457,18 @@ const _: [(); 1] = [(); {
     let joined = free_run_scan_word(first, 0x0000_000F);
     let m = finish_free_run_word_scan(joined);
     (m.free_frames == 20 && m.largest_contiguous_run == 20 && m.free_run_count == 1) as usize
+}];
+const _: [(); 1] = [(); {
+    let m = finish_free_run_word_scan(
+        free_run_scan_word(empty_free_run_scan(), 0x0000_000F),
+    );
+    (m.free_frames == 4 && m.largest_contiguous_run == 4 && m.free_run_count == 1) as usize
+}];
+const _: [(); 1] = [(); {
+    let first = free_run_scan_word(empty_free_run_scan(), 0);
+    let second = free_run_scan_word(first, 0x0000_000F);
+    let m = finish_free_run_word_scan(second);
+    (m.free_frames == 4 && m.largest_contiguous_run == 4 && m.free_run_count == 1) as usize
 }];
 const _: [(); 1] = [(); {
     let first = free_run_scan_word(empty_free_run_scan(), u32::MAX);
