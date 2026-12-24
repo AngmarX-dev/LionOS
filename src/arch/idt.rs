@@ -252,7 +252,10 @@ impl IdtEntry {
 
 /// Verify the exact processor-visible shape and target of an installed gate.
 const fn idt_gate_matches(entry: IdtEntry, handler: u32) -> bool {
-    entry.offset_low == handler as u16
+    // A descriptor that faithfully encodes a null target is still unusable:
+    // reject it before LIDT rather than allowing a later fault through vector 0.
+    handler != 0
+        && entry.offset_low == handler as u16
         && entry.selector == 0x08
         && entry.zero == 0
         && entry.attributes == 0x8E
@@ -266,6 +269,8 @@ const _: [(); 0] = [(); idt_gate_matches(
     IdtEntry::interrupt_gate(0x1234_5678), 0x1234_5679,
 ) as usize];
 const _: [(); 0] = [(); idt_gate_matches(IdtEntry::EMPTY, 0x1234_5678) as usize];
+// A correctly encoded gate must still reject a null handler address.
+const _: [(); 0] = [(); idt_gate_matches(IdtEntry::interrupt_gate(0), 0) as usize];
 
 // Exercise the actual descriptor constructor at compile time. This catches
 // regressions in selector, present/type attributes, reserved byte, and the

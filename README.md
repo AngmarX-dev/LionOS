@@ -262,3 +262,5 @@ The 32-bit TSS now names its I/O-map base and descriptor limit explicitly and va
 
 
 The TSS initialization compile failure caused by literal `\\n` text in the preflight condition is corrected: the condition now uses actual Rust line breaks. This restores parsing of the stack-pointer and no-I/O-bitmap checks; migration progress remains 50% because this is a build fix, not a completed subsystem.
+
+The pre-LIDT descriptor audit now rejects a null handler address even when the gate fields otherwise encode that address correctly. This closes a fail-closed gap where a corrupted zero entry in an exception/IRQ stub table could pass an equality-only descriptor audit and defer failure until the CPU dispatches through it. A compile-time negative fixture covers the null-target case; progress remains 50%.
