@@ -36,6 +36,18 @@ pub struct RtcTime {
 }
 
 impl RtcTime {
+    /// Return the weekday with Sunday = 0 and Saturday = 6.
+    ///
+    /// The calculation uses the validated Gregorian date and the known
+    /// Saturday epoch of 2000-01-01. It does not infer a timezone or consult
+    /// the optional hardware weekday register.
+    pub const fn weekday_sunday_zero(self) -> Option<u8> {
+        match self.seconds_since_2000() {
+            Some(seconds) => Some((((seconds / 86_400) + 6) % 7) as u8),
+            None => None,
+        }
+    }
+
     /// Convert this calendar value to seconds since 2000-01-01.
     ///
     /// This is a timezone-neutral civil-time count, not a Unix timestamp:
@@ -236,4 +248,14 @@ pub(crate) fn self_test() -> bool {
             .seconds_since_2000().is_none()
         && RtcTime { year: 2000, month: 1, day: 1, hour: 24, minute: 0, second: 0 }
             .seconds_since_2000().is_none()
+        && RtcTime { year: 2000, month: 1, day: 1, hour: 0, minute: 0, second: 0 }
+            .weekday_sunday_zero() == Some(6)
+        && RtcTime { year: 2000, month: 2, day: 29, hour: 0, minute: 0, second: 0 }
+            .weekday_sunday_zero() == Some(2)
+        && RtcTime { year: 2001, month: 1, day: 1, hour: 0, minute: 0, second: 0 }
+            .weekday_sunday_zero() == Some(1)
+        && RtcTime { year: 2024, month: 1, day: 1, hour: 0, minute: 0, second: 0 }
+            .weekday_sunday_zero() == Some(1)
+        && RtcTime { year: 2000, month: 2, day: 30, hour: 0, minute: 0, second: 0 }
+            .weekday_sunday_zero().is_none()
 }
