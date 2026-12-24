@@ -1409,18 +1409,27 @@ pub fn self_test() -> bool {
         let test_pte = table_ptr(test_table).add(test_page_index);
         let valid_test_pte = test_pte.read_volatile();
         let nx_policy_applied = (valid_test_pte & PTE_NX != 0) == nx_enabled();
-        // When NXE is active, removing NX from a live MMIO PTE is corruption:
-        // both inspection and teardown must reject it without losing the mapping.
-        let missing_nx_pte = valid_test_pte & !PTE_NX;
-        test_pte.write_volatile(missing_nx_pte);
-        let missing_nx_rejected = if nx_enabled() {
-            mapped_kernel_page(TEST_VIRTUAL).is_none()
+        // Exercise both sides of the negotiated NX policy. On NX-capable
+        // CPUs, removing NX is corruption; on legacy CPUs, setting NX is
+        // reserved-bit corruption. Inspection and teardown must reject the
+        // mismatched entry without discarding the live mapping.
+        let nx_policy_corruption_rejected = if nx_enabled() {
+            let missing_nx_pte = valid_test_pte & !PTE_NX;
+            test_pte.write_volatile(missing_nx_pte);
+            let rejected = mapped_kernel_page(TEST_VIRTUAL).is_none()
                 && !unmap_kernel_page(TEST_VIRTUAL)
-                && test_pte.read_volatile() == missing_nx_pte
+                && test_pte.read_volatile() == missing_nx_pte;
+            test_pte.write_volatile(valid_test_pte);
+            rejected
         } else {
-            true
+            let unexpected_nx_pte = valid_test_pte | PTE_NX;
+            test_pte.write_volatile(unexpected_nx_pte);
+            let rejected = mapped_kernel_page(TEST_VIRTUAL).is_none()
+                && !unmap_kernel_page(TEST_VIRTUAL)
+                && test_pte.read_volatile() == unexpected_nx_pte;
+            test_pte.write_volatile(valid_test_pte);
+            rejected
         };
-        test_pte.write_volatile(valid_test_pte);
         // Real hardware sets Accessed during translation and Dirty after the
         // write above. The query must accept those CPU-maintained bits while
         // returning only the flags originally requested by the caller.
@@ -1574,7 +1583,7 @@ pub fn self_test() -> bool {
             && cache_disable_live_unmap_rejected
             && cache_alias_mapping_restored
             && hardware_bits_query_matches
-            && nx_policy_applied && missing_nx_rejected
+            && nx_policy_applied && nx_policy_corruption_rejected
             && malformed_empty_slot_rejected && nonpresent_garbage_query_rejected
             && initial_mapping_query
             && observed == PATTERN

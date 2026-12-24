@@ -1910,6 +1910,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             serial_write("[ OK ] Zeroed contiguous frame allocation clears every byte across aligned recycled frames and restores allocator accounting\n");
             if paging::self_test() {
                 serial_write("[ OK ] PAE map/write/read/unmap self-test passed\n");
+                serial_write("[ OK ] MMIO NX policy rejects missing NX on capable CPUs and unexpected NX on legacy CPUs without losing mappings\n");
             } else {
                 serial_write("[FAIL] PAE mapping self-test failed\n");
                 halt_forever();

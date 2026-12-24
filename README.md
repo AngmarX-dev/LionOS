@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=211" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=212" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -22,6 +22,8 @@
 > below tracks eight major milestones; partial work contributes only a fraction
 > and is not treated as a completed milestone. This is a kernel-only estimate,
 > not a claim that the entire operating system is finished.
+
+The MMIO mapping self-test now checks both sides of the negotiated NX capability: NX removal is rejected when EFER.NXE is active, while an unexpected NX bit is rejected on legacy CPUs where NXE is unavailable. Both query and unmap paths must preserve the corrupted PTE for diagnosis, and the CI boot-log audit requires this check. This closes a fallback-policy validation gap; no new subsystem is claimed, so progress remains approximately 54%.
 
 A post-PAE zeroed contiguous allocation API now clears the complete byte range before returning it. Its QEMU boot test poisons a recycled three-frame run, reallocates it with 16 KiB alignment, checks every byte for zero, and verifies exact free-frame accounting on release. The memory subsystem remains incomplete, so overall progress stays at 54%.
 
