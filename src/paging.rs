@@ -9,6 +9,31 @@ const MMIO_BASE: u32 = 0xF000_0000;
 // Dedicated scratch page for bounded firmware/physical-memory reads.
 const PHYSICAL_COPY_VIRTUAL: u32 = 0xFFFF_E000;
 const MAX_PHYSICAL_COPY_BYTES: usize = 64 * 1024;
+
+/// Validate a physical byte-copy request before acquiring the scratch mapping.
+/// The exclusive end may equal the CPU physical-address limit, but may not
+/// wrap, exceed the negotiated width, or request an empty/oversized transfer.
+const fn physical_copy_range_valid(address: u64, length: usize, bits: u8) -> bool {
+    if address == 0 || length == 0 || length > MAX_PHYSICAL_COPY_BYTES
+        || bits < 36 || bits > 52
+    {
+        return false;
+    }
+    match address.checked_add(length as u64) {
+        Some(end) => end > address && end <= (1u64 << bits),
+        None => false,
+    }
+}
+
+const _: [(); 1] = [(); physical_copy_range_valid(0x0000_000F_FFFF_F000, 4096, 36) as usize];
+const _: [(); 0] = [(); physical_copy_range_valid(0, 1, 36) as usize];
+const _: [(); 0] = [(); physical_copy_range_valid(1, 0, 36) as usize];
+const _: [(); 0] = [(); physical_copy_range_valid(1, MAX_PHYSICAL_COPY_BYTES + 1, 36) as usize];
+const _: [(); 0] = [(); physical_copy_range_valid(0x0000_000F_FFFF_FFFF, 2, 36) as usize];
+const _: [(); 1] = [(); physical_copy_range_valid(0x0000_00FF_FFFF_F000, 4096, 40) as usize];
+const _: [(); 0] = [(); physical_copy_range_valid(0x0000_00FF_FFFF_F000, 4097, 40) as usize];
+const _: [(); 0] = [(); physical_copy_range_valid(1, 1, 35) as usize];
+const _: [(); 0] = [(); physical_copy_range_valid(1, 1, 53) as usize];
 const MMIO_FIRST_PDE: usize = 384;
 
 // Pin the paging geometry to the ranges consumed by init(): the identity
@@ -698,23 +723,11 @@ pub unsafe fn copy_physical_range(
     physical_address: u64,
     destination: &mut [u8],
 ) -> bool {
-    if physical_address == 0
-        || destination.is_empty()
-        || destination.len() > MAX_PHYSICAL_COPY_BYTES
-        || PAGING_STATE.load(Ordering::Acquire) != 2
-    {
+    if PAGING_STATE.load(Ordering::Acquire) != 2 {
         return false;
     }
     let bits = PHYSICAL_ADDRESS_BITS.load(Ordering::Acquire);
-    if bits < 36 || bits > 52 {
-        return false;
-    }
-    let length = destination.len() as u64;
-    let end = match physical_address.checked_add(length) {
-        Some(value) if value <= (1u64 << bits) => value,
-        _ => return false,
-    };
-    if end <= physical_address {
+    if !physical_copy_range_valid(physical_address, destination.len(), bits) {
         return false;
     }
 
@@ -751,6 +764,14 @@ pub unsafe fn copy_physical_range(
 fn physical_copy_self_test() -> bool {
     const COPY_OFFSET: usize = PAGE_SIZE as usize - 11;
     const COPY_LENGTH: usize = 32;
+    // Invalid requests must fail before touching the reserved scratch PTE.
+    let mut empty_destination = [];
+    let mut invalid_probe = [0u8; 1];
+    let invalid_requests_rejected = unsafe {
+        !copy_physical_range(0, &mut invalid_probe)
+            && !copy_physical_range(1, &mut empty_destination)
+            && !copy_physical_range(1u64 << 52, &mut invalid_probe)
+    } && mapped_kernel_page(PHYSICAL_COPY_VIRTUAL).is_none();
     let Some(start) = crate::memory::allocate_contiguous_frames(2, 1) else {
         return false;
     };
@@ -773,7 +794,8 @@ fn physical_copy_self_test() -> bool {
     let scratch_unmapped = mapped_kernel_page(PHYSICAL_COPY_VIRTUAL).is_none();
     let released = first_unpinned && second_unpinned && scratch_unmapped
         && crate::memory::free_contiguous_frames(start, 2);
-    copied && bytes_match && released && mapped_kernel_page_count() == Some(0)
+    invalid_requests_rejected && copied && bytes_match && released
+        && mapped_kernel_page_count() == Some(0)
 }
 
 /// Map one page in the reserved MMIO window with supervisor-only permissions.
