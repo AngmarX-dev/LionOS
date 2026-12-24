@@ -656,6 +656,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                 bootinfo::BootInfoError::InvalidMemoryMap => "invalid memory map tag",
                 bootinfo::BootInfoError::InvalidModuleRange => "invalid module address range",
                 bootinfo::BootInfoError::MissingEndTag => "missing end tag",
+                bootinfo::BootInfoError::InvalidAcpiRsdp => "invalid ACPI RSDP",
             });
             serial_write("\n");
             halt_forever();
