@@ -1203,6 +1203,8 @@ pub fn self_test_failure_code() -> u32 {
     let mut missing_end = AlignedFixture([0u64; 2]);
     let mut bad_memory_map = AlignedFixture([0u64; 5]);
     let mut valid_memory_map = AlignedFixture([0u64; 7]);
+    let mut firmware_memory_map = AlignedFixture([0u64; 7]);
+    let mut overlapping_memory_map = AlignedFixture([0u64; 9]);
     let mut unterminated_module = AlignedFixture([0u64; 5]);
     let mut valid_module = AlignedFixture([0u64; 5]);
     let mut reversed_module = AlignedFixture([0u64; 5]);
@@ -1221,6 +1223,8 @@ pub fn self_test_failure_code() -> u32 {
     let missing_end_address = missing_end.0.as_mut_ptr() as usize;
     let memory_map_address = bad_memory_map.0.as_mut_ptr() as usize;
     let valid_memory_map_address = valid_memory_map.0.as_mut_ptr() as usize;
+    let firmware_memory_map_address = firmware_memory_map.0.as_mut_ptr() as usize;
+    let overlapping_memory_map_address = overlapping_memory_map.0.as_mut_ptr() as usize;
     let module_address = unterminated_module.0.as_mut_ptr() as usize;
     let valid_module_address = valid_module.0.as_mut_ptr() as usize;
     let reversed_module_address = reversed_module.0.as_mut_ptr() as usize;
@@ -1233,8 +1237,9 @@ pub fn self_test_failure_code() -> u32 {
     let text_framebuffer_address = valid_text_framebuffer.0.as_mut_ptr() as usize;
     let unknown_framebuffer_address = unknown_framebuffer.0.as_mut_ptr() as usize;
     if [valid_address, reserved_address, end_size_address, missing_end_address,
-        memory_map_address, valid_memory_map_address, module_address,
-        valid_module_address, reversed_module_address, empty_module_address,
+        memory_map_address, valid_memory_map_address, firmware_memory_map_address,
+        overlapping_memory_map_address, module_address, valid_module_address,
+        reversed_module_address, empty_module_address,
         indexed_framebuffer_address, short_indexed_header_address, short_palette_address, rgb_framebuffer_address,
         short_rgb_address, text_framebuffer_address, unknown_framebuffer_address]
         .iter().any(|address| *address > u32::MAX as usize || *address & 7 != 0)
@@ -1290,6 +1295,34 @@ pub fn self_test_failure_code() -> u32 {
         write_unaligned(valid_map_base.add(44).cast::<u32>(), 0);
         write_unaligned(valid_map_base.add(48).cast::<u32>(), TAG_END);
         write_unaligned(valid_map_base.add(52).cast::<u32>(), 8);
+
+        // A firmware-only map authorizes a fully contained range.
+        let firmware_base = firmware_memory_map.0.as_mut_ptr().cast::<u8>();
+        write_unaligned(firmware_base.cast::<u32>(), 56);
+        write_unaligned(firmware_base.add(8).cast::<u32>(), TAG_MEMORY_MAP);
+        write_unaligned(firmware_base.add(12).cast::<u32>(), 40);
+        write_unaligned(firmware_base.add(16).cast::<u32>(), 24);
+        write_unaligned(firmware_base.add(24).cast::<u64>(), 0x0020_0000);
+        write_unaligned(firmware_base.add(32).cast::<u64>(), 0x0000_2000);
+        write_unaligned(firmware_base.add(40).cast::<u32>(), 2);
+        write_unaligned(firmware_base.add(48).cast::<u32>(), TAG_END);
+        write_unaligned(firmware_base.add(52).cast::<u32>(), 8);
+
+        // Even a containing firmware descriptor cannot authorize a range
+        // that overlaps a second, usable-RAM descriptor.
+        let overlap_base = overlapping_memory_map.0.as_mut_ptr().cast::<u8>();
+        write_unaligned(overlap_base.cast::<u32>(), 72);
+        write_unaligned(overlap_base.add(8).cast::<u32>(), TAG_MEMORY_MAP);
+        write_unaligned(overlap_base.add(12).cast::<u32>(), 56);
+        write_unaligned(overlap_base.add(16).cast::<u32>(), 24);
+        write_unaligned(overlap_base.add(24).cast::<u64>(), 0x0020_0000);
+        write_unaligned(overlap_base.add(32).cast::<u64>(), 0x0000_2000);
+        write_unaligned(overlap_base.add(40).cast::<u32>(), 2);
+        write_unaligned(overlap_base.add(48).cast::<u64>(), 0x0020_1000);
+        write_unaligned(overlap_base.add(56).cast::<u64>(), 0x0000_1000);
+        write_unaligned(overlap_base.add(64).cast::<u32>(), 1);
+        write_unaligned(overlap_base.add(68).cast::<u32>(), TAG_END);
+        write_unaligned(overlap_base.add(72).cast::<u32>(), 8);
 
         // A terminated module command line and a forward physical range pass.
         for (block, start, end) in [
@@ -1366,6 +1399,18 @@ pub fn self_test_failure_code() -> u32 {
         if !matches!(validate(valid_memory_map_address as u32), Ok(summary) if summary.memory_map_entries == 1) {
             return 6;
         }
+        if !matches!(validate(firmware_memory_map_address as u32), Ok(summary) if summary.memory_map_entries == 1)
+            || !matches!(validate(overlapping_memory_map_address as u32), Ok(summary) if summary.memory_map_entries == 2)
+        { return 61; }
+        if !acpi_physical_range_is_firmware(
+            firmware_memory_map_address as u32, 56, 0x0020_0800, 0x1000,
+        ) { return 62; }
+        if acpi_physical_range_is_firmware(
+            firmware_memory_map_address as u32, 56, 0x0020_1000, 0x2000,
+        ) { return 63; }
+        if acpi_physical_range_is_firmware(
+            overlapping_memory_map_address as u32, 72, 0x0020_0800, 0x1000,
+        ) { return 64; }
         // The same structurally valid tag becomes invalid when its sole
         // region is changed to zero length.
         write_unaligned(valid_map_base.add(32).cast::<u64>(), 0);
