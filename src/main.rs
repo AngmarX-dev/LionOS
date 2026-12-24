@@ -372,10 +372,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                     serial_hex(fragmentation.free_run_count);
                     serial_write("\n");
                     if !memory::free_run_word_scan_self_test() {
-                        serial_write("[FAIL] Physical frame free-run word scanner disagrees with reference scan\\n");
+                        serial_write("[FAIL] Physical frame free-run word scanner disagrees with reference scan\n");
                         halt_forever();
                     }
-                    serial_write("[ OK ] Physical frame free-run word scanner matches the reference across exhaustive boundary patterns\\n");
+                    serial_write("[ OK ] Physical frame free-run word scanner matches the reference across exhaustive boundary patterns\n");
                     if !test_free_run_metrics_snapshot() {
                         serial_write("[FAIL] Physical frame fragmentation snapshot did not track allocation and release\n");
                         halt_forever();
