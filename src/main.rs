@@ -383,38 +383,6 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                         halt_forever();
                     }
                     serial_write("[ OK ] Physical allocator allocates aligned contiguous runs and atomically releases only complete unpinned owned runs\n");
-                    // Poison a bounded low-memory run, release it, then require
-                    // the constrained zeroing API to recycle and clear every byte.
-                    let bounded_zeroed = memory::allocate_contiguous_frames_below(2, 2, 16 * 1024 * 1024);
-                    let bounded_zeroed_test = bounded_zeroed.map_or(false, |start| {
-                        unsafe { core::ptr::write_bytes(start as *mut u8, 0xA5, 2 * memory::PAGE_SIZE as usize); }
-                        memory::free_contiguous_frames(start, 2)
-                            && memory::allocate_zeroed_contiguous_frames_below(2, 2, 16 * 1024 * 1024)
-                                .map_or(false, |zeroed| {
-                                    let mut clear = zeroed / memory::PAGE_SIZE % 2 == 0
-                                        && zeroed as u64 + 2 * memory::PAGE_SIZE as u64 <= 16 * 1024 * 1024;
-                                    for offset in 0..2 * memory::PAGE_SIZE as usize {
-                                        if unsafe { core::ptr::read_volatile((zeroed as *const u8).add(offset)) } != 0 {
-                                            clear = false;
-                                            break;
-                                        }
-                                    }
-                                    clear
-                                        && memory::free_contiguous_frames(zeroed, 2)
-                                        && memory::free_frame_count() == before
-                                        && memory::invariants_hold()
-                                })
-                    });
-                    let invalid_bounded_zeroing_preserves_allocator =
-                        memory::allocate_zeroed_contiguous_frames_below(0, 1, 16 * 1024 * 1024).is_none()
-                            && memory::allocate_zeroed_contiguous_frames_below(2, 2, 0).is_none()
-                            && memory::free_frame_count() == before
-                            && memory::invariants_hold();
-                    if !bounded_zeroed_test || !invalid_bounded_zeroing_preserves_allocator {
-                        serial_write("[FAIL] Bounded zeroed contiguous allocation violated clearing, ceiling or ownership invariants\\n");
-                        halt_forever();
-                    }
-                    serial_write("[ OK ] Bounded zeroed contiguous allocation clears recycled frames and preserves ceiling/accounting invariants\\n");
 
                     serial_write("[ OK ] Contiguous frame allocation honors exclusive physical-address ceilings and preserves allocator accounting\n");
                     match memory::allocate_frame() {
@@ -2240,6 +2208,39 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                 halt_forever();
             }
             serial_write("[ OK ] Zeroed contiguous frame allocation clears every byte across aligned recycled frames and restores allocator accounting\n");
+            // Poison a bounded low-memory run, release it, then require
+            // the constrained zeroing API to recycle and clear every byte.
+            let bounded_before = memory::free_frame_count();
+            let bounded_zeroed = memory::allocate_contiguous_frames_below(2, 2, 16 * 1024 * 1024);
+            let bounded_zeroed_test = bounded_zeroed.map_or(false, |start| {
+                unsafe { core::ptr::write_bytes(start as *mut u8, 0xA5, 2 * memory::PAGE_SIZE as usize); }
+                memory::free_contiguous_frames(start, 2)
+                    && memory::allocate_zeroed_contiguous_frames_below(2, 2, 16 * 1024 * 1024)
+                        .map_or(false, |zeroed| {
+                            let mut clear = zeroed / memory::PAGE_SIZE % 2 == 0
+                        && zeroed as u64 + 2 * memory::PAGE_SIZE as u64 <= 16 * 1024 * 1024;
+                            for offset in 0..2 * memory::PAGE_SIZE as usize {
+                        if unsafe { core::ptr::read_volatile((zeroed as *const u8).add(offset)) } != 0 {
+                            clear = false;
+                            break;
+                        }
+                            }
+                            clear
+                        && memory::free_contiguous_frames(zeroed, 2)
+                        && memory::free_frame_count() == bounded_before
+                        && memory::invariants_hold()
+                        })
+            });
+            let invalid_bounded_zeroing_preserves_allocator =
+                memory::allocate_zeroed_contiguous_frames_below(0, 1, 16 * 1024 * 1024).is_none()
+                    && memory::allocate_zeroed_contiguous_frames_below(2, 2, 0).is_none()
+                    && memory::free_frame_count() == bounded_before
+                    && memory::invariants_hold();
+            if !bounded_zeroed_test || !invalid_bounded_zeroing_preserves_allocator {
+                serial_write("[FAIL] Bounded zeroed contiguous allocation violated clearing, ceiling or ownership invariants\n");
+                halt_forever();
+            }
+            serial_write("[ OK ] Bounded zeroed contiguous allocation clears recycled frames and preserves ceiling/accounting invariants\n");
             if paging::self_test() {
                 serial_write("[ OK ] PAE map/write/read/unmap self-test passed\n");
                 serial_write("[ OK ] MMIO NX policy rejects missing NX on capable CPUs and unexpected NX on legacy CPUs without losing mappings\n");
