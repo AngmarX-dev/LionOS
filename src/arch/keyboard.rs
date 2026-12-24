@@ -720,6 +720,10 @@ pub enum DeviceCommandIoError {
 
 const DEVICE_COMMAND_MAX_RESENDS: u8 = 3;
 
+/// Standard PS/2 typematic setting: 500 ms initial delay and about 10.9 Hz repeat.
+pub const PS2_TYPEMATIC_DEFAULT_PARAMETER: u8 = 0x2B;
+const _: [(); 1] = [(); typematic_parameter_is_valid(PS2_TYPEMATIC_DEFAULT_PARAMETER) as usize];
+
 /// Send one keyboard-device command byte and wait for its ACK.
 ///
 /// The keyboard interface must already be enabled, while IRQ1 remains masked.

@@ -775,6 +775,14 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                         Ok(()) => serial_write("[ OK ] PS/2 keyboard LED command acknowledged; lock indicators initialized\n"),
                         Err(_) => serial_write("[WARN] PS/2 keyboard LED initialization failed; keyboard input remains available\n"),
                     };
+                    // Exercise the F3 command and parameter ACK sequence against the
+                    // initialized device while IRQ1 is still masked.
+                    match arch::keyboard::set_keyboard_typematic(
+                        arch::keyboard::PS2_TYPEMATIC_DEFAULT_PARAMETER,
+                    ) {
+                        Ok(()) => serial_write("[ OK ] PS/2 keyboard typematic default acknowledged (500 ms, approximately 10.9 Hz)\\n"),
+                        Err(_) => serial_write("[WARN] PS/2 keyboard typematic configuration failed; device defaults retained\\n"),
+                    };
                     // Exercise the real controller/PIC transition, then return
                     // to the polling-safe state before the remaining boot audits.
                     if unsafe { arch::keyboard::enable_keyboard_irq() }.is_err()
