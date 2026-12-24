@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=265" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=266" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -466,3 +466,5 @@ Boot-time allocator validation now consumes the fragmentation snapshot instead o
 
 
 The allocator fragmentation scan now folds each 32-frame bitmap word using bit-run operations rather than testing all 65,536 frame positions individually. It preserves runs that cross bitmap-word boundaries, counts run starts with a carry from the previous word, and computes the largest run from word prefixes, suffixes and internal runs. Compile-time fixtures cover cross-word merging, a fully free 64-frame span, and alternating free bits. This reduces work performed while the IRQ-safe allocator lock is held; overall kernel progress remains approximately 54%.
+
+CI fixture correction: adjacent free bits across the bitmap-word boundary form one two-frame run; the alternating-word fixture expects 32 free frames, largest run 2 and 31 runs. Scanner implementation unchanged; progress remains approximately 54%.

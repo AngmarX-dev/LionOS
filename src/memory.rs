@@ -460,7 +460,7 @@ const _: [(); 1] = [(); {
     let first = free_run_scan_word(empty_free_run_scan(), 0xAAAA_AAAA);
     let second = free_run_scan_word(first, 0x5555_5555);
     let m = finish_free_run_scan(second);
-    (m.free_frames == 32 && m.largest_contiguous_run == 1 && m.free_run_count == 32) as usize
+    (m.free_frames == 32 && m.largest_contiguous_run == 2 && m.free_run_count == 31) as usize
 }];
 
 

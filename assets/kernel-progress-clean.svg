@@ -71,4 +71,5 @@
   <metadata>CI repair: correctly escape literal brackets in the optional CMOS RTC serial assertion; no kernel capability change, overall progress remains approximately 54%.</metadata>
   <metadata>Physical allocator fragmentation snapshot added: consistent free-frame total, largest contiguous run, and maximal run count under allocator lock; progress approximately 54%.</metadata>
   <metadata>Fragmentation fixture corrected: the 12-bit pattern contains three runs of three free frames; no allocator behavior change; progress approximately 54%.</metadata>
+  <metadata>CI fixture correction: adjacent free bits across the bitmap-word boundary form one two-frame run; the alternating-word fixture expects 32 free frames, largest run 2 and 31 runs. Scanner implementation unchanged; progress remains approximately 54%.</metadata>
 </svg>
