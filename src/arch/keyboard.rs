@@ -2019,6 +2019,23 @@ pub fn try_pop_key_event(decoder: &mut ScancodeDecoder) -> Option<KeyEvent> {
     try_pop_key_event_with_budget(decoder, &mut remaining)
 }
 
+/// Fill a caller-owned slice with decoded key transitions without allocating.
+///
+/// One scancode budget is shared across the batch, bounding work even when the
+/// queue contains only prefixes or modifier transitions. Returns the initialized
+/// output prefix length; the remainder of the slice is left untouched.
+pub fn try_pop_key_events(decoder: &mut ScancodeDecoder, output: &mut [KeyEvent]) -> usize {
+    let mut remaining = SCANCODE_QUEUE_CAPACITY as usize;
+    let mut written = 0;
+    while written < output.len() && remaining != 0 {
+        match try_pop_key_event_with_budget(decoder, &mut remaining) {
+            Some(event) => { output[written] = event; written += 1; }
+            None => break,
+        }
+    }
+    written
+}
+
 /// Pop the next US-ASCII byte from the shared keyboard queue, including control bytes.
 ///
 /// Modifier transitions, releases, extended keys and unmapped keys are skipped.
@@ -2035,6 +2052,27 @@ pub fn try_pop_ascii_character(decoder: &mut ScancodeDecoder) -> Option<u8> {
         }
     }
     None
+}
+
+/// Fill a caller-owned byte slice with US-ASCII input, including control bytes.
+///
+/// Non-text transitions are skipped. One shared scancode budget bounds the
+/// entire batch; only the returned output prefix is initialized. Keep the
+/// decoder alive across calls to preserve modifier and prefix state.
+pub fn try_pop_ascii_characters(decoder: &mut ScancodeDecoder, output: &mut [u8]) -> usize {
+    let mut remaining = SCANCODE_QUEUE_CAPACITY as usize;
+    let mut written = 0;
+    while written < output.len() && remaining != 0 {
+        let event = match try_pop_key_event_with_budget(decoder, &mut remaining) {
+            Some(event) => event,
+            None => break,
+        };
+        if let Some(character) = key_event_to_ascii(event) {
+            output[written] = character;
+            written += 1;
+        }
+    }
+    written
 }
 
 /// Combined result of one bounded controller poll and one decoded input event.

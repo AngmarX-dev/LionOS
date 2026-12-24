@@ -577,3 +577,6 @@ The MMIO paging API now supports range-wide writable-permission transitions thro
 
 
 MMIO range permission preflight now computes and validates the exact final covered page before acquiring the mapping lock, then bounds every page walk against that page. QEMU additionally requests a three-page permission change over a two-page mapping and verifies that the unmapped tail rejects the operation without changing either valid PTE. This supplements the mixed-attribute atomicity test; progress remains approximately 54%.
+
+
+The keyboard foreground API now includes allocation-free batch consumers for decoded key events and US-ASCII bytes. Each call shares one fixed scancode budget across the whole caller-provided output slice, returns the initialized prefix length, preserves decoder state across calls, and leaves unused output entries untouched. This enables bounded input draining for future terminal and shell consumers without heap allocation or unbounded work. It is a driver API extension, not a completed input subsystem; estimated kernel progress remains approximately 54%.
