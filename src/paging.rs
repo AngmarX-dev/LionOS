@@ -139,22 +139,28 @@ pub enum PagingError { UnsupportedPae, InvalidStructures, AlreadyInitialized }
 
 /// Validate one hardware-consumed paging structure before its address is
 /// truncated into a 32-bit page-table entry or the structure is modified.
+/// The structure must also remain reachable through the kernel's identity map:
+/// early paging maps only the first 256 MiB, not the entire 32-bit address space.
+const IDENTITY_MAP_LIMIT: u64 =
+    IDENTITY_PT_COUNT as u64 * 512 * PAGE_SIZE as u64;
+
 const fn paging_structure_range_valid(address: u32, length: u32, alignment: u32) -> bool {
     if address == 0 || length == 0 || alignment == 0 || alignment & (alignment - 1) != 0 {
         return false;
     }
     address & (alignment - 1) == 0
-        && (address as u64) + (length as u64) <= 0x1_0000_0000
+        && (address as u64) + (length as u64) <= IDENTITY_MAP_LIMIT
 }
 
 const _: [(); 1] = [(); paging_structure_range_valid(0x0010_0000, 32, 32) as usize];
 const _: [(); 1] = [(); paging_structure_range_valid(0x0010_1000, 4096, 4096) as usize];
-const _: [(); 1] = [(); paging_structure_range_valid(0xFFFF_F000, 4096, 4096) as usize];
+const _: [(); 1] = [(); paging_structure_range_valid(0x0FFF_F000, 4096, 4096) as usize];
 const _: [(); 0] = [(); paging_structure_range_valid(0, 32, 32) as usize];
 const _: [(); 0] = [(); paging_structure_range_valid(0x0010_0001, 32, 32) as usize];
 const _: [(); 0] = [(); paging_structure_range_valid(0x0010_1000, 4096, 8192) as usize];
 const _: [(); 0] = [(); paging_structure_range_valid(0x0010_1000, 0, 4096) as usize];
-const _: [(); 0] = [(); paging_structure_range_valid(0xFFFF_F000, 4097, 4096) as usize];
+const _: [(); 0] = [(); paging_structure_range_valid(0x0FFF_F000, 4097, 4096) as usize];
+const _: [(); 0] = [(); paging_structure_range_valid(0x1000_0000, 32, 32) as usize];
 
 /// Resolve an aligned virtual address to its reserved MMIO page-table indices.
 /// This is pure validation: it does not dereference page-table memory.
@@ -221,8 +227,8 @@ pub unsafe fn init(pae_supported: bool) -> Result<(), PagingError> {
     let identity_pt_address = core::ptr::addr_of!(IDENTITY_PT) as u32;
     let mmio_pt_address = core::ptr::addr_of!(MMIO_PT) as u32;
     // Every object consumed by a hardware page walk must fit completely in
-    // the 32-bit mapped address space and meet its architectural alignment.
-    // Validate all structures before clearing even the first live table.
+    // the early identity-mapped 256 MiB window and meet its architectural
+    // alignment. Validate all structures before clearing even the first table.
     if !paging_structure_range_valid(root_address, core::mem::size_of::<Pdpt>() as u32, 32)
         || !paging_structure_range_valid(
             kernel_pd_address,

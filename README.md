@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=96" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=97" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -47,7 +47,7 @@ The first CI compile exposed an incorrect negative compile-time alignment case: 
 
 The Multiboot2 parser self-test now supplies a non-empty region in its valid memory-map fixture and separately mutates that region to zero length to verify rejection. Multiboot2 memory-map validation now rejects zero-length regions as well as overflowing ranges and nonzero reserved fields; compile-time checks cover zero-length entries at both nonzero and zero bases while preserving valid ranges beginning at physical address zero. It also validates version-zero region types 1–5, rejecting zero and unknown values in compile-time checks and QEMU parser tests. The physical allocator's preflight validation now applies the same type check before any bitmap mutation.
 
-PAE initialization now validates the complete 32-bit address range and required alignment of the PDPT, kernel page directory, identity page tables and MMIO page tables before clearing or publishing any table. Invalid, null, misaligned, zero-length or address-space-wrapping structures are rejected before page-table memory or control registers are changed.
+PAE initialization now validates the complete ranges and architectural alignment of the PDPT, kernel page directory, identity page tables and MMIO page tables against the actual early identity map (256 MiB), not merely the 32-bit address-space limit. This prevents a structure from passing preflight while landing in a virtual range that the new page tables do not map. Compile-time boundary checks accept a structure ending exactly at 256 MiB and reject one that crosses the boundary or begins immediately beyond it. Invalid, null, misaligned and zero-length structures are rejected before page-table memory or control registers are changed.
 
 The QEMU PIT runtime check no longer assumes the polling loop can stop between exactly two 100 Hz timer edges. Under emulator scheduling delays, multiple genuine ticks may arrive before CLI; the test now accepts any positive elapsed count while still requiring IRQ0 to be remasked and the active stack/request checks to pass.
 
