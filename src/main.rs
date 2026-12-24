@@ -73,6 +73,43 @@ unsafe fn inb(port: u16) -> u8 {
     value
 }
 
+/// Exercise zeroing across a recycled, aligned multi-frame allocation.
+fn test_zeroed_contiguous_frame_allocation() -> bool {
+    const FRAME_COUNT: usize = 3;
+    const ALIGNMENT_FRAMES: usize = 4;
+    let before = memory::free_frame_count();
+    let poisoned = match memory::allocate_contiguous_frames(FRAME_COUNT, ALIGNMENT_FRAMES) {
+        Some(address) => address,
+        None => return false,
+    };
+    unsafe {
+        core::ptr::write_bytes(poisoned as *mut u8, 0xA5,
+            FRAME_COUNT * memory::PAGE_SIZE as usize);
+    }
+    for index in 0..FRAME_COUNT {
+        if !memory::free_frame(poisoned + index as u32 * memory::PAGE_SIZE) {
+            return false;
+        }
+    }
+    let zeroed = match memory::allocate_zeroed_contiguous_frames(FRAME_COUNT, ALIGNMENT_FRAMES) {
+        Some(address) => address,
+        None => return false,
+    };
+    let aligned = zeroed == poisoned
+        && zeroed / memory::PAGE_SIZE % ALIGNMENT_FRAMES as u32 == 0;
+    let mut all_bytes_zero = true;
+    for offset in 0..FRAME_COUNT * memory::PAGE_SIZE as usize {
+        let value = unsafe { core::ptr::read_volatile((zeroed as *const u8).add(offset)) };
+        if value != 0 { all_bytes_zero = false; break; }
+    }
+    let mut released = true;
+    for index in 0..FRAME_COUNT {
+        released &= memory::free_frame(zeroed + index as u32 * memory::PAGE_SIZE);
+    }
+    aligned && all_bytes_zero && released
+        && memory::free_frame_count() == before && memory::invariants_hold()
+}
+
 fn serial_init() {
     unsafe {
         outb(SERIAL_COM1 + 1, 0x00);
@@ -1866,6 +1903,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             serial_write("[ OK ] PAE paging enabled; 256 MiB identity map and MMIO window installed\n");
             serial_write("[ OK ] PAE activation readback verified CR4.PAE, CR3 root, CR0.PG and CR0.WP\n");
             serial_write(if paging::nx_enabled() { "[ OK ] EFER.NXE enabled; NX paging mode is available\n" } else { "[INFO] EFER.NXE unavailable; legacy executable-page policy retained\n" });
+            if !test_zeroed_contiguous_frame_allocation() {
+                serial_write("[FAIL] Zeroed contiguous frame allocation failed alignment, full-range clearing or ownership checks\n");
+                halt_forever();
+            }
+            serial_write("[ OK ] Zeroed contiguous frame allocation clears every byte across aligned recycled frames and restores allocator accounting\n");
             if paging::self_test() {
                 serial_write("[ OK ] PAE map/write/read/unmap self-test passed\n");
             } else {

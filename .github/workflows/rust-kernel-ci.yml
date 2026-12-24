@@ -229,6 +229,7 @@ jobs:
           grep -F "[ OK ] Physical frame allocator initialized" build/rust-serial.log
           grep -F "[ OK ] Physical frame allocate/free/reinit self-test passed" build/rust-serial.log
           grep -F "[ OK ] Physical allocator reserves aligned contiguous frame runs atomically and restores all frames on release" build/rust-serial.log
+          grep -F "[ OK ] Zeroed contiguous frame allocation clears every byte across aligned recycled frames and restores allocator accounting" build/rust-serial.log
           grep -F "[ OK ] PAE paging enabled; 256 MiB identity map and MMIO window installed" build/rust-serial.log
           grep -F "[ OK ] PAE activation readback verified CR4.PAE, CR3 root, CR0.PG and CR0.WP" build/rust-serial.log
           grep -F "[ OK ] PAE map/write/read/unmap self-test passed" build/rust-serial.log
