@@ -1398,6 +1398,35 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] Keyboard Num Lock toggles once per press; keypad digits, Shift navigation inversion and arithmetic operators decode correctly\n");
 
+    let mut keypad_matrix_decoder = arch::keyboard::ScancodeDecoder::new();
+    let _ = keypad_matrix_decoder.feed(0x45);
+    let mut keypad_matrix_valid = true;
+    for (scancode, expected) in [
+        (0x47, b'7'), (0x48, b'8'), (0x49, b'9'),
+        (0x4B, b'4'), (0x4C, b'5'), (0x4D, b'6'),
+        (0x4F, b'1'), (0x50, b'2'), (0x51, b'3'),
+        (0x52, b'0'), (0x53, b'.'),
+        (0x37, b'*'), (0x4A, b'-'), (0x4E, b'+'),
+    ] {
+        let actual = keypad_matrix_decoder.feed(scancode)
+            .and_then(arch::keyboard::key_event_to_ascii);
+        if actual != Some(expected) {
+            keypad_matrix_valid = false;
+        }
+    }
+    let _ = keypad_matrix_decoder.feed(0xE0);
+    let keypad_enter = keypad_matrix_decoder.feed(0x1C).unwrap();
+    let _ = keypad_matrix_decoder.feed(0xE0);
+    let keypad_slash = keypad_matrix_decoder.feed(0x35).unwrap();
+    if !keypad_matrix_valid
+        || arch::keyboard::key_event_to_ascii(keypad_enter) != Some(10)
+        || arch::keyboard::key_event_to_ascii(keypad_slash) != Some(b'/')
+    {
+        serial_write("[FAIL] Complete numeric keypad and extended keypad operator mapping failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Numeric keypad maps all digits, decimal and arithmetic keys; E0 Enter and slash remain available\n");
+
     let mut pause_decoder = arch::keyboard::ScancodeDecoder::new();
     if pause_decoder.feed(0xE1).is_some()
         || [0x1D, 0x45, 0xE1, 0x9D, 0xC5].iter().any(|byte| pause_decoder.feed(*byte).is_some())
