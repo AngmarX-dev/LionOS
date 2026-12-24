@@ -1,3 +1,5 @@
+Keyboard protocol audit: the boot self-test now exhaustively classifies all 256 possible PS/2 response bytes, accepting only ACK (0xFA) and RESEND (0xFE) as protocol control values while preserving every other byte as device data. Kernel migration estimate remains approximately 52%.
+
 TSS diagnostic hardening: the runtime metadata-corruption self-test now checks IF=0 before modifying processor-visible TSS fields, preventing the diagnostic itself from racing local interrupt delivery. Estimated kernel migration progress remains approximately 52%.
 
 TSS mutation safety: initial TSS publication and later ESP0 updates now reject IF=1 before touching TSS state. Compile-time fixtures pin both EFLAGS cases; this is local-CPU IRQ exclusion, not an SMP lock. Estimated kernel migration progress remains approximately 52%.

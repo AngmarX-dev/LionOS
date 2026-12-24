@@ -1567,6 +1567,21 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] PS/2 IRQ scancode readiness gate passed for all controller statuses\n");
 
+    // The PS/2 response namespace has exactly two protocol bytes; every other
+    // byte must remain available to the scancode/data path. Audit the full u8
+    // domain so future classifier edits cannot silently consume ordinary input.
+    for response in 0u8..=u8::MAX {
+        let expected = match response {
+            0xFA => arch::keyboard::DeviceCommandResponse::Ack,
+            0xFE => arch::keyboard::DeviceCommandResponse::Resend,
+            value => arch::keyboard::DeviceCommandResponse::Data(value),
+        };
+        if arch::keyboard::classify_device_command_response(response) != expected {
+            serial_write("[FAIL] PS/2 response classifier changed a non-protocol byte\n");
+            halt_forever();
+        }
+    }
+
     let mut ack_tracker = arch::keyboard::CommandAckTracker::new(2);
     if arch::keyboard::classify_device_command_response(0xFA)
             != arch::keyboard::DeviceCommandResponse::Ack
@@ -1604,7 +1619,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] PS/2 non-protocol response preservation failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] PS/2 ACK/RESEND classification, bounded retries and data preservation passed\n");
+    serial_write("[ OK ] PS/2 all 256 response bytes, bounded ACK/RESEND retries and data preservation passed\n");
 
 
     let mut command_sequence = arch::keyboard::DeviceCommandSequence::new(&[0xF0, 0x02], 2);
