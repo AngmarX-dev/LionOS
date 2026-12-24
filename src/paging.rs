@@ -1598,7 +1598,7 @@ pub fn self_test() -> bool {
             map_kernel_page(LAST_MMIO_PAGE, frame as u64, WRITABLE as u32);
         let last_page_offset_translation =
             last_page_mapped
-                && mapped_kernel_address(LAST_MMIO_PAGE + PAGE_SIZE - 1)
+                && mapped_kernel_address(LAST_MMIO_PAGE | (PAGE_SIZE - 1))
                     == Some((frame as u64 + PAGE_SIZE as u64 - 1, WRITABLE as u32));
         let (last_page_round_trip, last_page_unmapped) = if last_page_mapped {
             (LAST_MMIO_PAGE as *mut u32).write_volatile(!PATTERN);
