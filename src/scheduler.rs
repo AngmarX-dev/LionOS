@@ -1452,7 +1452,11 @@ impl Scheduler {
         // boot sequence; this test must not consume another subsystem's request.
         let pending_before = take_reschedule_request();
         let result = (|| {
-            let mut scheduler = Self::new();
+            // Keep each synthetic scheduler in a separate lexical scope. The
+            // scheduler contains fixed-capacity task metadata; retaining all
+            // three test instances at once needlessly increases boot-stack use.
+            {
+                let mut scheduler = Self::new();
             let task = match scheduler.create_task(0x1000, 0x2000, 0x3000) {
                 Ok(id) => id,
                 Err(_) => return false,
@@ -1500,6 +1504,9 @@ impl Scheduler {
                 return false;
             }
 
+            }
+
+            {
             // A Blocked task with no saved stack frame is not safely
             // resumable. Reject wake without publishing a deferred dispatch.
             let mut unprepared_scheduler = Self::new();
@@ -1533,6 +1540,9 @@ impl Scheduler {
                 return false;
             }
 
+            }
+
+            {
             // Reuse a retired slot and ensure an old generation cannot wake
             // the replacement task or publish a spurious reschedule request.
             let mut reuse_scheduler = Self::new();
@@ -1569,6 +1579,7 @@ impl Scheduler {
                 || !reuse_scheduler.invariants_hold()
             {
                 return false;
+            }
             }
             true
         })();
