@@ -2152,6 +2152,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                     pit_snapshot.wrapping_add(1),
                     PIT_TICK_DIVISOR,
                 ) != Some(10_000_150)
+                || arch::pit::milliseconds_until_deadline_since_now(pit_deadline.unwrap()) != Some(11)
                 || arch::pit::nanoseconds_until_deadline_since_now(pit_deadline.unwrap()) != Some(10_000_151)
                 || arch::pit::nanoseconds_until_deadline(
                     pit_deadline.unwrap(),
@@ -2162,7 +2163,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                 serial_write("[FAIL] PIT live deadline and high-resolution timekeeping self-test failed\n");
                 halt_forever();
             }
-            serial_write("[ OK ] PIT live deadline snapshots, microsecond and nanosecond ceiling conversion, wrap-safe expiry and elapsed-time queries validated\n");
+            serial_write("[ OK ] PIT live deadline snapshots, millisecond/microsecond/nanosecond ceiling conversion, wrap-safe expiry and elapsed-time queries validated\n");
         }
         _ => {
             serial_write("[FAIL] PIT channel 0 initialization failed\n");

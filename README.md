@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=281" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=282" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -506,3 +506,6 @@ The Set 1 ASCII translator now treats Ctrl+Backspace as the DEL control byte (12
 
 
 Keyboard input API clarification: `try_pop_ascii_character` and the foreground ASCII polling helpers return an ASCII byte, not only a printable glyph. Ctrl combinations may produce control bytes (including NUL and DEL), while releases, modifier transitions, extended navigation keys, and unmapped keys are skipped. The API contract is now explicit; kernel progress remains approximately 54%.
+
+
+The PIT timekeeping API now estimates remaining milliseconds until a wrapping deadline, rounding positive intervals upward just like the microsecond and nanosecond helpers. Reached/past deadlines return zero; zero divisors and ambiguous half-range deadlines are rejected. Compile-time fixtures cover rounding, wraparound, expiry and invalid inputs, and the QEMU boot self-test exercises the live configured-divisor path. This adds a time-conversion API but does not enable timer preemption or complete the scheduler; progress remains approximately 54%.

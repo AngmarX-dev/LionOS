@@ -378,6 +378,33 @@ pub fn microseconds_until_deadline_since_now(deadline: u32) -> Option<u64> {
     microseconds_until_deadline(ticks(), deadline, divisor)
 }
 
+/// Estimate remaining milliseconds until a wrapping PIT deadline, rounding upward.
+///
+/// Returns zero once the deadline is reached. Positive intervals are rounded up
+/// so timeout callers never observe an expiry earlier than the requested deadline.
+/// Ambiguous future distances and an invalid divisor are rejected.
+pub const fn milliseconds_until_deadline(now: u32, deadline: u32, divisor: u16) -> Option<u64> {
+    if divisor == 0 {
+        return None;
+    }
+    if deadline_reached(now, deadline) {
+        return Some(0);
+    }
+    let remaining_ticks = deadline.wrapping_sub(now);
+    if remaining_ticks > i32::MAX as u32 {
+        return None;
+    }
+    let numerator = remaining_ticks as u128 * divisor as u128 * 1_000u128;
+    let denominator = PIT_INPUT_HZ as u128;
+    Some(((numerator + denominator - 1) / denominator) as u64)
+}
+
+/// Estimate remaining milliseconds using the live PIT tick snapshot.
+pub fn milliseconds_until_deadline_since_now(deadline: u32) -> Option<u64> {
+    let divisor = configured_divisor()?;
+    milliseconds_until_deadline(ticks(), deadline, divisor)
+}
+
 /// Estimate remaining time to a wrapping PIT deadline in nanoseconds.
 ///
 /// Positive intervals round upward so a caller never observes an early
@@ -404,6 +431,15 @@ pub fn nanoseconds_until_deadline_since_now(deadline: u32) -> Option<u64> {
     let divisor = configured_divisor()?;
     nanoseconds_until_deadline(ticks(), deadline, divisor)
 }
+
+// Millisecond deadline estimates round positive intervals upward.
+const _: [(); 1] = [(); matches!(milliseconds_until_deadline(10, 11, 11_932), Some(11)) as usize];
+const _: [(); 1] = [(); matches!(milliseconds_until_deadline(10, 12, 11_932), Some(21)) as usize];
+const _: [(); 1] = [(); matches!(milliseconds_until_deadline(u32::MAX, 0, 11_932), Some(11)) as usize];
+const _: [(); 1] = [(); matches!(milliseconds_until_deadline(10, 10, 11_932), Some(0)) as usize];
+const _: [(); 1] = [(); matches!(milliseconds_until_deadline(11, 10, 11_932), Some(0)) as usize];
+const _: [(); 1] = [(); matches!(milliseconds_until_deadline(0, 1, 0), None) as usize];
+const _: [(); 1] = [(); matches!(milliseconds_until_deadline(0, 0x8000_0000, 11_932), None) as usize];
 
 // Remaining-time conversion must be zero at/past deadline, wrap-safe, and never
 // round a positive remaining interval down to an early timeout.
