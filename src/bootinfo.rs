@@ -1335,7 +1335,7 @@ pub fn self_test_failure_code() -> u32 {
     if !matches!(routing.next().and_then(|entry| entry.nmi_source_info()),
         Some(info) if info.flags == 5 && info.global_system_interrupt == 0x90AB_CDEF) { return 57; }
     if !matches!(routing.next().and_then(|entry| entry.local_nmi_info()),
-        Some(info) if info.processor_uid == 0xFF && info.flags == 0x0FFF && info.lint == 1 && !info.is_x2apic) { return 58; }
+        Some(info) if info.processor_uid == 0xFF && info.flags == 0x000F && info.lint == 1 && !info.is_x2apic) { return 58; }
     if !matches!(routing.next().and_then(|entry| entry.local_nmi_info()),
         Some(info) if info.processor_uid == 0x1122_3344 && info.flags == 3 && info.lint == 0 && info.is_x2apic) || routing.next().is_some() { return 59; }
     // All four MADT routing record kinds reject reserved polarity/trigger
