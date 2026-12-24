@@ -86,4 +86,5 @@
   <metadata>CI assertion synchronized with the current QEMU PIT live-deadline success marker, including millisecond, microsecond and nanosecond conversions. This is a validation fix; progress remains approximately 54%.</metadata>
   <metadata>CI reliability: split APT index refresh from tool installation, bound lock/network waits, disable interactive prompts and omit recommended packages to avoid prolonged runner setup. No kernel capability changed; progress remains approximately 54%.</metadata>
   <metadata>Physical allocator adds aligned contiguous allocation below an exclusive physical-address ceiling, rounding down to complete 4 KiB frames. QEMU validates alignment, end-boundary containment, release and invalid-limit accounting. This enables DMA-style constrained allocations; progress remains approximately 54%.</metadata>
+  <metadata>CI follow-up: move the bounded contiguous-allocation success marker after its runtime assertions and correct the Rust newline escape detected by the serial diagnostics guard. No capability change; progress remains approximately 54%.</metadata>
 </svg>

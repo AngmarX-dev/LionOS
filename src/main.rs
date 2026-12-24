@@ -313,7 +313,6 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                         halt_forever();
                     }
                     serial_write("[ OK ] Physical frame fragmentation metrics track allocation and restore the exact free-run layout\n");
-                    serial_write("[ OK ] Contiguous frame allocation honors exclusive physical-address ceilings and preserves allocator accounting\\n");
                     let before = memory::free_frame_count();
                     // Invalid requests must leave all allocator metadata untouched.
                     let invalid_contiguous_requests_rejected =
@@ -384,6 +383,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                         halt_forever();
                     }
                     serial_write("[ OK ] Physical allocator allocates aligned contiguous runs and atomically releases only complete unpinned owned runs\n");
+                    serial_write("[ OK ] Contiguous frame allocation honors exclusive physical-address ceilings and preserves allocator accounting\n");
                     match memory::allocate_frame() {
                         Some(frame) => {
                             serial_write("[INFO] Frame allocation test address=");

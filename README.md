@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=285" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=286" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -518,3 +518,6 @@ CI reliability: split package-index refresh from tool installation, apply bounde
 
 
 The physical frame allocator now supports aligned contiguous allocations constrained by an exclusive physical-address ceiling. The limit is rounded down to complete 4 KiB frames, so DMA-style consumers can obtain a run that fits a device address window without allocating first and releasing an out-of-range result afterward. QEMU boot validation checks alignment, the complete end boundary, successful release, zero/too-small limits, and unchanged allocator accounting on rejected requests. Overall kernel progress remains approximately 54%.
+
+
+CI follow-up: the bounded contiguous-allocation success diagnostic is now emitted only after its QEMU assertions pass and uses a single Rust newline escape, satisfying the serial-output source guard. No kernel capability or progress percentage changed; progress remains approximately 54%.
