@@ -1,3 +1,5 @@
+Topology regression coverage now explicitly verifies that duplicate UIDs/APIC IDs remain invalid when the colliding processor records are disabled, and malformed MADT streams are rejected by the topology validator. README SVG cache-buster advanced to v346; progress remains approximately 54%.
+
 MADT processor-topology validation now checks all legacy Local APIC and x2APIC processor records as one identity namespace. Duplicate firmware processor UIDs or APIC IDs are rejected, including collisions across record formats and disabled entries; malformed MADT streams return an error. The check is allocation-free and performs no APIC activation. Progress remains approximately 54%.
 
 CI correction: fixed the overlapping-memory-map regression fixture. Its Multiboot2 memory-map tag now declares the full 64-byte payload for two 24-byte entries, the enclosing block is 80 bytes, and the end tag follows the complete second entry. The prior fixture had a truncated tag and incorrectly caused parser self-test code 0x3D. Progress remains 54%.
@@ -25,7 +27,7 @@ The paging layer now provides a bounded physical-range copy primitive for firmwa
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=345" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=346" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 

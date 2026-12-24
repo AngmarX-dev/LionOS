@@ -1177,10 +1177,12 @@ pub fn self_test_failure_code() -> u32 {
     duplicate_uid[..52].copy_from_slice(&madt[..52]);
     duplicate_uid[4..8].copy_from_slice(&68u32.to_le_bytes());
     duplicate_uid[52..68].copy_from_slice(&[9, 16, 0x34, 0x12, 0, 0, 0, 0, 1, 0, 0, 0, 7, 0, 0, 0]);
+    duplicate_uid[48..52].fill(0); // disabled legacy record still participates in identity uniqueness
     duplicate_uid[9] = 0u8.wrapping_sub(duplicate_uid.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
     if acpi_madt_processor_topology_valid(&duplicate_uid) != Some(false) { return 62; }
     let mut duplicate_apic = duplicate_uid;
     duplicate_apic[52..68].copy_from_slice(&[9, 16, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 8, 0, 0, 0]);
+    duplicate_apic[60..64].fill(0); // disabled x2APIC record still participates in identity uniqueness
     duplicate_apic[9] = 0;
     duplicate_apic[9] = 0u8.wrapping_sub(duplicate_apic.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
     if acpi_madt_processor_topology_valid(&duplicate_apic) != Some(false) { return 63; }
@@ -1212,6 +1214,7 @@ pub fn self_test_failure_code() -> u32 {
     truncated_madt[9] = 0;
     truncated_madt[9] = 0u8.wrapping_sub(truncated_madt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
     if AcpiMadtEntries::new(&truncated_madt).is_some() { return 49; }
+    if acpi_madt_processor_topology_valid(&truncated_madt) != None { return 64; }
     if acpi_madt_processor_topology_valid(&truncated_madt) != None { return 64; }
     let mut zero_length_madt = madt;
     zero_length_madt[45] = 0;
