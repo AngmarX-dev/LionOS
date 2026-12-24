@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=272" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=273" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -484,3 +484,5 @@ The zeroed contiguous-frame allocator now treats a run as one ownership unit dur
 
 
 A bitmap-word fragmentation scan previously counted a free run beginning at bit zero but could omit that low-bit prefix from the largest-contiguous-run metric when it did not join the preceding word. The scan now records standalone prefixes as candidates too. Compile-time fixtures cover both the first scanned word and a prefix following a fully occupied word; the cross-word merge fixture remains in place. This corrects allocator observability without changing allocation policy or the migration estimate (approximately 54%).
+
+The PIT timekeeping API now also exposes nanosecond-resolution elapsed intervals and remaining-deadline estimates. Elapsed conversion uses a 128-bit intermediate and rounds down; positive remaining intervals round up, preserving the no-early-timeout contract across tick-counter wraparound. Compile-time boundary fixtures and the QEMU live boot check cover one-tick precision, zero/past deadlines, invalid divisors and ambiguous half-range distances. This is a timing API refinement, not timer preemption; progress remains approximately 54%.

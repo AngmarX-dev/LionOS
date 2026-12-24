@@ -2112,7 +2112,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                 halt_forever();
             }
             serial_write("[ OK ] PIT channel 0 programmed at the configured boot frequency; IRQ0 remains masked\n");
-            serial_write("[ OK ] PIT publishes monotonic tick snapshots and converts wrapping intervals to milliseconds\n");
+            serial_write("[ OK ] PIT publishes monotonic tick snapshots and converts wrapping intervals to milliseconds and nanoseconds\n");
             let pit_snapshot = arch::pit::monotonic_ticks();
             let pit_deadline = arch::pit::deadline_after_microseconds_since_now(10_000);
             let pit_deadline_api_valid = matches!(
@@ -2141,6 +2141,18 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                     pit_snapshot.wrapping_add(1),
                     PIT_TICK_DIVISOR,
                 ) != Some(10_000)
+                || arch::pit::elapsed_nanoseconds_since(pit_snapshot) != Some(0)
+                || arch::pit::elapsed_nanoseconds(
+                    pit_snapshot,
+                    pit_snapshot.wrapping_add(1),
+                    PIT_TICK_DIVISOR,
+                ) != Some(10_000_150)
+                || arch::pit::nanoseconds_until_deadline_since_now(pit_deadline.unwrap()) != Some(10_000_151)
+                || arch::pit::nanoseconds_until_deadline(
+                    pit_deadline.unwrap(),
+                    pit_deadline.unwrap(),
+                    PIT_TICK_DIVISOR,
+                ) != Some(0)
             {
                 serial_write("[FAIL] PIT live deadline and microsecond timekeeping self-test failed\n");
                 halt_forever();

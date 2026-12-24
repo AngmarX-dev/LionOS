@@ -212,7 +212,7 @@ jobs:
           grep -F "[ OK ] PIC master/slave EOI ordering self-test passed" build/rust-serial.log
           grep -F "[ OK ] PIC IRQ mask API preserves flags and slave cascade invariants" build/rust-serial.log
           grep -F "[ OK ] PIT channel 0 programmed at the configured boot frequency; IRQ0 remains masked" build/rust-serial.log
-          grep -F "[ OK ] PIT publishes monotonic tick snapshots and converts wrapping intervals to milliseconds" build/rust-serial.log
+          grep -F "[ OK ] PIT publishes monotonic tick snapshots and converts wrapping intervals to milliseconds and nanoseconds" build/rust-serial.log
           grep -F "[ OK ] UART bounded transmit completed without dropped bytes" build/rust-serial.log
           grep -F "[ OK ] PS/2 IRQ1 activation verified controller readback before unmasking the PIC" build/rust-serial.log
           grep -F "[ OK ] PS/2 IRQ1 deactivation masked the PIC before disabling controller IRQ generation" build/rust-serial.log

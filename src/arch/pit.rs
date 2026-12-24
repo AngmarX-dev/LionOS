@@ -182,6 +182,24 @@ pub fn elapsed_microseconds_since(start: u32) -> Option<u64> {
     elapsed_microseconds(start, ticks(), divisor)
 }
 
+/// Convert a wrapping PIT tick interval to elapsed nanoseconds.
+///
+/// A u128 intermediate preserves the full u32 tick interval without overflow;
+/// integer division rounds down to the nearest representable nanosecond.
+pub const fn elapsed_nanoseconds(start: u32, end: u32, divisor: u16) -> Option<u64> {
+    if divisor == 0 {
+        return None;
+    }
+    let input_clocks = elapsed_ticks(start, end) as u128 * divisor as u128;
+    Some((input_clocks * 1_000_000_000u128 / PIT_INPUT_HZ as u128) as u64)
+}
+
+/// Return elapsed nanoseconds since a previously captured tick snapshot.
+pub fn elapsed_nanoseconds_since(start: u32) -> Option<u64> {
+    let divisor = configured_divisor()?;
+    elapsed_nanoseconds(start, ticks(), divisor)
+}
+
 /// Convert a requested delay in microseconds to PIT ticks, rounding up.
 ///
 /// Rounding up ensures a deadline is never scheduled earlier than requested.
@@ -313,6 +331,33 @@ pub fn microseconds_until_deadline_since_now(deadline: u32) -> Option<u64> {
     microseconds_until_deadline(ticks(), deadline, divisor)
 }
 
+/// Estimate remaining time to a wrapping PIT deadline in nanoseconds.
+///
+/// Positive intervals round upward so a caller never observes an early
+/// timeout. Reached/past deadlines return zero; ambiguous future distances
+/// and an unconfigured divisor are rejected.
+pub const fn nanoseconds_until_deadline(now: u32, deadline: u32, divisor: u16) -> Option<u64> {
+    if divisor == 0 {
+        return None;
+    }
+    if deadline_reached(now, deadline) {
+        return Some(0);
+    }
+    let remaining_ticks = deadline.wrapping_sub(now);
+    if remaining_ticks > i32::MAX as u32 {
+        return None;
+    }
+    let numerator = remaining_ticks as u128 * divisor as u128 * 1_000_000_000u128;
+    let denominator = PIT_INPUT_HZ as u128;
+    Some(((numerator + denominator - 1) / denominator) as u64)
+}
+
+/// Estimate remaining nanoseconds using the live PIT tick snapshot.
+pub fn nanoseconds_until_deadline_since_now(deadline: u32) -> Option<u64> {
+    let divisor = configured_divisor()?;
+    nanoseconds_until_deadline(ticks(), deadline, divisor)
+}
+
 // Remaining-time conversion must be zero at/past deadline, wrap-safe, and never
 // round a positive remaining interval down to an early timeout.
 const _: [(); 1] = [(); matches!(microseconds_until_deadline(10, 10, 11_932), Some(0)) as usize];
@@ -323,6 +368,12 @@ const _: [(); 1] = [(); matches!(microseconds_until_deadline(u32::MAX, 0, 11_932
 const _: [(); 1] = [(); matches!(microseconds_until_deadline(0, 1, 1), Some(1)) as usize];
 const _: [(); 1] = [(); matches!(microseconds_until_deadline(0, 1, 0), None) as usize];
 const _: [(); 1] = [(); matches!(microseconds_until_deadline(0, 0x8000_0000, 11_932), None) as usize];
+const _: [(); 1] = [(); matches!(nanoseconds_until_deadline(10, 11, 11_932), Some(10_000_151)) as usize];
+const _: [(); 1] = [(); matches!(nanoseconds_until_deadline(u32::MAX, 0, 11_932), Some(10_000_151)) as usize];
+const _: [(); 1] = [(); matches!(nanoseconds_until_deadline(10, 10, 11_932), Some(0)) as usize];
+const _: [(); 1] = [(); matches!(nanoseconds_until_deadline(11, 10, 11_932), Some(0)) as usize];
+const _: [(); 1] = [(); matches!(nanoseconds_until_deadline(0, 1, 0), None) as usize];
+const _: [(); 1] = [(); matches!(nanoseconds_until_deadline(0, 0x8000_0000, 11_932), None) as usize];
 
 // Pin equality, before/after, and wraparound behavior for tick deadlines.
 const _: [(); 1] = [(); deadline_reached(10, 10) as usize];
@@ -350,6 +401,11 @@ const _: [(); 1] = [(); matches!(elapsed_microseconds(u32::MAX, 0, 11_932), Some
 const _: [(); 1] = [(); matches!(elapsed_microseconds(7, 7, 11_932), Some(0)) as usize];
 const _: [(); 1] = [(); matches!(elapsed_microseconds(0, 1, 0), None) as usize];
 const _: [(); 1] = [(); matches!(elapsed_microseconds(0, u32::MAX, 1), Some(3_599_591_089)) as usize];
+const _: [(); 1] = [(); matches!(elapsed_nanoseconds(10, 11, 11_932), Some(10_000_150)) as usize];
+const _: [(); 1] = [(); matches!(elapsed_nanoseconds(u32::MAX, 0, 11_932), Some(10_000_150)) as usize];
+const _: [(); 1] = [(); matches!(elapsed_nanoseconds(7, 7, 11_932), Some(0)) as usize];
+const _: [(); 1] = [(); matches!(elapsed_nanoseconds(0, 1, 0), None) as usize];
+const _: [(); 1] = [(); matches!(elapsed_nanoseconds(0, u32::MAX, 1), Some(3_599_591_089_205)) as usize];
 
 // Millisecond conversion uses the actual reload divisor and wrapping delta.
 const _: [(); 1] = [(); matches!(elapsed_milliseconds(10, 11, 11_932), Some(10)) as usize];
