@@ -259,7 +259,7 @@ const _: [(); 1] = [(); match frame_release_transition(0b11, 0b10, 0, 4, 256) {
     None => 1,
     _ => 0,
 }];
-const _: [(); 1] = [(); match frame_release_transition(0b01, 0b01, 0, 4, 256) {
+const _: [(); 1] = [(); match frame_release_transition(0b00, 0b01, 0, 4, 256) {
     None => 1,
     _ => 0,
 }];
