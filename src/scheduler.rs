@@ -1447,12 +1447,15 @@ impl Scheduler {
 
     /// Run the valid block/wake lifecycle in an isolated stack frame.
     fn block_wake_valid_round_trip_case() -> bool {
+        let _ = crate::serial_write("[TRACE] block/wake valid case entered\n");
         let mut scheduler = Self::new();
         let task = match scheduler.create_task(0x1000, 0x2000, 0x3000) {
+        let _ = crate::serial_write("[TRACE] block/wake valid scheduler constructed\n");
             Ok(id) => id,
             Err(_) => return false,
         };
         if unsafe { scheduler.set_initial_stack(task, 0x2FE8) }.is_err()
+        let _ = crate::serial_write("[TRACE] block/wake valid task created\n");
             || scheduler.select_next_runnable() != Ok(task)
             || scheduler.current != Some(task)
             || scheduler.state(task) != Some(TaskState::Running)
@@ -1462,6 +1465,7 @@ impl Scheduler {
         }
 
         if scheduler.block_current_with_stack(0x2FD8) != Ok(task)
+        let _ = crate::serial_write("[TRACE] block/wake valid task dispatched\n");
             || scheduler.current.is_some()
             || scheduler.state(task) != Some(TaskState::Blocked)
             || !scheduler.invariants_hold()
@@ -1471,6 +1475,7 @@ impl Scheduler {
         }
 
         if !scheduler.wake(task)
+        let _ = crate::serial_write("[TRACE] block/wake valid task blocked\n");
             || !reschedule_pending()
             || scheduler.current.is_some()
             || scheduler.state(task) != Some(TaskState::Ready)
@@ -1482,6 +1487,7 @@ impl Scheduler {
         // Wake changes state and requests a later safe-point dispatch; it
         // never performs a context switch from the wake path.
         let deferred_dispatch_preserved =
+        let _ = crate::serial_write("[TRACE] block/wake valid task awakened\n");
             scheduler.select_next_runnable() == Ok(task)
                 && scheduler.current == Some(task)
                 && scheduler.state(task) == Some(TaskState::Running)
@@ -1495,6 +1501,7 @@ impl Scheduler {
 
     /// Reject waking a blocked task that has no restorable stack frame.
     fn block_wake_unprepared_case() -> bool {
+        let _ = crate::serial_write("[TRACE] block/wake unprepared case entered\n");
         let mut scheduler = Self::new();
         let task = match scheduler.create_task(0x1100, 0x4000, 0x5000) {
             Ok(id) => id,
@@ -1525,6 +1532,7 @@ impl Scheduler {
 
     /// Ensure a retired generation cannot wake a replacement task in its slot.
     fn block_wake_stale_generation_case() -> bool {
+        let _ = crate::serial_write("[TRACE] block/wake stale-generation case entered\n");
         let mut scheduler = Self::new();
         let stale = match scheduler.create_task(0x1200, 0x6000, 0x7000) {
             Ok(id) => id,
@@ -1562,10 +1570,12 @@ impl Scheduler {
     /// scheduler-safe point. Each case is a separate call frame so its large,
     /// fixed-capacity Scheduler value cannot inflate this coordinator's frame.
     pub fn block_wake_round_trip_self_test() -> bool {
+        let _ = crate::serial_write("[TRACE] block/wake coordinator entered\n");
         // Preserve the shared deferred-reschedule signal for the surrounding
         // boot sequence; failed cases are cleaned up before restoring it.
         let pending_before = take_reschedule_request();
         let result = Self::block_wake_valid_round_trip_case()
+        let _ = crate::serial_write("[TRACE] block/wake valid case returned\n");
             && Self::block_wake_unprepared_case()
             && Self::block_wake_stale_generation_case();
         let _ = take_reschedule_request();
