@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=143" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=144" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -231,3 +231,5 @@ The post-PS/2 boot audit now reads both physical 8259 interrupt-mask registers t
 The Set 1 keyboard decoder now matches the complete six-byte Pause sequence instead of blindly discarding any five bytes after E1. A mismatching continuation resets the partial Pause state and reprocesses the current byte as ordinary input, with boot-time checks for both the valid sequence and recovery from a malformed one. The migration estimate remains 50% because this is input-decoder hardening, not completion of a new kernel subsystem.
 
 The Set 1 Print Screen decoder now suppresses the protocol's fake extended Shift framing bytes (E0 2A and E0 AA) while preserving the actual extended Print Screen make and break transitions (E0 37 and E0 B7). A boot-time regression check covers both sequences and confirms framing bytes do not leak as key events. This is input-protocol correctness hardening, so the migration estimate remains 50%.
+
+The Print Screen boot diagnostic newline was normalized to the same real line-ending escape used by the other serial self-tests; no kernel behavior or progress estimate changed.

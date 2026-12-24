@@ -1409,10 +1409,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || print_screen_break[2].is_some()
         || print_screen_break[3].is_some()
     {
-        serial_write("[FAIL] Print Screen fake-shift framing leaked or key transition was lost\\n");
+        serial_write("[FAIL] Print Screen fake-shift framing leaked or key transition was lost\n");
         halt_forever();
     }
-    serial_write("[ OK ] Set 1 Print Screen make/break suppresses fake Shift framing bytes\\n");
+    serial_write("[ OK ] Set 1 Print Screen make/break suppresses fake Shift framing bytes\n");
 
     serial_write("[ OK ] PS/2 Set 1 decoder make/break, E0, Pause, Print Screen, independent modifiers and Caps Lock tests passed\n");
 
