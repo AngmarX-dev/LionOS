@@ -1211,7 +1211,7 @@ pub(crate) fn unpin_frame_mapping(address: u64) -> Option<()> {
         return None;
     }
     let first = unsafe { core::ptr::read_volatile(core::ptr::addr_of!(FIRST_RUNTIME_FRAME)) };
-    if first < FIRST_ALLOCATABLE_FRAME || first > MAX_FRAMES { return None; }
+    if !runtime_frame_boundary_valid(first) { return None; }
     let frame = (address as u32 / PAGE_SIZE) as usize;
     if frame >= MAX_FRAMES { return Some(()); }
     unsafe {
@@ -1248,7 +1248,7 @@ pub(crate) fn mapping_reference_matches(address: u64) -> bool {
             return false;
         }
         let first = core::ptr::read_volatile(core::ptr::addr_of!(FIRST_RUNTIME_FRAME));
-        if first < FIRST_ALLOCATABLE_FRAME || first > MAX_FRAMES { return false; }
+        if !runtime_frame_boundary_valid(first) { return false; }
         let frame = (address as u32 / PAGE_SIZE) as usize;
         // Frames beyond the tracked array are caller-owned reserved/device memory.
         // The reserved prefix is tracked too, so validate its reservation and zero-pin

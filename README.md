@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=113" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=114" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -185,3 +185,5 @@ MMIO teardown now validates the backing frame's allocator ownership and mapping-
 Mapping pin and unpin now validate tracked reserved-prefix frames against the same reserved, non-allocator-owned, zero-reference invariant used by mapping queries. Previously these write-side paths bypassed all metadata checks for frames below `FIRST_RUNTIME_FRAME`, allowing a corrupt or free prefix frame to receive a PTE that the read-side query would immediately reject. The runtime boundary is also range-checked before either transition; only frames beyond the tracked array retain the unmanaged device-memory bypass. The migration estimate remains 50%.
 
 The runtime allocator boundary now uses one pure compile-time-checked predicate shared by allocator invariant scans and mapping pin, unpin and query paths. It accepts the first allocatable frame through the one-past-end sentinel and rejects values outside that interval. This prevents boundary policy from drifting between read and write paths; the migration estimate remains 50%.
+
+The shared runtime-frame-boundary predicate is now applied consistently to every mapping path: pin, unpin and query, as well as the allocator invariant scan. This ensures corrupted boundary metadata is rejected before any mapping operation classifies a frame.
