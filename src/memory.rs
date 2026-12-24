@@ -40,6 +40,22 @@ const fn free_count_after_release(free_frames: u32, first_frame: usize) -> Optio
     }
 }
 
+/// Add one bitmap word's free-bit count without silently saturating.
+/// The configured frame window is small, but invariant validation must still
+/// reject arithmetic corruption rather than normalize it.
+const fn checked_free_count_add(current: u32, additional: u32) -> Option<u32> {
+    current.checked_add(additional)
+}
+
+const _: [(); 1] = [(); match checked_free_count_add(65_535, 1) {
+    Some(65_536) => 1,
+    _ => 0,
+}];
+const _: [(); 1] = [(); match checked_free_count_add(u32::MAX, 1) {
+    None => 1,
+    _ => 0,
+}];
+
 const fn free_count_after_reservation(free_frames: u32, first_frame: usize) -> Option<u32> {
     if !free_count_within_capacity(free_frames, first_frame) || free_frames == 0 {
         None
@@ -815,9 +831,12 @@ pub fn invariants_hold() -> bool {
                 return false;
             }
 
-            counted_free = counted_free.saturating_add(
-                eligible_free_bits(word_index, first_frame, bitmap, allocated).count_ones(),
-            );
+            let word_free = eligible_free_bits(word_index, first_frame, bitmap, allocated)
+                .count_ones();
+            let Some(next_counted_free) = checked_free_count_add(counted_free, word_free) else {
+                return false;
+            };
+            counted_free = next_counted_free;
         }
 
         counted_free == core::ptr::read_volatile(core::ptr::addr_of!(FREE_FRAMES))
