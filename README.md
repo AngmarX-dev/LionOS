@@ -1,3 +1,5 @@
+CI assertion repair: the QEMU boot test now checks the current exhaustive PS/2 response-classifier diagnostic (all 256 byte values, bounded ACK/RESEND retries, and unexpected-data preservation) instead of the obsolete pre-exhaustive wording. The kernel self-test itself passed; only the workflow's stale grep caused the failure. Estimated kernel migration progress remains approximately 52%.
+
 Context-switch interrupt-state guard: immediately before the assembly stack handoff, the kernel now verifies live EFLAGS.IF=0 independently of the saved task EFLAGS image. Saved IF may remain set for task resumption; live IF must be clear until POPFD on the destination stack. Compile-time fixtures cover both policies. Estimated migration progress remains approximately 52%.
 
 Keyboard protocol audit: the boot self-test now exhaustively classifies all 256 possible PS/2 response bytes, accepting only ACK (0xFA) and RESEND (0xFE) as protocol control values while preserving every other byte as device data. Kernel migration estimate remains approximately 52%.

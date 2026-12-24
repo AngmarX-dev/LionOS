@@ -232,7 +232,7 @@ jobs:
           grep -F "[ OK ] PS/2 controller disabled/enabled port-state predicates validated for all 256 configurations" build/rust-serial.log
           grep -F "[ OK ] PS/2 Set 1 negotiation always attempts scan recovery and preserves dual failures" build/rust-serial.log
           grep -F "[ OK ] PS/2 keyboard identification prefix and device-code parsing passed" build/rust-serial.log
-          grep -F "[ OK ] PS/2 ACK/RESEND classification, bounded retries and data preservation passed" build/rust-serial.log
+          grep -F "[ OK ] PS/2 all 256 response bytes, bounded ACK/RESEND retries and data preservation passed" build/rust-serial.log
           grep -F "[ OK ] PS/2 multi-byte command sequencing, per-byte retry bounds and unexpected-data preservation passed" build/rust-serial.log
           grep -F "[ OK ] PS/2 Set 1 decoder make/break, E0, Pause, Print Screen, independent modifiers and Caps Lock tests passed" build/rust-serial.log
           grep -F "[ OK ] Keyboard Num Lock toggles once per press; keypad digits, Shift navigation inversion and arithmetic operators decode correctly" build/rust-serial.log

@@ -172,4 +172,5 @@
   <metadata>Boot-time TSS self-test corrupts ESP0, SS0, I/O-map base, and registered stack bounds individually, verifies runtime rejection, and restores the original metadata. Progress remains approximately 52%.</metadata>
   <metadata>CI source-audit correction: TSS runtime corruption checks passed in QEMU; the failure was limited to double-escaped newline sequences in two serial diagnostics. Corrected the Rust strings without changing runtime behavior. Estimated kernel migration progress remains approximately 52%.</metadata>
   <metadata>IDT initialization now verifies EFLAGS.IF is clear before rewriting any descriptor and halts before mutation otherwise. Compile-time fixtures cover both IF states. This guards local maskable IRQ observation; NMI/SMP synchronization remains future work. Estimated progress remains approximately 52%.</metadata>
+  <metadata>CI assertion repair: QEMU workflow now matches the current exhaustive PS/2 response-classifier diagnostic; the previous failure was a stale expected log string, not a kernel self-test failure. Estimated migration progress remains approximately 52%.</metadata>
 </svg>
