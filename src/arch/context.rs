@@ -102,6 +102,72 @@ fn saved_frame_contents_valid(frame: &InitialStackFrame) -> bool {
     frame.return_address != 0 && cooperative_eflags_valid(frame.eflags)
 }
 
+/// The idle trampoline has a stricter first-run contract than an ordinary
+/// task: it must start at the linked STI/HLT loop with maskable interrupts on
+/// and no inherited register state from the context that prepared the stack.
+fn idle_frame_contents_valid(frame: &InitialStackFrame) -> bool {
+    frame.edi == 0
+        && frame.esi == 0
+        && frame.ebx == 0
+        && frame.ebp == 0
+        && frame.eflags == 0x202
+        && frame.return_address == idle_entry_trampoline()
+}
+
+/// Validate the actual dormant idle frame before it is dispatched.
+///
+/// # Safety
+/// The complete stack interval must be mapped readable kernel memory owned
+/// exclusively by the idle context. Numeric containment is checked first.
+pub(crate) unsafe fn idle_frame_pointer_valid(
+    saved_esp: u32,
+    stack_bottom: u32,
+    stack_top: u32,
+) -> bool {
+    if !unsafe { saved_frame_pointer_valid(saved_esp, stack_bottom, stack_top) } {
+        return false;
+    }
+    let frame = unsafe { (saved_esp as *const InitialStackFrame).read_volatile() };
+    idle_frame_contents_valid(&frame)
+}
+
+fn idle_frame_validation_self_test() -> bool {
+    let mut frame = InitialStackFrame {
+        edi: 0,
+        esi: 0,
+        ebx: 0,
+        ebp: 0,
+        eflags: 0x202,
+        return_address: idle_entry_trampoline(),
+    };
+    if !idle_frame_contents_valid(&frame) {
+        return false;
+    }
+    frame.edi = 1;
+    let rejects_register_garbage = !idle_frame_contents_valid(&frame);
+    frame.edi = 0;
+    frame.eflags = 0x2;
+    let rejects_interrupts_disabled = !idle_frame_contents_valid(&frame);
+    frame.eflags = 0x202;
+    frame.return_address = task_entry_trampoline();
+    let rejects_wrong_entry = !idle_frame_contents_valid(&frame);
+    frame.return_address = idle_entry_trampoline();
+    frame.ebp = 1;
+    let rejects_frame_pointer_garbage = !idle_frame_contents_valid(&frame);
+    rejects_register_garbage
+        && rejects_interrupts_disabled
+        && rejects_wrong_entry
+        && rejects_frame_pointer_garbage
+        && idle_frame_contents_valid(&InitialStackFrame {
+            edi: 0,
+            esi: 0,
+            ebx: 0,
+            ebp: 0,
+            eflags: 0x202,
+            return_address: idle_entry_trampoline(),
+        })
+}
+
 fn saved_frame_address_in_stack(saved_esp: u32, stack_bottom: u32, stack_top: u32) -> bool {
     if saved_esp == 0 || saved_esp & 0x3 != 0
         || stack_bottom == 0 || stack_bottom >= stack_top
@@ -415,5 +481,6 @@ pub(crate) unsafe fn switch_stack(
 pub(crate) fn abi_is_linked() -> bool {
     lionos_context_switch as usize != 0
         && saved_frame_validation_self_test()
+        && idle_frame_validation_self_test()
         && interrupt_handler_guard_self_test()
 }

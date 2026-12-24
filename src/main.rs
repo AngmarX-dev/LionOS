@@ -3724,7 +3724,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] i686 context-switch ABI or saved-frame contract self-test failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] i686 context-switch ABI rejects null, misaligned and wrapping frame pointers; IRQ handler guard blocks nested entry and cooperative switching\n");
+    serial_write("[ OK ] i686 context-switch ABI validates saved frames and the exact IF-enabled idle trampoline image; IRQ handler guard blocks nested entry and cooperative switching\n");
 
     if !task_stack_handle_ownership_self_test() {
         serial_write("[FAIL] Task stack handle ownership/generation self-test failed\n");

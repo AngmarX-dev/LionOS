@@ -182,6 +182,7 @@ pub fn idle_context_is_ready() -> bool {
         && saved_esp >= stack_bottom
         && saved_esp.checked_add(context::size_of_initial_frame())
             .map_or(false, |end| end <= stack_top)
+        && unsafe { context::idle_frame_pointer_valid(saved_esp, stack_bottom, stack_top) }
         && scheduler.invariants_hold()
 }
 
@@ -1791,7 +1792,13 @@ pub fn block_current_and_schedule() -> bool {
             true
         }
         Err(crate::scheduler::SchedulerError::NoRunnableTask) => {
-            if scheduler.idle_context().is_some() {
+            if let Some(idle) = scheduler.idle_context() {
+                let (idle_bottom, idle_top) = idle.stack_bounds();
+                if !unsafe {
+                    context::idle_frame_pointer_valid(idle.saved_esp(), idle_bottom, idle_top)
+                } {
+                    halt_forever();
+                }
                 let plan = match scheduler.plan_idle_dispatch() {
                     Ok(plan) => plan,
                     Err(_) => halt_forever(),
