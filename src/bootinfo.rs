@@ -618,6 +618,17 @@ unsafe fn read_physical_acpi_madt(memory: &AcpiPhysicalMemory, address: u64) -> 
         {
             return None;
         }
+        // Validate the same interrupt-polarity and trigger encodings as the
+        // in-memory parser, using only the bounded fixed prefix we need.
+        if matches!(prefix[0], 2 | 3 | 4 | 10) {
+            let prefix_length = core::cmp::min(record_length, 12);
+            let mut record = [0u8; 12];
+            if !unsafe {
+                memory.copy(record_address, &mut record[..prefix_length])
+            } || !acpi_madt_record_flags_valid(prefix[0], &record[..prefix_length]) {
+                return None;
+            }
+        }
         if prefix[0] == 5 {
             if address_override_seen {
                 return None;
@@ -899,6 +910,36 @@ pub struct AcpiMadtEntries<'a> {
     end: usize,
 }
 
+/// ACPI polarity/trigger fields use 00 for conforming, 01 for active-high/edge,
+/// and 11 for active-low/level. Encoding 10 and all upper reserved bits are invalid.
+pub const fn acpi_madt_interrupt_flags_valid(flags: u16) -> bool {
+    flags & !0x000F == 0
+        && flags & 0x0003 != 0x0002
+        && (flags >> 2) & 0x0003 != 0x0002
+}
+
+const _: [(); 1] = [(); acpi_madt_interrupt_flags_valid(0x0000) as usize];
+const _: [(); 1] = [(); acpi_madt_interrupt_flags_valid(0x0005) as usize];
+const _: [(); 1] = [(); acpi_madt_interrupt_flags_valid(0x000F) as usize];
+const _: [(); 0] = [(); acpi_madt_interrupt_flags_valid(0x0002) as usize];
+const _: [(); 0] = [(); acpi_madt_interrupt_flags_valid(0x0008) as usize];
+const _: [(); 0] = [(); acpi_madt_interrupt_flags_valid(0x0010) as usize];
+
+fn acpi_madt_record_flags_valid(entry_type: u8, record: &[u8]) -> bool {
+    let (low, high) = match entry_type {
+        2 => (8, 9),  // Interrupt Source Override
+        3 => (2, 3),  // NMI Source
+        4 => (3, 4),  // Local APIC NMI
+        10 => (2, 3), // Local x2APIC NMI
+        _ => return true,
+    };
+    if record.len() <= high {
+        return false;
+    }
+    let flags = u16::from_le_bytes([record[low], record[high]]);
+    acpi_madt_interrupt_flags_valid(flags)
+}
+
 fn acpi_madt_minimum_length(entry_type: u8) -> usize {
     match entry_type {
         0 => 8,  // Processor Local APIC
@@ -936,6 +977,10 @@ impl<'a> AcpiMadtEntries<'a> {
             let entry_length = bytes[offset + 1] as usize;
             if entry_length < acpi_madt_minimum_length(entry_type)
                 || entry_length > remaining
+                || !acpi_madt_record_flags_valid(
+                    entry_type,
+                    &bytes[offset..offset + entry_length],
+                )
             {
                 return None;
             }
@@ -1281,7 +1326,7 @@ pub fn self_test_failure_code() -> u32 {
     routing_madt[36..40].copy_from_slice(&0xFEE0_0000u32.to_le_bytes());
     routing_madt[44..54].copy_from_slice(&[2, 10, 0, 9, 0x78, 0x56, 0x34, 0x12, 0x0F, 0x00]);
     routing_madt[54..62].copy_from_slice(&[3, 8, 0x05, 0x00, 0xEF, 0xCD, 0xAB, 0x90]);
-    routing_madt[62..68].copy_from_slice(&[4, 6, 0xFF, 0xFF, 0x0F, 1]);
+    routing_madt[62..68].copy_from_slice(&[4, 6, 0xFF, 0x0F, 0x00, 1]);
     routing_madt[68..80].copy_from_slice(&[10, 12, 0x03, 0x00, 0x44, 0x33, 0x22, 0x11, 0, 0, 0, 0]);
     routing_madt[9] = 0u8.wrapping_sub(routing_madt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
     let mut routing = match AcpiMadtEntries::new(&routing_madt) { Some(value) => value, None => return 55 };
@@ -1293,6 +1338,27 @@ pub fn self_test_failure_code() -> u32 {
         Some(info) if info.processor_uid == 0xFF && info.flags == 0x0FFF && info.lint == 1 && !info.is_x2apic) { return 58; }
     if !matches!(routing.next().and_then(|entry| entry.local_nmi_info()),
         Some(info) if info.processor_uid == 0x1122_3344 && info.flags == 3 && info.lint == 0 && info.is_x2apic) || routing.next().is_some() { return 59; }
+    // All four MADT routing record kinds reject reserved polarity/trigger
+    // encodings and nonzero reserved bits before decoded data can be consumed.
+    for (record_offset, flag_offset, invalid_flags) in [
+        (44usize, 8usize, 0x0002u16), // ISO: reserved polarity
+        (54, 2, 0x0008),              // NMI source: reserved trigger
+        (62, 3, 0x0010),              // Local APIC NMI: reserved upper bit
+        (68, 2, 0x0002),              // Local x2APIC NMI: reserved polarity
+    ] {
+        let mut invalid_routing = routing_madt;
+        invalid_routing[record_offset + flag_offset..record_offset + flag_offset + 2]
+            .copy_from_slice(&invalid_flags.to_le_bytes());
+        invalid_routing[9] = 0;
+        invalid_routing[9] = 0u8.wrapping_sub(
+            invalid_routing[..80].iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)),
+        );
+        if AcpiMadtEntries::new(&invalid_routing).is_some()
+            || parse_acpi_madt(&invalid_routing).is_some()
+        {
+            return 69;
+        }
+    }
     let fabricated = AcpiMadtEntry { entry_type: 9, record: &[9, 2] };
     if fabricated.processor_info().is_some() || fabricated.local_nmi_info().is_some() { return 60; }
 

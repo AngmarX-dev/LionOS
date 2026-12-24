@@ -1,3 +1,5 @@
+MADT interrupt-routing validation now rejects reserved polarity/trigger encodings and nonzero reserved flag bits for interrupt-source overrides, system-wide NMI sources, and local APIC/x2APIC NMI routes. The physical-firmware reader applies the same checks using bounded stack buffers. Progress remains approximately 54%.
+
 Physical MADT discovery now performs the same processor UID/APIC-ID uniqueness check as the in-memory parser. The check streams records through fixed-size stack buffers, rejects malformed/duplicate processor records, and keeps stack usage independent of firmware table size. Progress remains approximately 54%.
 
 Connected MADT processor-topology uniqueness validation to the production parser. MADTs with duplicate processor UIDs or APIC IDs are now rejected by parse_acpi_madt, with regression checks for disabled legacy/x2APIC collisions. Progress remains approximately 54%.
@@ -35,7 +37,7 @@ The paging layer now provides a bounded physical-range copy primitive for firmwa
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=350" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=351" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
