@@ -1,4 +1,4 @@
-MADT processor-record validation now rejects reserved flag bits for both legacy Local APIC (type 0) and x2APIC (type 9) records. The in-memory iterator/parser and physical-firmware identity scan share the same rule; checksum-correct regression fixtures cover both encodings. This closes a firmware-input validation gap without enabling APIC hardware or claiming subsystem completion. Progress remains approximately 54%.
+MADT processor-record validation now rejects reserved flag bits for both legacy Local APIC (type 0) and x2APIC (type 9) records. The in-memory iterator/parser and physical-firmware identity scan share the same rule; checksum-correct regression fixtures cover both encodings. This closes a firmware-input validation gap without enabling APIC hardware or claiming subsystem completion. Progress has been conservatively recalibrated to approximately 53% after closing the newly identified processor-flag validation gap.
 
 MADT fixed-header Flags validation now accepts only the defined PCAT_COMPAT bit and rejects all reserved bits. The in-memory parser and physical-firmware discovery path share the same check; a checksum-correct QEMU regression fixture verifies rejection. This is ACPI validation hardening only: no APIC activation or progress milestone is claimed. Progress remains approximately 54%.
 
@@ -49,7 +49,7 @@ The paging layer now provides a bounded physical-range copy primitive for firmwa
 <p align="center">
   <img src="assets/kernel-progress-clean.svg?v=356" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
-<p align="center"><strong>LionOS progress</strong></p>
+<p align="center"><strong>LionOS progress — approximately 53%</strong></p>
 
 <p align="center">
   <a href="https://github.com/AngmarX-dev/LionOS/actions/workflows/rust-kernel-ci.yml?query=branch%3Amigration%2Frust-native-kernel">
