@@ -23,6 +23,7 @@ struct TaskStateSegment {
 // descriptor layout used by privilege transitions and hardware task state.
 const TSS_DESCRIPTOR_LIMIT: u32 = (size_of::<TaskStateSegment>() - 1) as u32;
 const TSS_IO_MAP_BASE: u16 = size_of::<TaskStateSegment>() as u16;
+const TSS_KERNEL_DATA_SELECTOR: u16 = 0x10;
 
 /// A bitmap base beyond the descriptor limit means no I/O bitmap is present;
 /// the processor therefore denies port-I/O instructions at CPL3.
@@ -66,7 +67,7 @@ const _: [(); 102] = [(); core::mem::offset_of!(TaskStateSegment, io_map_base)];
 impl TaskStateSegment {
     const fn new() -> Self {
         Self {
-            previous_task:0,reserved0:0,esp0:0,ss0:0x10,reserved1:0,
+            previous_task:0,reserved0:0,esp0:0,ss0:TSS_KERNEL_DATA_SELECTOR,reserved1:0,
             esp1:0,ss1:0,reserved2:0,esp2:0,ss2:0,reserved3:0,
             cr3:0,eip:0,eflags:0,eax:0,ecx:0,edx:0,ebx:0,
             esp:0,ebp:0,esi:0,edi:0,
@@ -163,28 +164,33 @@ const fn tss_runtime_metadata_valid(
     stack_top: u32,
     stack_bottom: u32,
     stack_limit: u32,
+    ss0: u16,
     io_map_base: u16,
     descriptor_busy: bool,
 ) -> bool {
     descriptor_busy
+        && ss0 == TSS_KERNEL_DATA_SELECTOR
         && tss_stack_update_allowed(state, stack_top, stack_bottom, stack_limit)
         && tss_io_bitmap_denies_user_io(io_map_base, TSS_DESCRIPTOR_LIMIT)
 }
 
 const _: [(); 1] = [(); tss_runtime_metadata_valid(
-    TSS_ACTIVE, 0x0011_0000, 0x0010_0000, 0x0011_0000, TSS_IO_MAP_BASE, true,
+    TSS_ACTIVE, 0x0011_0000, 0x0010_0000, 0x0011_0000, TSS_KERNEL_DATA_SELECTOR, TSS_IO_MAP_BASE, true,
 ) as usize];
 const _: [(); 0] = [(); tss_runtime_metadata_valid(
-    TSS_INITIALIZING, 0x0011_0000, 0x0010_0000, 0x0011_0000, TSS_IO_MAP_BASE, true,
+    TSS_INITIALIZING, 0x0011_0000, 0x0010_0000, 0x0011_0000, TSS_KERNEL_DATA_SELECTOR, TSS_IO_MAP_BASE, true,
 ) as usize];
 const _: [(); 0] = [(); tss_runtime_metadata_valid(
-    TSS_ACTIVE, 0x0011_0010, 0x0010_0000, 0x0011_0000, TSS_IO_MAP_BASE, true,
+    TSS_ACTIVE, 0x0011_0010, 0x0010_0000, 0x0011_0000, TSS_KERNEL_DATA_SELECTOR, TSS_IO_MAP_BASE, true,
 ) as usize];
 const _: [(); 0] = [(); tss_runtime_metadata_valid(
-    TSS_ACTIVE, 0x0011_0000, 0x0010_0000, 0x0011_0000, 0, true,
+    TSS_ACTIVE, 0x0011_0000, 0x0010_0000, 0x0011_0000, TSS_KERNEL_DATA_SELECTOR, 0, true,
 ) as usize];
 const _: [(); 0] = [(); tss_runtime_metadata_valid(
-    TSS_ACTIVE, 0x0011_0000, 0x0010_0000, 0x0011_0000, TSS_IO_MAP_BASE, false,
+    TSS_ACTIVE, 0x0011_0000, 0x0010_0000, 0x0011_0000, TSS_KERNEL_DATA_SELECTOR, TSS_IO_MAP_BASE, false,
+) as usize];
+const _: [(); 0] = [(); tss_runtime_metadata_valid(
+    TSS_ACTIVE, 0x0011_0000, 0x0010_0000, 0x0011_0000, 0x18, TSS_IO_MAP_BASE, true,
 ) as usize];
 
 /// Install the TSS descriptor and load TR with an explicitly bounded bootstrap stack.
@@ -213,7 +219,7 @@ pub(crate) unsafe fn init(stack_bottom: u32, stack_top: u32) -> bool {
 
     let tss_ptr = core::ptr::addr_of_mut!(TSS);
     core::ptr::write_volatile(core::ptr::addr_of_mut!((*tss_ptr).esp0), stack_top);
-    core::ptr::write_volatile(core::ptr::addr_of_mut!((*tss_ptr).ss0), 0x10);
+    core::ptr::write_volatile(core::ptr::addr_of_mut!((*tss_ptr).ss0), TSS_KERNEL_DATA_SELECTOR);
     core::ptr::write_volatile(core::ptr::addr_of_mut!(TSS_STACK_BOTTOM), stack_bottom);
     core::ptr::write_volatile(core::ptr::addr_of_mut!(TSS_STACK_LIMIT), stack_top);
     core::ptr::write_volatile(
@@ -262,6 +268,9 @@ fn runtime_tss_metadata_is_valid() -> bool {
     let stack_limit = unsafe {
         core::ptr::read_volatile(core::ptr::addr_of!(TSS_STACK_LIMIT))
     };
+    let ss0 = unsafe {
+        core::ptr::read_volatile(core::ptr::addr_of!(TSS.ss0))
+    };
     let io_map_base = unsafe {
         core::ptr::read_volatile(core::ptr::addr_of!(TSS.io_map_base))
     };
@@ -270,7 +279,7 @@ fn runtime_tss_metadata_is_valid() -> bool {
         TSS_DESCRIPTOR_LIMIT,
     );
     tss_runtime_metadata_valid(
-        state, stack_top, stack_bottom, stack_limit, io_map_base, descriptor_busy,
+        state, stack_top, stack_bottom, stack_limit, ss0, io_map_base, descriptor_busy,
     )
 }
 
@@ -311,10 +320,13 @@ pub(crate) fn is_active() -> bool {
     runtime_tss_metadata_is_valid()
 }
 
-/// Return the currently configured ring-transition stack pointer.
+/// Return ESP0 only while the complete processor-visible TSS contract is valid.
 ///
-/// Keep this accessor inside the kernel crate so external code cannot depend
-/// on the implementation details of the bootstrap CPU's TSS.
+/// Zero is returned for an inactive or corrupted TSS so diagnostics and future
+/// callers cannot mistake an unchecked hardware stack pointer for a valid one.
 pub(crate) fn kernel_stack() -> u32 {
+    if !runtime_tss_metadata_is_valid() {
+        return 0;
+    }
     unsafe { core::ptr::read_volatile(core::ptr::addr_of!(TSS.esp0)) }
 }
