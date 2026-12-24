@@ -7,7 +7,7 @@ Multiboot2 ACPI tags (types 14/15) are now validated as ACPI 1.0 or 2.0+ RSDPs, 
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=318" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=319" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 

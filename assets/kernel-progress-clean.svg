@@ -114,4 +114,5 @@
   <metadata>Assertion correction: the Shift-up event must have pressed=false; the QEMU fixture now rejects pressed=true. Validation-only fix; progress remains approximately 54%.</metadata>
   <metadata>The QEMU keyboard event-batch fixture now passes a three-element output slice, so the fourth sentinel slot remains outside the writable prefix while the final queued key stays pending.</metadata>
   <metadata>Multiboot2 ACPI tags (types 14/15) are now validated as ACPI 1.0 or 2.0+ RSDPs, including signature, alignment, declared extended length, and both checksum domains. Boot diagnostics report the validated revision and root-table addresses; firmware tables are not dereferenced yet, so migration progress remains approximately 54%.</metadata>
+  <metadata>ACPI boot-diagnostic compile repair: the absent-RSDP match arm now discards the serial writer status consistently with the present-RSDP arm. No kernel capability changed; progress remains approximately 54%.</metadata>
 </svg>
