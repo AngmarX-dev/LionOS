@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=136" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=137" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -215,3 +215,5 @@ The PIC EOI policy now has an exhaustive compile-time audit across all 256 possi
 The legacy IRQ dispatcher now has an explicit, compile-time-checked device routing table: IRQ0 alone reaches the PIT handler, IRQ1 alone reaches the PS/2 handler, other valid legacy lines are acknowledged without probing unrelated devices, and out-of-range values are rejected. The migration estimate remains 50% because this is interrupt-path isolation, not completion of a new kernel subsystem.
 
 The explicit IRQ-route failure path now emits a real serial line terminator, keeping fail-closed diagnostics consistent with the other interrupt validation paths. The migration estimate remains 50%.
+
+Unregistered but valid legacy IRQ lines are now quarantined by masking their PIC line before EOI. If the controller rejects that mask transition, the dispatcher halts rather than continuing with an interrupt source it cannot service. IRQ0 and IRQ1 retain their dedicated PIT and PS/2 paths. The migration estimate remains 50%; this is defensive IRQ handling, not a completed subsystem.
