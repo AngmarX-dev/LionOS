@@ -1650,6 +1650,46 @@ pub fn allocate_zeroed_contiguous_frames_below(
     Some(address)
 }
 
+/// Allocate a zeroed contiguous run that stays within one power-of-two device boundary.
+///
+/// The complete run must fit in the writable bootstrap identity map. The
+/// allocator reserves the run atomically, and every byte is cleared before
+/// ownership is returned to the caller. Release it with free_contiguous_frames.
+pub fn allocate_zeroed_contiguous_frames_with_boundary(
+    count: usize,
+    alignment_frames: usize,
+    boundary_frames: usize,
+) -> Option<u32> {
+    if !crate::paging::paging_is_active()
+        || count == 0
+        || count > MAX_FRAMES
+        || boundary_frames == 0
+        || !boundary_frames.is_power_of_two()
+        || count > boundary_frames
+    {
+        return None;
+    }
+    let byte_len = count.checked_mul(PAGE_SIZE as usize)?;
+    let address = allocate_contiguous_frames_with_boundary(
+        count, alignment_frames, boundary_frames,
+    )?;
+    let end = address as u64 + byte_len as u64;
+    let first_frame = (address / PAGE_SIZE) as usize;
+    let last_frame_exclusive = first_frame.checked_add(count)?;
+    if address == 0
+        || end > IDENTITY_MAP_LIMIT
+        || first_frame / boundary_frames
+            != (last_frame_exclusive - 1) / boundary_frames
+    {
+        let _ = free_contiguous_frames(address, count);
+        return None;
+    }
+    // SAFETY: paging is active, the complete range is inside the writable
+    // identity map and one device boundary, and this call owns every frame.
+    unsafe { core::ptr::write_bytes(address as *mut u8, 0, byte_len); }
+    Some(address)
+}
+
 /// Return a previously allocated frame to the allocator.
 ///
 /// The result must be checked: `false` means the address was not a live frame

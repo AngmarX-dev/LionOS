@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=299" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=300" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -556,3 +556,6 @@ The physical allocator now exposes `allocate_zeroed_frame_below(max_address_excl
 CI assertion repair: the QEMU workflow now checks the exact success marker emitted by the ceiling-bounded zeroed-frame test, instead of the superseded pre-ceiling marker. Kernel behavior and progress remain unchanged at approximately 54%.
 
 The physical frame allocator now provides `allocate_contiguous_frames_with_boundary(count, alignment_frames, boundary_frames)`. It enforces that the complete contiguous run stays inside one power-of-two device boundary window (for example, a 64 KiB boundary represented by 16 frames), while retaining aligned first-fit search and atomic ownership publication. The QEMU self-test checks invalid boundary/count combinations, full-run containment, release, and exact free-frame restoration. This is a constrained allocation primitive, not a complete DMA subsystem; overall kernel progress remains approximately 54%.
+
+
+The physical frame allocator now provides `allocate_zeroed_contiguous_frames_with_boundary(count, alignment_frames, boundary_frames)`. It combines power-of-two device-boundary containment with whole-run ownership publication and clears the complete range before returning it; it is available only after PAE paging is active and the run fits the writable identity map. The QEMU self-test poisons and releases a valid run, requests it through the zeroed API, checks every byte before release, rejects malformed boundary/count inputs without accounting changes, and verifies exact free-frame restoration. This is a safe allocator primitive for future DMA integration, not a complete DMA/IOMMU subsystem; overall kernel progress remains approximately 54%.

@@ -1177,8 +1177,7 @@ fn identity_section_permissions_self_test() -> bool {
         && identity_section_middle_page_corruption_self_test()
 }
 
-/// Verify that constrained contiguous allocations respect device boundaries
-/// and preserve allocator accounting on invalid or successful lifecycles.
+/// Verify boundary-constrained allocations, including zero-before-publish semantics.
 fn boundary_contiguous_allocation_self_test() -> bool {
     if !crate::memory::invariants_hold() { return false; }
     let baseline = crate::memory::free_frame_count();
@@ -1186,22 +1185,58 @@ fn boundary_contiguous_allocation_self_test() -> bool {
     if crate::memory::allocate_contiguous_frames_with_boundary(3, 1, 0).is_some()
         || crate::memory::allocate_contiguous_frames_with_boundary(3, 1, 12).is_some()
         || crate::memory::allocate_contiguous_frames_with_boundary(17, 1, 16).is_some()
+        || crate::memory::allocate_zeroed_contiguous_frames_with_boundary(3, 1, 0).is_some()
+        || crate::memory::allocate_zeroed_contiguous_frames_with_boundary(3, 1, 12).is_some()
+        || crate::memory::allocate_zeroed_contiguous_frames_with_boundary(17, 1, 16).is_some()
         || crate::memory::free_frame_count() != baseline
         || !crate::memory::invariants_hold()
     {
         return false;
     }
-    let Some(address) = crate::memory::allocate_contiguous_frames_with_boundary(3, 1, 16) else {
+
+    // Poison a complete valid run, release it, then require the zeroed API
+    // to return cleared contents before publishing the same owned range.
+    let Some(poisoned) = crate::memory::allocate_contiguous_frames_with_boundary(3, 1, 16) else {
         return false;
     };
-    let first_frame = (address / PAGE_SIZE) as usize;
+    let first_frame = (poisoned / PAGE_SIZE) as usize;
     let last_frame = first_frame + 2;
-    let contained = first_frame / 16 == last_frame / 16
-        && address & (PAGE_SIZE - 1) == 0
+    if first_frame / 16 != last_frame / 16
+        || crate::memory::free_frame_count() != baseline - 3
+        || !crate::memory::invariants_hold()
+    {
+        let _ = crate::memory::free_contiguous_frames(poisoned, 3);
+        return false;
+    }
+    // SAFETY: paging is active and the complete contiguous run is exclusively owned.
+    unsafe { core::ptr::write_bytes(poisoned as *mut u8, 0xA5, 3 * PAGE_SIZE as usize); }
+    if !crate::memory::free_contiguous_frames(poisoned, 3)
+        || crate::memory::free_frame_count() != baseline
+        || !crate::memory::invariants_hold()
+    {
+        return false;
+    }
+
+    let Some(zeroed) =
+        crate::memory::allocate_zeroed_contiguous_frames_with_boundary(3, 1, 16)
+    else {
+        return false;
+    };
+    let zeroed_first = (zeroed / PAGE_SIZE) as usize;
+    let zeroed_last = zeroed_first + 2;
+    let mut all_zero = zeroed == poisoned
+        && zeroed_first / 16 == zeroed_last / 16
         && crate::memory::free_frame_count() == baseline - 3
         && crate::memory::invariants_hold();
-    let released = crate::memory::free_contiguous_frames(address, 3);
-    released && contained
+    for offset in 0..(3 * PAGE_SIZE as usize) {
+        let value = unsafe { ((zeroed as *const u8).add(offset)).read_volatile() };
+        if value != 0 {
+            all_zero = false;
+            break;
+        }
+    }
+    let released = crate::memory::free_contiguous_frames(zeroed, 3);
+    released && all_zero
         && crate::memory::free_frame_count() == baseline
         && crate::memory::invariants_hold()
 }
@@ -1288,7 +1323,7 @@ pub fn self_test() -> bool {
         crate::serial_write("[TRACE] PAE boundary-constrained contiguous allocation self-test failed\n");
         return report_failure(0x12);
     }
-    crate::serial_write("[ OK ] Physical contiguous allocations stay within power-of-two device boundaries and restore allocator accounting\n");
+    crate::serial_write("[ OK ] Zeroed contiguous allocations stay within power-of-two device boundaries, clear every byte before publication, and restore allocator accounting\n");
     if !identity_section_permissions_self_test() {
         crate::serial_write("[TRACE] PAE linker-section permission audit failed\n");
         return report_failure(0x10);
