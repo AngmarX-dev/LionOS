@@ -32,6 +32,7 @@ const LEGACY_PIC_VECTOR_BASE: u32 = 32;
 enum LegacyIrqRoute {
     Pit,
     Keyboard,
+    Cascade,
     Unhandled,
 }
 
@@ -45,6 +46,7 @@ const fn legacy_irq_route(irq: u8) -> Option<LegacyIrqRoute> {
         Some(match irq {
             0 => LegacyIrqRoute::Pit,
             1 => LegacyIrqRoute::Keyboard,
+            2 => LegacyIrqRoute::Cascade,
             _ => LegacyIrqRoute::Unhandled,
         })
     }
@@ -52,8 +54,9 @@ const fn legacy_irq_route(irq: u8) -> Option<LegacyIrqRoute> {
 
 const _: [(); 1] = [(); matches!(legacy_irq_route(0), Some(LegacyIrqRoute::Pit)) as usize];
 const _: [(); 1] = [(); matches!(legacy_irq_route(1), Some(LegacyIrqRoute::Keyboard)) as usize];
-const _: [(); 1] = [(); matches!(legacy_irq_route(2), Some(LegacyIrqRoute::Unhandled)) as usize];
+const _: [(); 1] = [(); matches!(legacy_irq_route(2), Some(LegacyIrqRoute::Cascade)) as usize];
 const _: [(); 1] = [(); matches!(legacy_irq_route(7), Some(LegacyIrqRoute::Unhandled)) as usize];
+const _: [(); 1] = [(); matches!(legacy_irq_route(8), Some(LegacyIrqRoute::Unhandled)) as usize];
 const _: [(); 1] = [(); matches!(legacy_irq_route(15), Some(LegacyIrqRoute::Unhandled)) as usize];
 const _: [(); 1] = [(); matches!(legacy_irq_route(16), None) as usize];
 
@@ -1421,6 +1424,11 @@ pub extern "C" fn lionos_irq_handler(frame: *const InterruptContextFrame) {
     match legacy_irq_route(validated_irq) {
         Some(LegacyIrqRoute::Pit) => super::pit::handle_irq(validated_irq),
         Some(LegacyIrqRoute::Keyboard) => super::keyboard::handle_irq(validated_irq),
+        Some(LegacyIrqRoute::Cascade) => {
+            // IRQ2 is the 8259 master-to-slave cascade input, not an
+            // independently routable device. Never quarantine it: masking
+            // this line would suppress every enabled slave IRQ (8..=15).
+        }
         Some(LegacyIrqRoute::Unhandled) => {
             // A valid but unregistered source must not be allowed to generate
             // an unbounded stream of interrupts. Quarantine its line before
