@@ -175,4 +175,5 @@
   <metadata>CI assertion repair: QEMU workflow now matches the current exhaustive PS/2 response-classifier diagnostic; the previous failure was a stale expected log string, not a kernel self-test failure. Estimated migration progress remains approximately 52%.</metadata>
   <metadata>Scheduler boot-test tracing: serial checkpoints now bracket block/wake task creation, dispatch, block, wake and generation-reuse scenarios. Trace instrumentation is diagnostic-only; scheduler transitions remain unchanged. Estimated progress remains approximately 52%.</metadata>
   <metadata>Scheduler boot-stack fix: block/wake self-tests reuse one BSS-backed Scheduler workspace; no scheduler state-transition semantics changed. Progress remains approximately 52%.</metadata>
+  <metadata>CI assertion repair: QEMU checks now match the scheduler lifecycle diagnostics currently emitted by the Rust kernel; four obsolete idle/PIT smoke-test expectations were removed. Progress remains approximately 52%.</metadata>
 </svg>

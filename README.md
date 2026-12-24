@@ -1,3 +1,5 @@
+CI assertion repair: the QEMU job now checks the current scheduler lifecycle diagnostics emitted by the kernel instead of four obsolete idle/PIT smoke-test messages that no longer exist in `src/main.rs`. The latest QEMU log confirms the block/wake, reap and no-runnable scheduler checks execute; kernel build and ISO packaging also pass. Estimated migration progress remains approximately 52%.
+
 Scheduler boot-stack fix: the three block/wake boot-test cases now reuse one BSS-backed scheduler workspace instead of allocating multiple fixed-capacity `Scheduler` values on the constrained bootstrap stack. The cases are explicitly non-inlined and reset the workspace between runs; scheduler transitions remain unchanged. Progress remains approximately 52%.
 
 Scheduler boot-test tracing: added correctly placed serial checkpoints around block/wake task creation, dispatch, block, wake and generation-reuse scenarios. This replaces the earlier malformed instrumentation attempt; the trace is diagnostic-only and the scheduler's state transitions are unchanged. Estimated migration progress remains approximately 52%.
