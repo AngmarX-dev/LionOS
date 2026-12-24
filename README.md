@@ -1,3 +1,5 @@
+GDT safety: TSS descriptor publication now rejects IF=1 before writing the live GDT slot, and GDTR reload/far transfer fails closed unless local maskable interrupts are disabled. Compile-time fixtures cover both IF states. This remains local-CPU protection; it is not an SMP descriptor-table lock. Estimated kernel migration progress remains approximately 52%.
+
 CI fix: the EFLAGS fixture now correctly expects IF=1 (0x202) to reject IDT mutation, while IF=0 remains allowed. The failure diagnostic also uses a real Rust newline escape so serial/source checks see the intended line ending. This is a test-and-diagnostic correction; kernel migration estimate remains approximately 52%.
 
 IDT reinitialization now checks the live EFLAGS.IF bit before modifying descriptors. If maskable interrupts are enabled, initialization fails closed before touching the table, preventing a partially rewritten gate from being observed by a maskable IRQ. Compile-time fixtures cover enabled and disabled IF states. This remains BSP/local-CPU protection; NMI handling and SMP-wide IDT replacement are separate work. Estimated kernel migration progress remains approximately 52%.

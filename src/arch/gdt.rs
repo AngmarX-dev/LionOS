@@ -1,4 +1,6 @@
 //! Flat 32-bit x86 GDT: ring-0/ring-3 code and data plus a 32-bit TSS.
+use core::arch::asm;
+
 
 /// GDT slot containing the available 32-bit TSS descriptor.
 const TSS_DESCRIPTOR_INDEX: usize = 5;
@@ -7,6 +9,16 @@ pub(crate) const TSS_SELECTOR: u16 =
     (TSS_DESCRIPTOR_INDEX * core::mem::size_of::<u64>()) as u16;
 
 const GDT_ENTRY_COUNT: usize = 6;
+const EFLAGS_INTERRUPT_ENABLE: u32 = 1 << 9;
+
+/// GDT descriptor writes and GDTR reloads require local maskable IRQs disabled.
+const fn gdt_mutation_allowed(eflags: u32) -> bool {
+    eflags & EFLAGS_INTERRUPT_ENABLE == 0
+}
+
+const _: [(); 1] = [(); gdt_mutation_allowed(0x0000_0002) as usize];
+const _: [(); 0] = [(); gdt_mutation_allowed(0x0000_0202) as usize];
+const _: [(); 0] = [(); gdt_mutation_allowed(EFLAGS_INTERRUPT_ENABLE) as usize];
 // A 32-bit TSS occupies bytes 0..=103; a shorter descriptor would expose
 // only a truncated architectural structure to the processor.
 const MIN_TSS_DESCRIPTOR_LIMIT: u32 = 103;
@@ -126,6 +138,11 @@ const _: [(); 0] = [(); tss_descriptor_slot_is_available(0x0000_8B00_0000_0067) 
 /// Returns false when the slot is occupied or the requested limit cannot
 /// cover the complete 104-byte TSS / fit the 20-bit descriptor field.
 pub(crate) unsafe fn install_tss_descriptor(base: u32, limit: u32) -> bool {
+    let current_eflags: u32;
+    asm!("pushfd", "pop {0:e}", out(reg) current_eflags, options(preserves_flags));
+    if !gdt_mutation_allowed(current_eflags) {
+        return false;
+    }
     let descriptor = match encode_tss_descriptor(base, limit) {
         Some(descriptor) => descriptor,
         None => return false,
@@ -144,6 +161,12 @@ extern "C" {
 }
 
 pub(crate) unsafe fn init() {
+    let current_eflags: u32;
+    asm!("pushfd", "pop {0:e}", out(reg) current_eflags, options(preserves_flags));
+    if !gdt_mutation_allowed(current_eflags) {
+        crate::serial_write("[FAIL] GDT initialization requires maskable interrupts disabled\n");
+        crate::halt_forever();
+    }
     let pointer = DescriptorPointer {
         limit: (core::mem::size_of::<[u64; GDT_ENTRY_COUNT]>() - 1) as u16,
         base: core::ptr::addr_of!(GDT) as u32,
