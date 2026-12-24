@@ -1778,7 +1778,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                 serial_write("[FAIL] PAE mapping self-test failed\n");
                 halt_forever();
             }
-            if !matches!(unsafe { paging::init(cpu.pae, cpu.physical_address_bits) }, Err(paging::PagingError::AlreadyInitialized)) {
+            if !matches!(unsafe { paging::init(cpu.pae, cpu.physical_address_bits, cpu.nx, cpu.msr) }, Err(paging::PagingError::AlreadyInitialized)) {
                 serial_write("[FAIL] PAE paging reinitialization was not rejected\n");
                 halt_forever();
             }
