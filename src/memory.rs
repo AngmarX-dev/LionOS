@@ -1218,7 +1218,10 @@ pub(crate) fn mapping_reference_matches(address: u64) -> bool {
         }
         let first = core::ptr::read_volatile(core::ptr::addr_of!(FIRST_RUNTIME_FRAME));
         let frame = (address as u32 / PAGE_SIZE) as usize;
-        if frame < first || frame >= MAX_FRAMES { return true; }
+        // Frames beyond the tracked array are caller-owned reserved/device memory.
+        // The reserved prefix is tracked too, so validate its reservation and zero-pin
+        // state instead of bypassing the same consistency check used for runtime frames.
+        if frame >= MAX_FRAMES { return true; }
         let mask = 1u32 << (frame % 32);
         let bitmap = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[frame / 32]));
         let allocated = core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[frame / 32]));
