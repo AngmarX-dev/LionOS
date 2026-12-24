@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=137" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=138" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -217,3 +217,5 @@ The legacy IRQ dispatcher now has an explicit, compile-time-checked device routi
 The explicit IRQ-route failure path now emits a real serial line terminator, keeping fail-closed diagnostics consistent with the other interrupt validation paths. The migration estimate remains 50%.
 
 Unregistered but valid legacy IRQ lines are now quarantined by masking their PIC line before EOI. If the controller rejects that mask transition, the dispatcher halts rather than continuing with an interrupt source it cannot service. IRQ0 and IRQ1 retain their dedicated PIT and PS/2 paths. The migration estimate remains 50%; this is defensive IRQ handling, not a completed subsystem.
+
+The IRQ quarantine diagnostics now use actual newline escapes in the serial strings, preserving readable one-line failure and quarantine messages. The migration estimate remains 50%.
