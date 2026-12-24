@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=224" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=225" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -22,6 +22,8 @@
 > below tracks eight major milestones; partial work contributes only a fraction
 > and is not treated as a completed milestone. This is a kernel-only estimate,
 > not a claim that the entire operating system is finished.
+
+The PS/2 keyboard driver now supports an explicit polling-to-IRQ1 transition and a safe return to polling. Activation verifies the initialized controller configuration, enables only keyboard IRQ generation, checks the controller readback, and unmasks the PIC only afterward; deactivation masks the PIC before disabling controller IRQ generation. Failed activation attempts restore the previous controller configuration or report rollback failure, while deactivation leaves the PIC masked on errors. QEMU boot coverage exercises both transitions and verifies the final masked state. The input driver remains single-CPU and requires exclusive controller access during mode changes; progress remains approximately 54%.
 
 The MMIO paging API now supports changing the writable permission of an existing mapping. The operation validates the live PTE and allocator mapping pin, changes only the RW bit, preserves supervisor-only and mandatory NX/cache policy, and invalidates the local TLB when a change occurs. QEMU boot coverage checks read-only transition, idempotence, restoration to writable, mapping-query consistency, and rejection of invalid virtual addresses. The success diagnostic is emitted only after the complete MMIO runtime self-test, including cleanup and mapping-reference checks, passes. The MMIO success line now uses a single Rust newline escape, matching the CI serial-source audit and producing a separate boot-log line; this is a diagnostic fix only and progress remains approximately 54%. This remains a BSP/single-core API because remote TLB shootdowns are not implemented; kernel progress remains approximately 54%.
 

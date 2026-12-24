@@ -752,6 +752,22 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                     serial_write("[ OK ] PS/2 keyboard reset, BAT, identification and Set 1 negotiation passed; ID=");
                     serial_hex(identifier.code as u32);
                     serial_write("; IRQ1 remains masked\n");
+                    // Exercise the real controller/PIC transition, then return
+                    // to the polling-safe state before the remaining boot audits.
+                    if unsafe { arch::keyboard::enable_keyboard_irq() }.is_err()
+                        || unsafe { arch::pic::is_masked(1) } != Some(false)
+                    {
+                        serial_write("[FAIL] PS/2 keyboard IRQ1 activation/readback failed\n");
+                        halt_forever();
+                    }
+                    serial_write("[ OK ] PS/2 IRQ1 activation verified controller readback before unmasking the PIC\n");
+                    if unsafe { arch::keyboard::disable_keyboard_irq() }.is_err()
+                        || unsafe { arch::pic::is_masked(1) } != Some(true)
+                    {
+                        serial_write("[FAIL] PS/2 keyboard IRQ1 deactivation/readback failed\n");
+                        halt_forever();
+                    }
+                    serial_write("[ OK ] PS/2 IRQ1 deactivation masked the PIC before disabling controller IRQ generation\n");
                 }
                 Err(_) => {
                     serial_write("[WARN] PS/2 keyboard device initialization failed; IRQ1 remains masked\n");

@@ -1073,6 +1073,166 @@ pub fn initialize_keyboard_device() -> Result<KeyboardId, KeyboardInitError> {
     result
 }
 
+// --- Keyboard IRQ activation -------------------------------------------------
+
+const CONFIG_IRQ1_ENABLE: u8 = 1 << 0;
+const CONFIG_IRQ12_ENABLE: u8 = 1 << 1;
+const CONFIG_KEYBOARD_PORT_DISABLED: u8 = 1 << 4;
+const CONFIG_AUXILIARY_PORT_DISABLED: u8 = 1 << 5;
+const CONFIG_TRANSLATION_ENABLE: u8 = 1 << 6;
+
+/// Validate the controller state required before or after enabling keyboard IRQ1.
+/// IRQ12 and translation must remain disabled, port 1 enabled, and port 2 disabled.
+pub const fn keyboard_irq_configuration_valid(configuration: u8, irq_enabled: bool) -> bool {
+    (configuration & CONFIG_IRQ1_ENABLE != 0) == irq_enabled
+        && configuration & (CONFIG_IRQ12_ENABLE | CONFIG_TRANSLATION_ENABLE) == 0
+        && configuration & CONFIG_KEYBOARD_PORT_DISABLED == 0
+        && configuration & CONFIG_AUXILIARY_PORT_DISABLED != 0
+}
+
+const _: [(); 1] = [(); keyboard_irq_configuration_valid(0x20, false) as usize];
+const _: [(); 1] = [(); keyboard_irq_configuration_valid(0x21, true) as usize];
+const _: [(); 0] = [(); keyboard_irq_configuration_valid(0x21, false) as usize];
+const _: [(); 0] = [(); keyboard_irq_configuration_valid(0x22, false) as usize];
+const _: [(); 0] = [(); keyboard_irq_configuration_valid(0x60, false) as usize];
+const _: [(); 0] = [(); keyboard_irq_configuration_valid(0x30, false) as usize];
+
+/// Errors while switching the initialized keyboard between polling and IRQ1 input.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum KeyboardIrqError {
+    NotInitialized,
+    PicIrqNotMasked,
+    Controller(ControllerError),
+    ConfigurationMismatch,
+    PicMaskTransitionFailed,
+    RollbackFailed,
+}
+
+fn read_controller_configuration() -> Result<u8, ControllerError> {
+    controller_command(0x20)?;
+    read_controller_data()
+}
+
+fn write_controller_configuration(configuration: u8) -> Result<u8, ControllerError> {
+    controller_command(0x60)?;
+    write_controller_data(configuration)?;
+    read_controller_configuration()
+}
+
+/// Restore an earlier controller configuration and verify the exact readback.
+fn restore_controller_configuration(configuration: u8) -> bool {
+    matches!(write_controller_configuration(configuration), Ok(actual) if actual == configuration)
+}
+
+/// Enable hardware keyboard IRQ generation and then unmask PIC IRQ1.
+///
+/// The device must already have completed reset/BAT/identification/Set-1 setup.
+/// The PIC line must be masked on entry. The controller readback is verified
+/// before the PIC is unmasked; local interrupts remain disabled for the entire
+/// transition so the IRQ handler cannot race partially published state.
+///
+/// # Safety
+/// Requires exclusive access to the legacy 8042/PIC on the bootstrap CPU.
+/// Do not call from an IRQ handler or concurrently with keyboard polling or
+/// device-command transactions. The IRQ handler and IDT route must be installed.
+pub unsafe fn enable_keyboard_irq() -> Result<(), KeyboardIrqError> {
+    let flags = super::pic::irq_save_disable();
+    let result = (|| {
+        if !keyboard_is_ready() {
+            return Err(KeyboardIrqError::NotInitialized);
+        }
+        if super::pic::is_masked(1) != Some(true) {
+            return Err(KeyboardIrqError::PicIrqNotMasked);
+        }
+
+        let original = read_controller_configuration()
+            .map_err(KeyboardIrqError::Controller)?;
+        if !keyboard_irq_configuration_valid(original, false) {
+            return Err(KeyboardIrqError::ConfigurationMismatch);
+        }
+
+        let requested = original | CONFIG_IRQ1_ENABLE;
+        let actual = match write_controller_configuration(requested) {
+            Ok(actual) => actual,
+            Err(error) => {
+                if !restore_controller_configuration(original) {
+                    return Err(KeyboardIrqError::RollbackFailed);
+                }
+                return Err(KeyboardIrqError::Controller(error));
+            }
+        };
+        if !keyboard_irq_configuration_valid(actual, true)
+            || actual & !CONFIG_IRQ1_ENABLE != original & !CONFIG_IRQ1_ENABLE
+        {
+            if !restore_controller_configuration(original) {
+                return Err(KeyboardIrqError::RollbackFailed);
+            }
+            return Err(KeyboardIrqError::ConfigurationMismatch);
+        }
+
+        if !super::pic::unmask_irq(1)
+            || super::pic::is_masked(1) != Some(false)
+        {
+            let remasked = super::pic::mask_irq(1)
+                && super::pic::is_masked(1) == Some(true);
+            let restored = restore_controller_configuration(original);
+            if !remasked || !restored {
+                return Err(KeyboardIrqError::RollbackFailed);
+            }
+            return Err(KeyboardIrqError::PicMaskTransitionFailed);
+        }
+        Ok(())
+    })();
+    super::pic::irq_restore(flags);
+    result
+}
+
+/// Disable keyboard IRQ generation after masking PIC IRQ1 first.
+///
+/// On return, IRQ1 is masked and the controller no longer generates keyboard
+/// interrupts. If controller readback fails, the PIC remains masked, allowing
+/// the caller to recover through the bounded polling path without an IRQ/poll
+/// producer race.
+///
+/// # Safety
+/// Requires exclusive access to the legacy 8042/PIC on the bootstrap CPU.
+/// Do not call from an IRQ handler or concurrently with keyboard polling or
+/// device-command transactions.
+pub unsafe fn disable_keyboard_irq() -> Result<(), KeyboardIrqError> {
+    let flags = super::pic::irq_save_disable();
+    let result = (|| {
+        if !keyboard_is_ready() {
+            return Err(KeyboardIrqError::NotInitialized);
+        }
+        if super::pic::is_masked(1) != Some(true)
+            && (!super::pic::mask_irq(1) || super::pic::is_masked(1) != Some(true))
+        {
+            return Err(KeyboardIrqError::PicMaskTransitionFailed);
+        }
+
+        let original = read_controller_configuration()
+            .map_err(KeyboardIrqError::Controller)?;
+        let irq_enabled = original & CONFIG_IRQ1_ENABLE != 0;
+        if !keyboard_irq_configuration_valid(original, irq_enabled) {
+            return Err(KeyboardIrqError::ConfigurationMismatch);
+        }
+        if !irq_enabled {
+            return Ok(());
+        }
+
+        let actual = write_controller_configuration(original & !CONFIG_IRQ1_ENABLE)
+            .map_err(KeyboardIrqError::Controller)?;
+        if !keyboard_irq_configuration_valid(actual, false)
+            || actual & !CONFIG_IRQ1_ENABLE != original & !CONFIG_IRQ1_ENABLE
+        {
+            return Err(KeyboardIrqError::ConfigurationMismatch);
+        }
+        Ok(())
+    })();
+    super::pic::irq_restore(flags);
+    result
+}
+
 /// Put the legacy controller into a quiescent, inspectable state.
 ///
 /// Both ports are disabled before pending output is drained. The controller
