@@ -369,6 +369,9 @@ impl AcpiMadtEntry<'_> {
     /// Decode a processor record, returning None for every non-processor type.
     /// The iterator guarantees the fixed record prefix is present.
     pub fn processor_info(&self) -> Option<AcpiMadtProcessorInfo> {
+        if self.record.len() < acpi_madt_minimum_length(self.entry_type) {
+            return None;
+        }
         match self.entry_type {
             0 => Some(AcpiMadtProcessorInfo {
                 processor_uid: self.record[2] as u32,
@@ -393,6 +396,83 @@ impl AcpiMadtEntry<'_> {
             _ => None,
         }
     }
+
+    /// Decode MADT type 2: bus/source routing to a global system interrupt.
+    pub fn interrupt_source_override(&self) -> Option<AcpiMadtInterruptSourceOverride> {
+        if self.entry_type != 2 || self.record.len() < 10 {
+            return None;
+        }
+        Some(AcpiMadtInterruptSourceOverride {
+            bus: self.record[2],
+            source: self.record[3],
+            global_system_interrupt: u32::from_le_bytes([
+                self.record[4], self.record[5], self.record[6], self.record[7],
+            ]),
+            flags: u16::from_le_bytes([self.record[8], self.record[9]]),
+        })
+    }
+
+    /// Decode MADT type 3: a system-wide NMI source.
+    pub fn nmi_source_info(&self) -> Option<AcpiMadtNmiSourceInfo> {
+        if self.entry_type != 3 || self.record.len() < 8 {
+            return None;
+        }
+        Some(AcpiMadtNmiSourceInfo {
+            flags: u16::from_le_bytes([self.record[2], self.record[3]]),
+            global_system_interrupt: u32::from_le_bytes([
+                self.record[4], self.record[5], self.record[6], self.record[7],
+            ]),
+        })
+    }
+
+    /// Decode MADT type 4 or 10: a processor-local NMI routing record.
+    pub fn local_nmi_info(&self) -> Option<AcpiMadtLocalNmiInfo> {
+        if self.record.len() < acpi_madt_minimum_length(self.entry_type) {
+            return None;
+        }
+        match self.entry_type {
+            4 => Some(AcpiMadtLocalNmiInfo {
+                processor_uid: self.record[2] as u32,
+                flags: u16::from_le_bytes([self.record[3], self.record[4]]),
+                lint: self.record[5],
+                is_x2apic: false,
+            }),
+            10 => Some(AcpiMadtLocalNmiInfo {
+                processor_uid: u32::from_le_bytes([
+                    self.record[4], self.record[5], self.record[6], self.record[7],
+                ]),
+                flags: u16::from_le_bytes([self.record[2], self.record[3]]),
+                lint: self.record[8],
+                is_x2apic: true,
+            }),
+            _ => None,
+        }
+    }
+}
+
+/// Decoded MADT interrupt-source override (record type 2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AcpiMadtInterruptSourceOverride {
+    pub bus: u8,
+    pub source: u8,
+    pub global_system_interrupt: u32,
+    pub flags: u16,
+}
+
+/// Decoded MADT system-wide NMI source (record type 3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AcpiMadtNmiSourceInfo {
+    pub flags: u16,
+    pub global_system_interrupt: u32,
+}
+
+/// Decoded processor-local NMI routing (record type 4 or 10).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AcpiMadtLocalNmiInfo {
+    pub processor_uid: u32,
+    pub flags: u16,
+    pub lint: u8,
+    pub is_x2apic: bool,
 }
 
 /// Iterator over the already-validated variable-length MADT record area.
@@ -710,6 +790,29 @@ pub fn self_test_failure_code() -> u32 {
     x2_madt[9] = 0u8.wrapping_sub(x2_madt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
     let x2_cpu = AcpiMadtEntries::new(&x2_madt).and_then(|mut list| list.next()?.processor_info());
     if !matches!(x2_cpu, Some(cpu) if cpu.processor_uid == 0x42 && cpu.apic_id == 0x1234 && cpu.flags == 3 && cpu.is_enabled() && cpu.is_online_capable() && cpu.is_x2apic) { return 54; }
+    // Decode the remaining common interrupt-routing records without
+    // touching controller hardware or interpreting reserved flag encodings.
+    let mut routing_madt = [0u8; 84];
+    routing_madt[..4].copy_from_slice(b"APIC");
+    routing_madt[4..8].copy_from_slice(&84u32.to_le_bytes());
+    routing_madt[36..40].copy_from_slice(&0xFEE0_0000u32.to_le_bytes());
+    routing_madt[44..54].copy_from_slice(&[2, 10, 0, 9, 0x78, 0x56, 0x34, 0x12, 0x0F, 0x00]);
+    routing_madt[54..62].copy_from_slice(&[3, 8, 0x05, 0x00, 0xEF, 0xCD, 0xAB, 0x90]);
+    routing_madt[62..68].copy_from_slice(&[4, 6, 0xFF, 0x0F, 1, 1]);
+    routing_madt[68..80].copy_from_slice(&[10, 12, 0x03, 0x00, 0x44, 0x33, 0x22, 0x11, 0, 0, 0, 0]);
+    routing_madt[9] = 0u8.wrapping_sub(routing_madt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
+    let mut routing = match AcpiMadtEntries::new(&routing_madt) { Some(value) => value, None => return 55 };
+    if !matches!(routing.next().and_then(|entry| entry.interrupt_source_override()),
+        Some(info) if info.bus == 0 && info.source == 9 && info.global_system_interrupt == 0x1234_5678 && info.flags == 0x000F) { return 56; }
+    if !matches!(routing.next().and_then(|entry| entry.nmi_source_info()),
+        Some(info) if info.flags == 5 && info.global_system_interrupt == 0x90AB_CDEF) { return 57; }
+    if !matches!(routing.next().and_then(|entry| entry.local_nmi_info()),
+        Some(info) if info.processor_uid == 0xFF && info.flags == 0x0FFF && info.lint == 1 && !info.is_x2apic) { return 58; }
+    if !matches!(routing.next().and_then(|entry| entry.local_nmi_info()),
+        Some(info) if info.processor_uid == 0x1122_3344 && info.flags == 3 && info.lint == 0 && info.is_x2apic) || routing.next().is_some() { return 59; }
+    let fabricated = AcpiMadtEntry { entry_type: 9, record: &[9, 2] };
+    if fabricated.processor_info().is_some() || fabricated.local_nmi_info().is_some() { return 60; }
+
     let mut truncated_madt = madt;
     truncated_madt[53] = 13;
     truncated_madt[9] = 0;
