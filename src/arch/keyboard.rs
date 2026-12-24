@@ -1161,6 +1161,7 @@ pub const MOD_SHIFT: u8 = 1 << 0;
 pub const MOD_CTRL: u8 = 1 << 1;
 pub const MOD_ALT: u8 = 1 << 2;
 pub const MOD_CAPS_LOCK: u8 = 1 << 3;
+pub const MOD_NUM_LOCK: u8 = 1 << 4;
 
 /// Modifier state attached to each decoded key transition.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1203,6 +1204,25 @@ pub const fn key_event_to_ascii(event: KeyEvent) -> Option<u8> {
 
     let shift = event.modifiers.contains(MOD_SHIFT);
     let caps = event.modifiers.contains(MOD_CAPS_LOCK);
+    let numeric_keypad = event.modifiers.contains(MOD_NUM_LOCK) ^ shift;
+    let keypad = match event.scancode {
+        0x37 => Some(42), // Keypad *
+        0x4A => Some(45), // Keypad -
+        0x4E => Some(43), // Keypad +
+        0x47 if numeric_keypad => Some(55), // 7
+        0x48 if numeric_keypad => Some(56), // 8
+        0x49 if numeric_keypad => Some(57), // 9
+        0x4B if numeric_keypad => Some(52), // 4
+        0x4C if numeric_keypad => Some(53), // 5
+        0x4D if numeric_keypad => Some(54), // 6
+        0x4F if numeric_keypad => Some(49), // 1
+        0x50 if numeric_keypad => Some(50), // 2
+        0x51 if numeric_keypad => Some(51), // 3
+        0x52 if numeric_keypad => Some(48), // 0
+        0x53 if numeric_keypad => Some(46), // decimal point
+        _ => None,
+    };
+    if let Some(value) = keypad { return Some(value); }
     let letter = match event.scancode {
         0x10 => Some(113), 0x11 => Some(119), 0x12 => Some(101),
         0x13 => Some(114), 0x14 => Some(116), 0x15 => Some(121),
@@ -1235,6 +1255,36 @@ pub const fn key_event_to_ascii(event: KeyEvent) -> Option<u8> {
     };
     Some(if shift { pair.1 } else { pair.0 })
 }
+
+// Num Lock selects keypad digits; Shift temporarily inverts that mode.
+const _: [(); 1] = [(); matches!(
+    key_event_to_ascii(KeyEvent { scancode: 0x47, extended: false, pressed: true, modifiers: KeyModifiers(MOD_NUM_LOCK) }),
+    Some(55)
+) as usize];
+const _: [(); 1] = [(); matches!(
+    key_event_to_ascii(KeyEvent { scancode: 0x47, extended: false, pressed: true, modifiers: KeyModifiers(MOD_NUM_LOCK | MOD_SHIFT) }),
+    None
+) as usize];
+const _: [(); 1] = [(); matches!(
+    key_event_to_ascii(KeyEvent { scancode: 0x4F, extended: false, pressed: true, modifiers: KeyModifiers(0) }),
+    None
+) as usize];
+const _: [(); 1] = [(); matches!(
+    key_event_to_ascii(KeyEvent { scancode: 0x4F, extended: false, pressed: true, modifiers: KeyModifiers(MOD_SHIFT) }),
+    Some(49)
+) as usize];
+const _: [(); 1] = [(); matches!(
+    key_event_to_ascii(KeyEvent { scancode: 0x53, extended: false, pressed: true, modifiers: KeyModifiers(MOD_NUM_LOCK) }),
+    Some(46)
+) as usize];
+const _: [(); 1] = [(); matches!(
+    key_event_to_ascii(KeyEvent { scancode: 0x4A, extended: false, pressed: true, modifiers: KeyModifiers(0) }),
+    Some(45)
+) as usize];
+const _: [(); 1] = [(); matches!(
+    key_event_to_ascii(KeyEvent { scancode: 0x4E, extended: false, pressed: true, modifiers: KeyModifiers(0) }),
+    Some(43)
+) as usize];
 
 // Extended keypad text keys must remain usable without treating navigation
 // keys as printable input. These const fixtures also pin release/Ctrl/Alt policy.
@@ -1279,6 +1329,8 @@ pub struct ScancodeDecoder {
     right_alt: bool,
     caps_down: bool,
     caps_lock: bool,
+    num_lock_down: bool,
+    num_lock: bool,
     observed_dropped: u32,
 }
 
@@ -1297,6 +1349,7 @@ impl ScancodeDecoder {
             left_ctrl: false, right_ctrl: false,
             left_alt: false, right_alt: false,
             caps_down: false, caps_lock: false,
+            num_lock_down: false, num_lock: false,
             observed_dropped: DROPPED.load(Ordering::Acquire),
         }
     }
@@ -1324,6 +1377,8 @@ impl ScancodeDecoder {
         self.right_alt = false;
         self.caps_down = false;
         self.caps_lock = false;
+        self.num_lock_down = false;
+        self.num_lock = false;
         self.observed_dropped = dropped;
     }
 
@@ -1333,6 +1388,7 @@ impl ScancodeDecoder {
         if self.left_ctrl || self.right_ctrl { bits |= MOD_CTRL; }
         if self.left_alt || self.right_alt { bits |= MOD_ALT; }
         if self.caps_lock { bits |= MOD_CAPS_LOCK; }
+        if self.num_lock { bits |= MOD_NUM_LOCK; }
         KeyModifiers(bits)
     }
 
@@ -1383,6 +1439,10 @@ impl ScancodeDecoder {
             (false, 0x3A) => {
                 if pressed && !self.caps_down { self.caps_lock = !self.caps_lock; }
                 self.caps_down = pressed;
+            }
+            (false, 0x45) => {
+                if pressed && !self.num_lock_down { self.num_lock = !self.num_lock; }
+                self.num_lock_down = pressed;
             }
             _ => {}
         }

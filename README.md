@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=204" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=205" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -22,6 +22,8 @@
 > below tracks eight major milestones; partial work contributes only a fraction
 > and is not treated as a completed milestone. This is a kernel-only estimate,
 > not a claim that the entire operating system is finished.
+
+The Set 1 keyboard decoder now tracks Num Lock independently from Caps Lock, including held-key repeat suppression and queue-loss reset. The US keypad keymap emits digits and decimal point when Num Lock is active, temporarily switches to navigation semantics while Shift is held, and keeps keypad arithmetic operators available in either mode. Compile-time fixtures cover numeric, inverted, navigation, decimal and operator cases. This extends an existing input driver rather than completing a new subsystem; progress remains 54%.
 
 The Set 1 keyboard text path now translates the two printable extended keypad keys (E0 Enter and E0 slash) while keeping extended navigation keys, releases, and Ctrl/Alt combinations out of the ASCII stream. Compile-time regression fixtures pin both accepted keys and the rejection policy. This is a bounded input-driver capability improvement; it does not complete a new kernel subsystem, so the estimate remains 54%.
 
