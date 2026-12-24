@@ -157,6 +157,36 @@ const _: [(); 0] = [(); tss_stack_update_allowed(TSS_UNINITIALIZED, 0x0011_0000,
 const _: [(); 0] = [(); tss_stack_update_allowed(TSS_INITIALIZING, 0x0011_0000, 0x0010_0000, 0x0011_0000) as usize];
 const _: [(); 0] = [(); tss_stack_update_allowed(TSS_ACTIVE, 0x000F_FFF0, 0x0010_0000, 0x0011_0000) as usize];
 
+/// Validate the published TSS metadata before trusting its privilege stack.
+const fn tss_runtime_metadata_valid(
+    state: u8,
+    stack_top: u32,
+    stack_bottom: u32,
+    stack_limit: u32,
+    io_map_base: u16,
+    descriptor_busy: bool,
+) -> bool {
+    descriptor_busy
+        && tss_stack_update_allowed(state, stack_top, stack_bottom, stack_limit)
+        && tss_io_bitmap_denies_user_io(io_map_base, TSS_DESCRIPTOR_LIMIT)
+}
+
+const _: [(); 1] = [(); tss_runtime_metadata_valid(
+    TSS_ACTIVE, 0x0011_0000, 0x0010_0000, 0x0011_0000, TSS_IO_MAP_BASE, true,
+) as usize];
+const _: [(); 0] = [(); tss_runtime_metadata_valid(
+    TSS_INITIALIZING, 0x0011_0000, 0x0010_0000, 0x0011_0000, TSS_IO_MAP_BASE, true,
+) as usize];
+const _: [(); 0] = [(); tss_runtime_metadata_valid(
+    TSS_ACTIVE, 0x0011_0010, 0x0010_0000, 0x0011_0000, TSS_IO_MAP_BASE, true,
+) as usize];
+const _: [(); 0] = [(); tss_runtime_metadata_valid(
+    TSS_ACTIVE, 0x0011_0000, 0x0010_0000, 0x0011_0000, 0, true,
+) as usize];
+const _: [(); 0] = [(); tss_runtime_metadata_valid(
+    TSS_ACTIVE, 0x0011_0000, 0x0010_0000, 0x0011_0000, TSS_IO_MAP_BASE, false,
+) as usize];
+
 /// Install the TSS descriptor and load TR with an explicitly bounded bootstrap stack.
 ///
 /// The interval is retained for subsequent ESP0 updates; a candidate pointer
@@ -220,22 +250,48 @@ pub(crate) unsafe fn init(stack_bottom: u32, stack_top: u32) -> bool {
     true
 }
 
-/// Update ESP0 for the next privilege transition on the bootstrap CPU.
-///
-/// The candidate must remain within the stack interval registered by init and
-/// leave room for the CPU-pushed privilege frame. Callers must keep that stack
-/// alive for the complete period in which it can receive a ring transition.
-/// This global TSS is BSP-only; SMP requires one TSS and interval per CPU.
-#[must_use = "the privilege-transition stack update must be validated before continuing"]
-pub(crate) fn set_kernel_stack(kernel_stack_top: u32) -> bool {
+/// Revalidate the published TSS contents and descriptor before relying on TR.
+fn runtime_tss_metadata_is_valid() -> bool {
     let state = TSS_STATE.load(Ordering::Acquire);
+    let stack_top = unsafe {
+        core::ptr::read_volatile(core::ptr::addr_of!(TSS.esp0))
+    };
     let stack_bottom = unsafe {
         core::ptr::read_volatile(core::ptr::addr_of!(TSS_STACK_BOTTOM))
     };
     let stack_limit = unsafe {
         core::ptr::read_volatile(core::ptr::addr_of!(TSS_STACK_LIMIT))
     };
-    if !tss_stack_update_allowed(state, kernel_stack_top, stack_bottom, stack_limit) {
+    let io_map_base = unsafe {
+        core::ptr::read_volatile(core::ptr::addr_of!(TSS.io_map_base))
+    };
+    let descriptor_busy = crate::arch::gdt::tss_descriptor_is_busy(
+        core::ptr::addr_of!(TSS) as u32,
+        TSS_DESCRIPTOR_LIMIT,
+    );
+    tss_runtime_metadata_valid(
+        state, stack_top, stack_bottom, stack_limit, io_map_base, descriptor_busy,
+    )
+}
+
+/// Update ESP0 for the next privilege transition on the bootstrap CPU.
+///
+/// The candidate must remain within the stack interval registered by init and
+/// leave room for the CPU-pushed privilege frame. Before changing it, revalidate
+/// the currently published stack, I/O-map denial boundary, and exact busy GDT
+/// descriptor. This global TSS is BSP-only; SMP requires one TSS per CPU.
+#[must_use = "the privilege-transition stack update must be validated before continuing"]
+pub(crate) fn set_kernel_stack(kernel_stack_top: u32) -> bool {
+    if !runtime_tss_metadata_is_valid() {
+        return false;
+    }
+    let stack_bottom = unsafe {
+        core::ptr::read_volatile(core::ptr::addr_of!(TSS_STACK_BOTTOM))
+    };
+    let stack_limit = unsafe {
+        core::ptr::read_volatile(core::ptr::addr_of!(TSS_STACK_LIMIT))
+    };
+    if !kernel_stack_pointer_valid(kernel_stack_top, stack_bottom, stack_limit) {
         return false;
     }
     unsafe {
@@ -252,7 +308,7 @@ pub(crate) fn set_kernel_stack(kernel_stack_top: u32) -> bool {
 /// Acquire ordering pairs with the release publication at the end of `init`,
 /// so callers observing `true` also observe the installed TSS contents.
 pub(crate) fn is_active() -> bool {
-    TSS_STATE.load(Ordering::Acquire) == TSS_ACTIVE
+    runtime_tss_metadata_is_valid()
 }
 
 /// Return the currently configured ring-transition stack pointer.
