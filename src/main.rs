@@ -2469,7 +2469,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         }
     }
 
+    serial_write("[TRACE] CPUID: entering hardware feature discovery\n");
     let cpu = arch::cpu::features();
+    serial_write("[TRACE] CPUID: hardware feature discovery returned\n");
+    serial_write("[TRACE] CPUID: entering feature/topology decoder self-test\n");
     if !arch::cpu::self_test() {
         serial_write("[FAIL] CPUID feature decoder self-test failed\n");
         halt_forever();
