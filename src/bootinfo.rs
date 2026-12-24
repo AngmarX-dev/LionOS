@@ -844,6 +844,11 @@ pub unsafe fn discover_acpi_madt(
         let Some(root_info) = (unsafe { read_physical_acpi_root(&memory, root_address) }) else {
             continue;
         };
+        // A root table must identify at most one MADT. Returning the first
+        // valid APIC table would make firmware record order silently choose
+        // the interrupt topology when duplicate MADT pointers are present.
+        let mut madt_seen = false;
+        let mut selected_madt = None;
         for index in 0..root_info.entry_count {
             let Some(table_address) = (unsafe {
                 read_physical_acpi_root_entry(&memory, root_address, root_info, index)
@@ -856,9 +861,14 @@ pub unsafe fn discover_acpi_madt(
             } || signature != *b"APIC" {
                 continue;
             }
-            if let Some(madt) = unsafe { read_physical_acpi_madt(&memory, table_address) } {
-                return Some(madt);
+            if madt_seen {
+                return None;
             }
+            madt_seen = true;
+            selected_madt = unsafe { read_physical_acpi_madt(&memory, table_address) };
+        }
+        if let Some(madt) = selected_madt {
+            return Some(madt);
         }
     }
     None
