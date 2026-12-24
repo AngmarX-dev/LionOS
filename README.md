@@ -1,3 +1,5 @@
+TSS diagnostic hardening: the runtime metadata-corruption self-test now checks IF=0 before modifying processor-visible TSS fields, preventing the diagnostic itself from racing local interrupt delivery. Estimated kernel migration progress remains approximately 52%.
+
 TSS mutation safety: initial TSS publication and later ESP0 updates now reject IF=1 before touching TSS state. Compile-time fixtures pin both EFLAGS cases; this is local-CPU IRQ exclusion, not an SMP lock. Estimated kernel migration progress remains approximately 52%.
 
 GDT safety: TSS descriptor publication now rejects IF=1 before writing the live GDT slot, and GDTR reload/far transfer fails closed unless local maskable interrupts are disabled. Compile-time fixtures cover both IF states. This remains local-CPU protection; it is not an SMP descriptor-table lock. Estimated kernel migration progress remains approximately 52%.

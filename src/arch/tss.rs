@@ -337,7 +337,11 @@ pub(crate) fn set_kernel_stack(kernel_stack_top: u32) -> bool {
 /// Exercise runtime rejection of corrupted TSS metadata, restoring every field
 /// before returning. This runs only after successful LTR on the BSP.
 pub(crate) fn runtime_metadata_corruption_self_test() -> bool {
-    if !runtime_tss_metadata_is_valid() { return false; }
+    // This diagnostic deliberately mutates CPU-visible TSS fields. Refuse to
+    // run before touching them unless local maskable interrupts are disabled.
+    if !local_tss_mutation_allowed() || !runtime_tss_metadata_is_valid() {
+        return false;
+    }
     unsafe {
         let esp0 = core::ptr::addr_of_mut!(TSS.esp0);
         let ss0 = core::ptr::addr_of_mut!(TSS.ss0);
