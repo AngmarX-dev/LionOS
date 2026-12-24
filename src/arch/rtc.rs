@@ -157,7 +157,7 @@ const fn decode_number(value: u8, binary_mode: bool) -> Option<u8> {
 /// Decode the optional CMOS century byte. A zero or all-ones value denotes
 /// an absent register; any other malformed/out-of-range value is rejected.
 const fn decode_full_year(year_raw: u8, century_raw: u8, binary: bool) -> Option<u16> {
-    let year = match decode_number(year_raw, binary) { Some(value) => value as u16, None => return None };
+    let year = match decode_number(year_raw, binary) { Some(value) if value <= 99 => value as u16, _ => return None };
     if century_raw == 0 || century_raw == 0xFF {
         return Some(2000 + year);
     }
@@ -257,6 +257,11 @@ pub(crate) fn self_test() -> bool {
         && days_in_month(2100, 2) == 28
         && decode_full_year(0x24, 0x21, false) == Some(2124)
         && decode_full_year(24, 21, true) == Some(2124)
+        && decode_full_year(100, 20, true).is_none()
+        && decode_full_year(255, 20, true).is_none()
+        && decode_full_year(0xA0, 0x20, false).is_none()
+        && decode_full_year(24, 100, true).is_none()
+        && decode_full_year(24, 255, true).is_none()
         && decode_full_year(0x24, 0xFF, false) == Some(2024)
         && decode_full_year(0x24, 0x00, false) == Some(2024)
         && decode_full_year(0x24, 0x19, false).is_none()
