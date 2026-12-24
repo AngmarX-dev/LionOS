@@ -98,6 +98,25 @@ pub(crate) const fn cooperative_eflags_valid(eflags: u32) -> bool {
     eflags & 0x2 != 0 && eflags & COOPERATIVE_EFLAGS_FORBIDDEN == 0
 }
 
+/// Validate both halves of a cooperative switch's interrupt-state contract.
+///
+/// The saved image may retain IF=1 so the task resumes with its original
+/// interrupt policy, but the live CPU must have IF=0 until the assembly switch
+/// has completed and the destination EFLAGS image is restored.
+pub(crate) const fn cooperative_switch_state_valid(
+    saved_eflags: u32,
+    live_eflags: u32,
+) -> bool {
+    cooperative_eflags_valid(saved_eflags) && live_eflags & (1 << 9) == 0
+}
+
+// Compile-time fixtures distinguish the saved task policy from the live
+// critical-section state at the exact architecture handoff boundary.
+const _: [(); 1] = [(); cooperative_switch_state_valid(0x202, 0x2) as usize];
+const _: [(); 1] = [(); cooperative_switch_state_valid(0x2, 0x2) as usize];
+const _: [(); 0] = [(); cooperative_switch_state_valid(0x202, 0x202) as usize];
+const _: [(); 0] = [(); cooperative_switch_state_valid(0x402, 0x2) as usize];
+
 fn saved_frame_contents_valid(frame: &InitialStackFrame) -> bool {
     frame.return_address != 0 && cooperative_eflags_valid(frame.eflags)
 }
@@ -468,8 +487,9 @@ pub(crate) unsafe fn switch_stack(
     // A cooperative stack handoff is never legal while Rust is executing an
     // IRQ/exception handler. Keep this runtime gate even though current IRQ
     // dispatch only publishes deferred work and returns through IRETD.
+    let live_eflags = capture_eflags();
     if InterruptHandlerGuard::is_active()
-        || !cooperative_eflags_valid(current_eflags)
+        || !cooperative_switch_state_valid(current_eflags, live_eflags)
         || !unsafe { saved_frame_pointer_valid(next_saved_esp, next_stack_bottom, next_stack_top) }
     {
         crate::halt_forever();

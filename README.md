@@ -1,3 +1,5 @@
+Context-switch interrupt-state guard: immediately before the assembly stack handoff, the kernel now verifies live EFLAGS.IF=0 independently of the saved task EFLAGS image. Saved IF may remain set for task resumption; live IF must be clear until POPFD on the destination stack. Compile-time fixtures cover both policies. Estimated migration progress remains approximately 52%.
+
 Keyboard protocol audit: the boot self-test now exhaustively classifies all 256 possible PS/2 response bytes, accepting only ACK (0xFA) and RESEND (0xFE) as protocol control values while preserving every other byte as device data. Kernel migration estimate remains approximately 52%.
 
 TSS diagnostic hardening: the runtime metadata-corruption self-test now checks IF=0 before modifying processor-visible TSS fields, preventing the diagnostic itself from racing local interrupt delivery. Estimated kernel migration progress remains approximately 52%.
