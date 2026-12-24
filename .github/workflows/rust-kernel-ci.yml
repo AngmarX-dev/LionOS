@@ -111,7 +111,7 @@ jobs:
           print("[ OK ] Rust serial diagnostics use real newline escapes")
           PY
           grep -F "[ OK ] CPUID topology enumerator validates complete and maximum-depth hierarchies, rejects malformed and unterminated leaves" build/rust-serial.log
-          grep -F "[ OK ] IDT exception-frame validation checks all vectors, error-code layouts, ring-0 CS/EFLAGS and malformed frames" build/rust-serial.log
+          grep -F "[ OK ] IDT exception-frame validation checks all vectors, fixed-zero and selector error-code layouts, ring-0 CS/EFLAGS and malformed frames" build/rust-serial.log
           grep -F "[ OK ] Page-fault error-code decoder covers protection, access, privilege, reserved, fetch, key, shadow-stack and SGX flags" build/rust-serial.log
           grep -F "[ OK ] #TS/#NP/#SS/#GP selector error-code decoder validates EXT, IDT, TI and selector index" build/rust-serial.log
           grep -F "[ OK ] Architectural exception-vector names cover all 32 CPU vectors and reject out-of-range values" build/rust-serial.log

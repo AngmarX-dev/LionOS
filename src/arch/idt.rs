@@ -691,10 +691,17 @@ const fn exception_vector_has_selector_error_code(vector: u32) -> bool {
     matches!(vector, 10 | 11 | 12 | 13)
 }
 
-/// Non-error-code stubs synthesize zero; selector error codes reserve bits 16..31.
+/// Double Fault and Alignment Check push an architecturally fixed zero error code.
+const fn exception_vector_has_fixed_zero_error_code(vector: u32) -> bool {
+    matches!(vector, 8 | 17)
+}
+
+/// Validate CPU-pushed error-code fields; synthetic and fixed-zero codes must be zero.
 const fn exception_error_code_layout_valid(vector: u32, error_code: u32) -> bool {
     if exception_vector_has_selector_error_code(vector) {
         error_code & 0xFFFF_0000 == 0
+    } else if exception_vector_has_fixed_zero_error_code(vector) {
+        error_code == 0
     } else {
         exception_vector_has_error_code(vector) || error_code == 0
     }
@@ -704,6 +711,7 @@ const fn exception_error_code_layout_valid(vector: u32, error_code: u32) -> bool
 const _: [(); 1] = [(); exception_error_code_layout_valid(0, 0) as usize];
 const _: [(); 0] = [(); exception_error_code_layout_valid(0, 1) as usize];
 const _: [(); 1] = [(); exception_error_code_layout_valid(8, 0) as usize];
+const _: [(); 0] = [(); exception_error_code_layout_valid(8, 1) as usize];
 const _: [(); 1] = [(); exception_error_code_layout_valid(10, 0xFFFF) as usize];
 const _: [(); 0] = [(); exception_error_code_layout_valid(10, 0x1_0000) as usize];
 const _: [(); 1] = [(); exception_error_code_layout_valid(11, 0xFFFF) as usize];
@@ -713,7 +721,8 @@ const _: [(); 0] = [(); exception_error_code_layout_valid(12, 0x1_0000) as usize
 const _: [(); 1] = [(); exception_error_code_layout_valid(13, 0xFFFF) as usize];
 const _: [(); 0] = [(); exception_error_code_layout_valid(13, 0x1_0000) as usize];
 const _: [(); 1] = [(); exception_error_code_layout_valid(14, u32::MAX) as usize];
-const _: [(); 1] = [(); exception_error_code_layout_valid(17, 1) as usize];
+const _: [(); 1] = [(); exception_error_code_layout_valid(17, 0) as usize];
+const _: [(); 0] = [(); exception_error_code_layout_valid(17, 1) as usize];
 const _: [(); 1] = [(); exception_error_code_layout_valid(21, 1) as usize];
 const _: [(); 1] = [(); exception_error_code_layout_valid(29, 1) as usize];
 const _: [(); 1] = [(); exception_error_code_layout_valid(30, 1) as usize];
@@ -733,7 +742,9 @@ const fn exception_error_code_layout_is_exhaustive() -> bool {
         let high_reserved_bits_accepted =
             exception_error_code_layout_valid(vector, 0x0001_0000);
         if high_reserved_bits_accepted !=
-            (has_cpu_error_code && !exception_vector_has_selector_error_code(vector))
+            (has_cpu_error_code
+                && !exception_vector_has_selector_error_code(vector)
+                && !exception_vector_has_fixed_zero_error_code(vector))
         {
             return false;
         }
@@ -1377,7 +1388,11 @@ fn exception_frame_validation_self_test() -> bool {
         // for this vector; synthetic-error stubs must keep their zero word.
         frame.error_code = 1;
         let accepted = unsafe { validate_exception_frame_ptr(frame_ptr) }.is_some();
-        if accepted != exception_vector_has_error_code(vector) {
+        let nonzero_error_code_is_architecturally_valid =
+            exception_vector_has_error_code(vector)
+                && !exception_vector_has_selector_error_code(vector)
+                && !exception_vector_has_fixed_zero_error_code(vector);
+        if accepted != nonzero_error_code_is_architecturally_valid {
             return false;
         }
     }
@@ -1462,7 +1477,7 @@ pub(crate) unsafe fn init() {
         crate::serial_write("[FAIL] IDT raw exception-frame validation self-test failed\n");
         crate::halt_forever();
     }
-    crate::serial_write("[ OK ] IDT exception-frame validation checks all vectors, error-code layouts, ring-0 CS/EFLAGS and malformed frames\n");
+    crate::serial_write("[ OK ] IDT exception-frame validation checks all vectors, fixed-zero and selector error-code layouts, ring-0 CS/EFLAGS and malformed frames\n");
     if !page_fault_error_code_self_test() {
         crate::serial_write("[FAIL] Page-fault error-code decoder self-test failed\n");
         crate::halt_forever();
