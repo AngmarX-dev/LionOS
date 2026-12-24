@@ -1231,7 +1231,7 @@ pub fn key_event_to_ascii(event: KeyEvent) -> Option<u8> {
 #[derive(Clone, Copy, Debug)]
 pub struct ScancodeDecoder {
     extended_pending: bool,
-    pause_bytes_remaining: u8,
+    pause_sequence_index: u8,
     left_shift: bool,
     right_shift: bool,
     left_ctrl: bool,
@@ -1248,9 +1248,12 @@ impl Default for ScancodeDecoder {
 }
 
 impl ScancodeDecoder {
+    // Set 1 Pause make sequence, including its initial E1 prefix.
+    const PAUSE_SEQUENCE: [u8; 6] = [0xE1, 0x1D, 0x45, 0xE1, 0x9D, 0xC5];
+
     pub fn new() -> Self {
         Self {
-            extended_pending: false, pause_bytes_remaining: 0,
+            extended_pending: false, pause_sequence_index: 0,
             left_shift: false, right_shift: false,
             left_ctrl: false, right_ctrl: false,
             left_alt: false, right_alt: false,
@@ -1273,7 +1276,7 @@ impl ScancodeDecoder {
         let head = HEAD.load(Ordering::Acquire);
         TAIL.store(head, Ordering::Release);
         self.extended_pending = false;
-        self.pause_bytes_remaining = 0;
+        self.pause_sequence_index = 0;
         self.left_shift = false;
         self.right_shift = false;
         self.left_ctrl = false;
@@ -1294,16 +1297,27 @@ impl ScancodeDecoder {
         KeyModifiers(bits)
     }
 
-    /// Prefixes and the five trailing Pause bytes do not emit events.
+    /// Prefixes and the complete Set 1 Pause sequence do not emit events.
+    /// A malformed Pause continuation is reprocessed as ordinary input so a
+    /// valid key following a truncated sequence is not silently discarded.
     /// E0 applies to exactly the next non-prefix byte.
     pub fn feed(&mut self, byte: u8) -> Option<KeyEvent> {
-        if self.pause_bytes_remaining != 0 {
-            self.pause_bytes_remaining -= 1;
-            return None;
+        if self.pause_sequence_index != 0 {
+            let expected = Self::PAUSE_SEQUENCE[self.pause_sequence_index as usize];
+            if byte == expected {
+                self.pause_sequence_index += 1;
+                if self.pause_sequence_index as usize == Self::PAUSE_SEQUENCE.len() {
+                    self.pause_sequence_index = 0;
+                }
+                return None;
+            }
+            // The current byte did not match the Pause continuation. Drop the
+            // partial sequence and process this byte again below for resync.
+            self.pause_sequence_index = 0;
         }
         if byte == 0xE1 {
             self.extended_pending = false;
-            self.pause_bytes_remaining = 5;
+            self.pause_sequence_index = 1;
             return None;
         }
         if byte == 0xE0 {

@@ -1359,6 +1359,32 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] Keyboard Pause sequence isolation failed\n");
         halt_forever();
     }
+    let mut pause_sequence_decoder = arch::keyboard::ScancodeDecoder::new();
+    for byte in [0xE1, 0x1D, 0x45, 0xE1, 0x9D, 0xC5] {
+        if pause_sequence_decoder.feed(byte).is_some() {
+            serial_write("[FAIL] Complete Set 1 Pause sequence emitted a key event\n");
+            halt_forever();
+        }
+    }
+    let recovered_pause_key = pause_sequence_decoder.feed(0x1E);
+    let mut malformed_pause_decoder = arch::keyboard::ScancodeDecoder::new();
+    let malformed_pause_events = [
+        malformed_pause_decoder.feed(0xE1),
+        malformed_pause_decoder.feed(0x1D),
+        malformed_pause_decoder.feed(0x1E),
+    ];
+    if recovered_pause_key.map(|event| (event.scancode, event.extended, event.pressed))
+            != Some((0x1E, false, true))
+        || malformed_pause_events[0].is_some()
+        || malformed_pause_events[1].is_some()
+        || malformed_pause_events[2].map(|event| (event.scancode, event.extended, event.pressed))
+            != Some((0x1E, false, true))
+    {
+        serial_write("[FAIL] Pause sequence validation/resynchronization failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Set 1 Pause sequence is validated and malformed continuations resynchronize\n");
+
     serial_write("[ OK ] PS/2 Set 1 decoder make/break, E0, Pause, independent modifiers and Caps Lock tests passed\n");
 
     let mut keymap_decoder = arch::keyboard::ScancodeDecoder::new();
