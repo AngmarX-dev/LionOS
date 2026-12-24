@@ -1,3 +1,5 @@
+MADT fixed-header Flags validation now accepts only the defined PCAT_COMPAT bit and rejects all reserved bits. The in-memory parser and physical-firmware discovery path share the same check; a checksum-correct QEMU regression fixture verifies rejection. This is ACPI validation hardening only: no APIC activation or progress milestone is claimed. Progress remains approximately 54%.
+
 Fixed the QEMU Multiboot2 self-test failure (0x30): the I/O APIC fixture's hand-written byte sequence placed `0xFE` in the GSI-base field instead of the MMIO-address field. The fixture now encodes `0xFEC00000` using `to_le_bytes()` and checks record presence, descriptor decoding, decoded fields, and trailing records with distinct failure codes. Progress remains approximately 54%.
 
 MADT type-1 I/O APIC records now expose a typed, read-only descriptor (ID, page-aligned physical MMIO base, and global-system-interrupt base). Both in-memory and physical-firmware MADT validation reject nonzero reserved bytes and zero/unaligned I/O APIC bases; this is metadata parsing only, with no MMIO mapping, register access, or interrupt-controller activation. Migration progress remains approximately 54%.
@@ -43,7 +45,7 @@ The paging layer now provides a bounded physical-range copy primitive for firmwa
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=354" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=355" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 

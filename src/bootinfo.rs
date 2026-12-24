@@ -380,6 +380,16 @@ pub fn acpi_root_table_entry(bytes: &[u8], index: u32) -> Option<u64> {
 pub(crate) const fn apic_mmio_address_valid(address: u64) -> bool {
     address != 0 && address & 0xFFF == 0
 }
+
+/// MADT fixed-header Flags currently defines only PCAT_COMPAT (bit 0).
+/// All higher bits are reserved and must be zero.
+pub const fn acpi_madt_fixed_flags_valid(flags: u32) -> bool {
+    flags & !1 == 0
+}
+const _: [(); 1] = [(); acpi_madt_fixed_flags_valid(0) as usize];
+const _: [(); 1] = [(); acpi_madt_fixed_flags_valid(1) as usize];
+const _: [(); 0] = [(); acpi_madt_fixed_flags_valid(2) as usize];
+const _: [(); 0] = [(); acpi_madt_fixed_flags_valid(u32::MAX) as usize];
 const _: [(); 1] = [(); apic_mmio_address_valid(0xFEE0_0000) as usize];
 const _: [(); 0] = [(); apic_mmio_address_valid(0) as usize];
 const _: [(); 0] = [(); apic_mmio_address_valid(0xFEE0_0001) as usize];
@@ -589,7 +599,8 @@ unsafe fn read_physical_acpi_madt(memory: &AcpiPhysicalMemory, address: u64) -> 
     let flags = u32::from_le_bytes([
         fixed[4], fixed[5], fixed[6], fixed[7],
     ]);
-    if !apic_mmio_address_valid(local_apic_address) {
+    if !acpi_madt_fixed_flags_valid(flags)
+        || !apic_mmio_address_valid(local_apic_address) {
         return None;
     }
 
@@ -1076,7 +1087,8 @@ pub fn parse_acpi_madt(bytes: &[u8]) -> Option<AcpiMadtInfo> {
         bytes[36], bytes[37], bytes[38], bytes[39],
     ]) as u64;
     let flags = u32::from_le_bytes([bytes[40], bytes[41], bytes[42], bytes[43]]);
-    if !apic_mmio_address_valid(local_apic_address) {
+    if !acpi_madt_fixed_flags_valid(flags)
+        || !apic_mmio_address_valid(local_apic_address) {
         return None;
     }
     let mut entry_count = 0u32;
@@ -1319,6 +1331,14 @@ pub fn self_test_failure_code() -> u32 {
     madt[60..64].copy_from_slice(&0u32.to_le_bytes());
     madt[9] = 0u8.wrapping_sub(madt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
     if !matches!(parse_acpi_madt(&madt), Some(info) if info.local_apic_address == 0xFEE0_0000 && info.flags == 1 && info.entry_count == 2) { return 45; }
+    // Only MADT Flags bit 0 (PCAT_COMPAT) is defined; reserved bits fail closed.
+    let mut reserved_madt_flags = madt;
+    reserved_madt_flags[40..44].copy_from_slice(&2u32.to_le_bytes());
+    reserved_madt_flags[9] = 0;
+    reserved_madt_flags[9] = 0u8.wrapping_sub(
+        reserved_madt_flags.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)),
+    );
+    if parse_acpi_madt(&reserved_madt_flags).is_some() { return 75; }
     let mut unaligned_base_madt = madt;
     unaligned_base_madt[36] |= 1;
     unaligned_base_madt[9] = 0;
