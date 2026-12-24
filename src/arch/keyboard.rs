@@ -1626,6 +1626,14 @@ pub const fn key_event_to_ascii(event: KeyEvent) -> Option<u8> {
             0x1F => Some(19), 0x14 => Some(20), 0x16 => Some(21),
             0x2F => Some(22), 0x11 => Some(23), 0x2D => Some(24),
             0x15 => Some(25), 0x2C => Some(26),
+            // ASCII control aliases used by terminals and shell input.
+            0x39 | 0x03 => Some(0), // Ctrl+Space / Ctrl+2 -> NUL
+            0x1A => Some(27),       // Ctrl+[ -> ESC
+            0x2B => Some(28),       // Ctrl+\\ -> FS
+            0x1B => Some(29),       // Ctrl+] -> GS
+            0x07 => Some(30),       // Ctrl+6 / Ctrl+^ -> RS
+            0x0C => Some(31),       // Ctrl+- / Ctrl+_ -> US
+            0x35 => Some(127),      // Ctrl+/ or Ctrl+? -> DEL
             _ => None,
         };
     }
@@ -1759,6 +1767,35 @@ const _: [(); 1] = [(); matches!(
 const _: [(); 1] = [(); matches!(
     key_event_to_ascii(KeyEvent { scancode: 0x2C, extended: false, pressed: true, modifiers: KeyModifiers(MOD_CTRL | MOD_SHIFT | MOD_CAPS_LOCK) }),
     Some(26)
+) as usize];
+
+const _: [(); 1] = [(); matches!(
+    key_event_to_ascii(KeyEvent { scancode: 0x39, extended: false, pressed: true, modifiers: KeyModifiers(MOD_CTRL) }),
+    Some(0)
+) as usize];
+const _: [(); 1] = [(); matches!(
+    key_event_to_ascii(KeyEvent { scancode: 0x1A, extended: false, pressed: true, modifiers: KeyModifiers(MOD_CTRL) }),
+    Some(27)
+) as usize];
+const _: [(); 1] = [(); matches!(
+    key_event_to_ascii(KeyEvent { scancode: 0x2B, extended: false, pressed: true, modifiers: KeyModifiers(MOD_CTRL) }),
+    Some(28)
+) as usize];
+const _: [(); 1] = [(); matches!(
+    key_event_to_ascii(KeyEvent { scancode: 0x1B, extended: false, pressed: true, modifiers: KeyModifiers(MOD_CTRL) }),
+    Some(29)
+) as usize];
+const _: [(); 1] = [(); matches!(
+    key_event_to_ascii(KeyEvent { scancode: 0x07, extended: false, pressed: true, modifiers: KeyModifiers(MOD_CTRL | MOD_SHIFT) }),
+    Some(30)
+) as usize];
+const _: [(); 1] = [(); matches!(
+    key_event_to_ascii(KeyEvent { scancode: 0x0C, extended: false, pressed: true, modifiers: KeyModifiers(MOD_CTRL | MOD_SHIFT) }),
+    Some(31)
+) as usize];
+const _: [(); 1] = [(); matches!(
+    key_event_to_ascii(KeyEvent { scancode: 0x35, extended: false, pressed: true, modifiers: KeyModifiers(MOD_CTRL | MOD_SHIFT) }),
+    Some(127)
 ) as usize];
 const _: [(); 1] = [(); matches!(
     key_event_to_ascii(KeyEvent { scancode: 0x1E, extended: false, pressed: true, modifiers: KeyModifiers(MOD_CTRL | MOD_ALT) }),

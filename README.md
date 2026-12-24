@@ -497,3 +497,6 @@ The PS/2 Set 1 input path now translates Ctrl+letter key presses into their conv
 
 
 A follow-up edge-case guard keeps E0-prefixed (extended) key events out of the Ctrl+letter ASCII mapping. The keyboard's extended namespace is distinct from ordinary Set 1 letter scancodes; a compile-time fixture now rejects an extended Ctrl+A-shaped event rather than misclassifying it as ASCII 1. Progress remains approximately 54%.
+
+
+The keyboard's Ctrl translation now includes the conventional terminal control aliases in addition to Ctrl+A–Z: Ctrl+Space/2 emits NUL, Ctrl+[ through Ctrl+] emit ESC/FS/GS, Ctrl+6 and Ctrl+- emit RS/US, and Ctrl+/ emits DEL. The mappings intentionally ignore Shift for these control aliases and remain limited to non-extended Set 1 keys. Compile-time fixtures cover every added control range. This improves the kernel input translation contract without claiming a completed console or changing the progress estimate (54%).
