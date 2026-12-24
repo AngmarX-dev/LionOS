@@ -263,18 +263,29 @@ const _: [(); 1] = [(); topology_apic_id_consistent(0, 0) as usize];
 const _: [(); 1] = [(); topology_apic_id_consistent(0x1234, 0x1234) as usize];
 const _: [(); 0] = [(); topology_apic_id_consistent(0x1234, 0x1235) as usize];
 
-/// Enumerate one Intel extended-topology CPUID leaf.
+/// Register image returned by one synthetic or hardware CPUID topology read.
+#[derive(Clone, Copy)]
+struct TopologyRegisters {
+    eax: u32,
+    ebx: u32,
+    ecx: u32,
+    edx: u32,
+}
+
+/// Enumerate one Intel extended-topology CPUID leaf using an injectable reader.
 ///
-/// Leaf 0x1F is the preferred superset and has additional domain types. Its
-/// level types are descriptive identifiers, not a numeric hierarchy ordering;
-/// subleaf numbering supplies the hierarchy order. Leaf 0xB retains its
-/// stricter SMT-then-core type ordering.
-#[cfg(target_arch = "x86")]
-fn enumerate_topology_leaf(
+/// Keeping the validation algorithm independent from the CPUID instruction
+/// allows boot self-tests to exercise complete, malformed and unterminated
+/// hierarchies without depending on the host CPU's topology.
+fn enumerate_topology_leaf_with<F>(
     mut features: CpuFeatures,
     leaf: u32,
     extended_domains: bool,
-) -> CpuFeatures {
+    mut read: F,
+) -> CpuFeatures
+where
+    F: FnMut(u32, u32) -> TopologyRegisters,
+{
     let fallback_features = features;
     let mut accepted_levels = 0u8;
     let mut terminated = false;
@@ -284,7 +295,7 @@ fn enumerate_topology_leaf(
 
     // Permit 32 reported levels followed by the type-zero terminator at subleaf 32.
     for subleaf in 0..=32u32 {
-        let topology = core::arch::x86::__cpuid_count(leaf, subleaf);
+        let topology = read(leaf, subleaf);
         let reported_level_number = (topology.ecx & 0xFF) as u8;
         let level_type = ((topology.ecx >> 8) & 0xFF) as u8;
         // EBX[15:0] is informational; EAX[4:0] carries topology shifts.
@@ -360,6 +371,24 @@ fn enumerate_topology_leaf(
     } else {
         fallback_features
     }
+}
+
+/// Read one hardware topology subleaf and pass it through the shared validator.
+#[cfg(target_arch = "x86")]
+fn enumerate_topology_leaf(
+    features: CpuFeatures,
+    leaf: u32,
+    extended_domains: bool,
+) -> CpuFeatures {
+    enumerate_topology_leaf_with(features, leaf, extended_domains, |leaf, subleaf| {
+        let registers = core::arch::x86::__cpuid_count(leaf, subleaf);
+        TopologyRegisters {
+            eax: registers.eax,
+            ebx: registers.ebx,
+            ecx: registers.ecx,
+            edx: registers.edx,
+        }
+    })
 }
 
 /// Test whether EFLAGS.ID is writable before executing CPUID.
@@ -447,6 +476,38 @@ pub fn self_test() -> bool {
     let invalid_level = apply_topology_level(all, 0, 0xFFFF);
     let reserved_level = apply_topology_level(all, 3, 0xFFFF);
 
+    // Exercise the complete leaf enumerator with deterministic register images:
+    // SMT, core, then the architectural type-zero terminator.
+    let synthetic_v2 = enumerate_topology_leaf_with(all, 0x1F, true, |_, subleaf| {
+        match subleaf {
+            0 => TopologyRegisters { eax: 0, ebx: 2, ecx: 0x100, edx: 0x1234 },
+            1 => TopologyRegisters { eax: 1, ebx: 2, ecx: 0x201, edx: 0x1234 },
+            _ => TopologyRegisters { eax: 0, ebx: 0, ecx: 2, edx: 0x1234 },
+        }
+    });
+    let malformed_v2 = enumerate_topology_leaf_with(all, 0x1F, true, |_, subleaf| {
+        match subleaf {
+            0 => TopologyRegisters { eax: 0, ebx: 2, ecx: 0x100, edx: 0x1234 },
+            1 => TopologyRegisters { eax: 1, ebx: 2, ecx: 0x201, edx: 0x1234 },
+            _ => TopologyRegisters { eax: 0, ebx: 0, ecx: 2, edx: 0x1235 },
+        }
+    });
+    let synthetic_v1 = enumerate_topology_leaf_with(all, 0xB, false, |_, subleaf| {
+        match subleaf {
+            0 => TopologyRegisters { eax: 0, ebx: 2, ecx: 0x100, edx: 0x5678 },
+            1 => TopologyRegisters { eax: 1, ebx: 2, ecx: 0x201, edx: 0x5678 },
+            _ => TopologyRegisters { eax: 0, ebx: 0, ecx: 2, edx: 0x5678 },
+        }
+    });
+    let malformed_v1 = enumerate_topology_leaf_with(all, 0xB, false, |_, subleaf| {
+        match subleaf {
+            0 => TopologyRegisters { eax: 0, ebx: 2, ecx: 0x100, edx: 0x5678 },
+            1 => TopologyRegisters { eax: 1, ebx: 2, ecx: 0x201, edx: 0x5678 },
+            2 => TopologyRegisters { eax: 2, ebx: 2, ecx: 0x302, edx: 0x5678 },
+            _ => TopologyRegisters { eax: 0, ebx: 0, ecx: 3, edx: 0x5678 },
+        }
+    });
+
     all.cpuid
         && all.max_basic_leaf == 1
         && all.pse && all.pae && all.apic && all.sse && all.sse2
@@ -526,4 +587,13 @@ pub fn self_test() -> bool {
         && topology_apic_id_consistent(0, 0)
         && topology_apic_id_consistent(0x1234, 0x1234)
         && !topology_apic_id_consistent(0x1234, 0x1235)
+        && synthetic_v2.topology_leaf_supported
+        && synthetic_v2.initial_apic_id == 0x1234
+        && synthetic_v2.logical_processors_per_package == 12
+        && !malformed_v2.topology_leaf_supported
+        && malformed_v2.initial_apic_id == 0x2A
+        && synthetic_v1.topology_leaf_supported
+        && synthetic_v1.initial_apic_id == 0x5678
+        && !malformed_v1.topology_leaf_supported
+        && malformed_v1.initial_apic_id == 0x2A
 }

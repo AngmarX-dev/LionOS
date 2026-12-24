@@ -1753,6 +1753,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[ OK ] CPUID feature decoder validates feature bits and topology fields\n");
+    serial_write("[ OK ] CPUID topology enumerator accepts complete hierarchies and rejects malformed fallback\n");
     match unsafe { paging::init(cpu.pae) } {
         Ok(()) => {
             serial_write("[ OK ] PAE paging enabled; 256 MiB identity map and MMIO window installed\n");
