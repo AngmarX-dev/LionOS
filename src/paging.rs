@@ -87,7 +87,7 @@ const PTE_ENTRY_ALLOWED: u64 =
 const fn kernel_pte_entry_valid(entry: u64) -> bool {
     entry & PRESENT != 0
         && entry & !PTE_ENTRY_ALLOWED == 0
-        && physical_page_address_valid(entry & ADDRESS_MASK)
+        && kernel_pte_mapping_supported(entry & ADDRESS_MASK, (entry & FLAGS_MASK) as u32)
 }
 
 const _: [(); 1] = [(); kernel_pte_entry_valid(0x0010_0000 | PRESENT | WRITABLE) as usize];
@@ -186,6 +186,18 @@ const _: [(); 1] = [(); kernel_pte_mapping_supported(
 ) as usize];
 const _: [(); 0] = [(); kernel_pte_mapping_supported(
     0x0010_0000, WRITABLE as u32 | (1 << 8)
+) as usize];
+const _: [(); 1] = [(); kernel_pte_entry_valid(
+    0x0010_0000 | PRESENT | WRITABLE | ACCESSED | DIRTY
+) as usize];
+const _: [(); 0] = [(); kernel_pte_entry_valid(
+    0x0010_0000 | PRESENT | WRITABLE | (1 << 3)
+) as usize];
+const _: [(); 0] = [(); kernel_pte_entry_valid(
+    0x0010_0000 | PRESENT | WRITABLE | (1 << 4)
+) as usize];
+const _: [(); 1] = [(); kernel_pte_entry_valid(
+    0x1000_0000 | PRESENT | WRITABLE | (1 << 3) | ACCESSED
 ) as usize];
 
 /// Resolve an aligned virtual address to its reserved MMIO page-table indices.

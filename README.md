@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=98" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=99" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -24,6 +24,9 @@
 > not a claim that the entire operating system is finished.
 
 The compile-time frame-release rejection fixture now models a genuinely inconsistent state (ownership set while the reservation bit is clear), rather than accidentally supplying a valid allocated frame.
+
+
+MMIO PTE validation now re-applies the same physical-frame/cache-policy predicate used when installing a mapping. A present entry with PWT or PCD set for a frame inside the permanent write-back identity map is therefore rejected by both mapping inspection and unmap validation, while an external MMIO frame with an allowed cache attribute remains valid. Compile-time cases cover both rejected aliases and the permitted external-frame case; the migration estimate remains unchanged.
 
 ## Migration roadmap
 
