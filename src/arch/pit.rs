@@ -300,6 +300,58 @@ const _: [(); 1] = [(); optional_u32_matches(ticks_for_nanoseconds(10_000_000, 1
 const _: [(); 1] = [(); optional_u32_matches(ticks_for_nanoseconds(10_000_151, 11_932), Some(2)) as usize];
 const _: [(); 1] = [(); optional_u32_matches(ticks_for_nanoseconds(1, 1), Some(1)) as usize];
 const _: [(); 1] = [(); optional_u32_matches(ticks_for_nanoseconds(1, 0), None) as usize];
+
+/// Build a duration whose rounded-up conversion requires exactly `ticks`.
+///
+/// The PIT test divisor is deliberately chosen so each adjacent tick count is
+/// representable at both microsecond and nanosecond resolution. This lets the
+/// compile-time fixtures pin the final accepted half-range and first rejected
+/// value without relying on approximate floating-point arithmetic.
+const fn duration_for_tick_count(ticks: u32, divisor: u16, units_per_second: u64) -> u64 {
+    if ticks == 0 || divisor == 0 {
+        return 0;
+    }
+    ((((ticks as u128 - 1) * divisor as u128 * units_per_second as u128)
+        / PIT_INPUT_HZ as u128) + 1) as u64
+}
+
+const MAX_UNAMBIGUOUS_DELAY_TICKS: u32 = i32::MAX as u32;
+const MAX_MICROSECOND_DELAY: u64 =
+    duration_for_tick_count(MAX_UNAMBIGUOUS_DELAY_TICKS, 11_932, 1_000_000);
+const FIRST_REJECTED_MICROSECOND_DELAY: u64 =
+    duration_for_tick_count(MAX_UNAMBIGUOUS_DELAY_TICKS + 1, 11_932, 1_000_000);
+const MAX_NANOSECOND_DELAY: u64 =
+    duration_for_tick_count(MAX_UNAMBIGUOUS_DELAY_TICKS, 11_932, 1_000_000_000);
+const FIRST_REJECTED_NANOSECOND_DELAY: u64 =
+    duration_for_tick_count(MAX_UNAMBIGUOUS_DELAY_TICKS + 1, 11_932, 1_000_000_000);
+
+// The final unambiguous delay is accepted, including when its deadline wraps;
+// the very next representable tick count is rejected by both unit converters.
+const _: [(); 1] = [(); matches!(
+    ticks_for_microseconds(MAX_MICROSECOND_DELAY, 11_932),
+    Some(MAX_UNAMBIGUOUS_DELAY_TICKS)
+) as usize];
+const _: [(); 1] = [(); matches!(
+    ticks_for_microseconds(FIRST_REJECTED_MICROSECOND_DELAY, 11_932),
+    None
+) as usize];
+const _: [(); 1] = [(); matches!(
+    deadline_after_microseconds(u32::MAX - 1, MAX_MICROSECOND_DELAY, 11_932),
+    Some(0x7FFF_FFFD)
+) as usize];
+const _: [(); 1] = [(); matches!(
+    ticks_for_nanoseconds(MAX_NANOSECOND_DELAY, 11_932),
+    Some(MAX_UNAMBIGUOUS_DELAY_TICKS)
+) as usize];
+const _: [(); 1] = [(); matches!(
+    ticks_for_nanoseconds(FIRST_REJECTED_NANOSECOND_DELAY, 11_932),
+    None
+) as usize];
+const _: [(); 1] = [(); matches!(
+    deadline_after_nanoseconds(u32::MAX - 1, MAX_NANOSECOND_DELAY, 11_932),
+    Some(0x7FFF_FFFD)
+) as usize];
+
 const _: [(); 1] = [(); optional_u32_matches(ticks_for_nanoseconds(u64::MAX, 11_932), None) as usize];
 const _: [(); 1] = [(); optional_u32_matches(deadline_after_nanoseconds(u32::MAX, 10_000_000, 11_932), Some(0)) as usize];
 const _: [(); 1] = [(); optional_u32_matches(deadline_after_nanoseconds(10, 10_000_151, 11_932), Some(12)) as usize];
