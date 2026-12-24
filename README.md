@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=105" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=106" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -32,6 +32,8 @@ The PAE boot self-test now corrupts a live identity-mapped MMIO PTE with PWT and
 
 
 Reserved physical frames are still mappable without allocator ownership, but pin/unpin now verify their mapping-reference counter remains zero; unexpected references are treated as allocator corruption and rejected, matching the global invariant check. Compile-time cases cover valid reserved state and inconsistent bitmap/ownership/reference combinations. This is defensive validation only, so the migration estimate remains 50%.
+
+Allocator initialization and its failure rollback now reset the per-frame mapping-reference table together with both ownership bitmaps and the free-frame counter. This keeps retry after a rejected boot memory map from inheriting stale pin metadata; the progress estimate remains 50% because this is lifecycle hardening, not a completed subsystem.
 
 ## Migration roadmap
 

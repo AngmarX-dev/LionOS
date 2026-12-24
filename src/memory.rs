@@ -187,6 +187,15 @@ impl Drop for AllocatorInitRollback {
                     core::ptr::addr_of_mut!(ALLOCATED_BITMAP[word]),
                     0,
                 );
+                // Mapping references are part of allocator ownership state;
+                // never leave stale pins behind after a failed initialization.
+                for bit in 0..32 {
+                    let frame = word * 32 + bit;
+                    core::ptr::write_volatile(
+                        core::ptr::addr_of_mut!(FRAME_MAPPING_REFS[frame]),
+                        0,
+                    );
+                }
             }
             core::ptr::write_volatile(core::ptr::addr_of_mut!(FREE_FRAMES), 0);
             core::ptr::write_volatile(
@@ -812,6 +821,15 @@ pub unsafe fn init(boot_info: u32, total_size: u32) -> Result<MemoryStats, Memor
     for word in 0..BITMAP_WORDS {
         core::ptr::write_volatile(core::ptr::addr_of_mut!(FRAME_BITMAP[word]), u32::MAX);
         core::ptr::write_volatile(core::ptr::addr_of_mut!(ALLOCATED_BITMAP[word]), 0);
+        // Initialization starts from a fully pristine ownership state,
+        // including the mapping pins associated with every tracked frame.
+        for bit in 0..32 {
+            let frame = word * 32 + bit;
+            core::ptr::write_volatile(
+                core::ptr::addr_of_mut!(FRAME_MAPPING_REFS[frame]),
+                0,
+            );
+        }
     }
     FREE_FRAMES = 0;
 
