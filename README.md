@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=227" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=229" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -22,6 +22,8 @@
 > below tracks eight major milestones; partial work contributes only a fraction
 > and is not treated as a completed milestone. This is a kernel-only estimate,
 > not a claim that the entire operating system is finished.
+
+The PS/2 keyboard driver now exposes an acknowledged LED-control command for Caps Lock, Num Lock and Scroll Lock. It sends the ED command and the three-bit indicator mask as one IRQ-disabled transaction, preserves protocol ACK handling, and reports which command stage failed. Boot initializes the indicators to the decoder's default unlocked state before enabling IRQ1; QEMU CI requires the hardware acknowledgement diagnostic. This does not yet automatically mirror later software lock-state changes to the LEDs, and it does not change the migration estimate (54%).
 
 The PS/2 keyboard driver now supports an explicit polling-to-IRQ1 transition and a safe return to polling. Activation verifies the initialized controller configuration, enables only keyboard IRQ generation, checks the controller readback, and unmasks the PIC only afterward; deactivation masks the PIC before disabling controller IRQ generation. Failed activation attempts restore the previous controller configuration or report rollback failure, while deactivation leaves the PIC masked on errors. QEMU boot coverage exercises both transitions and verifies the final masked state. The input driver remains single-CPU and requires exclusive controller access during mode changes; progress remains approximately 54%. The polling API also supports bounded batches of up to 16 controller output bytes per call, reports queued keyboard bytes, discarded auxiliary bytes and controller errors separately, and stops on empty output, queue saturation or the fixed budget. IRQ1 remains masked and local interrupts remain disabled for the complete batch; command transactions still require exclusive controller access.
 

@@ -752,6 +752,12 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                     serial_write("[ OK ] PS/2 keyboard reset, BAT, identification and Set 1 negotiation passed; ID=");
                     serial_hex(identifier.code as u32);
                     serial_write("; IRQ1 remains masked\n");
+                    // Initialize the hardware lock indicators to match the
+                    // decoder's default unlocked state before enabling IRQ1.
+                    match arch::keyboard::set_keyboard_leds(false, false, false) {
+                        Ok(()) => serial_write("[ OK ] PS/2 keyboard LED command acknowledged; lock indicators initialized\n"),
+                        Err(_) => serial_write("[WARN] PS/2 keyboard LED initialization failed; keyboard input remains available\n"),
+                    }
                     // Exercise the real controller/PIC transition, then return
                     // to the polling-safe state before the remaining boot audits.
                     if unsafe { arch::keyboard::enable_keyboard_irq() }.is_err()

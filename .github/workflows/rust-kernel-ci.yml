@@ -110,6 +110,7 @@ jobs:
               )
           print("[ OK ] Rust serial diagnostics use real newline escapes")
           PY
+          grep -F "[ OK ] PS/2 keyboard LED command acknowledged; lock indicators initialized" build/rust-serial.log
           grep -F "[ OK ] CPUID topology enumerator validates complete and maximum-depth hierarchies, rejects malformed and unterminated leaves" build/rust-serial.log
           grep -F "[ OK ] CPUID physical-address-width discovery validates the 36-bit PAE baseline and rejects malformed widths" build/rust-serial.log
           grep -F "[ OK ] IDT exception-frame validation checks all vectors, fixed-zero and selector error-code layouts, ring-0 CS/EFLAGS and malformed frames" build/rust-serial.log

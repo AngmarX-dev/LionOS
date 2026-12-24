@@ -802,6 +802,56 @@ pub fn send_keyboard_command_byte(command: u8) -> Result<(), DeviceCommandIoErro
     result
 }
 
+/// Encode the PS/2 Set-1 keyboard's three indicator LEDs into the ED command mask.
+pub const fn keyboard_led_mask(caps_lock: bool, num_lock: bool, scroll_lock: bool) -> u8 {
+    (if scroll_lock { 1 } else { 0 })
+        | (if num_lock { 1 << 1 } else { 0 })
+        | (if caps_lock { 1 << 2 } else { 0 })
+}
+
+const _: [(); 0] = [(); keyboard_led_mask(false, false, false) as usize];
+const _: [(); 4] = [(); keyboard_led_mask(true, false, false) as usize];
+const _: [(); 2] = [(); keyboard_led_mask(false, true, false) as usize];
+const _: [(); 1] = [(); keyboard_led_mask(false, false, true) as usize];
+const _: [(); 7] = [(); keyboard_led_mask(true, true, true) as usize];
+
+/// Failure while updating the keyboard's lock-indicator LEDs.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum KeyboardLedError {
+    NotInitialized,
+    IrqNotMasked,
+    Command(DeviceCommandIoError),
+    Mask(DeviceCommandIoError),
+}
+
+/// Set Caps Lock, Num Lock and Scroll Lock indicators using the PS/2 ED command.
+///
+/// The keyboard must be initialized and IRQ1 must remain masked. The command
+/// byte and LED mask are sent as one local-IRQ critical section, preventing an
+/// IRQ handler from consuming either ACK. This changes the keyboard indicators;
+/// it does not change the software decoder's lock-state policy.
+pub fn set_keyboard_leds(
+    caps_lock: bool,
+    num_lock: bool,
+    scroll_lock: bool,
+) -> Result<(), KeyboardLedError> {
+    let flags = unsafe { super::pic::irq_save_disable() };
+    let result = if !keyboard_is_ready() {
+        Err(KeyboardLedError::NotInitialized)
+    } else if unsafe { super::pic::is_masked(1) } != Some(true) {
+        Err(KeyboardLedError::IrqNotMasked)
+    } else {
+        match send_keyboard_command_byte(0xED) {
+            Err(error) => Err(KeyboardLedError::Command(error)),
+            Ok(()) => send_keyboard_command_byte(
+                keyboard_led_mask(caps_lock, num_lock, scroll_lock),
+            ).map_err(KeyboardLedError::Mask),
+        }
+    };
+    unsafe { super::pic::irq_restore(flags); }
+    result
+}
+
 /// Failure while bringing the first PS/2 port and keyboard device online.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum KeyboardInitError {

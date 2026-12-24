@@ -49,4 +49,5 @@
   <metadata>MMIO mapping permissions can transition between read-only and writable in place; only RW changes, while frame pin, supervisor-only status, cache policy and mandatory NX remain validated. QEMU checks transitions and local TLB invalidation. BSP/single-core only pending remote TLB shootdowns; progress remains approximately 54%.</metadata>
   <metadata>Diagnostic-ordering correction: the MMIO permission-transition success marker is emitted only after the complete runtime test and cleanup pass. No capability or progress change; approximately 54%.</metadata>
   <metadata>CI correction: keyboard polling batch self-test diagnostics now use single Rust newline escapes, avoiding literal backslash-n output; progress remains approximately 54%.</metadata>
+  <metadata>PS/2 keyboard lock-indicator control now sends the ED command and the Caps/Num/Scroll LED mask as one IRQ-disabled ACK-tracked transaction; boot initializes indicators to the decoder's unlocked defaults and QEMU CI requires the acknowledgement. This is a driver capability, not a completed kernel subsystem; progress remains approximately 54%.</metadata>
 </svg>
