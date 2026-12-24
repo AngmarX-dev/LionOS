@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=253" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=254" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -439,3 +439,6 @@ CPU vendor identification hardening: the decoder now uses an exhaustive tuple ma
 The RTC reader now consumes the common optional CMOS century register (0x32) when it contains a valid BCD/binary century from 20 through 99. A zero or 0xFF value is treated as an unavailable century register and preserves the 2000–2099 fallback; malformed or out-of-range nonempty century data is rejected instead of silently misdating the clock. Calendar conversion now supports 2000–9999, with Gregorian-century fixtures covering 2100 as a non-leap year and 2400 as a leap year. Stable double-sampling includes the century byte, so a torn century transition cannot be accepted. This extends an existing device driver without completing a major roadmap milestone; progress remains approximately 54%.
 
 RTC decoder boundary hardening: the two-digit year field is now constrained to 0–99 in both BCD and binary modes before century composition. This prevents malformed binary CMOS values such as 100 or 255 from being interpreted as valid calendar years; the century byte is independently range-checked. Boot self-test fixtures cover invalid binary year and century values plus invalid BCD year nibbles. No roadmap milestone is completed by this validation fix; progress remains approximately 54%.
+
+
+RTC CI repair: the binary-mode fixture now treats century byte `0xFF` as the documented absent-register sentinel, matching the BCD-mode fixture and the decoder contract. The previous assertion incorrectly expected rejection. No runtime decoding behavior changed; kernel progress remains approximately 54%.

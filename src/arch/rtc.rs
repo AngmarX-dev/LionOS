@@ -261,7 +261,7 @@ pub(crate) fn self_test() -> bool {
         && decode_full_year(255, 20, true).is_none()
         && decode_full_year(0xA0, 0x20, false).is_none()
         && decode_full_year(24, 100, true).is_none()
-        && decode_full_year(24, 255, true).is_none()
+        && decode_full_year(24, 255, true) == Some(2024)
         && decode_full_year(0x24, 0xFF, false) == Some(2024)
         && decode_full_year(0x24, 0x00, false) == Some(2024)
         && decode_full_year(0x24, 0x19, false).is_none()
