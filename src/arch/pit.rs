@@ -157,6 +157,67 @@ pub fn elapsed_microseconds_since(start: u32) -> Option<u64> {
     elapsed_microseconds(start, ticks(), divisor)
 }
 
+/// Convert a requested delay in microseconds to PIT ticks, rounding up.
+///
+/// Rounding up ensures a deadline is never scheduled earlier than requested.
+/// Delays beyond the unambiguous half-range of the wrapping tick counter are
+/// rejected. A zero divisor means the PIT is not usable for this conversion.
+pub const fn ticks_for_microseconds(duration_us: u64, divisor: u16) -> Option<u32> {
+    if divisor == 0 {
+        return None;
+    }
+    let numerator = duration_us as u128 * PIT_INPUT_HZ as u128;
+    let denominator = divisor as u128 * 1_000_000u128;
+    let ticks = (numerator + denominator - 1) / denominator;
+    if ticks > i32::MAX as u128 {
+        None
+    } else {
+        Some(ticks as u32)
+    }
+}
+
+/// Construct a wrapping PIT deadline for a microsecond duration.
+pub const fn deadline_after_microseconds(
+    start: u32,
+    duration_us: u64,
+    divisor: u16,
+) -> Option<u32> {
+    let delay = match ticks_for_microseconds(duration_us, divisor) {
+        Some(value) => value,
+        None => return None,
+    };
+    deadline_after(start, delay)
+}
+
+/// Construct a deadline relative to the current PIT tick snapshot.
+///
+/// Returns None until PIT channel 0 has been configured or when the requested
+/// delay exceeds the counter's unambiguous half-range.
+pub fn deadline_after_microseconds_since_now(duration_us: u64) -> Option<u32> {
+    let divisor = configured_divisor()?;
+    deadline_after_microseconds(ticks(), duration_us, divisor)
+}
+
+const fn optional_u32_matches(actual: Option<u32>, expected: Option<u32>) -> bool {
+    match (actual, expected) {
+        (None, None) => true,
+        (Some(a), Some(b)) => a == b,
+        _ => false,
+    }
+}
+
+// Microsecond delays round upward so the scheduled deadline is never early.
+const _: [(); 1] = [(); optional_u32_matches(ticks_for_microseconds(0, 11_932), Some(0)) as usize];
+const _: [(); 1] = [(); optional_u32_matches(ticks_for_microseconds(1, 11_932), Some(1)) as usize];
+const _: [(); 1] = [(); optional_u32_matches(ticks_for_microseconds(10_000, 11_932), Some(1)) as usize];
+const _: [(); 1] = [(); optional_u32_matches(ticks_for_microseconds(10_001, 11_932), Some(2)) as usize];
+const _: [(); 1] = [(); optional_u32_matches(ticks_for_microseconds(1, 1), Some(2)) as usize];
+const _: [(); 1] = [(); optional_u32_matches(ticks_for_microseconds(1, 0), None) as usize];
+const _: [(); 1] = [(); optional_u32_matches(ticks_for_microseconds(u64::MAX, 11_932), None) as usize];
+const _: [(); 1] = [(); optional_u32_matches(deadline_after_microseconds(u32::MAX, 10_000, 11_932), Some(0)) as usize];
+const _: [(); 1] = [(); optional_u32_matches(deadline_after_microseconds(10, 10_001, 11_932), Some(12)) as usize];
+const _: [(); 1] = [(); optional_u32_matches(deadline_after_microseconds(10, u64::MAX, 11_932), None) as usize];
+
 /// Compute elapsed ticks from a captured counter value, including u32 wraparound.
 ///
 /// The caller should capture both values from the same PIT tick counter.

@@ -406,3 +406,6 @@ The PIT timekeeping API now also exposes wrapping elapsed-microsecond conversion
 
 
 A CI compile-time fixture correction pins the full-u32-range microsecond conversion at 3,599,591,089 µs for reload divisor 1 (floor of the PIT-clock conversion). The conversion implementation is unchanged; the approximate kernel progress remains 54%.
+
+
+The PIT timekeeping API now converts requested microsecond delays into wrapping tick deadlines. Conversion rounds upward so a scheduled deadline cannot occur earlier than requested, rejects unconfigured/zero divisors and durations beyond the unambiguous half-range, and provides a convenience API relative to the current monotonic tick snapshot. Compile-time fixtures cover zero, sub-tick, exact-tick, rounding, wraparound and oversized-duration cases. This adds a usable deadline interface but does not enable timer-driven preemption; progress remains approximately 54%.
