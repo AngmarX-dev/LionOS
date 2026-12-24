@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=251" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=252" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -435,3 +435,5 @@ The x86 CPU discovery layer now decodes the 12-byte CPUID vendor identifier (EBX
 
 
 CPU vendor identification hardening: the decoder now uses an exhaustive tuple match, and the CPU subsystem's runtime self-test explicitly checks all five supported vendor signatures plus zeroed and arbitrary unknown IDs. This closes a gap where the boot diagnostic was present but the new vendor mappings were not yet included in the aggregate runtime self-test. Progress remains approximately 54%.
+
+The RTC reader now consumes the common optional CMOS century register (0x32) when it contains a valid BCD/binary century from 20 through 99. A zero or 0xFF value is treated as an unavailable century register and preserves the 2000–2099 fallback; malformed or out-of-range nonempty century data is rejected instead of silently misdating the clock. Calendar conversion now supports 2000–9999, with Gregorian-century fixtures covering 2100 as a non-leap year and 2400 as a leap year. Stable double-sampling includes the century byte, so a torn century transition cannot be accepted. This extends an existing device driver without completing a major roadmap milestone; progress remains approximately 54%.

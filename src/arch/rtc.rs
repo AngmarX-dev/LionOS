@@ -14,6 +14,8 @@ const REG_HOURS: u8 = 0x04;
 const REG_DAY: u8 = 0x07;
 const REG_MONTH: u8 = 0x08;
 const REG_YEAR: u8 = 0x09;
+// Common MC146818-compatible century byte; zero/0xFF means unavailable.
+const REG_CENTURY: u8 = 0x32;
 const REG_STATUS_A: u8 = 0x0A;
 const REG_STATUS_B: u8 = 0x0B;
 const UIP: u8 = 0x80;
@@ -23,8 +25,9 @@ const PM_FLAG: u8 = 0x80;
 const UIP_POLL_LIMIT: usize = 100_000;
 const SNAPSHOT_RETRIES: usize = 8;
 
-/// Calendar fields returned by the CMOS RTC. The two-digit year is interpreted
-/// in the 2000..=2099 range because no century-register convention is assumed.
+/// Calendar fields returned by the CMOS RTC. A valid optional CMOS century
+/// register extends the supported year range; absent century data falls back
+/// to interpreting the two-digit year as 2000..=2099.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RtcTime {
     pub year: u16,
@@ -52,9 +55,9 @@ impl RtcTime {
     ///
     /// This is a timezone-neutral civil-time count, not a Unix timestamp:
     /// the RTC hardware does not identify whether its calendar is UTC or local.
-    /// Values outside the driver's documented 2000..=2099 year range are rejected.
+    /// Values outside the driver's supported 2000..=9999 range are rejected.
     pub const fn seconds_since_2000(self) -> Option<u64> {
-        if self.year < 2000 || self.year > 2099
+        if self.year < 2000 || self.year > 9999
             || self.month == 0 || self.month > 12
             || self.day == 0 || self.day > days_in_month(self.year, self.month)
             || self.hour > 23 || self.minute > 59 || self.second > 59
@@ -91,6 +94,7 @@ struct RawTime {
     day: u8,
     month: u8,
     year: u8,
+    century: u8,
     status_b: u8,
 }
 
@@ -133,6 +137,7 @@ unsafe fn read_raw_time() -> Option<RawTime> {
         day: read_register(REG_DAY),
         month: read_register(REG_MONTH),
         year: read_register(REG_YEAR),
+        century: read_register(REG_CENTURY),
         status_b: read_register(REG_STATUS_B),
     };
     // Reject a sample if an update began while its fields were being read.
@@ -147,6 +152,18 @@ const fn bcd_to_binary(value: u8) -> Option<u8> {
 
 const fn decode_number(value: u8, binary_mode: bool) -> Option<u8> {
     if binary_mode { Some(value) } else { bcd_to_binary(value) }
+}
+
+/// Decode the optional CMOS century byte. A zero or all-ones value denotes
+/// an absent register; any other malformed/out-of-range value is rejected.
+const fn decode_full_year(year_raw: u8, century_raw: u8, binary: bool) -> Option<u16> {
+    let year = match decode_number(year_raw, binary) { Some(value) => value as u16, None => return None };
+    if century_raw == 0 || century_raw == 0xFF {
+        return Some(2000 + year);
+    }
+    let century = match decode_number(century_raw, binary) { Some(value) => value as u16, None => return None };
+    if century < 20 || century > 99 { return None; }
+    Some(century * 100 + year)
 }
 
 const fn leap_year(year: u16) -> bool {
@@ -177,8 +194,10 @@ const fn decode_raw(raw: RawTime) -> Option<RtcTime> {
     }
     let day = match decode_number(raw.day, binary) { Some(v) => v, None => return None };
     let month = match decode_number(raw.month, binary) { Some(v) => v, None => return None };
-    let year = match decode_number(raw.year, binary) { Some(v) => v, None => return None };
-    let full_year = 2000 + year as u16;
+    let full_year = match decode_full_year(raw.year, raw.century, binary) {
+        Some(value) => value,
+        None => return None,
+    };
     if second > 59 || minute > 59 || hour > 23
         || month == 0 || month > 12 || day == 0
         || day > days_in_month(full_year, month)
@@ -215,12 +234,12 @@ pub unsafe fn read_time() -> Option<RtcTime> {
 pub(crate) fn self_test() -> bool {
     let bcd_24 = RawTime {
         second: 0x58, minute: 0x59, hour: 0x23,
-        day: 0x29, month: 0x02, year: 0x00,
+        day: 0x29, month: 0x02, year: 0x00, century: 0x20,
         status_b: HOUR_24_MODE,
     };
     let binary_24 = RawTime {
         second: 58, minute: 59, hour: 23,
-        day: 29, month: 2, year: 0,
+        day: 29, month: 2, year: 0, century: 20,
         status_b: BINARY_MODE | HOUR_24_MODE,
     };
     let bcd_12_am = RawTime { hour: 0x12, status_b: 0, ..bcd_24 };
@@ -236,6 +255,15 @@ pub(crate) fn self_test() -> bool {
         && decode_raw(invalid_date).is_none()
         && decode_raw(leap_century).is_some()
         && days_in_month(2100, 2) == 28
+        && decode_full_year(0x24, 0x21, false) == Some(2124)
+        && decode_full_year(24, 21, true) == Some(2124)
+        && decode_full_year(0x24, 0xFF, false) == Some(2024)
+        && decode_full_year(0x24, 0x00, false) == Some(2024)
+        && decode_full_year(0x24, 0x19, false).is_none()
+        && decode_full_year(0x24, 0x1A, false).is_none()
+        && decode_raw(RawTime { year: 0x00, century: 0x21, day: 0x01, month: 0x01, ..bcd_24 })
+            .map_or(false, |t| t.year == 2100)
+        && decode_raw(RawTime { year: 0x00, century: 0x21, day: 0x29, month: 0x02, ..bcd_24 }).is_none()
         && bcd_to_binary(0x59) == Some(59)
         && bcd_to_binary(0xFA).is_none()
         && RtcTime { year: 2000, month: 2, day: 29, hour: 23, minute: 59, second: 58 }
@@ -243,6 +271,10 @@ pub(crate) fn self_test() -> bool {
         && RtcTime { year: 2001, month: 1, day: 1, hour: 0, minute: 0, second: 0 }
             .seconds_since_2000() == Some(31_622_400)
         && RtcTime { year: 2100, month: 1, day: 1, hour: 0, minute: 0, second: 0 }
+            .seconds_since_2000() == Some(3_155_760_000)
+        && RtcTime { year: 2400, month: 2, day: 29, hour: 0, minute: 0, second: 0 }
+            .seconds_since_2000().is_some()
+        && RtcTime { year: 2100, month: 2, day: 29, hour: 0, minute: 0, second: 0 }
             .seconds_since_2000().is_none()
         && RtcTime { year: 2000, month: 2, day: 30, hour: 0, minute: 0, second: 0 }
             .seconds_since_2000().is_none()
