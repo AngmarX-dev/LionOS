@@ -1514,6 +1514,98 @@ pub fn free_frame(address: u32) -> bool {
 }
 
 
+/// Release an entire allocator-owned contiguous run as one all-or-nothing operation.
+///
+/// `address` must be the page-aligned physical start returned by a contiguous
+/// allocation, and `count` is its frame count. Every frame must still be
+/// allocator-owned and have zero live mapping references. The allocator lock
+/// covers validation and publication, so a partially owned, pinned, malformed,
+/// or out-of-range run is rejected without releasing any frame.
+#[must_use = "check whether the complete contiguous frame run was released"]
+pub fn free_contiguous_frames(address: u32, count: usize) -> bool {
+    if count == 0 || count > MAX_FRAMES || address == 0
+        || address & (PAGE_SIZE - 1) != 0
+    {
+        return false;
+    }
+
+    let _allocator_guard = ALLOCATOR_LOCK.lock();
+    let initialized =
+        unsafe { core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATOR_INITIALIZED)) };
+    if !initialized {
+        return false;
+    }
+
+    let first_runtime_frame =
+        unsafe { core::ptr::read_volatile(core::ptr::addr_of!(FIRST_RUNTIME_FRAME)) };
+    let Some(first_frame) = frame_index_for_address(address, first_runtime_frame) else {
+        return false;
+    };
+    let Some(end_frame) = first_frame.checked_add(count) else {
+        return false;
+    };
+    if end_frame > MAX_FRAMES {
+        return false;
+    }
+
+    let free_frames =
+        unsafe { core::ptr::read_volatile(core::ptr::addr_of!(FREE_FRAMES)) };
+    let Some(next_free_frames) = free_frames.checked_add(count as u32) else {
+        return false;
+    };
+    if !free_count_within_capacity(next_free_frames, first_runtime_frame) {
+        return false;
+    }
+
+    // Preflight every frame before changing a single bitmap word. This rejects
+    // partial ownership, reserved frames, duplicate frees and outstanding MMIO
+    // mapping pins while preserving the original allocator state.
+    for frame in first_frame..end_frame {
+        let word_index = frame / 32;
+        let mask = 1u32 << (frame % 32);
+        let bitmap = unsafe {
+            core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[word_index]))
+        };
+        let allocated = unsafe {
+            core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[word_index]))
+        };
+        let refs = unsafe {
+            core::ptr::read_volatile(core::ptr::addr_of!(FRAME_MAPPING_REFS[frame]))
+        };
+        if bitmap & mask == 0 || allocated & mask == 0 || refs != 0 {
+            return false;
+        }
+    }
+
+    // All checks have passed and the lock excludes concurrent allocator or
+    // mapping-reference changes. Publish the whole run, then its aggregate
+    // free count; no fallible operation remains in this section.
+    for frame in first_frame..end_frame {
+        let word_index = frame / 32;
+        let mask = 1u32 << (frame % 32);
+        unsafe {
+            let bitmap = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[word_index]));
+            let allocated = core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[word_index]));
+            core::ptr::write_volatile(
+                core::ptr::addr_of_mut!(ALLOCATED_BITMAP[word_index]),
+                allocated & !mask,
+            );
+            core::ptr::write_volatile(
+                core::ptr::addr_of_mut!(FRAME_BITMAP[word_index]),
+                bitmap & !mask,
+            );
+        }
+    }
+    unsafe {
+        core::ptr::write_volatile(
+            core::ptr::addr_of_mut!(FREE_FRAMES),
+            next_free_frames,
+        );
+    }
+    true
+}
+
+
 /// Pin an allocator-owned physical frame while a kernel mapping exposes it.
 /// Free frames are rejected; reserved and out-of-window device frames need no
 /// allocator reference. Multiple virtual aliases are reference-counted.

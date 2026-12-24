@@ -328,19 +328,42 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                     let contiguous_allocated = contiguous_start / memory::PAGE_SIZE % 4 == 0
                         && memory::free_frame_count() == before - 3
                         && memory::invariants_hold();
-                    let contiguous_frames_released =
+                    let malformed_contiguous_release_rejected =
+                        !memory::free_contiguous_frames(0, 3)
+                            && !memory::free_contiguous_frames(contiguous_start + 1, 3)
+                            && !memory::free_contiguous_frames(contiguous_start, 0)
+                            && memory::free_frame_count() == before - 3
+                            && memory::invariants_hold();
+                    // A partially released run must not be accepted as a
+                    // complete allocation; the remaining frames stay owned.
+                    let partial_release = memory::free_frame(contiguous_start + memory::PAGE_SIZE);
+                    let partial_run_rejected =
+                        !memory::free_contiguous_frames(contiguous_start, 3)
+                            && memory::free_frame_count() == before - 1
+                            && memory::invariants_hold();
+                    let partial_remainder_released =
                         memory::free_frame(contiguous_start)
-                            && memory::free_frame(contiguous_start + memory::PAGE_SIZE)
                             && memory::free_frame(contiguous_start + 2 * memory::PAGE_SIZE)
                             && memory::free_frame_count() == before
                             && memory::invariants_hold();
+                    let second_contiguous_start = memory::allocate_contiguous_frames(3, 4);
+                    let atomic_run_released = second_contiguous_start.map_or(false, |start| {
+                        start / memory::PAGE_SIZE % 4 == 0
+                            && memory::free_frame_count() == before - 3
+                            && memory::free_contiguous_frames(start, 3)
+                            && memory::free_frame_count() == before
+                            && !memory::free_contiguous_frames(start, 3)
+                            && memory::invariants_hold()
+                    });
                     if !invalid_contiguous_requests_rejected || !contiguous_allocated
-                        || !contiguous_frames_released
+                        || !malformed_contiguous_release_rejected || !partial_release
+                        || !partial_run_rejected || !partial_remainder_released
+                        || !atomic_run_released
                     {
-                        serial_write("[FAIL] Contiguous frame allocation alignment, atomicity or release invariant failed\n");
+                        serial_write("[FAIL] Contiguous frame allocation/release atomicity or ownership invariant failed\\n");
                         halt_forever();
                     }
-                    serial_write("[ OK ] Physical allocator reserves aligned contiguous frame runs atomically and restores all frames on release\n");
+                    serial_write("[ OK ] Physical allocator allocates aligned contiguous runs and atomically releases only complete unpinned owned runs\\n");
                     match memory::allocate_frame() {
                         Some(frame) => {
                             serial_write("[INFO] Frame allocation test address=");
