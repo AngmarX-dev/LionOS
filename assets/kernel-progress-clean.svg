@@ -145,4 +145,5 @@
   <metadata>MADT interrupt-source override and NMI routing flags are checked for reserved polarity/trigger encodings and reserved upper bits in both in-memory and physical-firmware parsing. Progress remains approximately 54%.</metadata>
   <metadata>Corrected the Local APIC NMI self-test expectation to the architecturally valid 0x000F flag mask; reserved upper bits remain rejected. Progress approximately 54%.</metadata>
   <metadata>MADT fixed-header Flags now accepts only defined bit 0 (PCAT_COMPAT); reserved bits are rejected by both in-memory parsing and physical-firmware discovery. Checksum-correct QEMU regression fixture added. Validation hardening only; progress remains approximately 54%.</metadata>
+  <metadata>MADT processor flags are now restricted to Enabled and Online Capable bits for both type-0 Local APIC and type-9 x2APIC records. In-memory and physical-firmware parsing reject reserved bits; checksum-correct QEMU fixtures cover both. Validation hardening only; progress remains approximately 54%.</metadata>
 </svg>
