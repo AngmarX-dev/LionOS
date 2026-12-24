@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=268" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=269" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -472,3 +472,6 @@ The allocator fragmentation scan now folds each 32-frame bitmap word using bit-r
 CI fixture correction: adjacent free bits across the bitmap-word boundary form one two-frame run; the alternating-word fixture expects 32 free frames, largest run 2 and 31 runs. Scanner implementation unchanged; progress remains approximately 54%.
 
 Allocator fragmentation fix: bitmap-word scans count each free run at its start bit, so closing an open suffix or finalizing the scan must not increment the run count again. Empty-word handling now only clears the carried suffix, and word-scan finalization is separate from the scalar reference scanner. Full-word, cross-word and alternating-word fixtures cover the corrected accounting; progress remains approximately 54%.
+
+
+A boot-test expectation was corrected to account for the two frames that remain allocated after one frame of a three-frame run is released. The allocator implementation is unchanged; the assertion now checks the exact intermediate free-frame count. Progress remains approximately 54%.

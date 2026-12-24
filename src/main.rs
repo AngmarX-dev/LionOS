@@ -339,7 +339,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                     let partial_release = memory::free_frame(contiguous_start + memory::PAGE_SIZE);
                     let partial_run_rejected =
                         !memory::free_contiguous_frames(contiguous_start, 3)
-                            && memory::free_frame_count() == before - 1
+                            && memory::free_frame_count() == before - 2
                             && memory::invariants_hold();
                     let partial_remainder_released =
                         memory::free_frame(contiguous_start)
