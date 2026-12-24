@@ -185,6 +185,21 @@ fn allocation_is_set(frame: usize) -> bool {
     unsafe { (ALLOCATED_BITMAP[frame / 32] & (1u32 << (frame % 32))) != 0 }
 }
 
+/// Initialization may change reservation bits only while the ownership bit is clear.
+/// An already-reserved or already-free bit is idempotent only when it has no live owner.
+const fn frame_initialization_bit_unowned(allocated_word: u32, bit: u32) -> bool {
+    if bit >= 32 {
+        return false;
+    }
+    allocated_word & (1u32 << bit) == 0
+}
+
+const _: [(); 1] = [(); frame_initialization_bit_unowned(0, 0) as usize];
+const _: [(); 1] = [(); frame_initialization_bit_unowned(0x7FFF_FFFF, 31) as usize];
+const _: [(); 0] = [(); frame_initialization_bit_unowned(1, 0) as usize];
+const _: [(); 0] = [(); frame_initialization_bit_unowned(0x8000_0000, 31) as usize];
+const _: [(); 0] = [(); frame_initialization_bit_unowned(0, 32) as usize];
+
 /// A frame may become allocation-owned only when it is reserved and has
 /// no existing owner. Keep this predicate pure so transition boundaries can
 /// be checked at compile time without mutating allocator globals.
@@ -421,8 +436,14 @@ unsafe fn mark_free(frame: usize) -> bool {
     if !frame_index_in_range(frame) {
         return false;
     }
-    let mask = 1u32 << (frame % 32);
-    let word = &mut *core::ptr::addr_of_mut!(FRAME_BITMAP[frame / 32]);
+    let word_index = frame / 32;
+    let bit = (frame % 32) as u32;
+    let allocated_word = core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[word_index]));
+    if !frame_initialization_bit_unowned(allocated_word, bit) {
+        return false;
+    }
+    let mask = 1u32 << bit;
+    let word = &mut *core::ptr::addr_of_mut!(FRAME_BITMAP[word_index]);
     if (*word & mask) == 0 {
         return true;
     }
@@ -443,8 +464,14 @@ unsafe fn mark_used(frame: usize) -> bool {
     if !frame_index_in_range(frame) {
         return false;
     }
-    let mask = 1u32 << (frame % 32);
-    let word = &mut *core::ptr::addr_of_mut!(FRAME_BITMAP[frame / 32]);
+    let word_index = frame / 32;
+    let bit = (frame % 32) as u32;
+    let allocated_word = core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[word_index]));
+    if !frame_initialization_bit_unowned(allocated_word, bit) {
+        return false;
+    }
+    let mask = 1u32 << bit;
+    let word = &mut *core::ptr::addr_of_mut!(FRAME_BITMAP[word_index]);
     if (*word & mask) != 0 {
         return true;
     }
