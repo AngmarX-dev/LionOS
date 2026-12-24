@@ -54,4 +54,5 @@
   <metadata>Set 1 keyboard decoding now tracks Scroll Lock with make-edge repeat suppression, release/re-press behavior, E0 isolation and queue-loss reset; ScancodeDecoder exposes the matching three-bit Caps/Num/Scroll LED mask for synchronization outside IRQ context. QEMU CI checks the full transition and recovery path. Driver extension only; progress remains approximately 54%.</metadata>
   <metadata>CI fixture correction: full-u32 tick interval at PIT divisor 1 is 3,599,591,089 microseconds using integer floor conversion; implementation unchanged, progress remains approximately 54%.</metadata>
   <metadata>PIT deadline API converts microsecond delays to wrapping tick deadlines with ceiling rounding, half-range rejection, and current-tick convenience; timer preemption remains disabled, progress approximately 54%.</metadata>
+  <metadata>PIT deadline queries now expose remaining microseconds with ceiling rounding, wrap-safe reached/past handling, and rejection of ambiguous half-range distances or invalid divisors. Live snapshot convenience added; timer-driven preemption remains disabled and progress stays approximately 54%.</metadata>
 </svg>
