@@ -1700,6 +1700,44 @@ pub fn wake_task(id: crate::scheduler::TaskId) -> bool {
     woke && scheduler.invariants_hold()
 }
 
+/// Voluntarily yield the current task and hand execution to the next runnable task or idle.
+///
+/// Unlike `reschedule_if_requested`, this operation does not require a pending
+/// timer/IRQ notification. It hands off through the architecture context switch
+/// and returns only when this task is scheduled again. With no competing Ready
+/// task it is a strict no-op.
+pub fn yield_current_and_schedule() -> bool {
+    let mut scheduler = SCHEDULER.lock();
+    let current = match scheduler.current() {
+        Some(id) => id,
+        None => return false,
+    };
+    let current_saved_esp = match scheduler.current_saved_esp_ptr() {
+        Some(pointer) => pointer,
+        None => halt_forever(),
+    };
+    if !scheduler.yield_current() {
+        halt_forever();
+    }
+    let plan = match scheduler.plan_next_runnable() {
+        Ok(plan) => plan,
+        Err(_) => halt_forever(),
+    };
+    let next = plan.task();
+    let next_saved_esp = plan.saved_esp();
+    if scheduler.commit_dispatch_plan(plan) != Ok(next) {
+        halt_forever();
+    }
+    if next == current {
+        drop(scheduler);
+        return false;
+    }
+    let (next_bottom, next_top) = scheduler.stack_bounds(next).unwrap_or_else(|| halt_forever());
+    let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
+    unsafe { context::switch_stack(&mut *current_saved_esp, next_saved_esp, next_bottom, next_top, flags); }
+    true
+}
+
 /// Block the current task and hand execution to another runnable task or idle.
 ///
 /// The current task's saved-ESP slot is captured before its state transition;
