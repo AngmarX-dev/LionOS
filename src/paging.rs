@@ -1104,18 +1104,36 @@ fn identity_section_permissions_self_test() -> bool {
 /// Verify that the zeroed-frame API clears stale contents before publishing
 /// a recycled allocator frame to its caller.
 fn zeroed_frame_reuse_self_test() -> bool {
+    if !crate::memory::invariants_hold() {
+        return false;
+    }
+    let baseline_free = crate::memory::free_frame_count();
+    let Some(expected_after_alloc) = baseline_free.checked_sub(1) else {
+        return false;
+    };
     let Some(frame) = crate::memory::allocate_frame() else { return false; };
+    if crate::memory::free_frame_count() != expected_after_alloc
+        || !crate::memory::invariants_hold()
+    {
+        let _ = crate::memory::free_frame(frame);
+        return false;
+    }
     // SAFETY: paging is active, and this frame is exclusively allocator-owned.
     for offset in 0..PAGE_SIZE as usize {
         unsafe { ((frame as *mut u8).add(offset)).write_volatile(0xA5); }
     }
-    if !crate::memory::free_frame(frame) {
+    if !crate::memory::free_frame(frame)
+        || crate::memory::free_frame_count() != baseline_free
+        || !crate::memory::invariants_hold()
+    {
         return false;
     }
     let Some(recycled) = crate::memory::allocate_zeroed_frame() else {
         return false;
     };
-    let mut all_zero = recycled == frame;
+    let mut all_zero = recycled == frame
+        && crate::memory::free_frame_count() == expected_after_alloc
+        && crate::memory::invariants_hold();
     // Volatile reads make the boot test observe every byte, not merely an
     // optimized-away sequence of ordinary loads.
     for offset in 0..PAGE_SIZE as usize {
@@ -1125,7 +1143,11 @@ fn zeroed_frame_reuse_self_test() -> bool {
             break;
         }
     }
-    crate::memory::free_frame(recycled) && all_zero
+    let released = crate::memory::free_frame(recycled);
+    released
+        && all_zero
+        && crate::memory::free_frame_count() == baseline_free
+        && crate::memory::invariants_hold()
 }
 
 pub fn self_test() -> bool {
@@ -1148,7 +1170,7 @@ pub fn self_test() -> bool {
         crate::serial_write("[TRACE] PAE zeroed-frame reuse self-test failed\n");
         return report_failure(0x11);
     }
-    crate::serial_write("[ OK ] Physical frame allocation clears recycled 4 KiB frames before returning them\n");
+    crate::serial_write("[ OK ] Zeroed-frame reuse preserves allocator bitmap, ownership, mapping-pin and free-count invariants\n");
     if !identity_section_permissions_self_test() {
         crate::serial_write("[TRACE] PAE linker-section permission audit failed\n");
         return report_failure(0x10);

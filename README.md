@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=202" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=203" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -357,3 +357,5 @@ The physical allocator now exposes an opt-in zeroed-frame allocation API for use
 
 
 The zeroed-frame boot self-test now invokes its failure-reporting closure only after the closure has been defined. This corrects a Rust name-resolution error that prevented the prior commit from compiling; no progress percentage change is claimed.
+
+The recycled zeroed-frame QEMU test now audits allocator invariants at each lifecycle boundary: after allocation, after release, after zeroed reacquisition and after final release. It checks exact free-frame accounting alongside reservation bits, ownership bits and mapping-reference metadata, so a correct byte pattern cannot mask allocator bookkeeping corruption. CI requires the expanded runtime diagnostic. This is stronger runtime verification of the existing allocator path; progress remains approximately 54%.
