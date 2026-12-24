@@ -24,4 +24,5 @@
   <metadata>PAE PDE comparison follows the Intel PAE format: ignore hardware Accessed and architecturally ignored bits 6 and 11:8; retain exact checks for mapping address and Present/Write flags. Progress remains approximately 54%.</metadata>
   <metadata>PAE audit regression fix: both complete-hierarchy checks share one PDPTE comparator; only QEMU-observed bit 5 on present legacy-PAE entries is normalized, while absent slots and all other bits remain strict. Compile-time regression fixtures added. Progress remains approximately 54%.</metadata>
   <metadata>PAE activation hardening: read back CR4.PAE, exact CR3 PDPT root, and CR0.PG/CR0.WP before publishing paging as active; mismatches permanently fail initialization. QEMU CI asserts the live activation state. Progress remains approximately 54%.</metadata>
+  <metadata>MMIO teardown fault containment: if allocator unpin fails after PTE removal, restore the exact validated PTE and invalidate the local TLB again, preserving the still-live frame pin/mapping pair. Progress remains approximately 54%.</metadata>
 </svg>

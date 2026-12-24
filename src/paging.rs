@@ -788,6 +788,13 @@ pub unsafe fn unmap_kernel_page(virtual_address: u32) -> bool {
     asm!("invlpg [{0:e}]", in(reg) virtual_address, options(nostack, preserves_flags));
     // Drop the reference only after removing the PTE and invalidating this CPU.
     if crate::memory::unpin_frame_mapping(current_physical_address).is_none() {
+        // The allocator's unpin transition is atomic: on failure it leaves the
+        // reference count untouched. Restore the exact PTE before returning so
+        // the mapping and its still-live allocator pin remain represented as a
+        // consistent pair. Flush again because the first invalidation retired
+        // the translation before the failed ownership transition was known.
+        entry.write_volatile(current_entry);
+        asm!("invlpg [{0:e}]", in(reg) virtual_address, options(nostack, preserves_flags));
         return false;
     }
     true

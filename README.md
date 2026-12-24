@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=198" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=199" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -348,3 +348,6 @@ The PAE hierarchy regression is fixed by applying one shared PDPTE comparison ru
 
 
 PAE activation now reads back CR4, CR3, and CR0 immediately after programming them. Initialization is published as active only when CR4.PAE is set, CR3 retains the exact aligned PDPT address, and CR0 retains both PG and WP; unrelated control-register bits are preserved. A mismatch enters a permanent failed initialization state and returns a dedicated error rather than advertising paging as ready or permitting an unsafe retry. Compile-time fixtures cover missing PAE, paging, write protection, and an incorrect root; QEMU CI requires the live readback diagnostic. This hardens the existing paging bring-up rather than completing a new subsystem, so progress remains approximately 54%.
+
+
+MMIO unmapping now rolls back the PTE if the allocator refuses the final mapping-reference decrement. The PTE is restored byte-for-byte from the validated entry and the local TLB is invalidated again, preserving the invariant that a still-pinned allocator frame remains reachable through its mapping. The allocator unpin operation publishes no state change on failure, so this rollback does not duplicate or lose a reference. This is teardown-path fault containment, not a newly completed subsystem; progress remains approximately 54%.
