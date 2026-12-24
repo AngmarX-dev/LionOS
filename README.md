@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=298" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=299" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -554,3 +554,5 @@ Contiguous-run allocation now preflights reservation and ownership state with ma
 The physical allocator now exposes `allocate_zeroed_frame_below(max_address_exclusive)` for callers that need one cleared frame within a DMA/device address ceiling. It clamps the requested ceiling to the writable bootstrap identity map, validates the complete frame interval, and rolls ownership back if the final range check fails. The PAE QEMU self-test rejects a ceiling too small for a complete frame without changing accounting, then verifies recycled-frame zeroing under the full identity-map ceiling. This adds a bounded allocation capability but does not complete the broader DMA/IOMMU subsystem; progress remains approximately 54%.
 
 CI assertion repair: the QEMU workflow now checks the exact success marker emitted by the ceiling-bounded zeroed-frame test, instead of the superseded pre-ceiling marker. Kernel behavior and progress remain unchanged at approximately 54%.
+
+The physical frame allocator now provides `allocate_contiguous_frames_with_boundary(count, alignment_frames, boundary_frames)`. It enforces that the complete contiguous run stays inside one power-of-two device boundary window (for example, a 64 KiB boundary represented by 16 frames), while retaining aligned first-fit search and atomic ownership publication. The QEMU self-test checks invalid boundary/count combinations, full-run containment, release, and exact free-frame restoration. This is a constrained allocation primitive, not a complete DMA subsystem; overall kernel progress remains approximately 54%.

@@ -1177,6 +1177,35 @@ fn identity_section_permissions_self_test() -> bool {
         && identity_section_middle_page_corruption_self_test()
 }
 
+/// Verify that constrained contiguous allocations respect device boundaries
+/// and preserve allocator accounting on invalid or successful lifecycles.
+fn boundary_contiguous_allocation_self_test() -> bool {
+    if !crate::memory::invariants_hold() { return false; }
+    let baseline = crate::memory::free_frame_count();
+    // A 64 KiB boundary contains 16 physical 4 KiB frames.
+    if crate::memory::allocate_contiguous_frames_with_boundary(3, 1, 0).is_some()
+        || crate::memory::allocate_contiguous_frames_with_boundary(3, 1, 12).is_some()
+        || crate::memory::allocate_contiguous_frames_with_boundary(17, 1, 16).is_some()
+        || crate::memory::free_frame_count() != baseline
+        || !crate::memory::invariants_hold()
+    {
+        return false;
+    }
+    let Some(address) = crate::memory::allocate_contiguous_frames_with_boundary(3, 1, 16) else {
+        return false;
+    };
+    let first_frame = (address / PAGE_SIZE) as usize;
+    let last_frame = first_frame + 2;
+    let contained = first_frame / 16 == last_frame / 16
+        && address & (PAGE_SIZE - 1) == 0
+        && crate::memory::free_frame_count() == baseline - 3
+        && crate::memory::invariants_hold();
+    let released = crate::memory::free_contiguous_frames(address, 3);
+    released && contained
+        && crate::memory::free_frame_count() == baseline
+        && crate::memory::invariants_hold()
+}
+
 /// Verify that the zeroed-frame API clears stale contents before publishing
 /// a recycled allocator frame to its caller.
 fn zeroed_frame_reuse_self_test() -> bool {
@@ -1255,6 +1284,11 @@ pub fn self_test() -> bool {
         return report_failure(0x11);
     }
     crate::serial_write("[ OK ] Ceiling-bounded zeroed-frame reuse preserves identity-map bounds, allocator ownership and free-count invariants\n");
+    if !boundary_contiguous_allocation_self_test() {
+        crate::serial_write("[TRACE] PAE boundary-constrained contiguous allocation self-test failed\n");
+        return report_failure(0x12);
+    }
+    crate::serial_write("[ OK ] Physical contiguous allocations stay within power-of-two device boundaries and restore allocator accounting\n");
     if !identity_section_permissions_self_test() {
         crate::serial_write("[TRACE] PAE linker-section permission audit failed\n");
         return report_failure(0x10);

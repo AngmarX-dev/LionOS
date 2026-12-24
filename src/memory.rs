@@ -1415,13 +1415,47 @@ pub fn allocate_contiguous_frames(count: usize, alignment_frames: usize) -> Opti
     allocate_contiguous_frames_bounded(count, alignment_frames, MAX_FRAMES)
 }
 
+/// Allocate a contiguous run that does not cross a power-of-two frame boundary.
+///
+/// `boundary_frames` is the size of the device boundary in 4 KiB frames
+/// (for example, 16 prevents a run from crossing a 64 KiB boundary). The
+/// boundary must be a power of two and at least as large as `count`.
+pub fn allocate_contiguous_frames_with_boundary(
+    count: usize,
+    alignment_frames: usize,
+    boundary_frames: usize,
+) -> Option<u32> {
+    if boundary_frames == 0 || !boundary_frames.is_power_of_two()
+        || count == 0 || count > boundary_frames
+    {
+        return None;
+    }
+    allocate_contiguous_frames_bounded_with_boundary(
+        count, alignment_frames, MAX_FRAMES, Some(boundary_frames),
+    )
+}
+
 fn allocate_contiguous_frames_bounded(
     count: usize,
     alignment_frames: usize,
     max_frame_exclusive: usize,
 ) -> Option<u32> {
+    allocate_contiguous_frames_bounded_with_boundary(
+        count, alignment_frames, max_frame_exclusive, None,
+    )
+}
+
+fn allocate_contiguous_frames_bounded_with_boundary(
+    count: usize,
+    alignment_frames: usize,
+    max_frame_exclusive: usize,
+    boundary_frames: Option<usize>,
+) -> Option<u32> {
     if count == 0 || count > MAX_FRAMES || alignment_frames == 0
         || !alignment_frames.is_power_of_two() || max_frame_exclusive > MAX_FRAMES
+        || boundary_frames.is_some_and(|boundary| {
+            boundary == 0 || !boundary.is_power_of_two() || count > boundary
+        })
     { return None; }
 
     let _allocator_guard = ALLOCATOR_LOCK.lock();
@@ -1441,6 +1475,16 @@ fn allocate_contiguous_frames_bounded(
             let start = aligned_frame_index(candidate, alignment_frames)?;
             let end = start.checked_add(count)?;
             if end > max_frame_exclusive { return None; }
+            if let Some(boundary) = boundary_frames {
+                // A device boundary applies to the complete byte range: the
+                // first and last frame must belong to the same boundary window.
+                if start / boundary != (end - 1) / boundary {
+                    let next_boundary = (start / boundary).checked_add(1)?.checked_mul(boundary)?;
+                    if next_boundary >= max_frame_exclusive { return None; }
+                    candidate = next_boundary;
+                    continue;
+                }
+            }
 
             // Check reservation and ownership bitmaps a word at a time. This
             // finds the earliest occupied frame without three volatile loads
