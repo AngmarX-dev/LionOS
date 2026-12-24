@@ -2000,6 +2000,39 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             }
             serial_write("[ OK ] PIT channel 0 programmed at the configured boot frequency; IRQ0 remains masked\n");
             serial_write("[ OK ] PIT publishes monotonic tick snapshots and converts wrapping intervals to milliseconds\n");
+            let pit_snapshot = arch::pit::monotonic_ticks();
+            let pit_deadline = arch::pit::deadline_after_microseconds_since_now(10_000);
+            let pit_deadline_api_valid = matches!(
+                pit_deadline,
+                Some(deadline)
+                    if deadline == pit_snapshot.wrapping_add(1)
+                        && !arch::pit::deadline_reached(pit_snapshot, deadline)
+                        && arch::pit::microseconds_until_deadline_since_now(deadline) == Some(10_001)
+                        && arch::pit::microseconds_until_deadline(
+                            deadline.wrapping_sub(1),
+                            deadline,
+                            PIT_TICK_DIVISOR,
+                        ) == Some(10_001)
+                        && arch::pit::microseconds_until_deadline(
+                            deadline,
+                            deadline,
+                            PIT_TICK_DIVISOR,
+                        ) == Some(0)
+            );
+            if !pit_deadline_api_valid
+                || arch::pit::deadline_after_microseconds_since_now(0) != Some(pit_snapshot)
+                || arch::pit::ticks_for_microseconds(10_001, PIT_TICK_DIVISOR) != Some(2)
+                || arch::pit::elapsed_microseconds_since(pit_snapshot) != Some(0)
+                || arch::pit::elapsed_microseconds(
+                    pit_snapshot,
+                    pit_snapshot.wrapping_add(1),
+                    PIT_TICK_DIVISOR,
+                ) != Some(10_000)
+            {
+                serial_write("[FAIL] PIT live deadline and microsecond timekeeping self-test failed\n");
+                halt_forever();
+            }
+            serial_write("[ OK ] PIT live deadline snapshots, ceiling conversion, wrap-safe expiry and elapsed microseconds validated\n");
         }
         _ => {
             serial_write("[FAIL] PIT channel 0 initialization failed\n");

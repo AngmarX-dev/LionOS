@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=243" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=244" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -38,6 +38,8 @@ The MMIO paging API now supports changing the writable permission of an existing
 The COM1 serial writer now returns per-message completion status, propagates failures through hexadecimal diagnostics, and increments a monotonic timeout counter whenever the bounded transmitter-ready poll expires. The final QEMU boot audit requires zero dropped diagnostic bytes before the controlled page-fault test; the CI log check enforces that result. This also removes a duplicate PIT initialization diagnostic discovered during review. Serial-output hardening does not complete a new kernel subsystem, so progress remains approximately 54%.
 
 The PIT timekeeping layer now exposes a public monotonic tick snapshot, the last successfully programmed reload divisor, and wrapping elapsed-millisecond conversion based on the actual PIT input clock. Conversion uses a 64-bit intermediate and rejects an unconfigured divisor; compile-time boundary fixtures and the QEMU boot self-test cover zero duration, counter wraparound, invalid divisors, configuration publication, and the public snapshot path. The full-u32-range conversion fixture pins the maximum interval at 3,599,591 ms for divisor 1. This adds a bounded kernel timekeeping API without claiming timer-driven preemption or changing the approximate 54% migration estimate.
+
+QEMU boot validation now exercises the PIT deadline APIs through the configured live snapshot: it checks zero-delay deadlines, ceiling-rounded one- and two-tick delays, remaining-time queries before and at expiry, and elapsed-microsecond snapshots. The IRQ0 source remains masked during this deterministic check, so the test validates the public timekeeping contract without implying wall-clock precision or enabling timer-driven preemption. Progress remains approximately 54%.
 
 The scheduler now validates the dormant idle context's actual saved frame before treating it as ready or dispatching it from a blocked task. The validator requires the exact linked idle trampoline, the IF-enabled 0x202 EFLAGS image, and zeroed callee-saved registers; malformed entry targets, disabled interrupts and register garbage fail closed. A runtime-stack regression test independently corrupts each saved register, EFLAGS and the return target, verifies rejection, restores the original word, and revalidates the intact frame. Dispatch-plan coverage also changes the round-robin cursor after planning and verifies that the stale proposal is rejected without changing task state. The live execution ESP-slot accessors now have boot-time regression coverage for idle ownership, task-only access, exact pointer identity, post-exit pointer revocation and fail-closed behavior on corrupted scheduler metadata. This hardens cooperative scheduling without enabling timer-driven preemption, so overall progress remains approximately 54%.
 
