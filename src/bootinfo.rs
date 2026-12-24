@@ -543,7 +543,7 @@ pub unsafe fn validate(address: u32) -> Result<BootInfoSummary, BootInfoError> {
     let mut memory_map_entries = 0u32;
     let mut modules = 0u32;
     let mut has_framebuffer = false;
-    let mut acpi_rsdp = None;
+    let mut acpi_rsdp: Option<AcpiRsdpInfo> = None;
     let limit = total_size as usize;
     let mut end_seen = false;
 
