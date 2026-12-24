@@ -1,3 +1,5 @@
+MADT processor-topology validation now checks all legacy Local APIC and x2APIC processor records as one identity namespace. Duplicate firmware processor UIDs or APIC IDs are rejected, including collisions across record formats and disabled entries; malformed MADT streams return an error. The check is allocation-free and performs no APIC activation. Progress remains approximately 54%.
+
 CI correction: fixed the overlapping-memory-map regression fixture. Its Multiboot2 memory-map tag now declares the full 64-byte payload for two 24-byte entries, the enclosing block is 80 bytes, and the end tag follows the complete second entry. The prior fixture had a truncated tag and incorrectly caused parser self-test code 0x3D. Progress remains 54%.
 
 Added boot-time ACPI physical-memory authorization regression fixtures: a fully contained reserved firmware range is accepted, an out-of-range request is rejected, and a range overlapping both a reserved descriptor and usable RAM is rejected. This directly exercises the physical-read authorization gate rather than only its arithmetic helper. Progress remains approximately 54%.

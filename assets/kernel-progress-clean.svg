@@ -137,4 +137,5 @@
   <metadata>ACPI physical read authorization scans all memory-map entries and rejects overlapping unauthorized regions; duplicate memory-map tags fail closed. Checked overlap arithmetic has compile-time fixtures. Progress remains approximately 54%.</metadata>
   <metadata>QEMU boot self-tests now exercise ACPI physical-memory authorization: contained firmware ranges pass, out-of-range requests and overlaps with usable RAM fail closed. Progress remains approximately 54%.</metadata>
   <metadata>Corrected ACPI overlap regression fixture: two complete 24-byte entries, 64-byte memory-map tag, 80-byte Multiboot2 block. Progress remains approximately 54%.</metadata>
+  <metadata>MADT processor-topology validation now rejects duplicate processor UIDs and APIC IDs across legacy Local APIC and x2APIC records, including disabled entries. Allocation-free validation only; no APIC activation. Progress remains approximately 54%.</metadata>
 </svg>

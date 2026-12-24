@@ -940,6 +940,37 @@ pub fn parse_acpi_madt(bytes: &[u8]) -> Option<AcpiMadtInfo> {
     Some(AcpiMadtInfo { local_apic_address, flags, entry_count })
 }
 
+/// Validate processor identities across legacy Local APIC and x2APIC MADT records.
+///
+/// ACPI processor UIDs and APIC IDs must each identify at most one processor.
+/// The check is allocation-free and deliberately includes disabled and
+/// online-capable records: firmware identity collisions are structural errors,
+/// not something to resolve later based on the current enabled state.
+/// Returns None for a malformed MADT and Some(false) for duplicate identities.
+pub fn acpi_madt_processor_topology_valid(bytes: &[u8]) -> Option<bool> {
+    let entries = AcpiMadtEntries::new(bytes)?;
+    for first in entries {
+        let first_cpu = match first.processor_info() {
+            Some(cpu) => cpu,
+            None => continue,
+        };
+        let first_address = first.record.as_ptr() as usize;
+        for second in AcpiMadtEntries::new(bytes)? {
+            if second.record.as_ptr() as usize <= first_address {
+                continue;
+            }
+            if let Some(second_cpu) = second.processor_info() {
+                if first_cpu.processor_uid == second_cpu.processor_uid
+                    || first_cpu.apic_id == second_cpu.apic_id
+                {
+                    return Some(false);
+                }
+            }
+        }
+    }
+    Some(true)
+}
+
 /// Validate an ACPI RSDP, retaining the compact Option API for fixture callers.
 pub fn parse_acpi_rsdp(bytes: &[u8]) -> Option<AcpiRsdpInfo> {
     parse_acpi_rsdp_checked(bytes).ok()
@@ -1138,6 +1169,21 @@ pub fn self_test_failure_code() -> u32 {
     x2_madt[9] = 0u8.wrapping_sub(x2_madt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
     let x2_cpu = AcpiMadtEntries::new(&x2_madt).and_then(|mut list| list.next()?.processor_info());
     if !matches!(x2_cpu, Some(cpu) if cpu.processor_uid == 0x42 && cpu.apic_id == 0x1234 && cpu.flags == 3 && cpu.is_enabled() && cpu.is_online_capable() && cpu.is_x2apic) { return 54; }
+    if acpi_madt_processor_topology_valid(&madt) != Some(true)
+        || acpi_madt_processor_topology_valid(&x2_madt) != Some(true) { return 61; }
+    // Duplicate processor UIDs and duplicate APIC IDs are independently
+    // rejected, including when the records use different MADT encodings.
+    let mut duplicate_uid = [0u8; 68];
+    duplicate_uid[..52].copy_from_slice(&madt[..52]);
+    duplicate_uid[4..8].copy_from_slice(&68u32.to_le_bytes());
+    duplicate_uid[52..68].copy_from_slice(&[9, 16, 0x34, 0x12, 0, 0, 0, 0, 1, 0, 0, 0, 7, 0, 0, 0]);
+    duplicate_uid[9] = 0u8.wrapping_sub(duplicate_uid.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
+    if acpi_madt_processor_topology_valid(&duplicate_uid) != Some(false) { return 62; }
+    let mut duplicate_apic = duplicate_uid;
+    duplicate_apic[52..68].copy_from_slice(&[9, 16, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 8, 0, 0, 0]);
+    duplicate_apic[9] = 0;
+    duplicate_apic[9] = 0u8.wrapping_sub(duplicate_apic.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
+    if acpi_madt_processor_topology_valid(&duplicate_apic) != Some(false) { return 63; }
     // Decode the remaining common interrupt-routing records without
     // touching controller hardware or interpreting reserved flag encodings.
     let mut routing_madt = [0u8; 84];
@@ -1166,6 +1212,7 @@ pub fn self_test_failure_code() -> u32 {
     truncated_madt[9] = 0;
     truncated_madt[9] = 0u8.wrapping_sub(truncated_madt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
     if AcpiMadtEntries::new(&truncated_madt).is_some() { return 49; }
+    if acpi_madt_processor_topology_valid(&truncated_madt) != None { return 64; }
     let mut zero_length_madt = madt;
     zero_length_madt[45] = 0;
     zero_length_madt[9] = 0;
