@@ -26,6 +26,16 @@ const IDT_LIMIT: u16 = (IDT_TABLE_BYTES - 1) as u16;
 const EXCEPTION_VECTOR_COUNT: usize = 32;
 const LEGACY_PIC_IRQ_COUNT: usize = 16;
 const LEGACY_PIC_VECTOR_BASE: u32 = 32;
+const EFLAGS_INTERRUPT_ENABLE: u32 = 1 << 9;
+
+/// IDT descriptors may only be rewritten while maskable interrupts are disabled.
+const fn idt_mutation_allowed(eflags: u32) -> bool {
+    eflags & EFLAGS_INTERRUPT_ENABLE == 0
+}
+
+const _: [(); 1] = [(); idt_mutation_allowed(0x0000_0002) as usize];
+const _: [(); 1] = [(); idt_mutation_allowed(0x0000_0202) as usize];
+const _: [(); 0] = [(); idt_mutation_allowed(0x0000_0000 | EFLAGS_INTERRUPT_ENABLE) as usize];
 
 /// Return the architectural name for an exception vector in protected mode.
 fn exception_vector_name(vector: u32) -> &'static str {
@@ -1503,6 +1513,17 @@ extern "C" {
 /// path is being stabilized.
 #[inline(always)]
 pub(crate) unsafe fn init() {
+    // Rewriting the live descriptor table with IF set could expose a partially
+    // installed gate to a maskable interrupt. Preserve flags and fail closed
+    // before touching the table if the caller did not enter a critical section.
+    let current_eflags: u32;
+    unsafe {
+        asm!("pushfd", "pop {0:e}", out(reg) current_eflags, options(preserves_flags));
+    }
+    if !idt_mutation_allowed(current_eflags) {
+        crate::serial_write("[FAIL] IDT initialization requires maskable interrupts disabled\\n");
+        crate::halt_forever();
+    }
     if !frame_validation_self_test() {
         crate::serial_write("[FAIL] IDT raw IRQ-frame validation self-test failed\n");
         crate::halt_forever();

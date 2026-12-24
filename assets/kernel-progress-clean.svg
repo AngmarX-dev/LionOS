@@ -169,4 +169,5 @@
   <metadata>GDT TSS installation now rejects a non-empty descriptor slot, preventing accidental replacement of the busy descriptor after LTR. Compile-time checks cover empty, available, and busy entries. BSP-only lifecycle hardening; progress remains approximately 52%.</metadata>
   <metadata>Boot-time TSS self-test corrupts ESP0, SS0, I/O-map base, and registered stack bounds individually, verifies runtime rejection, and restores the original metadata. Progress remains approximately 52%.</metadata>
   <metadata>CI source-audit correction: TSS runtime corruption checks passed in QEMU; the failure was limited to double-escaped newline sequences in two serial diagnostics. Corrected the Rust strings without changing runtime behavior. Estimated kernel migration progress remains approximately 52%.</metadata>
+  <metadata>IDT initialization now verifies EFLAGS.IF is clear before rewriting any descriptor and halts before mutation otherwise. Compile-time fixtures cover both IF states. This guards local maskable IRQ observation; NMI/SMP synchronization remains future work. Estimated progress remains approximately 52%.</metadata>
 </svg>
