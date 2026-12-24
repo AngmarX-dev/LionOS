@@ -6,6 +6,7 @@ pub mod idt;
 pub mod keyboard;
 pub mod pic;
 pub mod pit;
+pub mod rtc;
 pub mod tss;
 
 /// Install the kernel descriptor tables while maskable interrupts remain disabled.

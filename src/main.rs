@@ -174,6 +174,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     // disabled, and the IDT/PIC are not ready until later initialization.
     unsafe { asm!("cli", options(nomem, nostack)); }
     serial_init();
+    if !arch::rtc::self_test() {
+        serial_write("[FAIL] RTC calendar decoder self-test failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] RTC calendar decoder validates BCD/binary, 12/24-hour and Gregorian date fields\n");
     if !memops::self_test() {
         serial_write("[FAIL] Freestanding memory ABI self-test failed\n");
         halt_forever();

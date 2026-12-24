@@ -1,0 +1,193 @@
+//! Read-only MC146818-compatible real-time clock access.
+//!
+//! The driver is deliberately independent of boot and does not change the
+//! kernel's timer source. Reads are bounded and return None when the clock is
+//! updating continuously or reports an invalid calendar value.
+
+use core::arch::asm;
+
+const CMOS_INDEX: u16 = 0x70;
+const CMOS_DATA: u16 = 0x71;
+const REG_SECONDS: u8 = 0x00;
+const REG_MINUTES: u8 = 0x02;
+const REG_HOURS: u8 = 0x04;
+const REG_DAY: u8 = 0x07;
+const REG_MONTH: u8 = 0x08;
+const REG_YEAR: u8 = 0x09;
+const REG_STATUS_A: u8 = 0x0A;
+const REG_STATUS_B: u8 = 0x0B;
+const UIP: u8 = 0x80;
+const BINARY_MODE: u8 = 0x04;
+const HOUR_24_MODE: u8 = 0x02;
+const PM_FLAG: u8 = 0x80;
+const UIP_POLL_LIMIT: usize = 100_000;
+const SNAPSHOT_RETRIES: usize = 8;
+
+/// Calendar fields returned by the CMOS RTC. The two-digit year is interpreted
+/// in the 2000..=2099 range because no century-register convention is assumed.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RtcTime {
+    pub year: u16,
+    pub month: u8,
+    pub day: u8,
+    pub hour: u8,
+    pub minute: u8,
+    pub second: u8,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct RawTime {
+    second: u8,
+    minute: u8,
+    hour: u8,
+    day: u8,
+    month: u8,
+    year: u8,
+    status_b: u8,
+}
+
+#[inline]
+unsafe fn outb(port: u16, value: u8) {
+    // Keep default asm memory effects: CMOS index/data I/O is ordered.
+    asm!("out dx, al", in("dx") port, in("al") value, options(nostack, preserves_flags));
+}
+
+#[inline]
+unsafe fn inb(port: u16) -> u8 {
+    let value: u8;
+    asm!("in al, dx", in("dx") port, out("al") value, options(nostack, preserves_flags));
+    value
+}
+
+/// Read one CMOS register. This driver selects registers with NMI enabled
+/// (bit 7 clear); callers must not use a separate CMOS/NMI policy concurrently.
+unsafe fn read_register(register: u8) -> u8 {
+    outb(CMOS_INDEX, register & 0x7F);
+    inb(CMOS_DATA)
+}
+
+unsafe fn wait_for_update_end() -> bool {
+    for _ in 0..UIP_POLL_LIMIT {
+        if read_register(REG_STATUS_A) & UIP == 0 {
+            return true;
+        }
+        asm!("pause", options(nomem, nostack, preserves_flags));
+    }
+    false
+}
+
+unsafe fn read_raw_time() -> Option<RawTime> {
+    if !wait_for_update_end() { return None; }
+    let raw = RawTime {
+        second: read_register(REG_SECONDS),
+        minute: read_register(REG_MINUTES),
+        hour: read_register(REG_HOURS),
+        day: read_register(REG_DAY),
+        month: read_register(REG_MONTH),
+        year: read_register(REG_YEAR),
+        status_b: read_register(REG_STATUS_B),
+    };
+    // Reject a sample if an update began while its fields were being read.
+    if read_register(REG_STATUS_A) & UIP != 0 { None } else { Some(raw) }
+}
+
+const fn bcd_to_binary(value: u8) -> Option<u8> {
+    let low = value & 0x0F;
+    let high = value >> 4;
+    if low > 9 || high > 9 { None } else { Some(high * 10 + low) }
+}
+
+const fn decode_number(value: u8, binary_mode: bool) -> Option<u8> {
+    if binary_mode { Some(value) } else { bcd_to_binary(value) }
+}
+
+const fn leap_year(year: u16) -> bool {
+    year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+}
+
+const fn days_in_month(year: u16, month: u8) -> u8 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => if leap_year(year) { 29 } else { 28 },
+        _ => 0,
+    }
+}
+
+const fn decode_raw(raw: RawTime) -> Option<RtcTime> {
+    let binary = raw.status_b & BINARY_MODE != 0;
+    let hour_24 = raw.status_b & HOUR_24_MODE != 0;
+    let second = match decode_number(raw.second, binary) { Some(v) => v, None => return None };
+    let minute = match decode_number(raw.minute, binary) { Some(v) => v, None => return None };
+    let raw_hour = if hour_24 { raw.hour } else { raw.hour & !PM_FLAG };
+    let mut hour = match decode_number(raw_hour, binary) { Some(v) => v, None => return None };
+    if !hour_24 {
+        if hour == 0 || hour > 12 { return None; }
+        let pm = raw.hour & PM_FLAG != 0;
+        hour = if hour == 12 { if pm { 12 } else { 0 } }
+            else if pm { hour + 12 } else { hour };
+    }
+    let day = match decode_number(raw.day, binary) { Some(v) => v, None => return None };
+    let month = match decode_number(raw.month, binary) { Some(v) => v, None => return None };
+    let year = match decode_number(raw.year, binary) { Some(v) => v, None => return None };
+    let full_year = 2000 + year as u16;
+    if second > 59 || minute > 59 || hour > 23
+        || month == 0 || month > 12 || day == 0
+        || day > days_in_month(full_year, month)
+    {
+        return None;
+    }
+    Some(RtcTime { year: full_year, month, day, hour, minute, second })
+}
+
+/// Read a stable RTC snapshot. The operation disables local maskable IRQs while
+/// selecting CMOS registers, performs bounded UIP polling, and compares two
+/// complete samples to avoid returning a torn calendar update.
+///
+/// # Safety
+/// Requires x86 CMOS ports 0x70/0x71 and exclusive ownership of CMOS register
+/// selection. This is BSP/single-CPU code; it does not coordinate NMI handlers
+/// or remote CPUs. The driver's documented NMI-enabled selection policy applies.
+pub unsafe fn read_time() -> Option<RtcTime> {
+    let flags = crate::arch::pic::irq_save_disable();
+    let mut result = None;
+    for _ in 0..SNAPSHOT_RETRIES {
+        let first = match read_raw_time() { Some(value) => value, None => continue };
+        let second = match read_raw_time() { Some(value) => value, None => continue };
+        if first == second {
+            result = decode_raw(second);
+            break;
+        }
+    }
+    crate::arch::pic::irq_restore(flags);
+    result
+}
+
+/// Pure decoder fixtures used by the boot-time self-test.
+pub(crate) fn self_test() -> bool {
+    let bcd_24 = RawTime {
+        second: 0x58, minute: 0x59, hour: 0x23,
+        day: 0x29, month: 0x02, year: 0x00,
+        status_b: HOUR_24_MODE,
+    };
+    let binary_24 = RawTime {
+        second: 58, minute: 59, hour: 23,
+        day: 29, month: 2, year: 0,
+        status_b: BINARY_MODE | HOUR_24_MODE,
+    };
+    let bcd_12_am = RawTime { hour: 0x12, status_b: 0, ..bcd_24 };
+    let bcd_12_pm = RawTime { hour: 0x92, status_b: 0, ..bcd_24 };
+    let invalid_bcd = RawTime { minute: 0x6A, ..bcd_24 };
+    let invalid_date = RawTime { day: 0x30, ..bcd_24 };
+    let leap_century = RawTime { year: 0x00, day: 0x29, month: 0x02, ..bcd_24 };
+    decode_raw(bcd_24) == Some(RtcTime { year: 2000, month: 2, day: 29, hour: 23, minute: 59, second: 58 })
+        && decode_raw(binary_24) == decode_raw(bcd_24)
+        && decode_raw(bcd_12_am).map_or(false, |t| t.hour == 0)
+        && decode_raw(bcd_12_pm).map_or(false, |t| t.hour == 12)
+        && decode_raw(invalid_bcd).is_none()
+        && decode_raw(invalid_date).is_none()
+        && decode_raw(leap_century).is_some()
+        && days_in_month(2100, 2) == 28
+        && bcd_to_binary(0x59) == Some(59)
+        && bcd_to_binary(0xFA).is_none()
+}
