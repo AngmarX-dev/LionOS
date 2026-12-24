@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=255" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=256" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -445,3 +445,6 @@ RTC CI repair: the binary-mode fixture now treats century byte `0xFF` as the doc
 
 
 The RTC snapshot now also samples MC146818 Status D and rejects data unless the Valid RAM (VRT) bit is set. This prevents calendar values from being accepted when the RTC reports that its battery-backed state is not valid. The pure decoder self-test includes the invalid-VRT case, and the existing QEMU live-snapshot CI check exercises the hardware path. This is a focused RTC reliability improvement; overall kernel progress remains approximately 54%.
+
+
+PIT timing diagnostics now expose the actual channel-0 output frequency in millihertz, calculated from the programmed reload divisor and the PIT input clock with nearest-millihertz rounding. The live accessor reports the configured hardware rate rather than echoing the requested nominal rate, making divisor quantization visible to timeout and scheduler diagnostics. Compile-time fixtures cover zero and representative divisors; this does not enable timer-driven preemption, and overall kernel progress remains approximately 54%.

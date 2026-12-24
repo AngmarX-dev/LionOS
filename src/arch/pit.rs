@@ -105,6 +105,31 @@ pub fn monotonic_ticks() -> u32 {
     ticks()
 }
 
+/// Return the actual channel-0 frequency in millihertz for a reload divisor.
+///
+/// The result is rounded to the nearest millihertz because the PIT input clock
+/// is fixed and the integer divisor rarely represents the requested rate exactly.
+/// A zero divisor is invalid.
+pub const fn frequency_millihz(divisor: u16) -> Option<u32> {
+    if divisor == 0 {
+        None
+    } else {
+        Some((PIT_INPUT_HZ * 1_000 + divisor as u32 / 2) / divisor as u32)
+    }
+}
+
+/// Return the measured frequency of the currently configured PIT channel 0.
+/// This reports the hardware rate implied by the reload divisor, not the
+/// originally requested nominal frequency.
+pub fn configured_frequency_millihz() -> Option<u32> {
+    frequency_millihz(configured_divisor()?)
+}
+
+const _: [(); 1] = [(); matches!(frequency_millihz(0), None) as usize];
+const _: [(); 1] = [(); matches!(frequency_millihz(11_932), Some(100_015)) as usize];
+const _: [(); 1] = [(); matches!(frequency_millihz(1_193), Some(1_000_153)) as usize];
+const _: [(); 1] = [(); matches!(frequency_millihz(u16::MAX), Some(18_206)) as usize];
+
 /// Return the reload divisor from the most recent successful PIT setup.
 /// A value of None means the kernel has not configured channel 0 yet.
 pub fn configured_divisor() -> Option<u16> {
