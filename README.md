@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=102" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=103" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -60,6 +60,8 @@ The QEMU PIT runtime check no longer assumes the polling loop can stop between e
 The task-stack pool now retains an independent per-slot issued marker after release. Its invariants reject both erased retired-generation history and a cleared marker, with regression checks that restore the pool to a clean state.
 
 The scheduler now tracks whether each slot has ever issued a TaskId independently from its retained generation value. This distinguishes a never-used slot from a retired slot whose history was corrupted back to zero; invariants reject erased history and inconsistent issued markers, with regression coverage after task reaping.
+
+The latest QEMU run exposed one diagnostics-only failure: a serial message in the freed-frame mapping rejection test contained a literal backslash-n, which the CI source audit correctly rejects. The message now uses a real Rust newline escape; the paging behavior and migration estimate are unchanged.
 
 ### Current implementation
 

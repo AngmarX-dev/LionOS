@@ -683,7 +683,7 @@ pub fn self_test() -> bool {
     if free_candidate_map_attempted && !unsafe { unmap_kernel_page(FREE_FRAME_VIRTUAL) } {
         // Do not continue boot tests if an unexpected live PTE cannot be
         // retired: the allocator already considers this candidate free.
-        crate::serial_write("[FAIL] Free-frame mapping unexpectedly remained live\\n");
+        crate::serial_write("[FAIL] Free-frame mapping unexpectedly remained live\n");
         return false;
     }
     let free_candidate_mapping_rejected = !free_candidate_map_attempted
