@@ -67,25 +67,30 @@ pub(crate) const fn memory_map_layout_valid(size: usize, entry_size: usize, entr
         && (size - 16) % entry_size == 0
 }
 
-/// Reject memory-map entries with a nonzero reserved field or an overflowing
-/// physical range. A malformed available entry must never expand allocator RAM.
-pub(crate) const fn memory_map_entry_valid(base: u64, length: u64, reserved: u32) -> bool {
-    // A zero-length region contributes no usable or reserved address range;
-    // reject it instead of allowing malformed firmware metadata downstream.
-    reserved == 0 && length != 0 && base.checked_add(length).is_some()
+/// Reject unknown version-zero memory-region types, nonzero reserved fields,
+/// empty ranges and overflowing physical ranges.
+pub(crate) const fn memory_map_entry_valid(base: u64, length: u64, region_type: u32, reserved: u32) -> bool {
+    reserved == 0 && region_type >= 1 && region_type <= 5
+        && length != 0 && base.checked_add(length).is_some()
 }
 
-const _: [(); 1] = [(); memory_map_entry_valid(0x1000, 0x2000, 0) as usize];
-const _: [(); 0] = [(); memory_map_entry_valid(0x1000, 0x2000, 1) as usize];
-const _: [(); 0] = [(); memory_map_entry_valid(u64::MAX - 0xFFF, 0x2000, 0) as usize];
-const _: [(); 0] = [(); memory_map_entry_valid(0x1000, 0, 0) as usize];
-const _: [(); 0] = [(); memory_map_entry_valid(0, 0, 0) as usize];
-const _: [(); 1] = [(); memory_map_entry_valid(0, 0x1000, 0) as usize];
+const _: [(); 1] = [(); memory_map_entry_valid(0x1000, 0x2000, 1, 0) as usize];
+const _: [(); 1] = [(); memory_map_entry_valid(0x1000, 0x2000, 2, 0) as usize];
+const _: [(); 1] = [(); memory_map_entry_valid(0x1000, 0x2000, 3, 0) as usize];
+const _: [(); 1] = [(); memory_map_entry_valid(0x1000, 0x2000, 4, 0) as usize];
+const _: [(); 1] = [(); memory_map_entry_valid(0x1000, 0x2000, 5, 0) as usize];
+const _: [(); 0] = [(); memory_map_entry_valid(0x1000, 0x2000, 0, 0) as usize];
+const _: [(); 0] = [(); memory_map_entry_valid(0x1000, 0x2000, 6, 0) as usize];
+const _: [(); 0] = [(); memory_map_entry_valid(0x1000, 0x2000, 1, 1) as usize];
+const _: [(); 0] = [(); memory_map_entry_valid(u64::MAX - 0xFFF, 0x2000, 1, 0) as usize];
+const _: [(); 0] = [(); memory_map_entry_valid(0x1000, 0, 1, 0) as usize];
+const _: [(); 0] = [(); memory_map_entry_valid(0, 0, 1, 0) as usize];
+const _: [(); 1] = [(); memory_map_entry_valid(0, 0x1000, 1, 0) as usize];
 // Accept ranges whose exclusive end is exactly representable, but reject
 // the first range that would overflow the u64 physical-address domain.
-const _: [(); 1] = [(); memory_map_entry_valid(u64::MAX - 1, 1, 0) as usize];
-const _: [(); 1] = [(); memory_map_entry_valid(0, u64::MAX, 0) as usize];
-const _: [(); 0] = [(); memory_map_entry_valid(u64::MAX, 1, 0) as usize];
+const _: [(); 1] = [(); memory_map_entry_valid(u64::MAX - 1, 1, 1, 0) as usize];
+const _: [(); 1] = [(); memory_map_entry_valid(0, u64::MAX, 1, 0) as usize];
+const _: [(); 0] = [(); memory_map_entry_valid(u64::MAX, 1, 1, 0) as usize];
 
 pub(crate) const fn module_command_line_terminated(command_line: &[u8]) -> bool {
     let mut index = 0usize;
@@ -281,6 +286,7 @@ pub fn self_test_failure_code() -> u32 {
         // memory must not accidentally masquerade as a valid memory entry.
         write_unaligned(valid_map_base.add(24).cast::<u64>(), 0x0010_0000);
         write_unaligned(valid_map_base.add(32).cast::<u64>(), 0x0000_1000);
+        write_unaligned(valid_map_base.add(40).cast::<u32>(), 1);
         write_unaligned(valid_map_base.add(44).cast::<u32>(), 0);
         write_unaligned(valid_map_base.add(48).cast::<u32>(), TAG_END);
         write_unaligned(valid_map_base.add(52).cast::<u32>(), 8);
@@ -489,8 +495,9 @@ pub unsafe fn validate(address: u32) -> Result<BootInfoSummary, BootInfoError> {
                     let entry = tag.add(entry_offset);
                     let region_base = read_unaligned(entry.cast::<u64>());
                     let region_length = read_unaligned(entry.add(8).cast::<u64>());
+                    let region_type = read_unaligned(entry.add(16).cast::<u32>());
                     let reserved = read_unaligned(entry.add(20).cast::<u32>());
-                    if !memory_map_entry_valid(region_base, region_length, reserved) {
+                    if !memory_map_entry_valid(region_base, region_length, region_type, reserved) {
                         return Err(BootInfoError::InvalidMemoryMap);
                     }
                     entry_offset += entry_size;
