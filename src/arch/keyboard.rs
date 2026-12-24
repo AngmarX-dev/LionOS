@@ -1458,6 +1458,7 @@ pub const MOD_CTRL: u8 = 1 << 1;
 pub const MOD_ALT: u8 = 1 << 2;
 pub const MOD_CAPS_LOCK: u8 = 1 << 3;
 pub const MOD_NUM_LOCK: u8 = 1 << 4;
+pub const MOD_SCROLL_LOCK: u8 = 1 << 5;
 
 /// Modifier state attached to each decoded key transition.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1627,6 +1628,8 @@ pub struct ScancodeDecoder {
     caps_lock: bool,
     num_lock_down: bool,
     num_lock: bool,
+    scroll_lock_down: bool,
+    scroll_lock: bool,
     observed_dropped: u32,
 }
 
@@ -1646,6 +1649,7 @@ impl ScancodeDecoder {
             left_alt: false, right_alt: false,
             caps_down: false, caps_lock: false,
             num_lock_down: false, num_lock: false,
+            scroll_lock_down: false, scroll_lock: false,
             observed_dropped: DROPPED.load(Ordering::Acquire),
         }
     }
@@ -1675,6 +1679,8 @@ impl ScancodeDecoder {
         self.caps_lock = false;
         self.num_lock_down = false;
         self.num_lock = false;
+        self.scroll_lock_down = false;
+        self.scroll_lock = false;
         self.observed_dropped = dropped;
     }
 
@@ -1685,7 +1691,14 @@ impl ScancodeDecoder {
         if self.left_alt || self.right_alt { bits |= MOD_ALT; }
         if self.caps_lock { bits |= MOD_CAPS_LOCK; }
         if self.num_lock { bits |= MOD_NUM_LOCK; }
+        if self.scroll_lock { bits |= MOD_SCROLL_LOCK; }
         KeyModifiers(bits)
+    }
+
+    /// Return the PS/2 ED-command LED mask matching the decoder's lock state.
+    /// Callers must synchronize hardware LEDs outside IRQ context.
+    pub const fn lock_led_mask(&self) -> u8 {
+        keyboard_led_mask(self.caps_lock, self.num_lock, self.scroll_lock)
     }
 
     /// Prefixes and the complete Set 1 Pause sequence do not emit events.
@@ -1739,6 +1752,10 @@ impl ScancodeDecoder {
             (false, 0x45) => {
                 if pressed && !self.num_lock_down { self.num_lock = !self.num_lock; }
                 self.num_lock_down = pressed;
+            }
+            (false, 0x46) => {
+                if pressed && !self.scroll_lock_down { self.scroll_lock = !self.scroll_lock; }
+                self.scroll_lock_down = pressed;
             }
             _ => {}
         }

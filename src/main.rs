@@ -1836,6 +1836,54 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] Keyboard Caps Lock state resets and recovers after queue overflow\n");
 
+    // Scroll Lock uses the same edge-triggered Set 1 lock semantics as
+    // Caps/Num Lock and is exposed through the PS/2 LED mask for deferred sync.
+    let mut scroll_lock_decoder = arch::keyboard::ScancodeDecoder::new();
+    if scroll_lock_decoder.feed(0x46).map(|event| (
+        event.modifiers.contains(arch::keyboard::MOD_SCROLL_LOCK),
+        scroll_lock_decoder.lock_led_mask(),
+    )) != Some((true, 1))
+        || scroll_lock_decoder.feed(0x46).map(|event| event.modifiers.contains(arch::keyboard::MOD_SCROLL_LOCK)) != Some(true)
+        || scroll_lock_decoder.feed(0xC6).map(|event| event.modifiers.contains(arch::keyboard::MOD_SCROLL_LOCK)) != Some(true)
+        || scroll_lock_decoder.feed(0x46).map(|event| event.modifiers.contains(arch::keyboard::MOD_SCROLL_LOCK)) != Some(false)
+        || scroll_lock_decoder.lock_led_mask() != 0
+        || scroll_lock_decoder.feed(0xE0).is_some()
+        || scroll_lock_decoder.feed(0x46).map(|event| (
+            event.extended,
+            event.modifiers.contains(arch::keyboard::MOD_SCROLL_LOCK),
+        )) != Some((true, false))
+    {
+        serial_write("[FAIL] Keyboard Scroll Lock edge, release or extended-key handling failed\n");
+        halt_forever();
+    }
+
+    let mut scroll_loss_decoder = arch::keyboard::ScancodeDecoder::new();
+    if scroll_loss_decoder.feed(0x46).map(|event| event.modifiers.contains(arch::keyboard::MOD_SCROLL_LOCK)) != Some(true) {
+        serial_write("[FAIL] Keyboard Scroll Lock queue-loss setup failed\n");
+        halt_forever();
+    }
+    for _ in 0..arch::keyboard::SCANCODE_QUEUE_CAPACITY {
+        if !arch::keyboard::enqueue_scancode(0x1E) {
+            serial_write("[FAIL] Keyboard Scroll Lock queue-loss fill failed\n");
+            halt_forever();
+        }
+    }
+    if arch::keyboard::enqueue_scancode(0xAA)
+        || arch::keyboard::try_pop_key_event(&mut scroll_loss_decoder).is_some()
+        || scroll_loss_decoder.modifiers().contains(arch::keyboard::MOD_SCROLL_LOCK)
+        || scroll_loss_decoder.lock_led_mask() != 0
+        || arch::keyboard::pending_scancodes() != 0
+        || !arch::keyboard::enqueue_scancode(0x46)
+        || arch::keyboard::try_pop_key_event(&mut scroll_loss_decoder)
+            .map(|event| event.modifiers.contains(arch::keyboard::MOD_SCROLL_LOCK))
+            != Some(true)
+        || scroll_loss_decoder.lock_led_mask() != 1
+    {
+        serial_write("[FAIL] Keyboard Scroll Lock did not reset and recover after queue overflow\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Keyboard Scroll Lock toggles on make edges, ignores E0 framing, exports its LED mask and recovers after queue loss\n");
+
     if arch::keyboard::bounded_poll_batch_limit(0) != 0
         || arch::keyboard::bounded_poll_batch_limit(1) != 1
         || arch::keyboard::bounded_poll_batch_limit(16) != 16
