@@ -64,4 +64,5 @@
   <metadata>CPU vendor decoder hardening: exhaustive signature matching and runtime self-test coverage for Intel, AMD, Hygon, VIA, Zhaoxin, and two unknown-ID cases. Progress remains approximately 54%.</metadata>
   <metadata>RTC now decodes the optional CMOS century register 0x32 in BCD/binary mode, falls back only for absent 0/0xFF values, rejects malformed century data, constrains the two-digit year to 0–99 in both modes, and supports validated Gregorian years 2000–9999; progress remains approximately 54%.</metadata>
   <metadata>RTC CI fixture correction: binary century value 0xFF is the documented absent-register sentinel and falls back to 2000–2099, matching BCD behavior; decoder unchanged, progress remains approximately 54%.</metadata>
+  <metadata>RTC snapshots now require Status D.VRT (valid RAM) and reject samples when the hardware reports invalid battery-backed state; decoder fixture covers VRT clear, QEMU live RTC check remains enabled, progress approximately 54%.</metadata>
 </svg>

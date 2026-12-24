@@ -18,7 +18,9 @@ const REG_YEAR: u8 = 0x09;
 const REG_CENTURY: u8 = 0x32;
 const REG_STATUS_A: u8 = 0x0A;
 const REG_STATUS_B: u8 = 0x0B;
+const REG_STATUS_D: u8 = 0x0D;
 const UIP: u8 = 0x80;
+const RTC_VALID_RAM: u8 = 0x80;
 const BINARY_MODE: u8 = 0x04;
 const HOUR_24_MODE: u8 = 0x02;
 const PM_FLAG: u8 = 0x80;
@@ -96,6 +98,7 @@ struct RawTime {
     year: u8,
     century: u8,
     status_b: u8,
+    status_d: u8,
 }
 
 #[inline]
@@ -139,6 +142,7 @@ unsafe fn read_raw_time() -> Option<RawTime> {
         year: read_register(REG_YEAR),
         century: read_register(REG_CENTURY),
         status_b: read_register(REG_STATUS_B),
+        status_d: read_register(REG_STATUS_D),
     };
     // Reject a sample if an update began while its fields were being read.
     if read_register(REG_STATUS_A) & UIP != 0 { None } else { Some(raw) }
@@ -180,6 +184,8 @@ const fn days_in_month(year: u16, month: u8) -> u8 {
 }
 
 const fn decode_raw(raw: RawTime) -> Option<RtcTime> {
+    // Status D.VRT is set only while the RTC's battery-backed data is valid.
+    if raw.status_d & RTC_VALID_RAM == 0 { return None; }
     let binary = raw.status_b & BINARY_MODE != 0;
     let hour_24 = raw.status_b & HOUR_24_MODE != 0;
     let second = match decode_number(raw.second, binary) { Some(v) => v, None => return None };
@@ -236,16 +242,19 @@ pub(crate) fn self_test() -> bool {
         second: 0x58, minute: 0x59, hour: 0x23,
         day: 0x29, month: 0x02, year: 0x00, century: 0x20,
         status_b: HOUR_24_MODE,
+        status_d: RTC_VALID_RAM,
     };
     let binary_24 = RawTime {
         second: 58, minute: 59, hour: 23,
         day: 29, month: 2, year: 0, century: 20,
         status_b: BINARY_MODE | HOUR_24_MODE,
+        status_d: RTC_VALID_RAM,
     };
     let bcd_12_am = RawTime { hour: 0x12, status_b: 0, ..bcd_24 };
     let bcd_12_pm = RawTime { hour: 0x92, status_b: 0, ..bcd_24 };
     let invalid_bcd = RawTime { minute: 0x6A, ..bcd_24 };
     let invalid_date = RawTime { day: 0x30, ..bcd_24 };
+    let invalid_vrt = RawTime { status_d: 0, ..bcd_24 };
     let leap_century = RawTime { year: 0x00, day: 0x29, month: 0x02, ..bcd_24 };
     decode_raw(bcd_24) == Some(RtcTime { year: 2000, month: 2, day: 29, hour: 23, minute: 59, second: 58 })
         && decode_raw(binary_24) == decode_raw(bcd_24)
@@ -253,6 +262,7 @@ pub(crate) fn self_test() -> bool {
         && decode_raw(bcd_12_pm).map_or(false, |t| t.hour == 12)
         && decode_raw(invalid_bcd).is_none()
         && decode_raw(invalid_date).is_none()
+        && decode_raw(invalid_vrt).is_none()
         && decode_raw(leap_century).is_some()
         && days_in_month(2100, 2) == 28
         && decode_full_year(0x24, 0x21, false) == Some(2124)

@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=254" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=255" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -442,3 +442,6 @@ RTC decoder boundary hardening: the two-digit year field is now constrained to 0
 
 
 RTC CI repair: the binary-mode fixture now treats century byte `0xFF` as the documented absent-register sentinel, matching the BCD-mode fixture and the decoder contract. The previous assertion incorrectly expected rejection. No runtime decoding behavior changed; kernel progress remains approximately 54%.
+
+
+The RTC snapshot now also samples MC146818 Status D and rejects data unless the Valid RAM (VRT) bit is set. This prevents calendar values from being accepted when the RTC reports that its battery-backed state is not valid. The pure decoder self-test includes the invalid-VRT case, and the existing QEMU live-snapshot CI check exercises the hardware path. This is a focused RTC reliability improvement; overall kernel progress remains approximately 54%.
