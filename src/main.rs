@@ -789,7 +789,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || disabled_during & 0x200 != 0
         || disabled_after & 0x200 != 0
     {
-        serial_write("[FAIL] PIC critical section did not preserve an initially disabled IF state\\n");
+        serial_write("[FAIL] PIC critical section did not preserve an initially disabled IF state\n");
         halt_forever();
     }
 
@@ -806,13 +806,13 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || enabled_during & 0x200 != 0
         || enabled_after & 0x200 == 0
     {
-        serial_write("[FAIL] PIC critical section did not restore an initially enabled IF state\\n");
+        serial_write("[FAIL] PIC critical section did not restore an initially enabled IF state\n");
         halt_forever();
     }
     if original_eflags & 0x200 == 0 {
         unsafe { asm!("cli", options(nomem, nostack)); }
     }
-    serial_write("[ OK ] PIC critical section preserves disabled and enabled IF states\\n");
+    serial_write("[ OK ] PIC critical section preserves disabled and enabled IF states\n");
 
     // Exercise every legacy line from the fully masked baseline. Enabling
     // and then masking each line must restore both PIC masks exactly.
