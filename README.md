@@ -1,3 +1,5 @@
+MADT validation now rejects ambiguous routing metadata before it can be consumed: duplicate I/O APIC IDs or MMIO bases, and duplicate interrupt-source-override bus/source keys. The same allocation-free uniqueness checks run in the bounded in-memory parser and the physical-firmware reader; QEMU parser fixtures cover duplicate controller descriptors and duplicate override keys. This is ACPI validation hardening only—APIC activation and interrupt routing remain unimplemented, so estimated kernel migration progress stays approximately 52%.
+
 BootInfo summary counters now use checked arithmetic instead of saturating increments. Tag, module, and memory-map entry totals either remain exact or reject malformed metadata with the corresponding validation error; compile-time boundary checks cover counter overflow. The migration estimate remains approximately 52% because this tightens validation rather than completing a new kernel subsystem.
 
 The physical allocator now independently rejects duplicate Multiboot2 memory-map tags and entries that are unsorted or overlap, before mutating allocator state. This keeps `memory::init` fail-closed even when called without the higher-level BootInfo parser. The additional validation boundary was previously unaccounted for, so the estimate is conservatively recalibrated from approximately 53% to 52%; this change does not complete a subsystem.
@@ -55,7 +57,7 @@ The paging layer now provides a bounded physical-range copy primitive for firmwa
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=360" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=361" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress — approximately 52%</strong></p>
 

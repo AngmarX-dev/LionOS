@@ -694,6 +694,9 @@ unsafe fn read_physical_acpi_madt(memory: &AcpiPhysicalMemory, address: u64) -> 
         entry_count = entry_count.checked_add(1)?;
         offset = offset.checked_add(record_length)?;
     }
+    if unsafe { physical_madt_routing_unique(memory, address, length) } != Some(true) {
+        return None;
+    }
     Some(AcpiMadtInfo { local_apic_address, flags, entry_count })
 }
 
@@ -755,6 +758,60 @@ unsafe fn physical_madt_processor_identities_unique(
                     }.processor_info()?;
                     if first.processor_uid == second.processor_uid || first.apic_id == second.apic_id {
                         return Some(false);
+                    }
+                }
+                second_offset = second_offset.checked_add(second_length)?;
+            }
+        }
+        first_offset = first_offset.checked_add(first_length)?;
+    }
+    Some(true)
+}
+
+/// Check I/O APIC and interrupt-source-override uniqueness while streaming
+/// a physical MADT. Only fixed-size stack buffers are used during early boot.
+unsafe fn physical_madt_routing_unique(
+    memory: &AcpiPhysicalMemory, address: u64, length: usize,
+) -> Option<bool> {
+    let mut first_offset = 44usize;
+    while first_offset < length {
+        let first_address = address.checked_add(first_offset as u64)?;
+        let mut first_prefix = [0u8; 2];
+        if !unsafe { memory.copy(first_address, &mut first_prefix) } { return None; }
+        let first_length = first_prefix[1] as usize;
+        if first_length < acpi_madt_minimum_length(first_prefix[0])
+            || first_length > length.checked_sub(first_offset)? { return None; }
+        if first_prefix[0] == 1 || first_prefix[0] == 2 {
+            let prefix_length = core::cmp::min(first_length, 12);
+            let mut first_record = [0u8; 12];
+            if !unsafe { memory.copy(first_address, &mut first_record[..prefix_length]) }
+                || !acpi_madt_record_flags_valid(first_prefix[0], &first_record[..prefix_length]) {
+                return None;
+            }
+            let first_entry = AcpiMadtEntry { entry_type: first_prefix[0], record: &first_record[..prefix_length] };
+            let first_io = first_entry.io_apic_info();
+            let first_override = first_entry.interrupt_source_override();
+            let mut second_offset = first_offset.checked_add(first_length)?;
+            while second_offset < length {
+                let second_address = address.checked_add(second_offset as u64)?;
+                let mut second_prefix = [0u8; 2];
+                if !unsafe { memory.copy(second_address, &mut second_prefix) } { return None; }
+                let second_length = second_prefix[1] as usize;
+                if second_length < acpi_madt_minimum_length(second_prefix[0])
+                    || second_length > length.checked_sub(second_offset)? { return None; }
+                if second_prefix[0] == 1 || second_prefix[0] == 2 {
+                    let prefix_length = core::cmp::min(second_length, 12);
+                    let mut second_record = [0u8; 12];
+                    if !unsafe { memory.copy(second_address, &mut second_record[..prefix_length]) }
+                        || !acpi_madt_record_flags_valid(second_prefix[0], &second_record[..prefix_length]) {
+                        return None;
+                    }
+                    let second_entry = AcpiMadtEntry { entry_type: second_prefix[0], record: &second_record[..prefix_length] };
+                    if let (Some(a), Some(b)) = (first_io, second_entry.io_apic_info()) {
+                        if a.id == b.id || a.physical_address == b.physical_address { return Some(false); }
+                    }
+                    if let (Some(a), Some(b)) = (first_override, second_entry.interrupt_source_override()) {
+                        if a.bus == b.bus && a.source == b.source { return Some(false); }
                     }
                 }
                 second_offset = second_offset.checked_add(second_length)?;
@@ -1140,6 +1197,9 @@ pub fn parse_acpi_madt(bytes: &[u8]) -> Option<AcpiMadtInfo> {
     if acpi_madt_processor_topology_valid(bytes) != Some(true) {
         return None;
     }
+    if acpi_madt_routing_unique(bytes) != Some(true) {
+        return None;
+    }
     let mut local_apic_address = u32::from_le_bytes([
         bytes[36], bytes[37], bytes[38], bytes[39],
     ]) as u64;
@@ -1168,6 +1228,31 @@ pub fn parse_acpi_madt(bytes: &[u8]) -> Option<AcpiMadtInfo> {
         }
     }
     Some(AcpiMadtInfo { local_apic_address, flags, entry_count })
+}
+
+/// Reject ambiguous I/O APIC identities and duplicate interrupt-source overrides.
+///
+/// I/O APIC IDs and MMIO bases identify physical controllers; each must be
+/// unique. An interrupt-source override is keyed by its bus/source pair, so
+/// duplicate keys would make interrupt routing dependent on record order.
+pub fn acpi_madt_routing_unique(bytes: &[u8]) -> Option<bool> {
+    let entries = AcpiMadtEntries::new(bytes)?;
+    for first in entries {
+        let first_io = first.io_apic_info();
+        let first_override = first.interrupt_source_override();
+        if first_io.is_none() && first_override.is_none() { continue; }
+        let first_address = first.record.as_ptr() as usize;
+        for second in AcpiMadtEntries::new(bytes)? {
+            if second.record.as_ptr() as usize <= first_address { continue; }
+            if let (Some(a), Some(b)) = (first_io, second.io_apic_info()) {
+                if a.id == b.id || a.physical_address == b.physical_address { return Some(false); }
+            }
+            if let (Some(a), Some(b)) = (first_override, second.interrupt_source_override()) {
+                if a.bus == b.bus && a.source == b.source { return Some(false); }
+            }
+        }
+    }
+    Some(true)
 }
 
 /// Validate processor identities across legacy Local APIC and x2APIC MADT records.
@@ -1388,6 +1473,18 @@ pub fn self_test_failure_code() -> u32 {
     madt[60..64].copy_from_slice(&0u32.to_le_bytes());
     madt[9] = 0u8.wrapping_sub(madt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
     if !matches!(parse_acpi_madt(&madt), Some(info) if info.local_apic_address == 0xFEE0_0000 && info.flags == 1 && info.entry_count == 2) { return 45; }
+    // Duplicate I/O APIC descriptors are ambiguous even when individually valid.
+    let mut duplicate_io_apic = [0u8; 76];
+    duplicate_io_apic[..64].copy_from_slice(&madt);
+    duplicate_io_apic[4..8].copy_from_slice(&76u32.to_le_bytes());
+    duplicate_io_apic[64..76].copy_from_slice(&madt[52..64]);
+    duplicate_io_apic[9] = 0;
+    duplicate_io_apic[9] = 0u8.wrapping_sub(
+        duplicate_io_apic.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)),
+    );
+    if acpi_madt_routing_unique(&duplicate_io_apic) != Some(false)
+        || parse_acpi_madt(&duplicate_io_apic).is_some() { return 79; }
+
     // Only MADT Flags bit 0 (PCAT_COMPAT) is defined; reserved bits fail closed.
     let mut reserved_madt_flags = madt;
     reserved_madt_flags[40..44].copy_from_slice(&2u32.to_le_bytes());
@@ -1480,6 +1577,19 @@ pub fn self_test_failure_code() -> u32 {
     routing_madt[62..68].copy_from_slice(&[4, 6, 0xFF, 0x0F, 0x00, 1]);
     routing_madt[68..80].copy_from_slice(&[10, 12, 0x03, 0x00, 0x44, 0x33, 0x22, 0x11, 0, 0, 0, 0]);
     routing_madt[9] = 0u8.wrapping_sub(routing_madt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
+    if acpi_madt_routing_unique(&routing_madt) != Some(true) { return 80; }
+    // A bus/source pair may be overridden only once.
+    let mut duplicate_override = [0u8; 90];
+    duplicate_override[..80].copy_from_slice(&routing_madt[..80]);
+    duplicate_override[4..8].copy_from_slice(&90u32.to_le_bytes());
+    duplicate_override[80..90].copy_from_slice(&routing_madt[44..54]);
+    duplicate_override[9] = 0;
+    duplicate_override[9] = 0u8.wrapping_sub(
+        duplicate_override.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)),
+    );
+    if acpi_madt_routing_unique(&duplicate_override) != Some(false)
+        || parse_acpi_madt(&duplicate_override).is_some() { return 81; }
+
     let mut routing = match AcpiMadtEntries::new(&routing_madt) { Some(value) => value, None => return 55 };
     if !matches!(routing.next().and_then(|entry| entry.interrupt_source_override()),
         Some(info) if info.bus == 0 && info.source == 9 && info.global_system_interrupt == 0x1234_5678 && info.flags == 0x000F) { return 56; }
