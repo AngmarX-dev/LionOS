@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=158" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=159" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -251,3 +251,5 @@ The Print Screen boot diagnostic newline was normalized to the same real line-en
 The QEMU job completed the Print Screen self-test, but its final serial-log assertion still expected the pre-Print-Screen aggregate keyboard success line. The workflow now asserts the updated aggregate marker emitted by the kernel, aligning CI with the expanded test coverage. No progress increase is claimed; the estimate remains 50%.
 
 The protected-mode selector exceptions (#TS, #NP, #SS and #GP) now decode their shared error-code format into external-event, IDT/LDT/GDT-or-null table reference, and selector index fields. A boot-time self-test checks each flag independently, the maximum selector index and the combined encoding; exception reporting emits these fields for those vectors. This improves fault diagnosis without changing the fail-stop policy or completing a new subsystem, so progress remains 50%.
+
+Exception-frame validation now rejects reserved upper-half bits in the CPU error codes for #TS, #NP, #SS and #GP, while retaining the full 32-bit page-fault and other architecturally defined error-code paths. Compile-time fixtures cover all four selector vectors and the exhaustive vector audit verifies the reserved-bit rule. This is a validation hardening change, not a completed subsystem; progress remains 50%.

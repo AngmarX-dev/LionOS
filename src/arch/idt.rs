@@ -686,15 +686,32 @@ const fn exception_vector_has_error_code(vector: u32) -> bool {
     }
 }
 
-/// Non-error-code stubs synthesize a zero error-code word before the vector.
+/// Selector exceptions define only bits 0..15 in their CPU-pushed error code.
+const fn exception_vector_has_selector_error_code(vector: u32) -> bool {
+    matches!(vector, 10 | 11 | 12 | 13)
+}
+
+/// Non-error-code stubs synthesize zero; selector error codes reserve bits 16..31.
 const fn exception_error_code_layout_valid(vector: u32, error_code: u32) -> bool {
-    exception_vector_has_error_code(vector) || error_code == 0
+    if exception_vector_has_selector_error_code(vector) {
+        error_code & 0xFFFF_0000 == 0
+    } else {
+        exception_vector_has_error_code(vector) || error_code == 0
+    }
 }
 
 // The assembly ABI distinguishes CPU-pushed error codes from synthetic zeros.
 const _: [(); 1] = [(); exception_error_code_layout_valid(0, 0) as usize];
 const _: [(); 0] = [(); exception_error_code_layout_valid(0, 1) as usize];
 const _: [(); 1] = [(); exception_error_code_layout_valid(8, 0) as usize];
+const _: [(); 1] = [(); exception_error_code_layout_valid(10, 0xFFFF) as usize];
+const _: [(); 0] = [(); exception_error_code_layout_valid(10, 0x1_0000) as usize];
+const _: [(); 1] = [(); exception_error_code_layout_valid(11, 0xFFFF) as usize];
+const _: [(); 0] = [(); exception_error_code_layout_valid(11, 0x1_0000) as usize];
+const _: [(); 1] = [(); exception_error_code_layout_valid(12, 0xFFFF) as usize];
+const _: [(); 0] = [(); exception_error_code_layout_valid(12, 0x1_0000) as usize];
+const _: [(); 1] = [(); exception_error_code_layout_valid(13, 0xFFFF) as usize];
+const _: [(); 0] = [(); exception_error_code_layout_valid(13, 0x1_0000) as usize];
 const _: [(); 1] = [(); exception_error_code_layout_valid(14, u32::MAX) as usize];
 const _: [(); 1] = [(); exception_error_code_layout_valid(17, 1) as usize];
 const _: [(); 1] = [(); exception_error_code_layout_valid(21, 1) as usize];
@@ -702,14 +719,21 @@ const _: [(); 1] = [(); exception_error_code_layout_valid(29, 1) as usize];
 const _: [(); 1] = [(); exception_error_code_layout_valid(30, 1) as usize];
 const _: [(); 0] = [(); exception_error_code_layout_valid(31, 1) as usize];
 
-/// Exhaustively verify the synthetic-versus-CPU error-code contract for all
-/// architecturally installed exception vectors.
+/// Exhaustively verify the synthetic-versus-CPU error-code contract and the
+/// reserved high bits of selector error codes for every installed vector.
 const fn exception_error_code_layout_is_exhaustive() -> bool {
     let mut vector = 0;
     while vector < EXCEPTION_VECTOR_COUNT as u32 {
         let has_cpu_error_code = exception_vector_has_error_code(vector);
         if !exception_error_code_layout_valid(vector, 0)
             || exception_error_code_layout_valid(vector, 1) != has_cpu_error_code
+        {
+            return false;
+        }
+        let high_reserved_bits_accepted =
+            exception_error_code_layout_valid(vector, 0x0001_0000);
+        if high_reserved_bits_accepted !=
+            (has_cpu_error_code && !exception_vector_has_selector_error_code(vector))
         {
             return false;
         }
