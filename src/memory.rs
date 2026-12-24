@@ -28,6 +28,16 @@ const _: [(); 0] = [(); free_count_within_capacity(2, MAX_FRAMES - 1) as usize];
 const _: [(); 0] = [(); free_count_within_capacity(1, MAX_FRAMES) as usize];
 const _: [(); 0] = [(); free_count_within_capacity(0, FIRST_ALLOCATABLE_FRAME - 1) as usize];
 
+/// Keep every bitmap mutation inside the configured physical-frame window.
+const fn frame_index_in_range(frame: usize) -> bool {
+    frame < MAX_FRAMES
+}
+
+const _: [(); 1] = [(); frame_index_in_range(0) as usize];
+const _: [(); 1] = [(); frame_index_in_range(MAX_FRAMES - 1) as usize];
+const _: [(); 0] = [(); frame_index_in_range(MAX_FRAMES) as usize];
+const _: [(); 0] = [(); frame_index_in_range(usize::MAX) as usize];
+
 /// Compute the next free-frame count before changing either ownership bitmap.
 /// Invalid metadata and arithmetic overflow/underflow are rejected without mutation.
 const fn free_count_after_release(free_frames: u32, first_frame: usize) -> Option<u32> {
@@ -299,6 +309,9 @@ unsafe fn clear_allocated(frame: usize) {
 
 #[inline]
 unsafe fn mark_free(frame: usize) -> bool {
+    if !frame_index_in_range(frame) {
+        return false;
+    }
     let mask = 1u32 << (frame % 32);
     let word = &mut *core::ptr::addr_of_mut!(FRAME_BITMAP[frame / 32]);
     if (*word & mask) == 0 {
@@ -318,6 +331,9 @@ unsafe fn mark_free(frame: usize) -> bool {
 
 #[inline]
 unsafe fn mark_used(frame: usize) -> bool {
+    if !frame_index_in_range(frame) {
+        return false;
+    }
     let mask = 1u32 << (frame % 32);
     let word = &mut *core::ptr::addr_of_mut!(FRAME_BITMAP[frame / 32]);
     if (*word & mask) != 0 {
