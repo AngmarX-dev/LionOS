@@ -942,7 +942,7 @@ fn pae_hierarchy_layout_matches() -> bool {
             0
         };
         let actual_pdpt = unsafe { pdpt.add(directory_index).read_volatile() };
-        if actual_pdpt != expected_pdpt {
+        if !pae_pdpt_entry_matches(actual_pdpt, expected_pdpt) {
             crate::serial_write("[TRACE] PAE hierarchy PDPT mismatch index=");
             crate::serial_hex(directory_index as u32);
             crate::serial_write(" actual=");
@@ -985,6 +985,30 @@ fn pae_hierarchy_layout_matches() -> bool {
     }
     true
 }
+
+
+/// Match a live legacy-PAE PDPTE against the software-published layout.
+///
+/// QEMU's legacy-PAE page-walk model sets bit 5 in present PDPTEs. The boot
+/// audit already accounts for this observed bit; keep absent slots exact and
+/// reject every other unexpected bit in present entries.
+const fn pae_pdpt_entry_matches(actual: u64, expected: u64) -> bool {
+    if expected & PRESENT != 0 {
+        actual & !ACCESSED == expected
+    } else {
+        actual == expected
+    }
+}
+
+const _: [(); 1] = [(); pae_pdpt_entry_matches(
+    0x0027_6021, 0x0027_6001,
+) as usize];
+const _: [(); 0] = [(); pae_pdpt_entry_matches(
+    0x0027_6023, 0x0027_6001,
+) as usize];
+const _: [(); 0] = [(); pae_pdpt_entry_matches(
+    ACCESSED, 0,
+) as usize];
 
 fn pae_hierarchy_rejects_stray_unpublished_entry() -> bool {
     let directories = unsafe { core::ptr::addr_of_mut!(KERNEL_PD).cast::<PageTable>() };
@@ -1111,15 +1135,7 @@ pub fn self_test() -> bool {
                 0
             };
             let actual = pdpt.add(index).read_volatile();
-            // QEMU currently sets bit 5 in present legacy-PAE PDPTEs during
-            // page walks. Normalize that single bit for the runtime audit;
-            // every other bit, including all other reserved bits, stays strict.
-            let normalized_actual = if expected & PRESENT != 0 {
-                actual & !ACCESSED
-            } else {
-                actual
-            };
-            if normalized_actual != expected {
+            if !pae_pdpt_entry_matches(actual, expected) {
                 valid = false;
                 break;
             }

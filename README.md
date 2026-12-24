@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=196" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=197" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -342,3 +342,6 @@ QEMU exposed a failure in the newly added upper-level PAE audit while the freest
 
 
 The PAE hierarchy audit now compares page-directory entries using the architectural format for PDEs that reference 4-KiB page tables. It masks the hardware-maintained Accessed bit and the architecturally ignored bit 6 and bits 11:8, while continuing to compare the Present/Write flags and physical page-table address exactly. This avoids rejecting architecturally irrelevant bits without weakening the checks on actual mapping structure. Progress remains approximately 54%.
+
+
+The PAE hierarchy regression is fixed by applying one shared PDPTE comparison rule to both hierarchy audits. QEMU's observed bit-5 update on present legacy-PAE PDPTEs is normalized consistently, while absent PDPT slots remain exact and all other unexpected bits in present entries are still rejected. Compile-time fixtures cover the observed present-entry bit, an unrelated flag mutation, and a nonzero absent slot. The QEMU failure was an inconsistency between two audits, not a change to the page-table layout; the kernel progress estimate remains approximately 54%.
