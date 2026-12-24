@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=144" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=145" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -233,3 +233,5 @@ The Set 1 keyboard decoder now matches the complete six-byte Pause sequence inst
 The Set 1 Print Screen decoder now suppresses the protocol's fake extended Shift framing bytes (E0 2A and E0 AA) while preserving the actual extended Print Screen make and break transitions (E0 37 and E0 B7). A boot-time regression check covers both sequences and confirms framing bytes do not leak as key events. This is input-protocol correctness hardening, so the migration estimate remains 50%.
 
 The Print Screen boot diagnostic newline was normalized to the same real line-ending escape used by the other serial self-tests; no kernel behavior or progress estimate changed.
+
+The QEMU job completed the Print Screen self-test, but its final serial-log assertion still expected the pre-Print-Screen aggregate keyboard success line. The workflow now asserts the updated aggregate marker emitted by the kernel, aligning CI with the expanded test coverage. No progress increase is claimed; the estimate remains 50%.
