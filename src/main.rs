@@ -2229,7 +2229,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         }
         let mut polled_events = [arch::keyboard::KeyEvent {
             scancode: 0, extended: false, pressed: false,
-            modifiers: arch::keyboard::KeyModifiers(0),
+            modifiers: arch::keyboard::KeyModifiers::empty(),
         }; 3];
         let event_batch = arch::keyboard::poll_key_events(&mut batch_event_decoder, &mut polled_events);
         if event_batch.written != 2 || !polled_events[0].pressed

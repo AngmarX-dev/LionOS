@@ -1612,6 +1612,8 @@ pub const MOD_SCROLL_LOCK: u8 = 1 << 5;
 pub struct KeyModifiers(u8);
 
 impl KeyModifiers {
+    /// Construct an event with no active modifier keys.
+    pub const fn empty() -> Self { Self(0) }
     pub const fn bits(self) -> u8 { self.0 }
     pub const fn contains(self, modifier: u8) -> bool { self.0 & modifier == modifier }
 }

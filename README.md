@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=308" alt="Kernel migration progress bar" width="600" height="38" align="middle">
+  <img src="assets/kernel-progress-clean.svg?v=309" alt="Kernel migration progress bar" width="600" height="38" align="middle">
 </p>
 <p align="center"><strong>LionOS progress</strong></p>
 
@@ -22,6 +22,8 @@
 > below tracks eight major milestones; partial work contributes only a fraction
 > and is not treated as a completed milestone. This is a kernel-only estimate,
 > not a claim that the entire operating system is finished.
+
+The keyboard event batch fixture now initializes its neutral modifier state through the public `KeyModifiers::empty()` constructor, keeping the modifier representation encapsulated while allowing external kernel self-tests to build sentinel events.
 
 The PS/2 foreground polling path now has allocation-free batch APIs for both decoded key events and US-ASCII bytes. Each call services at most the controller's fixed 16-byte hardware budget, then drains the software queue using the existing shared 64-scancode decoder budget. Queue consumption is refused when IRQ1 is unmasked or the keyboard is not initialized; QEMU boot checks cover event ordering, ASCII filtering, untouched output tails, and the unavailable-device path. This extends an existing input capability, so the approximate migration progress remains 54%.
 
