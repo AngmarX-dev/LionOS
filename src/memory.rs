@@ -23,6 +23,27 @@ const _: [(); 1] = [(); match aligned_frame_index(256, 4) { Some(256) => 1, _ =>
 const _: [(); 1] = [(); match aligned_frame_index(257, 4) { Some(260) => 1, _ => 0 }];
 const _: [(); 1] = [(); match aligned_frame_index(257, 3) { None => 1, _ => 0 }];
 const _: [(); 1] = [(); match aligned_frame_index(usize::MAX, 2) { None => 1, _ => 0 }];
+
+/// Return the bitmap bits intersecting the half-open frame range in one word.
+const fn bitmap_range_mask(word_index: usize, start: usize, end: usize) -> u32 {
+    let word_start = word_index * 32;
+    let word_end = word_start + 32;
+    let overlap_start = if start > word_start { start } else { word_start };
+    let overlap_end = if end < word_end { end } else { word_end };
+    if overlap_start >= overlap_end { return 0; }
+    let low = (overlap_start - word_start) as u32;
+    let high = (overlap_end - word_start) as u32;
+    let high_mask = if high == 32 { u32::MAX } else { (1u32 << high) - 1 };
+    high_mask & (u32::MAX << low)
+}
+
+const _: [(); 1] = [(); (bitmap_range_mask(0, 31, 34) == 0x8000_0000) as usize];
+const _: [(); 1] = [(); (bitmap_range_mask(1, 31, 34) == 0x0000_0003) as usize];
+const _: [(); 1] = [(); (bitmap_range_mask(2, 65, 95) == 0x7FFF_FFFE) as usize];
+const _: [(); 1] = [(); (bitmap_range_mask(2, 64, 96) == u32::MAX) as usize];
+const _: [(); 1] = [(); (bitmap_range_mask(2, 96, 96) == 0) as usize];
+const _: [(); 1] = [(); (bitmap_range_mask(2, 0, 32) == 0) as usize];
+
 const MAX_FRAMES: usize = 65_536; // 256 MiB identity-mapped physical window / 4 KiB
 const IDENTITY_MAP_LIMIT: u64 = 0x1000_0000;
 const BITMAP_WORDS: usize = MAX_FRAMES / 32;
@@ -1421,30 +1442,47 @@ fn allocate_contiguous_frames_bounded(
             let end = start.checked_add(count)?;
             if end > max_frame_exclusive { return None; }
 
-            // Preflight the complete run, including stale mapping references.
+            // Check reservation and ownership bitmaps a word at a time. This
+            // finds the earliest occupied frame without three volatile loads
+            // per candidate frame; mapping references are audited separately.
             let mut first_blocked = None;
-            for frame in start..end {
-                let word_index = frame / 32;
-                let mask = 1u32 << (frame % 32);
+            let first_word = start / 32;
+            let last_word = (end - 1) / 32;
+            let mut word_index = first_word;
+            while word_index <= last_word {
+                let mask = bitmap_range_mask(word_index, start, end);
                 let bitmap = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[word_index]));
                 let allocated = core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[word_index]));
-                let refs = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_MAPPING_REFS[frame]));
-                if bitmap & mask != 0 || allocated & mask != 0 || refs != 0 {
-                    first_blocked = Some(frame);
+                let blocked = (bitmap | allocated) & mask;
+                if blocked != 0 {
+                    first_blocked = Some(word_index * 32 + blocked.trailing_zeros() as usize);
                     break;
+                }
+                word_index += 1;
+            }
+
+            // A stale mapping pin can exist independently of bitmap ownership,
+            // so inspect references only after the faster bitmap preflight.
+            if first_blocked.is_none() {
+                for frame in start..end {
+                    if core::ptr::read_volatile(core::ptr::addr_of!(FRAME_MAPPING_REFS[frame])) != 0 {
+                        first_blocked = Some(frame);
+                        break;
+                    }
                 }
             }
 
             if first_blocked.is_none() {
-                // All fallible checks are complete; the lock prevents observers
-                // from seeing a partially published run.
-                for frame in start..end {
-                    let word_index = frame / 32;
-                    let mask = 1u32 << (frame % 32);
+                // All fallible checks are complete; publish only the intersecting
+                // bits in each word while the allocator lock excludes observers.
+                word_index = first_word;
+                while word_index <= last_word {
+                    let mask = bitmap_range_mask(word_index, start, end);
                     let bitmap = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[word_index]));
                     let allocated = core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[word_index]));
                     core::ptr::write_volatile(core::ptr::addr_of_mut!(FRAME_BITMAP[word_index]), bitmap | mask);
                     core::ptr::write_volatile(core::ptr::addr_of_mut!(ALLOCATED_BITMAP[word_index]), allocated | mask);
+                    word_index += 1;
                 }
                 core::ptr::write_volatile(core::ptr::addr_of_mut!(FREE_FRAMES), free_frames - count as u32);
                 return Some((start as u32) * PAGE_SIZE);
