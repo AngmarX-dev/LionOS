@@ -12,6 +12,17 @@ use crate::bootinfo::{
 pub const PAGE_SIZE: u32 = 4096;
 const MAX_FRAMES: usize = 65_536; // 256 MiB identity-mapped physical window / 4 KiB
 const BITMAP_WORDS: usize = MAX_FRAMES / 32;
+/// Validate the runtime allocator boundary before classifying a physical frame.
+/// The accepted interval includes the first allocatable frame and one-past-end.
+const fn runtime_frame_boundary_valid(first_frame: usize) -> bool {
+    first_frame >= FIRST_ALLOCATABLE_FRAME && first_frame <= MAX_FRAMES
+}
+
+const _: [(); 1] = [(); runtime_frame_boundary_valid(FIRST_ALLOCATABLE_FRAME) as usize];
+const _: [(); 1] = [(); runtime_frame_boundary_valid(MAX_FRAMES) as usize];
+const _: [(); 0] = [(); runtime_frame_boundary_valid(FIRST_ALLOCATABLE_FRAME - 1) as usize];
+const _: [(); 0] = [(); runtime_frame_boundary_valid(MAX_FRAMES + 1) as usize];
+
 
 /// The free-frame counter can never exceed the allocator's configured window.
 /// Keep this constant-time check on mutation paths so corrupted accounting
@@ -1165,7 +1176,7 @@ pub(crate) fn pin_frame_mapping(address: u64) -> Option<()> {
         return None;
     }
     let first = unsafe { core::ptr::read_volatile(core::ptr::addr_of!(FIRST_RUNTIME_FRAME)) };
-    if first < FIRST_ALLOCATABLE_FRAME || first > MAX_FRAMES { return None; }
+    if !runtime_frame_boundary_valid(first) { return None; }
     let frame = (address as u32 / PAGE_SIZE) as usize;
     if frame >= MAX_FRAMES { return Some(()); }
     unsafe {
@@ -1262,7 +1273,7 @@ pub fn invariants_hold() -> bool {
             return false;
         }
         let first_frame = core::ptr::read_volatile(core::ptr::addr_of!(FIRST_RUNTIME_FRAME));
-        if first_frame < FIRST_ALLOCATABLE_FRAME || first_frame > MAX_FRAMES {
+        if !runtime_frame_boundary_valid(first_frame) {
             return false;
         }
 
