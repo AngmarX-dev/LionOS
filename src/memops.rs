@@ -340,6 +340,62 @@ pub(crate) fn self_test() -> bool {
             }
         }
 
+        // Equal source/destination is a no-op even when the requested
+        // range is non-empty; the returned pointer must still be the target.
+        for index in 0..12 {
+            overlap_ptr.add(index).write_volatile((index + 0x20) as u8);
+        }
+        let same_target = overlap_ptr.add(4);
+        if memmove(
+            same_target.cast::<c_void>(),
+            same_target.cast::<c_void>(),
+            4,
+        ) != same_target.cast::<c_void>()
+            || overlap_ptr.add(3).read_volatile() != 0x23
+            || overlap_ptr.add(4).read_volatile() != 0x24
+            || overlap_ptr.add(7).read_volatile() != 0x27
+            || overlap_ptr.add(8).read_volatile() != 0x28
+        {
+            return false;
+        }
+
+        // Adjacent, non-overlapping ranges must use the forward path even
+        // when the destination address is above the source address.
+        for index in 0..12 {
+            overlap_ptr.add(index).write_volatile(index as u8);
+        }
+        let adjacent_high_target = overlap_ptr.add(8);
+        if memmove(
+            adjacent_high_target.cast::<c_void>(),
+            overlap_ptr.cast::<c_void>(),
+            4,
+        ) != adjacent_high_target.cast::<c_void>()
+            || overlap_ptr.add(8).read_volatile() != 0
+            || overlap_ptr.add(9).read_volatile() != 1
+            || overlap_ptr.add(10).read_volatile() != 2
+            || overlap_ptr.add(11).read_volatile() != 3
+        {
+            return false;
+        }
+
+        // The opposite adjacent layout (destination below source) is also
+        // non-overlapping and must preserve the four source bytes.
+        for index in 0..12 {
+            overlap_ptr.add(index).write_volatile(index as u8);
+        }
+        if memmove(
+            overlap_ptr.cast::<c_void>(),
+            overlap_ptr.add(4).cast::<c_void>(),
+            4,
+        ) != overlap_ptr.cast::<c_void>()
+            || overlap_ptr.read_volatile() != 4
+            || overlap_ptr.add(1).read_volatile() != 5
+            || overlap_ptr.add(2).read_volatile() != 6
+            || overlap_ptr.add(3).read_volatile() != 7
+        {
+            return false;
+        }
+
         // A zero-length operation must preserve the target and return it.
         let empty_target = destination_ptr.add(1);
         let copy_empty = memcpy(
@@ -348,8 +404,14 @@ pub(crate) fn self_test() -> bool {
             0,
         );
         let fill_empty = memset(empty_target.cast::<c_void>(), 0x55, 0);
+        let move_empty = memmove(
+            empty_target.cast::<c_void>(),
+            source_ptr.cast::<c_void>(),
+            0,
+        );
         copy_empty == empty_target.cast::<c_void>()
             && fill_empty == empty_target.cast::<c_void>()
+            && move_empty == empty_target.cast::<c_void>()
             && destination_ptr.add(1).read_volatile() == 0xA5
     }
 }
