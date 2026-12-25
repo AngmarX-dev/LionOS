@@ -226,6 +226,7 @@ jobs:
           PY
           grep -F "[ OK ] PIC master/slave EOI ordering self-test passed" build/rust-serial.log
           grep -F "[ OK ] PIC IRQ mask API preserves flags and slave cascade invariants" build/rust-serial.log
+          grep -F "[ OK ] PIT ignores premature IRQ0 and unrelated IRQ lines before channel initialization" build/rust-serial.log
           grep -F "[ OK ] PIT channel 0 programmed at the configured boot frequency; IRQ0 remains masked" build/rust-serial.log
           grep -F "[ OK ] PIT publishes monotonic tick snapshots and converts wrapping intervals to milliseconds and nanoseconds" build/rust-serial.log
           grep -F "[ OK ] PIT live deadline snapshots, millisecond/microsecond/nanosecond ceiling conversion, wrap-safe expiry and elapsed-time queries validated" build/rust-serial.log

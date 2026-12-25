@@ -873,3 +873,8 @@ The QEMU run after isolating the decoder exposed a second, deterministic test de
 #### RTC binary 12-hour conversion regression
 
 The RTC boot self-test now exercises binary-mode 12-hour midnight, noon, and an afternoon hour, plus rejects binary 12-hour values outside 1..=12. This complements the existing BCD 12-hour fixtures and makes PM-bit handling explicit in QEMU's serial-validated boot path. No new clock capability or subsystem milestone is claimed; estimated kernel migration progress remains approximately 58%.
+
+
+#### PIT pre-initialization IRQ guard
+
+The IRQ0 handler now ignores timer interrupts until channel 0 has been successfully programmed. The boot self-test previously called the handler directly before PIT setup and advanced the monotonic tick counter by one synthetic tick, shifting the kernel's initial time base. That synthetic delivery is now checked as a no-op, along with unrelated IRQ lines, and the real hardware timer path remains responsible for advancing time after initialization. This is a timekeeping correctness fix; estimated migration progress remains approximately 58%.

@@ -85,13 +85,15 @@ pub(crate) unsafe fn init(hz: u32) -> Option<u16> {
 
 /// Called by the IRQ dispatcher for IRQ0 only.
 pub(crate) fn handle_irq(irq: u8) {
-    if irq == 0 {
+    // IRQ0 is not a time source until channel 0 has been programmed. Ignore
+    // premature delivery rather than advancing the monotonic epoch before PIT
+    // initialization has established its reload divisor.
+    if irq == 0 && CONFIGURED_DIVISOR.load(Ordering::Acquire) != 0 {
         TICKS.fetch_add(1, Ordering::Relaxed);
         // Defer scheduler work until a safe point; never switch stacks in the IRQ handler.
         crate::scheduler::request_reschedule();
     }
 }
-
 /// Monotonic wrapping count of delivered PIT ticks.
 pub(crate) fn ticks() -> u32 {
     TICKS.load(Ordering::Relaxed)

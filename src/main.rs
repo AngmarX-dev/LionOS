@@ -2518,27 +2518,22 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
 
-    // Only IRQ0 may advance the timer or request a deferred scheduler pass.
-    // Clear any earlier test request so unrelated IRQ lines are isolated.
+    // IRQ0 must not establish a time epoch before channel 0 is configured.
+    // Exercise premature and unrelated delivery without injecting a fake tick
+    // into the monotonic counter used by the rest of the boot sequence.
     let _ = scheduler::take_reschedule_request();
-    let non_timer_irq_ticks = arch::pit::ticks();
+    let preinit_ticks = arch::pit::ticks();
+    arch::pit::handle_irq(0);
     arch::pit::handle_irq(1);
     arch::pit::handle_irq(16);
-    if arch::pit::ticks() != non_timer_irq_ticks
+    if arch::pit::ticks() != preinit_ticks
         || scheduler::take_reschedule_request()
-    {
-        serial_write("[FAIL] Non-timer IRQ changed PIT ticks or requested rescheduling\n");
-        halt_forever();
-    }
-    arch::pit::handle_irq(0);
-    if arch::pit::ticks() != non_timer_irq_ticks.wrapping_add(1)
-        || !scheduler::take_reschedule_request()
         || scheduler::reschedule_pending()
     {
-        serial_write("[FAIL] PIT IRQ0 did not produce exactly one deferred timer tick\n");
+        serial_write("[FAIL] PIT accepted an IRQ before timer initialization or from a non-timer line\\n");
         halt_forever();
     }
-    serial_write("[ OK ] PIT divisor boundaries and IRQ-line filtering validated\n");
+    serial_write("[ OK ] PIT ignores premature IRQ0 and unrelated IRQ lines before channel initialization\\n");
     match unsafe { arch::pit::init(PIT_TICK_HZ) } {
         Some(PIT_TICK_DIVISOR) => {
             if arch::pit::configured_divisor() != Some(PIT_TICK_DIVISOR)
