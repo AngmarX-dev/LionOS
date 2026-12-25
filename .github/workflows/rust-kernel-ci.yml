@@ -295,6 +295,11 @@ jobs:
           grep -F "[ OK ] Runtime microsecond/nanosecond sleep APIs reject zero and overflowing durations without changing scheduler state" build/rust-serial.log
           grep -F "[ OK ] Runtime idle-context validation rejects corrupted saved registers, EFLAGS and trampoline targets" build/rust-serial.log
           grep -F "[ OK ] Scheduler architecture-stack preparation integration test passed" build/rust-serial.log
+          grep -F "[ OK ] i686 assembly context switch entered a first-run task and returned to the bootstrap stack" build/rust-serial.log
+          grep -F "[ OK ] Registered idle context performed a real stack handoff and saved its live ESP before returning to bootstrap" build/rust-serial.log
+          grep -F "[ OK ] Production idle context is registered, frame-bounded, dormant and rejects duplicate initialization" build/rust-serial.log
+          grep -F "[ OK ] first PIT tick leaves the timed sleeper Blocked on the idle stack" build/rust-serial.log
+          grep -F "[ OK ] PIT deadline expired on idle safe point, dispatched timed sleeper, and reaped it after task return" build/rust-serial.log
           grep -F "[ OK ] Scheduler runnable selection skips tasks without saved stacks" build/rust-serial.log
           grep -F "[ OK ] Scheduler live execution ESP-slot accessors enforce Task-only, active-owner and post-exit lifetime contracts" build/rust-serial.log
           grep -F "[ OK ] Scheduler validates saved ESP bounds before dispatch" build/rust-serial.log
