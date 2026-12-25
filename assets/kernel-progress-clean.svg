@@ -1,5 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="600" height="38" viewBox="0 0 600 38" role="img" aria-labelledby="t d">
   <title id="t">LionOS kernel migration progress</title>
+  <metadata>CI assertion repaired to require the exact QEMU success diagnostic for both microsecond and nanosecond sleep APIs. This aligns validation with runtime output without weakening tests; progress remains approximately 58%.</metadata>
   <metadata>Added a nanosecond cooperative sleep API alongside microsecond sleep, sharing the same safe scheduler handoff and upward PIT rounding. QEMU covers invalid zero and overflowing durations for both units. No timer-preemption milestone is claimed; progress remains approximately 58%.</metadata>
   <desc id="d">The registered idle context now completes a real bootstrap-to-idle-to-bootstrap stack handoff under QEMU. Timed task blocking is available with wrap-safe deadlines and safe-point expiry. Approximately fifty-eight percent complete. </desc>
   <metadata>Runtime sleep boundary regression covers zero and u64::MAX durations; both must be rejected without scheduler-state or stack-accounting changes. CI asserts the QEMU diagnostic; validation-only, progress remains approximately 58%.</metadata>
