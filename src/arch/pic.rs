@@ -1,5 +1,6 @@
 //! 8259 PIC setup, mask management, and interrupt acknowledgement.
 use core::arch::asm;
+use crate::sync::IrqSpinLock;
 
 const MASTER_COMMAND: u16 = 0x20;
 const MASTER_DATA: u16 = 0x21;
@@ -14,6 +15,10 @@ const CASCADE_MASK: u8 = 1 << CASCADE_IRQ;
 // requests a read, and bit 0 selects ISR (1) or IRR (0).
 const OCW3_READ_IRR: u8 = 0x0A;
 const OCW3_READ_ISR: u8 = 0x0B;
+
+// CLI excludes same-CPU reentrancy only. This lock serializes the shared
+// legacy controller's mask, ISR-selection and EOI port transactions globally.
+static PIC_ACCESS_LOCK: IrqSpinLock<()> = IrqSpinLock::new(());
 
 const _: [(); 1] = [(); ((OCW3_READ_IRR & 0x0B) == 0x0A) as usize];
 const _: [(); 1] = [(); ((OCW3_READ_ISR & 0x0B) == 0x0B) as usize];
@@ -43,9 +48,8 @@ unsafe fn io_wait() {
 
 /// Disable local maskable interrupts and return the previous EFLAGS value.
 ///
-/// This protects PIC mask read/modify/write sequences from local IRQ
-/// reentrancy. It is not an SMP lock; callers must not use this API for
-/// concurrent access from multiple CPUs until a global PIC lock exists.
+/// This protects local IRQ state. PIC register access itself is serialized
+/// separately by `PIC_ACCESS_LOCK`; this helper alone is not an SMP lock.
 #[inline]
 pub(crate) unsafe fn irq_save_disable() -> u32 {
     let flags: u32;
@@ -85,6 +89,23 @@ const _: [(); 1] = [(); masks_fully_closed(0xFF, 0xFF) as usize];
 const _: [(); 0] = [(); masks_fully_closed(0xFE, 0xFF) as usize];
 const _: [(); 0] = [(); masks_fully_closed(0xFF, 0xFE) as usize];
 
+/// Exercise global PIC-port serialization without touching hardware.
+pub(crate) fn access_lock_self_test() -> bool {
+    let flags = unsafe { irq_save_disable() };
+    let result = match PIC_ACCESS_LOCK.try_lock() {
+        Some(guard) => {
+            let contention_preserved = PIC_ACCESS_LOCK.is_locked()
+                && PIC_ACCESS_LOCK.try_lock().is_none()
+                && PIC_ACCESS_LOCK.is_locked();
+            drop(guard);
+            contention_preserved && !PIC_ACCESS_LOCK.is_locked()
+        }
+        None => false,
+    };
+    unsafe { irq_restore(flags); }
+    result
+}
+
 /// Remap both 8259 PICs and mask all 16 IRQ lines.
 ///
 /// Local maskable interrupts remain disabled on return. Reinitialization can
@@ -94,7 +115,7 @@ const _: [(); 0] = [(); masks_fully_closed(0xFF, 0xFE) as usize];
 /// and handlers are ready.
 #[must_use = "PIC remapping must be verified before enabling interrupt delivery"]
 pub(crate) unsafe fn init() -> bool {
-    let _previous_flags = irq_save_disable();
+    let access_guard = PIC_ACCESS_LOCK.lock();
 
     crate::serial_write("[TRACE] PIC: begin remap\n");
     outb(MASTER_COMMAND, 0x11);
@@ -132,6 +153,7 @@ pub(crate) unsafe fn init() -> bool {
     crate::serial_write("\n");
 
     if masks_fully_closed(master, slave) {
+        let _ = unsafe { access_guard.unlock_keep_irqs_disabled() };
         return true;
     }
 
@@ -145,6 +167,7 @@ pub(crate) unsafe fn init() -> bool {
     crate::serial_write(" slave=");
     crate::serial_hex(retry_slave as u32);
     crate::serial_write("\n");
+    let _ = unsafe { access_guard.unlock_keep_irqs_disabled() };
     false
 }
 
@@ -351,7 +374,7 @@ const _: [(); 1] = [(); (!mask_pair_matches(0xFB, 0xFD, 0xFB, 0xFF)) as usize];
 /// concurrently; local interrupt masking does not provide an SMP lock.
 #[must_use = "the PIC mask transition must be checked before relying on IRQ delivery state"]
 pub(crate) unsafe fn set_irq_mask(irq: u8, masked: bool) -> bool {
-    let flags = irq_save_disable();
+    let _access_guard = PIC_ACCESS_LOCK.lock();
     let master = inb(MASTER_DATA);
     let slave = inb(SLAVE_DATA);
     let transition = mask_transition(master, slave, irq, masked);
@@ -384,7 +407,6 @@ pub(crate) unsafe fn set_irq_mask(irq: u8, masked: bool) -> bool {
             true
         }
     } else { false };
-    irq_restore(flags);
     result
 }
 
@@ -495,16 +517,14 @@ const _: [(); 1] = [(); irq_mask_truth_table_valid() as usize];
 /// Read the effective mask state of a legacy IRQ line.
 ///
 /// # Safety
-/// The caller must have permission to access the PIC I/O ports, and no other
-/// CPU may access the legacy PIC pair concurrently.
+/// The caller must have permission to access the PIC I/O ports. The global
+/// access lock serializes this snapshot against every other PIC transaction.
 pub(crate) unsafe fn is_masked(irq: u8) -> Option<bool> {
     if irq >= 16 { return None; }
-    let flags = irq_save_disable();
+    let _access_guard = PIC_ACCESS_LOCK.lock();
     let master = inb(MASTER_DATA);
     let slave = if irq >= 8 { inb(SLAVE_DATA) } else { 0xFF };
-    let value = irq_is_masked(master, slave, irq);
-    irq_restore(flags);
-    value
+    irq_is_masked(master, slave, irq)
 }
 
 /// Snapshot the master and slave PIC mask registers.
@@ -513,10 +533,8 @@ pub(crate) unsafe fn is_masked(irq: u8) -> Option<bool> {
 /// The caller must have permission to access the PIC I/O ports, and no other
 /// CPU may access the legacy PIC pair concurrently.
 pub(crate) unsafe fn masks() -> (u8, u8) {
-    let flags = irq_save_disable();
-    let result = (inb(MASTER_DATA), inb(SLAVE_DATA));
-    irq_restore(flags);
-    result
+    let _access_guard = PIC_ACCESS_LOCK.lock();
+    (inb(MASTER_DATA), inb(SLAVE_DATA))
 }
 
 pub const fn eoi_ports(irq: u8) -> Option<(u16, Option<u16>)> {
@@ -723,7 +741,7 @@ pub(crate) unsafe fn begin_irq(irq: u8) -> Option<IrqCompletion> {
     // Selecting and reading the PIC ISR is a two-I/O transaction. Keep a
     // second local IRQ from changing the command-register selection between
     // OCW3 and the read. Preserve the caller's IF state.
-    let flags = irq_save_disable();
+    let _access_guard = PIC_ACCESS_LOCK.lock();
     let spurious = if irq == 7 || irq == 15 {
         let command = if irq == 7 { MASTER_COMMAND } else { SLAVE_COMMAND };
         // OCW3 selects the ISR for command-port reads. Restore the normal IRR
@@ -735,7 +753,6 @@ pub(crate) unsafe fn begin_irq(irq: u8) -> Option<IrqCompletion> {
         match spurious_irq_from_isr(irq, in_service) {
             Some(spurious) => spurious,
             None => {
-                irq_restore(flags);
                 return None;
             }
         }
@@ -749,10 +766,9 @@ pub(crate) unsafe fn begin_irq(irq: u8) -> Option<IrqCompletion> {
                 if let Some(port) = second { outb(port, 0x20); }
             }
             Some((None, None)) => {},
-            _ => { irq_restore(flags); return None; }
+            _ => { return None; }
         }
     }
-    irq_restore(flags);
     Some(IrqCompletion { irq, needs_eoi: !spurious })
 }
 
@@ -770,10 +786,9 @@ pub(crate) unsafe fn finish_irq(completion: IrqCompletion) -> bool {
         Some(plan) => plan,
         None => return false,
     };
-    let flags = irq_save_disable();
+    let _access_guard = PIC_ACCESS_LOCK.lock();
     if let Some(port) = first { outb(port, 0x20); }
     if let Some(port) = second { outb(port, 0x20); }
-    irq_restore(flags);
     true
 }
 

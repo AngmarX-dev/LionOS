@@ -725,6 +725,12 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] IRQ spin-lock preserves disabled state across contention and handoff\n");
 
+    if !arch::pic::access_lock_self_test() {
+        serial_write("[FAIL] Legacy PIC global access-lock self-test failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Legacy PIC port transactions use a global IRQ-safe serialization lock\n");
+
     // Exercise the fixed-capacity kernel-owned task stack pool before it
     // becomes the backing store for scheduler-created tasks.
     let mut stack_allocations = [None; task_stack::STACK_CAPACITY];
