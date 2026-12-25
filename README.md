@@ -1166,3 +1166,8 @@ The exhaustive 12-byte differential memmove matrix now snapshots ESP immediately
 #### PS/2 command ACK/RESEND tracker regression
 
 Added a hardware-independent boot self-test for the keyboard device-command ACK tracker. It verifies that unrelated scancode data does not consume the resend budget, RESEND is bounded and failure remains terminal, a zero-retry policy rejects the first RESEND, and a RESEND after acknowledgement is rejected. The test runs before controller initialization and performs no port I/O. This adds protocol regression coverage only; estimated kernel migration progress remains approximately 58%.
+
+
+#### PS/2 ACK/RESEND boot diagnostic newline fix
+
+Corrected the two PS/2 command ACK/RESEND self-test diagnostics to emit actual line breaks instead of the literal characters `\\n`. The previous output concatenated the ACK/RESEND success record with the following CMOS RTC record, causing the QEMU CI exact-line assertion for the RTC status to fail even though the keyboard tracker test itself passed. No protocol behavior or retry policy changed; estimated kernel migration progress remains approximately 58%.

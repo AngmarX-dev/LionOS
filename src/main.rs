@@ -281,10 +281,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] PS/2 Set 1 decoder validates independent left/right modifiers, lock repeats, Print Screen framing and Pause recovery\n");
     if !arch::keyboard::command_ack_tracker_self_test() {
-        serial_write("[FAIL] PS/2 device-command ACK/RESEND tracker self-test failed\\n");
+        serial_write("[FAIL] PS/2 device-command ACK/RESEND tracker self-test failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] PS/2 device-command ACK/RESEND tracker validates unrelated data, bounded retries and terminal states\\n");
+    serial_write("[ OK ] PS/2 device-command ACK/RESEND tracker validates unrelated data, bounded retries and terminal states\n");
     // The RTC is optional platform hardware: an absent, invalid or unstable
     // CMOS clock must not prevent the kernel from booting. PIT remains the
     // monotonic timer source when no wall-clock snapshot is available.
