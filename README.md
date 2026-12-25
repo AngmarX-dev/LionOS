@@ -1077,3 +1077,8 @@ The MMIO paging boot self-test now exercises both the single-page writable-permi
 #### Paging permission regression baseline ordering
 
 The QEMU run exposed a flaw in the new Accessed/Dirty preservation regression: it sampled the PTE before the first real access to the mapped test page, then compared against that stale hardware-bit snapshot after the CPU had legitimately updated it. The self-test now performs a volatile write through the mapping before capturing the baseline, so subsequent single-page and range permission changes are compared against the settled hardware state. This repairs the test, not the paging implementation; estimated kernel migration progress remains approximately 58%.
+
+
+#### ACPI XSDT malformed-entry regression
+
+The ACPI root-table self-test now rejects checksum-correct XSDTs whose payload is not an integral number of 8-byte physical-address entries, and rejects null XSDT entry addresses. The regression also verifies that the indexed-entry accessor fails closed for both malformed tables. This adds parser validation coverage only; no runtime capability or migration scope change is claimed, and estimated kernel migration progress remains approximately 58%.
