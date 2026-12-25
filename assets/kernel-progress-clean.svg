@@ -220,4 +220,5 @@
   <metadata>Caps Lock test parity fix: three make edges separated by breaks yield the expected enabled state; five transitions and output sentinel are checked. Test-only correction; progress approximately 58%.</metadata>
   <metadata>PIT IRQ0 is ignored until channel 0 has a published reload divisor. The boot self-test no longer injects a synthetic pre-initialization tick that shifted the monotonic time origin; progress estimate remains approximately 58%.</metadata>
   <metadata>PIT early-IRQ self-test diagnostics use standard newline escapes for clean serial records; behavior unchanged and progress remains approximately 58%.</metadata>
+  <metadata>Scheduler timed blocking now preflights global invariants before changing task state; QEMU regression verifies corrupt metadata is rejected without partial mutation. Estimated kernel migration progress remains approximately 58%.</metadata>
 </svg>

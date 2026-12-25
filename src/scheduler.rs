@@ -693,6 +693,11 @@ impl Scheduler {
         now: u32,
         deadline: u32,
     ) -> Result<TaskId, SchedulerError> {
+        // Validate the complete scheduler before changing task lifecycle state.
+        // A corrupt unrelated slot must not turn this request into a partial block.
+        if !self.invariants_hold() {
+            return Err(SchedulerError::InvalidTransition);
+        }
         let delay = deadline.wrapping_sub(now);
         if delay == 0 || delay > i32::MAX as u32 {
             return Err(SchedulerError::InvalidTransition);
@@ -1712,6 +1717,31 @@ impl Scheduler {
     #[inline(never)]
     fn timed_block_deadline_self_test() -> bool {
         let _ = take_reschedule_request();
+
+        // A damaged unrelated scheduler field must be rejected before the
+        // deadline API changes the current task from Running to Blocked.
+        let mut corrupted = Self::new();
+        let corrupted_task = match corrupted.create_task(0x1380, 0x9000, 0xA000) {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        if unsafe { corrupted.set_initial_stack(corrupted_task, 0x9FE8) }.is_err()
+            || corrupted.select_next_runnable() != Ok(corrupted_task)
+        {
+            return false;
+        }
+        let original_cursor = corrupted.cursor;
+        corrupted.cursor = MAX_TASKS;
+        let rejected_without_mutation =
+            corrupted.block_current_until(100, 105) == Err(SchedulerError::InvalidTransition)
+                && corrupted.current() == Some(corrupted_task)
+                && corrupted.state(corrupted_task) == Some(TaskState::Running)
+                && corrupted.slots[corrupted_task.slot as usize].wake_deadline.is_none();
+        corrupted.cursor = original_cursor;
+        if !rejected_without_mutation || !corrupted.invariants_hold() {
+            return false;
+        }
+
         let scheduler = Self::reset_block_wake_test_scheduler();
         let task = match scheduler.create_task(0x1400, 0xA000, 0xB000) {
             Ok(id) => id,

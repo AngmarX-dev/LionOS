@@ -881,3 +881,8 @@ The IRQ0 handler now ignores timer interrupts until channel 0 has been successfu
 
 
 PIT diagnostic string correction: the new early-IRQ self-test messages use ordinary Rust newline escapes so the serial output remains line-oriented and compatible with the CI diagnostic checks. No additional behavior change; estimated migration progress remains approximately 58%.
+
+
+#### Scheduler timed-block corruption preflight
+
+The non-stack-saving timed-block API now validates the complete scheduler before changing the current task state. Its QEMU self-test corrupts an unrelated scheduler cursor and confirms the request is rejected without publishing a Blocked state or wake deadline; the cursor is then restored and invariants rechecked. This closes a partial-mutation path on invalid scheduler metadata, without claiming a new scheduling capability. Estimated kernel migration progress remains approximately 58%.
