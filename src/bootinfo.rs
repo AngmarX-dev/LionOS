@@ -1528,6 +1528,28 @@ pub fn self_test_failure_code() -> u32 {
         || acpi_root_table_entry(&xsdt, u32::MAX).is_some()
     { return 34; }
 
+    // XSDT entries use an eight-byte stride; reject a checksum-correct
+    // table whose payload ends with a partial physical-address field.
+    let mut malformed_xsdt_stride = xsdt;
+    malformed_xsdt_stride[4..8].copy_from_slice(&45u32.to_le_bytes());
+    malformed_xsdt_stride[9] = 0;
+    malformed_xsdt_stride[9] = 0u8.wrapping_sub(
+        malformed_xsdt_stride[..45].iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)),
+    );
+    if parse_acpi_root_table(&malformed_xsdt_stride).is_some()
+        || acpi_root_table_entry(&malformed_xsdt_stride, 0).is_some() { return 91; }
+
+    // A checksum-correct XSDT with a null physical entry is malformed even
+    // when the requested index would otherwise be within the declared table.
+    let mut null_xsdt_entry = xsdt;
+    null_xsdt_entry[44..52].fill(0);
+    null_xsdt_entry[9] = 0;
+    null_xsdt_entry[9] = 0u8.wrapping_sub(
+        null_xsdt_entry.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)),
+    );
+    if parse_acpi_root_table(&null_xsdt_entry).is_some()
+        || acpi_root_table_entry(&null_xsdt_entry, 1).is_some() { return 92; }
+
     let mut bad_sdt_checksum = rsdt;
     bad_sdt_checksum[40] ^= 1;
     if parse_acpi_root_table(&bad_sdt_checksum).is_some() { return 35; }

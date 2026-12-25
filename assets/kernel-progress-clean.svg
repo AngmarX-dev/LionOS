@@ -288,4 +288,5 @@
   <metadata>PAE permission-update diagnostics split single-page downgrade and range restore predicates; validation instrumentation only. Estimated kernel migration progress: approximately 58%.</metadata>
   <metadata>Multiboot2 end-tag regression test now writes the full 32-bit tag type field for corruption and restoration; migration estimate remains approximately 58%.</metadata>
   <metadata>Allocator exact-ceiling regression now asserts first-fit reuse of the just-released frame; estimated migration progress remains approximately 58%.</metadata>
+  <metadata>ACPI XSDT regression coverage now rejects checksum-correct tables with a partial 8-byte entry stride and null physical entries; this is parser validation coverage only, with no runtime capability increase. Estimated kernel migration progress remains approximately 58%.</metadata>
 </svg>
