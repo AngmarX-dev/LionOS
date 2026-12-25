@@ -1171,3 +1171,8 @@ Added a hardware-independent boot self-test for the keyboard device-command ACK 
 #### PS/2 ACK/RESEND boot diagnostic newline fix
 
 Corrected the two PS/2 command ACK/RESEND self-test diagnostics to emit actual line breaks instead of the literal characters `\\n`. The previous output concatenated the ACK/RESEND success record with the following CMOS RTC record, causing the QEMU CI exact-line assertion for the RTC status to fail even though the keyboard tracker test itself passed. No protocol behavior or retry policy changed; estimated kernel migration progress remains approximately 58%.
+
+
+#### PS/2 multi-byte command sequence regression
+
+Added a hardware-independent boot self-test for the multi-byte device-command sequence state machine. It covers unrelated data preservation, retry-budget exhaustion, terminal failure, ACK advancement, per-command retry-budget reset, successful completion, and empty sequences. The test runs before controller initialization and performs no port I/O. This adds protocol validation only; estimated kernel migration progress remains approximately 58%.

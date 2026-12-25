@@ -2696,3 +2696,44 @@ impl<'a> DeviceCommandSequence<'a> {
         }
     }
 }
+
+/// Exercise the multi-byte command sequence state machine without hardware I/O.
+pub fn device_command_sequence_self_test() -> bool {
+    const COMMANDS: [u8; 3] = [0xF0, 0x01, 0xF4];
+    let mut sequence = DeviceCommandSequence::new(&COMMANDS, 1);
+    if sequence.current_command() != Some(0xF0)
+        || sequence.current_index() != 0
+        || sequence.observe(0x1E) != (CommandSequenceProgress::UnexpectedData { index: 0, byte: 0x1E })
+        || sequence.resend_count() != 0
+        || sequence.observe(0xFE) != (CommandSequenceProgress::Retry { index: 0, command: 0xF0, attempt: 1 })
+        || sequence.observe(0xFE) != (CommandSequenceProgress::RetryLimitReached { index: 0 })
+        || !sequence.is_failed()
+        || sequence.current_command().is_some()
+        || sequence.observe(0xFA) != (CommandSequenceProgress::RetryLimitReached { index: 0 })
+    {
+        return false;
+    }
+
+    let mut accepted = DeviceCommandSequence::new(&COMMANDS, 1);
+    if accepted.observe(0xFA) != (CommandSequenceProgress::Accepted { index: 0, next_command: 0x01 })
+        || accepted.current_command() != Some(0x01)
+        || accepted.current_index() != 1
+        || accepted.resend_count() != 0
+        || accepted.observe(0xFE) != (CommandSequenceProgress::Retry { index: 1, command: 0x01, attempt: 1 })
+        || accepted.observe(0xFA) != (CommandSequenceProgress::Accepted { index: 1, next_command: 0xF4 })
+        || accepted.current_command() != Some(0xF4)
+        || accepted.resend_count() != 0
+        || accepted.observe(0xFA) != CommandSequenceProgress::Complete
+        || !accepted.is_complete()
+        || accepted.current_command().is_some()
+        || accepted.observe(0xFE) != CommandSequenceProgress::Complete
+    {
+        return false;
+    }
+
+    let mut empty = DeviceCommandSequence::new(&[], 0);
+    empty.is_complete()
+        && empty.current_command().is_none()
+        && empty.observe(0xFA) == CommandSequenceProgress::Complete
+}
+
