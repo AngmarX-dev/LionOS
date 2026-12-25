@@ -886,6 +886,17 @@ pub const fn typematic_parameter_is_valid(parameter: u8) -> bool {
     parameter & 0x80 == 0
 }
 
+/// Exhaustively validate the complete one-byte typematic parameter domain.
+pub fn keyboard_typematic_parameter_self_test() -> bool {
+    for value in 0u16..=u8::MAX as u16 {
+        let parameter = value as u8;
+        if typematic_parameter_is_valid(parameter) != (parameter & 0x80 == 0) {
+            return false;
+        }
+    }
+    true
+}
+
 const _: [(); 1] = [(); typematic_parameter_is_valid(0x00) as usize];
 const _: [(); 1] = [(); typematic_parameter_is_valid(0x7F) as usize];
 const _: [(); 0] = [(); typematic_parameter_is_valid(0x80) as usize];

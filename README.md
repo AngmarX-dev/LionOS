@@ -1193,3 +1193,8 @@ The Set 1 result combiner now retains an internal command-sequence mismatch even
 #### PS/2 Set 1 result-matrix CI compile repair
 
 The QEMU kernel CI exposed four stale boot self-test call sites after the Set 1 result combiner gained its explicit sequence-state-mismatch argument. Updated each call to pass `false` for the non-mismatch cases, preserving the intended success, restart-failure, command-failure, and combined command/restart-failure expectations. This repairs the compile-time API mismatch; migration progress remains approximately 58%.
+
+
+#### PS/2 typematic parameter validation regression
+
+Added a hardware-independent exhaustive runtime regression for the typematic parameter validator. It checks all 256 possible byte values against the PS/2 reserved-bit rule (bit 7 must be clear), and the boot self-test now runs it before device initialization. This closes the gap between four compile-time boundary assertions and complete input-domain coverage. Estimated kernel migration progress remains approximately 58%.
