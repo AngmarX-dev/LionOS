@@ -2238,18 +2238,28 @@ pub fn self_test() -> bool {
         let range_permission_restore =
             set_kernel_range_writable(TEST_VIRTUAL, PAGE_SIZE as usize, true);
         let restored_permission_pte = test_pte.read_volatile();
+        let downgrade_hardware_bits_preserved =
+            downgraded_permission_pte & hardware_bits_before_permission_updates
+                == hardware_bits_before_permission_updates;
+        let downgrade_read_only = downgraded_permission_pte & WRITABLE == 0;
+        let downgrade_query_matches =
+            mapped_kernel_page(TEST_VIRTUAL) == Some((frame as u64, 0));
+        let restore_hardware_bits_preserved =
+            restored_permission_pte & hardware_bits_before_permission_updates
+                == hardware_bits_before_permission_updates;
+        let restore_writable = restored_permission_pte & WRITABLE != 0;
+        let restore_query_matches =
+            mapped_kernel_page(TEST_VIRTUAL)
+                == Some((frame as u64, WRITABLE as u32));
         let permission_updates_preserve_hardware_bits =
             single_permission_downgrade
-                && downgraded_permission_pte & hardware_bits_before_permission_updates
-                    == hardware_bits_before_permission_updates
-                && downgraded_permission_pte & WRITABLE == 0
-                && mapped_kernel_page(TEST_VIRTUAL) == Some((frame as u64, 0))
+                && downgrade_hardware_bits_preserved
+                && downgrade_read_only
+                && downgrade_query_matches
                 && range_permission_restore
-                && restored_permission_pte & hardware_bits_before_permission_updates
-                    == hardware_bits_before_permission_updates
-                && restored_permission_pte & WRITABLE != 0
-                && mapped_kernel_page(TEST_VIRTUAL)
-                    == Some((frame as u64, WRITABLE as u32));
+                && restore_hardware_bits_preserved
+                && restore_writable
+                && restore_query_matches;
 
         // Retire the valid mapping exactly once, then verify duplicate teardown
         // is rejected. The following garbage-entry test starts from a truly
@@ -2364,6 +2374,9 @@ pub fn self_test() -> bool {
             null_physical_page_rejected, out_of_range_frame_rejected, unaligned_virtual_rejected,
             duplicate_unmap_rejected, invalid_unmap_rejected, malformed_unmap_rejected,
             malformed_query_rejected, unmapped_query_rejected, invalid_mapping_queries_rejected,
+            single_permission_downgrade, downgrade_hardware_bits_preserved,
+            downgrade_read_only, downgrade_query_matches, range_permission_restore,
+            restore_hardware_bits_preserved, restore_writable, restore_query_matches,
             permission_updates_preserve_hardware_bits, free_candidate_mapping_rejected,
             free_while_mapped_rejected, initial_mapping_reference_count_matches,
             pinned_state_preserved_after_free_rejection, alias_mapped,
