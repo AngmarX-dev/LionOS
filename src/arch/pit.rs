@@ -193,7 +193,12 @@ pub const fn elapsed_nanoseconds(start: u32, end: u32, divisor: u16) -> Option<u
         return None;
     }
     let input_clocks = elapsed_ticks(start, end) as u128 * divisor as u128;
-    Some((input_clocks * 1_000_000_000u128 / PIT_INPUT_HZ as u128) as u64)
+    let nanoseconds = input_clocks * 1_000_000_000u128 / PIT_INPUT_HZ as u128;
+    if nanoseconds > u64::MAX as u128 {
+        None
+    } else {
+        Some(nanoseconds as u64)
+    }
 }
 
 /// Return elapsed nanoseconds since a previously captured tick snapshot.
@@ -477,7 +482,12 @@ pub const fn nanoseconds_until_deadline(now: u32, deadline: u32, divisor: u16) -
     }
     let numerator = remaining_ticks as u128 * divisor as u128 * 1_000_000_000u128;
     let denominator = PIT_INPUT_HZ as u128;
-    Some(((numerator + denominator - 1) / denominator) as u64)
+    let nanoseconds = (numerator + denominator - 1) / denominator;
+    if nanoseconds > u64::MAX as u128 {
+        None
+    } else {
+        Some(nanoseconds as u64)
+    }
 }
 
 /// Estimate remaining nanoseconds using the live PIT tick snapshot.
@@ -588,6 +598,8 @@ const _: [(); 1] = [(); matches!(elapsed_nanoseconds(u32::MAX, 0, 11_932), Some(
 const _: [(); 1] = [(); matches!(elapsed_nanoseconds(7, 7, 11_932), Some(0)) as usize];
 const _: [(); 1] = [(); matches!(elapsed_nanoseconds(0, 1, 0), None) as usize];
 const _: [(); 1] = [(); matches!(elapsed_nanoseconds(0, u32::MAX, 1), Some(3_599_591_089_205)) as usize];
+const _: [(); 1] = [(); matches!(elapsed_nanoseconds(0, u32::MAX, u16::MAX), None) as usize];
+const _: [(); 1] = [(); matches!(nanoseconds_until_deadline(0, i32::MAX as u32, u16::MAX), None) as usize];
 
 // Millisecond conversion uses the actual reload divisor and wrapping delta.
 const _: [(); 1] = [(); matches!(elapsed_milliseconds(10, 11, 11_932), Some(10)) as usize];
