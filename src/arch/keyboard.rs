@@ -1195,14 +1195,32 @@ pub fn configure_keyboard_set1() -> Result<(), KeyboardSet1ConfigureError> {
             &KEYBOARD_SET1_INITIALIZATION_SEQUENCE,
             DEVICE_COMMAND_MAX_RESENDS,
         );
+        let mut sequence_state_mismatch = false;
         while sequence.current_index() + 1 < KEYBOARD_SET1_INITIALIZATION_SEQUENCE.len() {
             let command = match sequence.current_command() {
                 Some(command) => command,
-                None => break,
+                None => {
+                    sequence_state_mismatch = true;
+                    break;
+                }
             };
             match send_keyboard_command_byte(command) {
                 Ok(()) => {
-                    let _ = sequence.observe(0xFA);
+                    let accepted_index = sequence.current_index();
+                    let progress = sequence.observe(0xFA);
+                    let expected_next = KEYBOARD_SET1_INITIALIZATION_SEQUENCE
+                        .get(accepted_index + 1)
+                        .copied();
+                    if !matches!(
+                        (progress, expected_next),
+                        (
+                            CommandSequenceProgress::Accepted { index, next_command },
+                            Some(expected)
+                        ) if index == accepted_index && next_command == expected
+                    ) {
+                        sequence_state_mismatch = true;
+                        break;
+                    }
                 }
                 Err(error) => {
                     command_failure = Some((command, error));
@@ -1219,8 +1237,11 @@ pub fn configure_keyboard_set1() -> Result<(), KeyboardSet1ConfigureError> {
             KEYBOARD_SET1_INITIALIZATION_SEQUENCE[KEYBOARD_SET1_INITIALIZATION_SEQUENCE.len() - 1];
         let restart = send_keyboard_command_byte(restart_command);
         if command_failure.is_none() && restart.is_ok() {
-            let _ = sequence.observe(0xFA);
-            if !sequence.is_complete() {
+            let final_progress = sequence.observe(0xFA);
+            if sequence_state_mismatch
+                || final_progress != CommandSequenceProgress::Complete
+                || !sequence.is_complete()
+            {
                 return Err(KeyboardSet1ConfigureError::SequenceStateMismatch);
             }
         }
