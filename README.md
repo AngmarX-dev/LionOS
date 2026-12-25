@@ -1148,3 +1148,8 @@ The freestanding memory self-test now reads EFLAGS after the backward-overlap `m
 #### Complete string-operation direction-flag coverage
 
 Expanded the memory primitive self-test to assert EFLAGS.DF is clear after `memcpy`, `memset`, forward `memmove`, and every case in the overlapping-copy differential matrix, in addition to the backward-overlap regression. This checks the ABI postcondition across both string-instruction directions and repeated edge-case paths. The estimated kernel migration progress remains approximately 58%; this is validation hardening, not a completed subsystem.
+
+
+#### Zero-length memory primitive ABI regression
+
+The zero-length fast paths for `memcpy`, `memset`, and `memmove` now each verify their returned destination, unchanged ESP, and clear EFLAGS.DF. These calls bypass the string-instruction assembly, so they are checked separately rather than relying on the non-empty path matrix. No subsystem milestone is claimed; estimated kernel migration progress remains approximately 58%.

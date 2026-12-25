@@ -511,22 +511,39 @@ pub(crate) fn self_test() -> bool {
             source_offset += 1;
         }
 
-        // A zero-length operation must preserve the target and return it.
+        // Zero-length fast paths must preserve the target, stack, and ABI DF.
         let empty_target = destination_ptr.add(1);
+        let empty_copy_stack_before = current_stack_pointer();
         let copy_empty = memcpy(
             empty_target.cast::<c_void>(),
             source_ptr.cast::<c_void>(),
             0,
         );
+        if copy_empty != empty_target.cast::<c_void>()
+            || current_stack_pointer() != empty_copy_stack_before
+            || !direction_flag_is_clear()
+        {
+            return false;
+        }
+
+        let empty_fill_stack_before = current_stack_pointer();
         let fill_empty = memset(empty_target.cast::<c_void>(), 0x55, 0);
+        if fill_empty != empty_target.cast::<c_void>()
+            || current_stack_pointer() != empty_fill_stack_before
+            || !direction_flag_is_clear()
+        {
+            return false;
+        }
+
+        let empty_move_stack_before = current_stack_pointer();
         let move_empty = memmove(
             empty_target.cast::<c_void>(),
             source_ptr.cast::<c_void>(),
             0,
         );
-        copy_empty == empty_target.cast::<c_void>()
-            && fill_empty == empty_target.cast::<c_void>()
-            && move_empty == empty_target.cast::<c_void>()
+        move_empty == empty_target.cast::<c_void>()
+            && current_stack_pointer() == empty_move_stack_before
+            && direction_flag_is_clear()
             && destination_ptr.add(1).read_volatile() == 0xA5
     }
 }
