@@ -1,3 +1,5 @@
+The QEMU scheduler runtime failure was a self-deadlock in idle-runtime validation: multiple temporary SchedulerLock guards were acquired in one boolean expression and the first guard remained alive while the next lock was requested. The idle PIT checks now take one guard per validation snapshot. The scheduler return/reap handoff checkpoints confirmed the task stack was switched and reclaimed correctly. This is a targeted runtime deadlock fix; estimated kernel migration progress remains approximately 58%.
+
 Diagnosed the QEMU timeout to the scheduler idle/task return-handoff path: added phase-scoped serial checkpoints and explicit failure diagnostics around the task-return transition, idle-stack resume, exited-stack reaping, and safe-point successor selection. This is diagnostic hardening only; migration progress remains approximately 58%.
 
 PAE MMIO-window index validation now checks the first and final PTE of every reserved 2 MiB page table, covering all 128 table boundaries and the full 256 MiB window at compile time. This is address-translation regression coverage only; estimated kernel migration progress remains approximately 58%.

@@ -1483,11 +1483,18 @@ extern "C" fn idle_runtime_entry() -> ! {
         halt_forever();
     }
     lionos_idle_safe_point();
+    // Keep one guard for both observations. Chaining temporary lock() guards
+    // in a single boolean expression can retain the first guard until the
+    // statement ends, deadlocking when the second lock() is evaluated.
+    let first_tick_state_valid = {
+        let scheduler = SCHEDULER.lock();
+        scheduler.idle_is_running()
+            && scheduler.state(unsafe { IDLE_RUNTIME_TASK_ID.unwrap() })
+                == Some(crate::scheduler::TaskState::Blocked)
+    };
     if crate::scheduler::reschedule_pending()
         || active_irq_stack_bounds() != Ok(Some((idle_stack_bottom, idle_stack_top)))
-        || !SCHEDULER.lock().idle_is_running()
-        || SCHEDULER.lock().state(unsafe { IDLE_RUNTIME_TASK_ID.unwrap() })
-            != Some(crate::scheduler::TaskState::Blocked)
+        || !first_tick_state_valid
     {
         halt_forever();
     }
@@ -1508,10 +1515,15 @@ extern "C" fn idle_runtime_entry() -> ! {
         Some(id) => id,
         None => halt_forever(),
     };
+    let scheduler_state_valid = {
+        let scheduler = SCHEDULER.lock();
+        scheduler.state(task).is_none()
+            && scheduler.current().is_none()
+            && scheduler.idle_is_running()
+            && scheduler.invariants_hold()
+    };
     let timed_wake_completed = unsafe { IDLE_RUNTIME_TASK_PHASE == 1 }
-        && SCHEDULER.lock().state(task).is_none()
-        && SCHEDULER.lock().current().is_none()
-        && SCHEDULER.lock().idle_is_running()
+        && scheduler_state_valid
         && !crate::scheduler::reschedule_pending();
     if !timed_wake_completed {
         halt_forever();
