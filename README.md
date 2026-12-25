@@ -1046,4 +1046,4 @@ The two-page MMIO permission self-test now checks exact allocator mapping-refere
 
 #### MMIO range contiguity regression
 
-The two-page MMIO permission self-test temporarily replaces the second page with a separately allocated frame from a distinct physical page. It verifies that the range-translation API rejects the resulting non-contiguous physical span while the individual PTE remains valid, then unmaps the probe, releases its frames, restores the original mapping, and confirms the contiguous range resolves again. Estimated kernel migration progress remains approximately 58%.
+The two-page MMIO permission self-test first removes the occupied second-page PTE before installing a separately allocated probe frame (the mapping API intentionally refuses to overwrite live PTEs). It verifies that range translation rejects the physically non-contiguous pair while the probe PTE remains valid, then unmaps the probe, releases its frames, restores the original mapping, and confirms the contiguous range resolves again. Estimated kernel migration progress remains approximately 58%.

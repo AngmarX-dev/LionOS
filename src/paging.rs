@@ -1275,12 +1275,29 @@ fn mmio_range_permission_self_test() -> bool {
         release_self_test_frame(probe_run);
         return false;
     }
+
+    // The target PTE is occupied by the original contiguous mapping.
+    // Remove it before installing the probe; map_kernel_page must not overwrite
+    // an existing live PTE.
+    let original_second_removed = unsafe { unmap_kernel_page(VIRTUAL + PAGE_SIZE) };
+    if !original_second_removed {
+        release_self_test_frame(probe_frame);
+        release_self_test_frame(probe_run);
+        return false;
+    }
     let probe_mapped = unsafe {
         map_kernel_page(VIRTUAL + PAGE_SIZE, probe_frame as u64, WRITABLE as u32)
     };
     if !probe_mapped {
-        release_self_test_frame(probe_frame);
-        release_self_test_frame(probe_run);
+        let _original_restored = unsafe {
+            map_kernel_page(
+                VIRTUAL + PAGE_SIZE,
+                (run_start + PAGE_SIZE) as u64,
+                WRITABLE as u32,
+            )
+        };
+        let _probe_frame_freed = release_self_test_frame(probe_frame);
+        let _probe_run_freed = release_self_test_frame(probe_run);
         return false;
     }
     let noncontiguous_range_rejected =
@@ -1288,12 +1305,12 @@ fn mmio_range_permission_self_test() -> bool {
             && mapped_kernel_page(VIRTUAL + PAGE_SIZE)
                 == Some((probe_frame as u64, WRITABLE as u32));
     let probe_removed = unsafe { unmap_kernel_page(VIRTUAL + PAGE_SIZE) };
-    if !probe_removed
-        || !release_self_test_frame(probe_frame)
-        || !release_self_test_frame(probe_run)
-    {
+    if !probe_removed {
+        // Keep the probe allocation alive while its PTE still owns a mapping pin.
         return false;
     }
+    let probe_frame_freed = release_self_test_frame(probe_frame);
+    let probe_run_freed = release_self_test_frame(probe_run);
     let original_second_mapping_restored = unsafe {
         map_kernel_page(
             VIRTUAL + PAGE_SIZE,
@@ -1302,6 +1319,7 @@ fn mmio_range_permission_self_test() -> bool {
         )
     } && mapped_kernel_range(VIRTUAL, PAGE_SIZE as usize * 2)
         == Some((run_start as u64, WRITABLE as u32));
+    let probe_resources_released = probe_frame_freed && probe_run_freed;
 
     // Both pages remain allocator-owned and pinned until their PTEs are
     // removed. Rejected releases must preserve the exact per-frame pin counts.
@@ -1331,7 +1349,7 @@ fn mmio_range_permission_self_test() -> bool {
         && range_read_only && mixed_range_rejected_atomically
         && mixed_permission_translation_rejected
         && range_writable && noncontiguous_range_rejected
-        && original_second_mapping_restored
+        && original_second_mapping_restored && probe_resources_released
         && pinned_release_rejected && pins_dropped_after_unmap
         && first_freed && second_freed
 }
