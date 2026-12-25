@@ -197,7 +197,8 @@ fn test_free_run_metrics_snapshot() -> bool {
     live_snapshot_valid
         && released
         && memory::free_frame_count() == before_count
-        && after == Some(before)        && memory::invariants_hold()
+        && after == Some(before)
+        && memory::invariants_hold()
 }
 
 fn serial_init() {
@@ -396,7 +397,8 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                     };
                     if fragmentation.free_frames != memory::free_frame_count()
                         || fragmentation.largest_contiguous_run > fragmentation.free_frames
-                        || fragmentation.free_run_count > fragmentation.free_frames                        || (fragmentation.free_frames == 0) != (fragmentation.free_run_count == 0)
+                        || fragmentation.free_run_count > fragmentation.free_frames
+                        || (fragmentation.free_frames == 0) != (fragmentation.free_run_count == 0)
                     {
                         serial_write("[FAIL] Physical frame allocator fragmentation snapshot inconsistent\n");
                         halt_forever();
@@ -595,7 +597,8 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                             let second_free_restored_count =
                                 memory::free_frame_count() == allocated_count;
                             let second_double_free_rejected =
-                                !memory::free_frame(second_frame)                                    && memory::invariants_hold();
+                                !memory::free_frame(second_frame)
+                                    && memory::invariants_hold();
                             // Reallocate after freeing the second frame while
                             // the first remains owned. The allocator should
                             // reuse that hole without disturbing the first.
@@ -794,7 +797,8 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     let probe_byte = probe_bounds.bottom as *mut u8;
     unsafe { core::ptr::write_volatile(probe_byte, 0xD7); }
     let unexpected_allocation = task_stack::allocate_task_stack();
-    let all_live_allocations_preserved = stack_allocations.iter().flatten().all(        |allocation| task_stack::owns_task_stack(
+    let all_live_allocations_preserved = stack_allocations.iter().flatten().all(
+        |allocation| task_stack::owns_task_stack(
             allocation.handle, allocation.bottom, allocation.top
         )
     );
@@ -993,7 +997,8 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || unsafe { arch::tss::init(stack_bottom, 0) }
         || unsafe { arch::tss::init(stack_bottom, stack | 1) }
         || unsafe { arch::tss::init(stack_bottom + 1, stack) }
-        || unsafe { arch::tss::init(stack, stack) }        // The nearest lower 16-byte-aligned interval is too small for 24 bytes.
+        || unsafe { arch::tss::init(stack, stack) }
+        // The nearest lower 16-byte-aligned interval is too small for 24 bytes.
         || unsafe { arch::tss::init(stack_bottom, stack_bottom + 16) }
         // A four-byte-aligned value is still invalid for the Rust stack ABI.
         || unsafe { arch::tss::init(stack_bottom, stack | 4) }
@@ -1207,7 +1212,8 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     for irq in 0u8..=u8::MAX {
         let real_expected = if irq < 8 {
             Some((Some(0x20), None))
-        } else if irq < 16 {            Some((Some(0xA0), Some(0x20)))
+        } else if irq < 16 {
+            Some((Some(0xA0), Some(0x20)))
         } else {
             None
         };
@@ -1406,7 +1412,8 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] Keyboard scancode queue did not start empty\n");
         halt_forever();
     }
-    let dropped_before = arch::keyboard::dropped_scancodes();    let queue_capacity = arch::keyboard::SCANCODE_QUEUE_CAPACITY as u16;
+    let dropped_before = arch::keyboard::dropped_scancodes();
+    let queue_capacity = arch::keyboard::SCANCODE_QUEUE_CAPACITY as u16;
     // Run enough full-queue cycles to cross the u8 producer/consumer counter
     // boundary even if the configured ring capacity changes in the future.
     let queue_wrap_cycles = 256u16 / queue_capacity + 1;
@@ -1605,7 +1612,8 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             != arch::keyboard::KeyboardIdentifyError::PauseCommand(pause_failure)
         || arch::keyboard::recover_keyboard_after_pause_failure(
             pause_failure,
-            Err(arch::keyboard::DeviceCommandIoError::RetryLimitReached),        ) != (arch::keyboard::KeyboardIdentifyError::PauseAndRestartFailed {
+            Err(arch::keyboard::DeviceCommandIoError::RetryLimitReached),
+        ) != (arch::keyboard::KeyboardIdentifyError::PauseAndRestartFailed {
             pause: pause_failure,
             restart: arch::keyboard::DeviceCommandIoError::RetryLimitReached,
         })
