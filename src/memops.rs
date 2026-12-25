@@ -411,11 +411,15 @@ pub(crate) fn self_test() -> bool {
             overlap_ptr.add(index).write_volatile((index + 0x20) as u8);
         }
         let same_target = overlap_ptr.add(4);
-        if memmove(
+        let same_stack_before = current_stack_pointer();
+        let same_result = memmove(
             same_target.cast::<c_void>(),
             same_target.cast::<c_void>(),
             4,
-        ) != same_target.cast::<c_void>()
+        );
+        if same_result != same_target.cast::<c_void>()
+            || current_stack_pointer() != same_stack_before
+            || !direction_flag_is_clear()
             || overlap_ptr.add(3).read_volatile() != 0x23
             || overlap_ptr.add(4).read_volatile() != 0x24
             || overlap_ptr.add(7).read_volatile() != 0x27
@@ -430,11 +434,15 @@ pub(crate) fn self_test() -> bool {
             overlap_ptr.add(index).write_volatile(index as u8);
         }
         let adjacent_high_target = overlap_ptr.add(8);
-        if memmove(
+        let adjacent_high_stack_before = current_stack_pointer();
+        let adjacent_high_result = memmove(
             adjacent_high_target.cast::<c_void>(),
             overlap_ptr.cast::<c_void>(),
             4,
-        ) != adjacent_high_target.cast::<c_void>()
+        );
+        if adjacent_high_result != adjacent_high_target.cast::<c_void>()
+            || current_stack_pointer() != adjacent_high_stack_before
+            || !direction_flag_is_clear()
             || overlap_ptr.add(8).read_volatile() != 0
             || overlap_ptr.add(9).read_volatile() != 1
             || overlap_ptr.add(10).read_volatile() != 2
@@ -448,11 +456,15 @@ pub(crate) fn self_test() -> bool {
         for index in 0..12 {
             overlap_ptr.add(index).write_volatile(index as u8);
         }
-        if memmove(
+        let adjacent_low_stack_before = current_stack_pointer();
+        let adjacent_low_result = memmove(
             overlap_ptr.cast::<c_void>(),
             overlap_ptr.add(4).cast::<c_void>(),
             4,
-        ) != overlap_ptr.cast::<c_void>()
+        );
+        if adjacent_low_result != overlap_ptr.cast::<c_void>()
+            || current_stack_pointer() != adjacent_low_stack_before
+            || !direction_flag_is_clear()
             || overlap_ptr.read_volatile() != 4
             || overlap_ptr.add(1).read_volatile() != 5
             || overlap_ptr.add(2).read_volatile() != 6

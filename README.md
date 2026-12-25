@@ -1153,3 +1153,8 @@ Expanded the memory primitive self-test to assert EFLAGS.DF is clear after `memc
 #### Zero-length memory primitive ABI regression
 
 The zero-length fast paths for `memcpy`, `memset`, and `memmove` now each verify their returned destination, unchanged ESP, and clear EFLAGS.DF. These calls bypass the string-instruction assembly, so they are checked separately rather than relying on the non-empty path matrix. No subsystem milestone is claimed; estimated kernel migration progress remains approximately 58%.
+
+
+#### Memmove edge-path ABI regression
+
+Extended the memory primitive self-test to verify the returned pointer, unchanged ESP, and clear EFLAGS.DF for same-address non-empty moves and both adjacent non-overlapping layouts. These cases take the forward string path despite differing overlap relationships, so they now receive explicit ABI postcondition checks alongside the byte-result assertions. Estimated kernel migration progress remains approximately 58%; this is regression coverage only.
