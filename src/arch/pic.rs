@@ -605,6 +605,43 @@ const fn eoi_plan_domain_is_exact() -> bool {
 
 const _: [(); 1] = [(); eoi_plan_domain_is_exact() as usize];
 
+/// Keep every public pure PIC IRQ query aligned on the same 16-line domain.
+/// The independent oracle checks all 256 u8 values across mask-state, EOI-port,
+/// EOI-plan, and mask-transition APIs so no boundary can drift independently.
+const fn pic_irq_api_domain_is_consistent() -> bool {
+    let mut value = 0u16;
+    while value <= u8::MAX as u16 {
+        let irq = value as u8;
+        let valid = value < 16;
+
+        if irq_is_masked(0xFF, 0xFF, irq).is_some() != valid {
+            return false;
+        }
+
+        let ports_valid = match (irq, eoi_ports(irq)) {
+            (0..=7, Some((MASTER_COMMAND, None))) => true,
+            (8..=15, Some((SLAVE_COMMAND, Some(MASTER_COMMAND)))) => true,
+            (16..=u8::MAX, None) => true,
+            _ => false,
+        };
+        if ports_valid != true {
+            return false;
+        }
+
+        if mask_transition(0xFF, 0xFF, irq, false).is_some() != valid {
+            return false;
+        }
+        if eoi_plan(irq, false).is_some() != valid {
+            return false;
+        }
+        value += 1;
+    }
+    true
+}
+
+const _: [(); 1] = [(); pic_irq_api_domain_is_consistent() as usize];
+
+
 // Compare EOI plans with const-compatible scalar matches. Rust stable does not
 // yet allow PartialEq for Option tuples in const expressions.
 const fn eoi_plan_matches(
