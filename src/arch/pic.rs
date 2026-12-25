@@ -650,6 +650,31 @@ impl IrqCompletion {
     }
 }
 
+
+/// Classify a spurious legacy PIC interrupt from the selected controller's ISR.
+///
+/// Only IRQ7 and IRQ15 have architecturally defined spurious-delivery rules.
+/// The caller supplies the ISR byte read from the matching controller command
+/// port; bit 7 clear means the corresponding interrupt was not in service.
+const fn spurious_irq_from_isr(irq: u8, in_service: u8) -> Option<bool> {
+    match irq {
+        7 | 15 => Some(in_service & 0x80 == 0),
+        _ => None,
+    }
+}
+
+// Pin the asymmetric 8259 spurious rules to the ISR's in-service bit, not
+// unrelated pending bits. Non-spurious-capable lines must not be classified.
+const _: [(); 1] = [(); matches!(spurious_irq_from_isr(7, 0x00), Some(true)) as usize];
+const _: [(); 1] = [(); matches!(spurious_irq_from_isr(7, 0x7F), Some(true)) as usize];
+const _: [(); 1] = [(); matches!(spurious_irq_from_isr(7, 0x80), Some(false)) as usize];
+const _: [(); 1] = [(); matches!(spurious_irq_from_isr(7, 0xFF), Some(false)) as usize];
+const _: [(); 1] = [(); matches!(spurious_irq_from_isr(15, 0x00), Some(true)) as usize];
+const _: [(); 1] = [(); matches!(spurious_irq_from_isr(15, 0x80), Some(false)) as usize];
+const _: [(); 1] = [(); matches!(spurious_irq_from_isr(6, 0x00), None) as usize];
+const _: [(); 1] = [(); matches!(spurious_irq_from_isr(8, 0x00), None) as usize];
+const _: [(); 1] = [(); matches!(spurious_irq_from_isr(u8::MAX, 0x00), None) as usize];
+
 /// Classify a pending legacy IRQ before running its device handler.
 ///
 /// # Safety
@@ -676,7 +701,13 @@ pub(crate) unsafe fn begin_irq(irq: u8) -> Option<IrqCompletion> {
         outb(command, OCW3_READ_ISR);
         let in_service = inb(command);
         outb(command, OCW3_READ_IRR);
-        in_service & 0x80 == 0
+        match spurious_irq_from_isr(irq, in_service) {
+            Some(spurious) => spurious,
+            None => {
+                irq_restore(flags);
+                return None;
+            }
+        }
     } else { false };
 
     if spurious {
