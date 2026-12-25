@@ -2563,6 +2563,9 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || arch::pit::elapsed_milliseconds(u32::MAX, 0, PIT_TICK_DIVISOR) != Some(10)
         || arch::pit::elapsed_milliseconds(0, 1, 0).is_some()
         || arch::pit::configured_divisor().is_some()
+        || arch::pit::configured_frequency_millihz().is_some()
+        || arch::pit::frequency_millihz(0).is_some()
+        || arch::pit::frequency_millihz(PIT_TICK_DIVISOR) != Some(99_998)
     {
         serial_write("[FAIL] PIT divisor/mode boundary self-test failed\n");
         halt_forever();
@@ -2587,6 +2590,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     match unsafe { arch::pit::init(PIT_TICK_HZ) } {
         Some(PIT_TICK_DIVISOR) => {
             if arch::pit::configured_divisor() != Some(PIT_TICK_DIVISOR)
+                || arch::pit::configured_frequency_millihz() != Some(99_998)
                 || arch::pit::monotonic_ticks() != arch::pit::ticks()
             {
                 serial_write("[FAIL] PIT timekeeping configuration publication failed\n");

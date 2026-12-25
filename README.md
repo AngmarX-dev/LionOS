@@ -1389,3 +1389,7 @@ Expanded the CPU boot self-test to exercise both independent CPUID availability 
 #### Cooperative context EFLAGS classification coverage
 
 Expanded the saved-context boot self-test to classify every one of the 32 EFLAGS bit positions against the cooperative-switch policy, checking both the pure validator and the saved-frame validator. The test also rejects a missing architectural reserved bit 1 and exercises the saved-versus-live IF contract: a saved task may retain IF, but the live CPU must have interrupts masked at the switch boundary. This is validation hardening only; estimated kernel migration progress remains approximately 58%.
+
+#### PIT configured-frequency publication regression
+
+Extended the boot-time PIT checks to verify that the configured-frequency query remains unavailable before channel 0 is programmed, rejects a zero divisor, and reports the rounded hardware frequency implied by the 100 Hz boot divisor (99,998 millihertz) after successful initialization. This checks the published configuration against the pure conversion result without claiming that the PIT oscillator itself is independently measured. No new subsystem was added; estimated kernel migration progress remains approximately 58%.
