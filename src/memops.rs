@@ -16,19 +16,20 @@ pub unsafe extern "C" fn memcpy(
             "push esi",
             "push edi",
             "push ecx",
-            "mov esi, {src:e}",
-            "mov edi, {dest:e}",
-            "mov ecx, {len:e}",
+            // Bind the string-instruction registers explicitly. Generic
+            // register operands could alias one another, so a preceding MOV
+            // could overwrite a later input before it is consumed.
+            "cld",
+            "rep movsb",
             "cld",
             "rep movsb",
             "pop ecx",
             "pop edi",
             "pop esi",
-            src = in(reg) src as usize,
-            dest = in(reg) dest as usize,
-            len = in(reg) len,
-            // ESI, EDI and ECX are saved and restored around the string
-            // instruction, so they are not clobbered from LLVM's perspective.
+            in("esi") src as usize,
+            in("edi") dest as usize,
+            in("ecx") len,
+            // ESI, EDI and ECX are restored before the asm block exits.
         );
     }
     dest
@@ -45,18 +46,17 @@ pub unsafe extern "C" fn memset(
         asm!(
             "push edi",
             "push ecx",
-            "mov edi, {dest:e}",
-            "mov ecx, {len:e}",
-            "mov eax, {value:e}",
+            // Fixed registers prevent overlapping generic input assignments.
+            "cld",
+            "rep stosb",
             "cld",
             "rep stosb",
             "pop ecx",
             "pop edi",
-            dest = in(reg) dest as usize,
-            value = in(reg) value,
-            len = in(reg) len,
-            // EDI and ECX are saved and restored around the string operation.
-            lateout("eax") _,
+            in("edi") dest as usize,
+            in("eax") value as u32,
+            in("ecx") len,
+            // EDI and ECX are restored; STOSB reads the low byte of EAX.
         );
     }
     dest
@@ -82,9 +82,8 @@ pub unsafe extern "C" fn memmove(
                 "push esi",
                 "push edi",
                 "push ecx",
-                "mov esi, {src:e}",
-                "mov edi, {dest:e}",
-                "mov ecx, {len:e}",
+                // The three implicit string registers are fixed inputs and
+                // restored before returning to Rust.
                 "add esi, ecx",
                 "add edi, ecx",
                 "dec esi",
@@ -95,26 +94,25 @@ pub unsafe extern "C" fn memmove(
                 "pop ecx",
                 "pop edi",
                 "pop esi",
-                src = in(reg) src_address,
-                dest = in(reg) dest_address,
-                len = in(reg) len,
+                in("esi") src_address,
+                in("edi") dest_address,
+                in("ecx") len,
             );
         } else {
             asm!(
                 "push esi",
                 "push edi",
                 "push ecx",
-                "mov esi, {src:e}",
-                "mov edi, {dest:e}",
-                "mov ecx, {len:e}",
+                // The three implicit string registers are fixed inputs and
+                // restored before returning to Rust.
                 "cld",
                 "rep movsb",
                 "pop ecx",
                 "pop edi",
                 "pop esi",
-                src = in(reg) src_address,
-                dest = in(reg) dest_address,
-                len = in(reg) len,
+                in("esi") src_address,
+                in("edi") dest_address,
+                in("ecx") len,
             );
         }
     }
