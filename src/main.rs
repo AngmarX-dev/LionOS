@@ -115,9 +115,6 @@ fn test_zeroed_contiguous_frame_allocation() -> bool {
         && memory::free_frame_count() == before && memory::invariants_hold()
 }
 
-/// Verify that fragmentation snapshots track allocator mutations and restore exactly.
-/// The test allocates one frame, checks the live snapshot against the free counter,
-/// releases the frame, then requires the original fragmentation shape to return.
 /// Verify allocator-wide mapping-reference metrics across a two-alias lifecycle.
 fn test_mapping_reference_metrics() -> bool {
     let before = match memory::mapping_reference_metrics() {

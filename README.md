@@ -1,3 +1,5 @@
+Allocator metric API documentation now matches the actual snapshots: mapping-reference totals exclude reserved boot frames, while fragmentation metrics report the free-run layout under the allocator lock. Corrected the misplaced self-test documentation as well. This is documentation accuracy only; estimated kernel migration progress remains approximately 58%.
+
 PIT overflow-regression test correction: the maximum u32 tick delta and maximum u16 divisor still produce a nanosecond value within u64. The previous new assertions incorrectly expected None; corrected them to exact checked values. The explicit u128-to-u64 guards remain as defensive checks. Progress remains approximately 58%.
 
 PIT duration conversion hardening: nanosecond APIs now reject results that cannot fit in their public u64 return type instead of truncating a u128 intermediate. Added compile-time boundary checks for maximum u16 reload divisors and long elapsed/deadline intervals. This is a correctness fix, not a new kernel subsystem; estimated migration progress remains approximately 58%.

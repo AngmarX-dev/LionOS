@@ -2228,6 +2228,12 @@ pub fn mapping_reference_metrics() -> Option<MappingReferenceMetrics> {
     }
 }
 
+/// Return a consistent fragmentation snapshot of the initialized frame allocator.
+///
+/// The allocator lock is held for the complete scan, so concurrent allocations
+/// cannot split or merge runs halfway through the snapshot. None means the
+/// allocator is uninitialized or its ownership/accounting metadata is invalid.
+/// This O(MAX_FRAMES / 32) diagnostic is not an allocation fast path.
 pub fn free_run_metrics() -> Option<FreeRunMetrics> {
     let _allocator_guard = ALLOCATOR_LOCK.lock();
     unsafe {
