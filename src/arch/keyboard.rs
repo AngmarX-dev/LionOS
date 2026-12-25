@@ -2043,6 +2043,34 @@ pub fn decoder_self_test() -> bool {
         || !decoder.feed(0x37).map_or(false, |event| event.extended && event.pressed)
         || decoder.feed(0xE0).is_some()
         || !decoder.feed(0xB7).map_or(false, |event| event.extended && !event.pressed)
+        // The break sequence ends with E0 AA, a fake Shift release.
+        || decoder.feed(0xE0).is_some()
+        || decoder.feed(0xAA).is_some()
+        || decoder.modifiers().contains(MOD_SHIFT)
+    {
+        return false;
+    }
+
+    // Num Lock and Scroll Lock must toggle only on a fresh make edge.
+    let num_first = decoder.feed(0x45);
+    let num_repeat = decoder.feed(0x45);
+    let num_release = decoder.feed(0xC5);
+    let num_second = decoder.feed(0x45);
+    if !num_first.map_or(false, |event| event.modifiers.contains(MOD_NUM_LOCK))
+        || !num_repeat.map_or(false, |event| event.modifiers.contains(MOD_NUM_LOCK))
+        || !num_release.map_or(false, |event| event.modifiers.contains(MOD_NUM_LOCK))
+        || !num_second.map_or(false, |event| !event.modifiers.contains(MOD_NUM_LOCK))
+    {
+        return false;
+    }
+    let scroll_first = decoder.feed(0x46);
+    let scroll_repeat = decoder.feed(0x46);
+    let scroll_release = decoder.feed(0xC6);
+    let scroll_second = decoder.feed(0x46);
+    if !scroll_first.map_or(false, |event| event.modifiers.contains(MOD_SCROLL_LOCK))
+        || !scroll_repeat.map_or(false, |event| event.modifiers.contains(MOD_SCROLL_LOCK))
+        || !scroll_release.map_or(false, |event| event.modifiers.contains(MOD_SCROLL_LOCK))
+        || !scroll_second.map_or(false, |event| !event.modifiers.contains(MOD_SCROLL_LOCK))
     {
         return false;
     }
