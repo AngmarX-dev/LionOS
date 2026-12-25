@@ -1204,6 +1204,35 @@ pub unsafe fn unmap_kernel_page(virtual_address: u32) -> bool {
 fn mmio_range_permission_self_test() -> bool {
     const VIRTUAL: u32 = MMIO_BASE + 0x0040_0000;
     let baseline = crate::memory::free_frame_count();
+
+    // Exercise the exclusive ceiling at both sides of a complete-page edge.
+    // The allocator's first free frame must fit when the ceiling is exactly
+    // its exclusive end, but must not fit when that ceiling is one byte lower.
+    let Some(ceiling_probe) = crate::memory::allocate_contiguous_frames(1, 1) else {
+        return false;
+    };
+    let Some(exact_page_ceiling) = ceiling_probe.checked_add(PAGE_SIZE) else {
+        let _ = crate::memory::free_frame(ceiling_probe);
+        return false;
+    };
+    if !crate::memory::free_frame(ceiling_probe) {
+        return false;
+    }
+    let exact_ceiling_reused = crate::memory::allocate_contiguous_frames_below(
+        1, 1, exact_page_ceiling,
+    ) == Some(ceiling_probe);
+    let exact_ceiling_released = exact_ceiling_reused
+        && crate::memory::free_frame(ceiling_probe);
+    let partial_page_rejected = crate::memory::allocate_contiguous_frames_below(
+        1, 1, exact_page_ceiling - 1,
+    ).is_none();
+    if !exact_ceiling_released
+        || !partial_page_rejected
+        || crate::memory::free_frame_count() != baseline
+        || !crate::memory::invariants_hold()
+    {
+        return false;
+    }
     let Some(run_start) = crate::memory::allocate_contiguous_frames(2, 1) else {
         return false;
     };
