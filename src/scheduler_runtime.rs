@@ -1604,8 +1604,18 @@ pub extern "C" fn lionos_idle_safe_point() {
         // This function is executing on the dedicated idle stack. Any task
         // retired by lionos_task_returned has already switched away, so its
         // stack can now be safely reclaimed before another dispatch.
+        let trace_task_reap = unsafe { IDLE_RUNTIME_TASK_PHASE == 1 };
+        if trace_task_reap {
+            crate::serial_write("[TRACE] idle safe point: resumed after task-stack handoff\n");
+        }
         if unsafe { scheduler.reap_all_exited() }.is_err() {
+            if trace_task_reap {
+                crate::serial_write("[FAIL] idle safe point: exited task stack could not be reaped\n");
+            }
             halt_forever();
+        }
+        if trace_task_reap {
+            crate::serial_write("[TRACE] idle safe point: exited task stack reaped\n");
         }
         // The idle path does not pass through reschedule_if_requested().
         // Expire timed sleepers here as well, after IRQ return and while the
@@ -1616,6 +1626,9 @@ pub extern "C" fn lionos_idle_safe_point() {
         if !crate::scheduler::take_reschedule_request() {
             return;
         }
+        if trace_task_reap {
+            crate::serial_write("[TRACE] idle safe point: consumed task-exit reschedule request\n");
+        }
 
         let idle_saved_esp = match scheduler.current_execution_saved_esp_ptr() {
             Some(pointer) => pointer,
@@ -1623,8 +1636,18 @@ pub extern "C" fn lionos_idle_safe_point() {
         };
         let plan = match scheduler.plan_next_runnable() {
             Ok(plan) => plan,
-            Err(crate::scheduler::SchedulerError::NoRunnableTask) => return,
-            Err(_) => halt_forever(),
+            Err(crate::scheduler::SchedulerError::NoRunnableTask) => {
+                if trace_task_reap {
+                    crate::serial_write("[TRACE] idle safe point: no Ready successor; returning to idle entry\n");
+                }
+                return;
+            }
+            Err(_) => {
+                if trace_task_reap {
+                    crate::serial_write("[FAIL] idle safe point: could not plan next task\n");
+                }
+                halt_forever()
+            },
         };
         let next_saved_esp = plan.saved_esp();
         if scheduler.commit_dispatch_plan(plan).is_err() {
@@ -2103,16 +2126,30 @@ unsafe fn run_task(saved_esp: &mut u32, phase: &mut u32) {
 /// allocated until the idle/bootstrap reaper runs after the handoff completes.
 /// This function never returns to the terminating task.
 pub fn exit_current_and_schedule() -> ! {
+    let trace_idle_return = unsafe { IDLE_RUNTIME_TASK_PHASE == 1 };
+    if trace_idle_return {
+        crate::serial_write("[TRACE] task-return: entered scheduler exit path\n");
+    }
     let mut scheduler = SCHEDULER.lock();
     let saved_esp = match scheduler.current_saved_esp_ptr() {
         Some(pointer) => pointer,
-        None => halt_forever(),
+        None => {
+            if trace_idle_return {
+                crate::serial_write("[FAIL] task-return: active task has no saved ESP slot\n");
+            }
+            halt_forever()
+        },
     };
 
     if scheduler.idle_context().is_some() && !scheduler.idle_is_running() {
         let idle_esp = match scheduler.exit_current_to_idle() {
             Ok(esp) => esp,
-            Err(_) => halt_forever(),
+            Err(_) => {
+                if trace_idle_return {
+                    crate::serial_write("[FAIL] task-return: scheduler rejected task-to-idle transition\n");
+                }
+                halt_forever()
+            },
         };
         // The idle safe point reaps this task after the switch has completed,
         // then dispatches another Ready task if one remains.
@@ -2120,6 +2157,9 @@ pub fn exit_current_and_schedule() -> ! {
         let idle = scheduler.idle_context().unwrap_or_else(|| halt_forever());
         let (idle_bottom, idle_top) = idle.stack_bounds();
         let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
+        if trace_idle_return {
+            crate::serial_write("[TRACE] task-return: switching from task stack to idle stack\n");
+        }
         unsafe { context::switch_stack(&mut *saved_esp, idle_esp, idle_bottom, idle_top, flags); }
     } else {
         if !scheduler.exit_current() {

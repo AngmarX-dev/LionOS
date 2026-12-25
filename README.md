@@ -1,3 +1,5 @@
+Diagnosed the QEMU timeout to the scheduler idle/task return-handoff path: added phase-scoped serial checkpoints and explicit failure diagnostics around the task-return transition, idle-stack resume, exited-stack reaping, and safe-point successor selection. This is diagnostic hardening only; migration progress remains approximately 58%.
+
 PAE MMIO-window index validation now checks the first and final PTE of every reserved 2 MiB page table, covering all 128 table boundaries and the full 256 MiB window at compile time. This is address-translation regression coverage only; estimated kernel migration progress remains approximately 58%.
 
 Legacy PIC routing now has an exhaustive compile-time regression: IRQ0/IRQ1/IRQ2 retain PIT/keyboard/cascade ownership, IRQ3–15 remain explicitly unhandled, and out-of-domain values including u8::MAX cannot be routed. This validates the dispatch policy without changing runtime behavior; estimated kernel migration progress remains approximately 58%.
