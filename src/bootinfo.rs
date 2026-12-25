@@ -2022,11 +2022,17 @@ pub fn self_test_failure_code() -> u32 {
     }
     // A Local SAPIC (ID,EID) pair belongs to a distinct hardware-ID
     // namespace and must not collide with a numerically equal Local APIC ID.
-    let mut sapic_and_apic = [0u8; 73];
+    // Use x2APIC because the SAPIC (ID,EID) pair is 0x0203,
+    // which cannot be represented by the 8-bit Local APIC ID field.
+    // Keep the processor UID distinct so only the hardware-ID namespace
+    // collision is under test.
+    let mut sapic_and_apic = [0u8; 81];
     sapic_and_apic[..44].copy_from_slice(&local_sapic_madt[..44]);
-    sapic_and_apic[4..8].copy_from_slice(&73u32.to_le_bytes());
+    sapic_and_apic[4..8].copy_from_slice(&81u32.to_le_bytes());
     sapic_and_apic[44..65].copy_from_slice(&local_sapic_madt[44..65]);
-    sapic_and_apic[65..73].copy_from_slice(&[0, 8, 2, 0x02, 0x03, 1, 0, 0]);
+    sapic_and_apic[65..81].copy_from_slice(&[
+        9, 16, 0, 0, 0x03, 0x02, 0, 0, 2, 0, 0, 0, 0x43, 0, 0, 0,
+    ]);
     sapic_and_apic[9] = 0;
     sapic_and_apic[9] = 0u8.wrapping_sub(
         sapic_and_apic.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)),

@@ -1315,3 +1315,7 @@ Extended the normalized MADT processor-identity decoder to include Local SAPIC r
 #### Physical ACPI Local SAPIC identity parity
 
 The early-boot physical MADT streaming validator now includes Local SAPIC (type 7) processor records in its UID and hardware-identity uniqueness scan, matching the in-memory MADT parser. Both paths share the same namespace-aware conflict predicate: processor UIDs are globally unique, while Local SAPIC (ID,EID) pairs are compared only with other Local SAPIC identities and APIC/x2APIC IDs remain in their own namespace. Added a regression fixture proving a numerically equal SAPIC and Local APIC hardware ID is not a false collision. This closes a physical-firmware validation parity gap without adding APIC runtime functionality; progress remains approximately 58%.
+
+#### Local SAPIC namespace regression fixture correction
+
+The QEMU boot self-test exposed that the Local SAPIC-versus-APIC namespace regression used an 8-bit Local APIC record with shifted fields and an invalid flags word. The SAPIC hardware identity under test is the pair (ID=2, EID=3), or 0x0203, which cannot be represented by a legacy 8-bit Local APIC ID. Rebuilt the fixture with a correctly laid out x2APIC record carrying the same numeric hardware ID and a distinct processor UID. This keeps the test focused on namespace separation instead of failing its own fixture validation. No runtime APIC behavior or migration milestone changed; estimated kernel migration progress remains approximately 58%.
