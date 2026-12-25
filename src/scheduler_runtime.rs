@@ -1380,19 +1380,26 @@ fn idle_to_task_handoff_self_test() -> bool {
         )
     } {
         Ok(saved_esp) => saved_esp,
-        Err(_) => return false,
+        Err(_) => {
+            crate::serial_write("[FAIL] idle handoff setup: could not prepare idle stack frame\\n");
+            return false;
+        },
     };
 
     let stacks_in_use_before = crate::task_stack::in_use_count();
     let mut scheduler = SCHEDULER.lock();
     if unsafe { scheduler.register_idle_context(stack_bottom, stack_top, idle_esp, 0x202) }.is_err() {
+        crate::serial_write("[FAIL] idle handoff setup: idle context registration rejected\\n");
         return false;
     }
     let task = match unsafe {
         scheduler.create_task_with_pool_stack(idle_runtime_task_entry as usize as u32)
     } {
         Ok(id) => id,
-        Err(_) => return false,
+        Err(_) => {
+            crate::serial_write("[FAIL] idle handoff setup: pool-backed task creation rejected\\n");
+            return false;
+        },
     };
     unsafe { IDLE_RUNTIME_TASK_ID = Some(task); }
 
@@ -1402,15 +1409,20 @@ fn idle_to_task_handoff_self_test() -> bool {
     if scheduler.state(task) != Some(crate::scheduler::TaskState::Ready)
         || !scheduler.invariants_hold()
     {
+        crate::serial_write("[FAIL] idle handoff setup: Ready task or scheduler invariants invalid\\n");
         return false;
     }
     let idle_plan = match scheduler.plan_idle_dispatch() {
         Ok(plan) => plan,
-        Err(_) => return false,
+        Err(_) => {
+            crate::serial_write("[FAIL] idle handoff setup: idle dispatch planning rejected\\n");
+            return false;
+        },
     };
     if scheduler.commit_idle_dispatch_plan(idle_plan) != Ok(idle_esp)
         || !scheduler.invariants_hold()
     {
+        crate::serial_write("[FAIL] idle handoff setup: idle dispatch commit rejected\\n");
         return false;
     }
     let idle = scheduler.idle_context().unwrap_or_else(|| halt_forever());

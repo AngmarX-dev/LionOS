@@ -1001,3 +1001,8 @@ The QEMU regression could fail intermittently when IRQ0 advanced the monotonic c
 The prior regression assumed each bounded PIT wait observed exactly one tick. Under QEMU, the helper can observe multiple elapsed ticks before interrupts are disabled, so the task could legitimately expire before the test's next intermediate-state assertion. The test now checks the Blocked state immediately after the idle safe point returns, then polls the actual PIT/idle-safe-point path with a bounded 80-iteration budget until the task is resumed and reaped. The deadline window is widened to 16 ticks; production sleep semantics are unchanged. Estimated kernel migration progress remains approximately 58%.
 
 
+
+
+#### QEMU idle-handoff setup failure diagnostics
+
+The latest QEMU run built and packaged the kernel successfully but failed before the idle-handoff test emitted its first stack-switch trace. The setup path previously returned `false` silently for idle-frame preparation, idle registration, pool-backed task creation, or dispatch planning/commit. Added a distinct serial diagnostic at each pre-switch rejection point so the next CI run identifies the exact failing precondition instead of reporting only the outer integration-test failure. No runtime scheduling behavior or migration milestone is claimed; estimated progress remains approximately 58%.
