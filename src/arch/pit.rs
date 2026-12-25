@@ -120,9 +120,10 @@ pub const fn frequency_millihz(divisor: u16) -> Option<u32> {
     }
 }
 
-/// Return the measured frequency of the currently configured PIT channel 0.
-/// This reports the hardware rate implied by the reload divisor, not the
-/// originally requested nominal frequency.
+/// Return the configured PIT channel-0 frequency implied by its reload divisor.
+///
+/// This is calculated from the nominal PIT input clock; it is not an independent
+/// measurement of the oscillator or delivered interrupt rate.
 pub fn configured_frequency_millihz() -> Option<u32> {
     frequency_millihz(configured_divisor()?)
 }

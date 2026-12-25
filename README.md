@@ -1412,3 +1412,8 @@ Extended the boot-time PIT checks to verify that the configured-frequency query 
 #### TSS valid ESP0 interval sweep
 
 The boot-time TSS regression now walks every 16-byte-aligned ESP0 candidate from the first position that leaves the full 24-byte privilege-transition frame inside the registered bootstrap stack through the stack limit. Each accepted candidate is read back and the active TSS contract is revalidated; the original bootstrap ESP0 is restored after the sweep. The current execution stack is not moved by this test. This strengthens boundary coverage without adding privilege-transition or user-mode functionality; estimated kernel migration progress remains approximately 58%.
+
+
+#### PIT frequency reporting semantics
+
+Clarified the `configured_frequency_millihz()` contract: its result is calculated from the nominal PIT input clock and programmed reload divisor. It is not an independent measurement of the oscillator or the rate at which IRQ0 is actually delivered. This prevents diagnostics and callers from treating a divisor-derived estimate as hardware feedback. No runtime behavior or subsystem coverage changed; estimated kernel migration progress remains approximately 58%.
