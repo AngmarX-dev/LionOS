@@ -149,6 +149,30 @@ const _: [(); 1] = [(); matches!(legacy_irq_route(8), Some(LegacyIrqRoute::Unhan
 const _: [(); 1] = [(); matches!(legacy_irq_route(15), Some(LegacyIrqRoute::Unhandled)) as usize];
 const _: [(); 1] = [(); matches!(legacy_irq_route(16), None) as usize];
 
+/// Exhaustively pin the legacy PIC routing policy at compile time. Every
+/// hardware line must have exactly one route, and values outside the 16-line
+/// PIC domain must remain rejected rather than being truncated into a valid IRQ.
+const fn legacy_irq_routes_are_total() -> bool {
+    let mut irq = 0u8;
+    while irq < LEGACY_PIC_IRQ_COUNT as u8 {
+        let expected = match irq {
+            0 => LegacyIrqRoute::Pit,
+            1 => LegacyIrqRoute::Keyboard,
+            2 => LegacyIrqRoute::Cascade,
+            _ => LegacyIrqRoute::Unhandled,
+        };
+        match legacy_irq_route(irq) {
+            Some(actual) if actual as u8 == expected as u8 => {}
+            _ => return false,
+        }
+        irq += 1;
+    }
+    legacy_irq_route(LEGACY_PIC_IRQ_COUNT as u8).is_none()
+        && legacy_irq_route(u8::MAX).is_none()
+}
+
+const _: [(); 1] = [(); legacy_irq_routes_are_total() as usize];
+
 // Compile-time checks tie the IDTR limit to the exact table extent and ensure
 // all exception and remapped PIC vectors fit in the installed IDT.
 const _: [(); 256] = [(); IDT_ENTRY_COUNT];
