@@ -1060,12 +1060,12 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             || arch::tss::kernel_stack() != stack
             || !arch::tss::is_active()
         {
-            serial_write("[FAIL] TSS accepted an ESP0 candidate below the minimum valid stack position\\n");
+            serial_write("[FAIL] TSS accepted an ESP0 candidate below the minimum valid stack position\n");
             halt_forever();
         }
         invalid_candidate += 1;
     }
-    serial_write("[ OK ] TSS rejects every byte position below the first valid aligned ESP0 and preserves the published stack\\n");
+    serial_write("[ OK ] TSS rejects every byte position below the first valid aligned ESP0 and preserves the published stack\n");
     // Sweep every 16-byte-aligned ESP0 value that leaves the full
     // privilege-transition frame inside the registered bootstrap stack.
     // ESP0 is only consumed on a future privilege transition; this does not
