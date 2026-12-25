@@ -1727,6 +1727,10 @@ impl Scheduler {
                 != Err(SchedulerError::InvalidTransition)
             || scheduler.block_current_until_with_stack(0xAFD8, 100, 0x8000_0064)
                 != Err(SchedulerError::InvalidTransition)
+            // Invalid saved-stack input must be rejected before the Running
+            // task's context or lifecycle state is modified.
+            || scheduler.block_current_until_with_stack(0xDEAD, 100, 105)
+                != Err(SchedulerError::InvalidStack)
             || scheduler.current() != Some(task)
             || scheduler.state(task) != Some(TaskState::Running)
             || scheduler.context(task).map(|context| context.esp) != before_esp

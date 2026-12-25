@@ -1,3 +1,5 @@
+Timed-block regression now also passes an invalid saved ESP to the timed-block API and verifies fail-closed behavior: the task stays Running and its previously published context remains unchanged. This validates rejected input atomicity only; timer preemption and broader scheduler completion remain outstanding, so estimated kernel migration progress stays approximately 58%.
+
 PIT IRQ0 investigation: the prior interrupt-driven HLT change still makes QEMU exit with status 1 before the first tick. This commit adds serial checkpoints around STI/HLT, an IRQ-handler entry marker, and QEMU interrupt/reset tracing in the uploaded CI artifact. This is diagnostic instrumentation, not a claimed root-cause fix; progress remains approximately 52%.
 
 PIT IRQ boot-test fix: replaced the 100-million-iteration polling loop with an interrupt-driven `HLT` wait after unmasking IRQ0. The test now yields the emulated CPU until the first timer interrupt and rechecks the atomic tick counter, avoiding QEMU TCG instruction-count timeout without weakening the IRQ-delivery assertion. Kernel migration estimate remains approximately 52%.
