@@ -758,6 +758,22 @@ pub enum DeviceCommandIoError {
     ScancodeQueueFull,
 }
 
+/// Preserve the completed command's protocol result while reporting any
+/// unrelated scancode that could not be queued during the ACK exchange.
+const fn command_ack_success_result(queue_overflowed: bool) -> Result<(), DeviceCommandIoError> {
+    if queue_overflowed {
+        Err(DeviceCommandIoError::ScancodeQueueFull)
+    } else {
+        Ok(())
+    }
+}
+
+const _: [(); 1] = [(); matches!(command_ack_success_result(false), Ok(())) as usize];
+const _: [(); 1] = [(); matches!(
+    command_ack_success_result(true),
+    Err(DeviceCommandIoError::ScancodeQueueFull)
+) as usize];
+
 const DEVICE_COMMAND_MAX_RESENDS: u8 = 3;
 
 /// Standard PS/2 typematic setting: 500 ms initial delay and about 10.9 Hz repeat.
@@ -769,8 +785,11 @@ const _: [(); 1] = [(); typematic_parameter_is_valid(PS2_TYPEMATIC_DEFAULT_PARAM
 /// The keyboard interface must already be enabled, while IRQ1 remains masked.
 /// This routine owns polling of the controller output buffer for the duration
 /// of the exchange. Non-protocol keyboard bytes are preserved in the scancode
-/// queue instead of being mistaken for command responses. Auxiliary-port
-/// bytes are consumed and reported because this stage has no mouse queue yet.
+/// queue instead of being mistaken for command responses. If that queue fills,
+/// the exchange still drains through its ACK/RESEND terminal state before
+/// reporting ScancodeQueueFull; abandoning it early could misattribute a late
+/// ACK to the next command. Auxiliary-port bytes are consumed and reported
+/// because this stage has no mouse queue yet.
 pub fn send_keyboard_command_byte(command: u8) -> Result<(), DeviceCommandIoError> {
     // Keep IRQ1 masked for the complete bounded exchange, not just the
     // initial check. Otherwise another local IRQ handler could unmask IRQ1
@@ -787,6 +806,9 @@ pub fn send_keyboard_command_byte(command: u8) -> Result<(), DeviceCommandIoErro
             invalidate_keyboard_led_cache(&KEYBOARD_LED_MASK_SYNCED);
         }
         let mut ack = CommandAckTracker::new(DEVICE_COMMAND_MAX_RESENDS);
+        // Keep the controller protocol synchronized even if an unrelated
+        // scancode cannot be preserved in the bounded input queue.
+        let mut queue_overflowed = false;
 
         loop {
             write_controller_data(command).map_err(DeviceCommandIoError::Controller)?;
@@ -825,7 +847,7 @@ pub fn send_keyboard_command_byte(command: u8) -> Result<(), DeviceCommandIoErro
                         }
 
                         match ack.observe(response) {
-                            AckProgress::Acknowledged => return Ok(()),
+                            AckProgress::Acknowledged => return command_ack_success_result(queue_overflowed),
                             AckProgress::Retry => {
                                 retry_command = true;
                                 break;
@@ -835,7 +857,9 @@ pub fn send_keyboard_command_byte(command: u8) -> Result<(), DeviceCommandIoErro
                             }
                             AckProgress::UnexpectedData(scancode) => {
                                 if !enqueue_scancode(scancode) {
-                                    return Err(DeviceCommandIoError::ScancodeQueueFull);
+                                    // Do not abandon the outstanding command:
+                                    // continue consuming until ACK, RESEND, or timeout.
+                                    queue_overflowed = true;
                                 }
                             }
                         }
