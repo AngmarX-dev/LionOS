@@ -896,7 +896,32 @@ const fn decode_segment_selector_error_code(error_code: u32) -> SegmentSelectorE
 }
 
 /// #TS, #NP, #SS and #GP share the architectural selector-error-code layout.
+/// Exhaust the complete 16-bit selector-error-code domain and verify that
+/// reserved upper bits do not alter the architectural selector fields.
+fn segment_selector_error_code_domain_is_exhaustive() -> bool {
+    let mut raw = 0u32;
+    while raw <= u16::MAX as u32 {
+        let decoded = decode_segment_selector_error_code(raw);
+        if decoded.external_event != (raw & 1 != 0)
+            || decoded.idt_reference != (raw & 2 != 0)
+            || decoded.ldt_reference != (raw & 4 != 0)
+            || decoded.selector_index != ((raw >> 3) & 0x1FFF) as u16
+        {
+            return false;
+        }
+        let with_reserved_high_bits = decode_segment_selector_error_code(raw | 0xFFFF_0000);
+        if with_reserved_high_bits != decoded {
+            return false;
+        }
+        raw += 1;
+    }
+    true
+}
+
 fn segment_selector_error_code_self_test() -> bool {
+    if !segment_selector_error_code_domain_is_exhaustive() {
+        return false;
+    }
     let zero = decode_segment_selector_error_code(0);
     if zero.external_event || zero.idt_reference || zero.ldt_reference
         || zero.selector_index != 0
@@ -1591,7 +1616,7 @@ pub(crate) unsafe fn init() {
         crate::serial_write("[FAIL] Segment-selector exception error-code self-test failed\n");
         crate::halt_forever();
     }
-    crate::serial_write("[ OK ] #TS/#NP/#SS/#GP selector error-code decoder validates EXT, IDT, TI and selector index\n");
+    crate::serial_write("[ OK ] #TS/#NP/#SS/#GP selector decoder exhausts all 16-bit values and ignores reserved upper bits\n");
     if !exception_vector_names_self_test() {
         crate::serial_write("[FAIL] Architectural exception-vector name table self-test failed\n");
         crate::halt_forever();

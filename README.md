@@ -1228,3 +1228,8 @@ Expanded the controller status boot self-test across all 256 status-register val
 #### Gregorian RTC calendar-cycle boundary regression
 
 Added a hardware-independent RTC boot self-test that walks all 4,800 month boundaries in the Gregorian 2000–2399 cycle. It independently checks each month's expected length, verifies first/last-day timestamp offsets, confirms consecutive month boundaries differ by exactly one day, and checks weekday progression across every boundary. The cycle must total 146,097 days and land on the independently accumulated 2400-01-01 epoch offset. This strengthens calendar validation without changing RTC hardware access or adding a subsystem; estimated kernel migration progress remains approximately 58%.
+
+
+#### Exhaustive selector-exception error-code regression
+
+Expanded the boot-time #TS/#NP/#SS/#GP selector error-code self-test across every value in the complete 16-bit architectural domain. Each decoded EXT, IDT, TI and selector-index field is checked against its bit position, then the same value is checked again with all upper 16 bits set to ensure reserved high bits cannot affect the decoded selector fields. The migration estimate remains approximately 58%; this is stronger IDT validation rather than a new kernel subsystem.
