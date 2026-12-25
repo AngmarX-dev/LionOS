@@ -1292,3 +1292,8 @@ The QEMU smoke test deliberately triggers a supervisor write to an unmapped page
 #### ACPI MADT record-length domain validation
 
 Added an exhaustive early-boot self-test for the MADT record minimum-length table. It checks all 256 possible record-type bytes against an independent oracle over all 256 possible u8 lengths, including the 2-byte forward-compatible minimum for unknown record types. The self-test has its own failure code and an exact serial marker required by QEMU CI. This strengthens firmware-table parser regression coverage without changing runtime APIC behavior or claiming additional kernel subsystems; migration progress remains approximately 58%.
+
+
+#### Exhaustive ACPI MADT interrupt-flag domain validation
+
+Added an early-boot cross-check for all 65,536 possible ACPI interrupt flag words. The independent oracle decodes polarity, trigger mode, and reserved bits separately, then compares the result with the production validator. This covers every valid conforming/high/low and edge/level combination, both reserved encoding-10 cases, and every upper reserved-bit pattern. QEMU CI requires the exact serial diagnostic. This is parser validation hardening rather than a new kernel subsystem; estimated kernel migration progress remains approximately 58%.

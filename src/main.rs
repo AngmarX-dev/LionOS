@@ -337,8 +337,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] Multiboot2 parser exhaustively validates memory-map layout, descriptor and ordering domains plus malformed metadata\n");
     serial_write("[ OK ] Multiboot2 framebuffer tag layouts validate every small size and palette-count combination plus maximum-width boundaries\n");
-    serial_write("[ OK ] ACPI MADT record minimum lengths validate all 256 types across all 256 u8 lengths
-");
+    serial_write("[ OK ] ACPI MADT record minimum lengths validate all 256 types across all 256 u8 lengths\n");\n    serial_write("[ OK ] ACPI MADT interrupt polarity/trigger flags validate the complete 16-bit domain\n");
     let mut acpi_rsdp = None;
     let mut boot_info_total_size = 0u32;
     match unsafe { bootinfo::validate(boot_info) } {

@@ -1384,6 +1384,25 @@ fn acpi_madt_record_length_domain_is_exhaustive() -> bool {
     true
 }
 
+/// Exhaustively cross-check all 65,536 ACPI interrupt flag words. The oracle
+/// decodes polarity, trigger mode and reserved bits independently.
+fn acpi_madt_interrupt_flags_domain_is_exhaustive() -> bool {
+    let mut raw = 0u32;
+    while raw <= u16::MAX as u32 {
+        let flags = raw as u16;
+        let polarity = flags & 0b11;
+        let trigger = (flags >> 2) & 0b11;
+        let reserved = flags & !0x000F;
+        let expected = reserved == 0 && polarity != 0b10 && trigger != 0b10;
+        if acpi_madt_interrupt_flags_valid(flags) != expected {
+            return false;
+        }
+        raw += 1;
+    }
+    true
+}
+
+
 impl<'a> AcpiMadtEntries<'a> {
     /// Validate the complete MADT record stream before exposing an iterator.
     /// Unknown record types are retained, but all records need a bounded,
@@ -1595,7 +1614,7 @@ pub fn self_test_failure_code() -> u32 {
     if !memory_map_layout_domain_is_exhaustive() { return 99; }
     if !memory_map_entry_domain_is_exhaustive() { return 100; }
     if !framebuffer_tag_layout_domain_is_exhaustive() { return 101; }
-    if !acpi_madt_record_length_domain_is_exhaustive() { return 102; }
+    if !acpi_madt_record_length_domain_is_exhaustive() { return 102; }\n    if !acpi_madt_interrupt_flags_domain_is_exhaustive() { return 103; }
     // ACPI 1.0 and 2.0+ RSDP fixtures validate both checksum domains and
     // reject malformed extended lengths before any firmware address is used.
     let mut legacy_rsdp = [0u8; 20];
