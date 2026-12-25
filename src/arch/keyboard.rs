@@ -1152,6 +1152,7 @@ const _: [(); 0xF4] = [(); KEYBOARD_SET1_INITIALIZATION_SEQUENCE[3] as usize];
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum KeyboardSet1ConfigureError {
     Command { command: u8, error: DeviceCommandIoError },
+    SequenceStateMismatch,
     Restart(DeviceCommandIoError),
     CommandAndRestart {
         command: u8,
@@ -1186,23 +1187,43 @@ pub fn configure_keyboard_set1() -> Result<(), KeyboardSet1ConfigureError> {
     let flags = unsafe { super::pic::irq_save_disable() };
     let result = (|| {
         let mut command_failure = None;
-        // The final sequence byte restarts scanning and must be attempted even if
-        // an earlier command fails. Keep the negotiated prefix sourced from the
-        // public sequence constant so the documented protocol cannot drift from
-        // the commands actually sent.
-        for &command in KEYBOARD_SET1_INITIALIZATION_SEQUENCE
-            .iter()
-            .take(KEYBOARD_SET1_INITIALIZATION_SEQUENCE.len() - 1)
-        {
-            if let Err(error) = send_keyboard_command_byte(command) {
-                command_failure = Some((command, error));
-                break;
+        // Drive the real negotiation from the same state machine exercised by
+        // the hardware-independent regression. send_keyboard_command_byte only
+        // returns Ok after the device ACK, so feed that accepted response into
+        // the sequence before selecting the next command.
+        let mut sequence = DeviceCommandSequence::new(
+            &KEYBOARD_SET1_INITIALIZATION_SEQUENCE,
+            DEVICE_COMMAND_MAX_RESENDS,
+        );
+        while sequence.current_index() + 1 < KEYBOARD_SET1_INITIALIZATION_SEQUENCE.len() {
+            let command = match sequence.current_command() {
+                Some(command) => command,
+                None => break,
+            };
+            match send_keyboard_command_byte(command) {
+                Ok(()) => {
+                    let _ = sequence.observe(0xFA);
+                }
+                Err(error) => {
+                    command_failure = Some((command, error));
+                    break;
+                }
             }
         }
 
+        // F4 is a mandatory recovery attempt even if F5/F0/01 failed or its
+        // ACK was lost. On the normal path it is also the final state-machine
+        // command; on recovery it is sent directly because the prior command
+        // remains unacknowledged in the sequence tracker.
         let restart_command =
             KEYBOARD_SET1_INITIALIZATION_SEQUENCE[KEYBOARD_SET1_INITIALIZATION_SEQUENCE.len() - 1];
         let restart = send_keyboard_command_byte(restart_command);
+        if command_failure.is_none() && restart.is_ok() {
+            let _ = sequence.observe(0xFA);
+            if !sequence.is_complete() {
+                return Err(KeyboardSet1ConfigureError::SequenceStateMismatch);
+            }
+        }
         finish_keyboard_set1_configuration(command_failure, restart)
     })();
     unsafe { super::pic::irq_restore(flags); }
@@ -2732,8 +2753,34 @@ pub fn device_command_sequence_self_test() -> bool {
     }
 
     let mut empty = DeviceCommandSequence::new(&[], 0);
-    empty.is_complete()
+    let empty_is_complete = empty.is_complete()
         && empty.current_command().is_none()
-        && empty.observe(0xFA) == CommandSequenceProgress::Complete
+        && empty.observe(0xFA) == CommandSequenceProgress::Complete;
+
+    let mut set1 = DeviceCommandSequence::new(
+        &KEYBOARD_SET1_INITIALIZATION_SEQUENCE,
+        DEVICE_COMMAND_MAX_RESENDS,
+    );
+    let mut set1_ordered = true;
+    for (index, &expected) in KEYBOARD_SET1_INITIALIZATION_SEQUENCE.iter().enumerate() {
+        if set1.current_command() != Some(expected) || set1.current_index() != index {
+            set1_ordered = false;
+            break;
+        }
+        let progress = set1.observe(0xFA);
+        let expected_progress = if index + 1 == KEYBOARD_SET1_INITIALIZATION_SEQUENCE.len() {
+            CommandSequenceProgress::Complete
+        } else {
+            CommandSequenceProgress::Accepted {
+                index,
+                next_command: KEYBOARD_SET1_INITIALIZATION_SEQUENCE[index + 1],
+            }
+        };
+        if progress != expected_progress {
+            set1_ordered = false;
+            break;
+        }
+    }
+    empty_is_complete && set1_ordered && set1.is_complete()
 }
 
