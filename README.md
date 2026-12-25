@@ -1006,3 +1006,8 @@ The prior regression assumed each bounded PIT wait observed exactly one tick. Un
 #### QEMU idle-handoff setup failure diagnostics
 
 The latest QEMU run built and packaged the kernel successfully but failed before the idle-handoff test emitted its first stack-switch trace. The setup path previously returned `false` silently for idle-frame preparation, idle registration, pool-backed task creation, or dispatch planning/commit. Added a distinct serial diagnostic at each pre-switch rejection point so the next CI run identifies the exact failing precondition instead of reporting only the outer integration-test failure. No runtime scheduling behavior or migration milestone is claimed; estimated progress remains approximately 58%.
+
+
+#### Idle fallback integration-test ordering
+
+QEMU identified that the runtime handoff self-test attempted to plan idle fallback after creating a Ready task. The scheduler correctly rejects that plan: idle is only a fallback when no runnable task exists. The test now registers and enters the idle context first, then creates the timed-sleeper from the active idle stack through the public task-creation API. That publishes the task and requests deferred dispatch at the idle safe point, matching the production lifecycle instead of weakening the scheduler invariant. Estimated migration progress remains approximately 58%.

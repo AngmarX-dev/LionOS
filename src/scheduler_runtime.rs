@@ -1392,24 +1392,11 @@ fn idle_to_task_handoff_self_test() -> bool {
         crate::serial_write("[FAIL] idle handoff setup: idle context registration rejected\\n");
         return false;
     }
-    let task = match unsafe {
-        scheduler.create_task_with_pool_stack(idle_runtime_task_entry as usize as u32)
-    } {
-        Ok(id) => id,
-        Err(_) => {
-            crate::serial_write("[FAIL] idle handoff setup: pool-backed task creation rejected\\n");
-            return false;
-        },
-    };
-    unsafe { IDLE_RUNTIME_TASK_ID = Some(task); }
-
-    // Leave the task Ready. The idle safe point dispatches it after the
-    // first PIT tick; the task then exercises the public absolute-deadline
-    // sleep API and hands its live stack back to idle.
-    if scheduler.state(task) != Some(crate::scheduler::TaskState::Ready)
-        || !scheduler.invariants_hold()
-    {
-        crate::serial_write("[FAIL] idle handoff setup: Ready task or scheduler invariants invalid\\n");
+    // Enter the idle context with no runnable tasks. The runtime task is
+    // created only after the CPU is executing on this dedicated idle stack;
+    // idle fallback must never be planned while a Ready task already exists.
+    if !scheduler.invariants_hold() {
+        crate::serial_write("[FAIL] idle handoff setup: scheduler invariants invalid\\n");
         return false;
     }
     let idle_plan = match scheduler.plan_idle_dispatch() {
@@ -1538,6 +1525,19 @@ extern "C" fn idle_runtime_entry() -> ! {
             halt_forever();
         }
     }
+
+    // Create the timed-sleeper only after the CPU has entered the idle
+    // stack. This preserves the scheduler contract: idle fallback is selected
+    // only when no runnable task exists, then task publication requests a
+    // deferred dispatch from the active idle safe point.
+    let task = match create_task(idle_runtime_task_entry) {
+        Ok(id) => id,
+        Err(_) => {
+            crate::serial_write("[FAIL] idle handoff: runtime task creation rejected on idle stack\\n");
+            halt_forever();
+        },
+    };
+    unsafe { IDLE_RUNTIME_TASK_ID = Some(task); }
 
     // The first timer tick with no runnable task must leave idle active.
     let idle_stack_bottom =
