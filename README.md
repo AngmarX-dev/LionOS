@@ -1,3 +1,5 @@
+Runtime timed-sleep API now exposes both microsecond and nanosecond entry points through the same scheduler handoff path. Positive nanosecond durations use upward PIT tick rounding; QEMU verifies zero and overflowing inputs for both units are rejected without scheduler or stack-accounting side effects. This remains cooperative sleep, not timer preemption; estimated kernel migration progress remains approximately 58%.
+
 Runtime timed-sleep boundary regression: the QEMU self-test now checks both zero duration and u64::MAX (which exceeds the PIT half-range) through the public sleep API. Both must be rejected without changing current/runnable task state, stack-pool accounting, scheduler invariants, or the deferred-reschedule flag. This is boundary validation only; timer preemption remains out of scope and estimated migration progress remains approximately 58%.
 
 Serial diagnostic escape correction: the new zero-duration sleep regression marker now uses ordinary Rust newline escapes so the QEMU log and CI exact-string assertion observe a real line ending. No runtime policy or progress estimate changed; migration remains approximately 58%.

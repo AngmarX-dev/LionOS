@@ -612,7 +612,7 @@ fn reschedule_request_coalescing_self_test() -> bool {
 /// Zero-duration sleep requests are rejected before acquiring scheduler state.
 /// Verify that this invalid request cannot publish a reschedule, mutate task
 /// accounting, or disturb the scheduler's current/runnable task snapshot.
-fn zero_duration_sleep_rejection_self_test() -> bool {
+fn invalid_duration_sleep_rejection_self_test() -> bool {
     let before = {
         let scheduler = SCHEDULER.lock();
         (
@@ -623,8 +623,10 @@ fn zero_duration_sleep_rejection_self_test() -> bool {
             crate::scheduler::reschedule_pending(),
         )
     };
-    let zero_accepted = sleep_current_for_microseconds(0);
-    let oversized_accepted = sleep_current_for_microseconds(u64::MAX);
+    let zero_microseconds_accepted = sleep_current_for_microseconds(0);
+    let zero_nanoseconds_accepted = sleep_current_for_nanoseconds(0);
+    let oversized_microseconds_accepted = sleep_current_for_microseconds(u64::MAX);
+    let oversized_nanoseconds_accepted = sleep_current_for_nanoseconds(u64::MAX);
     let after = {
         let scheduler = SCHEDULER.lock();
         (
@@ -635,16 +637,21 @@ fn zero_duration_sleep_rejection_self_test() -> bool {
             crate::scheduler::reschedule_pending(),
         )
     };
-    !zero_accepted && !oversized_accepted && before == after && after.2
+    !zero_microseconds_accepted
+        && !zero_nanoseconds_accepted
+        && !oversized_microseconds_accepted
+        && !oversized_nanoseconds_accepted
+        && before == after
+        && after.2
 }
 
 #[inline(never)]
 pub fn self_test() -> bool {
-    if !zero_duration_sleep_rejection_self_test() {
-        crate::serial_write("[FAIL] Runtime invalid-duration sleep rejection changed scheduler state\n");
+    if !invalid_duration_sleep_rejection_self_test() {
+        crate::serial_write("[FAIL] Runtime invalid-duration microsecond/nanosecond sleep rejection changed scheduler state\n");
         return false;
     }
-    crate::serial_write("[ OK ] Runtime timed sleep rejects zero and overflowing durations without changing scheduler state\n");
+    crate::serial_write("[ OK ] Runtime microsecond/nanosecond sleep APIs reject zero and overflowing durations without changing scheduler state\n");
     if !active_irq_stack_bounds_resolution_self_test() {
         crate::serial_write("[FAIL] IRQ stack ownership resolver bootstrap/task/idle test failed\n");
         return false;
@@ -1765,13 +1772,23 @@ pub fn wake_task(id: crate::scheduler::TaskId) -> bool {
 
 /// Sleep the current task for at least the requested PIT duration.
 ///
-/// The deadline is computed from one monotonic tick snapshot. The current task
-/// becomes Blocked and execution moves to another Ready task or the idle stack.
-/// Its live ESP is captured by the architecture switch with interrupts disabled.
-/// Returns false if PIT timing is unavailable, the duration is zero/ambiguous,
-/// or there is no safe successor/idle context to run.
+/// Both unit-specific entry points use one monotonic tick snapshot. The current
+/// task becomes Blocked and execution moves to another Ready task or the idle
+/// stack. Its live ESP is captured by the architecture switch with interrupts
+/// disabled. Returns false if PIT timing is unavailable, the duration is zero/
+/// ambiguous, or there is no safe successor/idle context to run.
 pub fn sleep_current_for_microseconds(duration_us: u64) -> bool {
-    if duration_us == 0 {
+    sleep_current_for_duration(duration_us, false)
+}
+
+/// Sleep the current task for at least the requested number of nanoseconds.
+/// Positive sub-tick durations are rounded up by the PIT converter, never down.
+pub fn sleep_current_for_nanoseconds(duration_ns: u64) -> bool {
+    sleep_current_for_duration(duration_ns, true)
+}
+
+fn sleep_current_for_duration(duration: u64, nanoseconds: bool) -> bool {
+    if duration == 0 {
         return false;
     }
     let mut scheduler = SCHEDULER.lock();
@@ -1787,7 +1804,11 @@ pub fn sleep_current_for_microseconds(duration_us: u64) -> bool {
         Some(divisor) => divisor,
         None => return false,
     };
-    let deadline = match crate::arch::pit::deadline_after_microseconds(now, duration_us, divisor) {
+    let deadline = match if nanoseconds {
+        crate::arch::pit::deadline_after_nanoseconds(now, duration, divisor)
+    } else {
+        crate::arch::pit::deadline_after_microseconds(now, duration, divisor)
+    } {
         Some(deadline) if deadline != now => deadline,
         _ => return false,
     };
