@@ -135,7 +135,7 @@ jobs:
           grep -F "[ OK ] CPUID topology enumerator validates complete and maximum-depth hierarchies, rejects malformed and unterminated leaves" build/rust-serial.log
           grep -F "[ OK ] CPUID vendor decoder recognizes Intel, AMD, Hygon, VIA, Zhaoxin and unknown IDs" build/rust-serial.log
           grep -F "[ OK ] CPUID physical-address-width discovery validates the 36-bit PAE baseline and rejects malformed widths" build/rust-serial.log
-          grep -F "[ OK ] IDT exception-frame validation checks all vectors, fixed-zero and selector error-code layouts, ring-0 CS/EFLAGS and malformed frames" build/rust-serial.log
+          grep -F "[ OK ] IDT exception-frame validation checks all vectors, error-code layouts, exhaustive 16-bit EFLAGS domain, ring-0 CS and malformed frames" build/rust-serial.log
           grep -F "[ OK ] IDT return-frame validation rejects null EIP targets for IRQ and exception frames" build/rust-serial.log
           grep -F "[ OK ] Page-fault error-code decoder covers protection, access, privilege, reserved, fetch, key, shadow-stack and SGX flags" build/rust-serial.log
           grep -F "[ OK ] #TS/#NP/#SS/#GP selector decoder exhausts all 16-bit values and ignores reserved upper bits" build/rust-serial.log

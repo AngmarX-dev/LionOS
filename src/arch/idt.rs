@@ -446,6 +446,32 @@ const _: [(); 0] = [(); kernel_return_eflags_valid(0x0002_0002) as usize];
 const _: [(); 0] = [(); kernel_return_eflags_valid(0x0000_002A) as usize];
 const _: [(); 0] = [(); kernel_return_eflags_valid(0x8000_0002) as usize];
 
+/// Exhaust the low 16-bit EFLAGS domain and cross-check high-word combinations.
+///
+/// The independent predicate models the kernel return policy directly: the
+/// architectural bit 1 must be set and no bit in the forbidden mask may be
+/// present. Each low-word value is checked both alone and with the upper
+/// 16 bits set, covering interactions between ordinary flags and reserved
+/// or privilege-sensitive high bits without const-evaluation cost.
+fn kernel_return_eflags_domain_is_exhaustive() -> bool {
+    let mut raw = 0u32;
+    while raw <= u16::MAX as u32 {
+        let expected = raw & 0x2 != 0 && raw & EFLAGS_FORBIDDEN_KERNEL_RETURN == 0;
+        if kernel_return_eflags_valid(raw) != expected {
+            return false;
+        }
+        let with_high_word = raw | 0xFFFF_0000;
+        let high_expected = with_high_word & 0x2 != 0
+            && with_high_word & EFLAGS_FORBIDDEN_KERNEL_RETURN == 0;
+        if kernel_return_eflags_valid(with_high_word) != high_expected {
+            return false;
+        }
+        raw += 1;
+    }
+    true
+}
+
+
 impl InterruptContextFrame {
     /// Validate the privilege and flags portion of a ring-0 IRETD image.
     ///
@@ -1488,6 +1514,9 @@ fn frame_validation_self_test() -> bool {
 /// Verify every installed exception vector and reject a frame whose
 /// PUSHAD saved-ESP field does not point at the normalized vector word.
 fn exception_frame_validation_self_test() -> bool {
+    if !kernel_return_eflags_domain_is_exhaustive() {
+        return false;
+    }
     let mut frame = InterruptContextFrame {
         edi: 0,
         esi: 0,
@@ -1644,7 +1673,7 @@ pub(crate) unsafe fn init() {
         crate::serial_write("[FAIL] IDT raw exception-frame validation self-test failed\n");
         crate::halt_forever();
     }
-    crate::serial_write("[ OK ] IDT exception-frame validation checks all vectors, fixed-zero and selector error-code layouts, ring-0 CS/EFLAGS and malformed frames\n");
+    crate::serial_write("[ OK ] IDT exception-frame validation checks all vectors, error-code layouts, exhaustive 16-bit EFLAGS domain, ring-0 CS and malformed frames\n");
     crate::serial_write("[ OK ] IDT return-frame validation rejects null EIP targets for IRQ and exception frames\n");
     if !page_fault_error_code_self_test() {
         crate::serial_write("[FAIL] Page-fault error-code decoder self-test failed\n");

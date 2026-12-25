@@ -1248,3 +1248,8 @@ The CI compiler hit its const-evaluation operation limit because the exhaustive 
 #### Exception error-code classifier invariant
 
 Added a compile-time invariant over all 32 architectural exception vectors: selector and fixed-zero error-code classes must both be subsets of the CPU-pushed error-code domain and must remain mutually exclusive. The check also rejects accidental classification of out-of-range vector values. This protects the Rust side of the NASM/Rust exception-frame ABI without adding a subsystem; estimated kernel migration progress remains approximately 58%.
+
+
+#### Exhaustive kernel-return EFLAGS domain validation
+
+Extended the IDT exception-frame boot self-test to sweep every 16-bit EFLAGS value, checking the required architectural bit 1 and the complete forbidden-bit mask against an independent predicate. The same sweep is repeated with the upper 16 bits set, so high-word reserved and privilege-sensitive bits are checked in combination with every low-word pattern. CI now asserts the updated diagnostic. This is stronger validation of the existing ring-0 return ABI, not a new subsystem; estimated kernel migration progress remains approximately 58%.
