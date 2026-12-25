@@ -1426,3 +1426,8 @@ Clarified the `configured_frequency_millihz()` contract: its result is calculate
 #### PIT time-estimate API contract
 
 Aligned the PIT conversion documentation across frequency, elapsed-time, and deadline helpers. These values are derived from the nominal PIT input clock, the programmed reload divisor, and delivered IRQ0 tick counts; they are not independent measurements of oscillator frequency, interrupt delivery cadence, or wall-clock time. Elapsed-time values remain quantized to delivered ticks. This is a precision-contract clarification only: no timer behavior or completed subsystem is claimed, and estimated kernel migration progress remains approximately 58%.
+
+
+#### Live relative PIT-tick sleep handoff
+
+Extended the QEMU runtime task to exercise `sleep_current_for_ticks(16)` from a genuinely Running task after the absolute-deadline sleep path has resumed. The relative API must block the task, return control to the already-active idle context, wait for the PIT deadline, and resume the same task before emitting its success marker. CI now requires that exact serial marker, so compile-only or no-current-task rejection coverage cannot masquerade as a successful relative sleep handoff. This adds runtime-path coverage to the existing scheduler/timer integration but does not add preemptive scheduling or a new subsystem; estimated kernel migration progress remains approximately 58%.

@@ -1721,6 +1721,14 @@ extern "C" fn idle_runtime_task_entry() {
         halt_forever();
     }
     crate::serial_write("[ OK ] absolute-deadline sleep resumed through the already-active idle context\n");
+
+    // Exercise the relative-tick API from the same live Running task. This
+    // verifies its locked snapshot/deadline path and the real idle wakeup,
+    // rather than only testing invalid requests with no current task.
+    if !sleep_current_for_ticks(16) {
+        halt_forever();
+    }
+    crate::serial_write("[ OK ] relative PIT-tick sleep resumed through the already-active idle context\n");
 }
 
 /// Idle-context safe point invoked after HLT returns from an interrupt.
