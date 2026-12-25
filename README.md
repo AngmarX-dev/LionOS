@@ -748,3 +748,8 @@ MADT Local APIC MMIO validation now requires both the fixed-header base and any 
 
 
 CI regression fix: applied the nonzero, 4 KiB-aligned Local APIC MMIO guard to the in-memory parse_acpi_madt path as well as the physical firmware reader, including type-5 address overrides. The previous QEMU run exposed that the parser-side check had not been updated, causing the new unaligned-base fixture to return self-test code 0x43. Both parser fixtures now exercise the intended validation. Progress remains approximately 54%; APIC activation is still not implemented.
+
+
+#### QEMU idle-context handoff diagnostics
+
+The latest boot trace showed QEMU reaching the real i686 context-switch smoke test, then timing out before the registered-idle-context handoff self-test reported completion. Serial checkpoints now bracket idle-context registration, dispatch planning, the bootstrap-to-probe stack switch, the probe's return switch, and the return to the bootstrap stack. This is diagnostic instrumentation, not a claimed scheduler fix; the migration estimate remains approximately 52% until the handoff is validated.

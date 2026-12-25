@@ -4775,6 +4775,7 @@ extern "C" fn idle_context_handoff_probe() -> ! {
         }
         let (bootstrap_bottom, bootstrap_top) =
             arch::idt::bootstrap_stack_bounds().unwrap_or_else(|| halt_forever());
+        crate::serial_write("[TRACE] Idle handoff probe: returning to bootstrap stack\\n");
         arch::context::switch_stack(
             &mut *saved_esp_slot,
             IDLE_SWITCH_BOOTSTRAP_ESP,
@@ -4847,10 +4848,12 @@ fn idle_context_handoff_self_test(stack_bottom: u32, stack_limit: u32) -> bool {
     }.is_err() {
         return false;
     }
+    crate::serial_write("[TRACE] Idle handoff: idle context registered\\n");
     let plan = match scheduler.plan_idle_dispatch() {
         Ok(plan) => plan,
         Err(_) => return false,
     };
+    crate::serial_write("[TRACE] Idle handoff: dispatch plan prepared\\n");
     if scheduler.commit_idle_dispatch_plan(plan) != Ok(initial_esp)
         || !scheduler.idle_is_running()
         || !scheduler.invariants_hold()
@@ -4866,8 +4869,10 @@ fn idle_context_handoff_self_test(stack_bottom: u32, stack_limit: u32) -> bool {
         return false;
     }
     unsafe { IDLE_SWITCH_ACTIVE_ESP_SLOT = saved_esp_ptr as u32; }
+    crate::serial_write("[TRACE] Idle handoff: active ESP slot published\\n");
 
     let bootstrap_flags = arch::context::capture_eflags();
+    crate::serial_write("[TRACE] Idle handoff: switching from bootstrap to probe stack\\n");
     unsafe {
         arch::context::switch_stack(
             &mut IDLE_SWITCH_BOOTSTRAP_ESP,
@@ -4878,6 +4883,7 @@ fn idle_context_handoff_self_test(stack_bottom: u32, stack_limit: u32) -> bool {
         );
         IDLE_SWITCH_ACTIVE_ESP_SLOT = 0;
     }
+    crate::serial_write("[TRACE] Idle handoff: returned to bootstrap stack\\n");
 
     let live_saved_esp = unsafe { *saved_esp_ptr };
     let idle = match scheduler.idle_context() {
