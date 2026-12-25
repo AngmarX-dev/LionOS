@@ -996,4 +996,8 @@ The QEMU idle-handoff regression showed that a saved idle stack is not always at
 
 The QEMU regression could fail intermittently when IRQ0 advanced the monotonic clock between the test task's deadline snapshot and acquisition of the scheduler lock. A deadline only one tick ahead could therefore be expired by the time the API validated it, testing a timing race rather than the live idle handoff. The test now leaves two ticks of slack and explicitly verifies that the first post-block tick keeps the task Blocked before the following tick expires and resumes it. Runtime deadline validation is unchanged; estimated kernel migration progress remains approximately 58%.
 
+#### QEMU idle deadline test made tick-count independent
+
+The prior regression assumed each bounded PIT wait observed exactly one tick. Under QEMU, the helper can observe multiple elapsed ticks before interrupts are disabled, so the task could legitimately expire before the test's next intermediate-state assertion. The test now checks the Blocked state immediately after the idle safe point returns, then polls the actual PIT/idle-safe-point path with a bounded 80-iteration budget until the task is resumed and reaped. The deadline window is widened to 16 ticks; production sleep semantics are unchanged. Estimated kernel migration progress remains approximately 58%.
+
 

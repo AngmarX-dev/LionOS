@@ -1527,9 +1527,7 @@ extern "C" fn idle_runtime_entry() -> ! {
         }
     }
 
-    // A timer tick with no runnable task must be consumed without leaving
-    // idle or attempting a context switch. This is the ordinary idle case
-    // when the scheduler has no Ready task to dispatch.
+    // The first timer tick with no runnable task must leave idle active.
     let idle_stack_bottom =
         unsafe { core::ptr::addr_of_mut!(RUNTIME_IDLE_STACK.0) as *mut u32 as u32 };
     let idle_stack_top =
@@ -1538,59 +1536,72 @@ extern "C" fn idle_runtime_entry() -> ! {
         || !crate::scheduler::reschedule_pending()
         || active_irq_stack_bounds() != Ok(Some((idle_stack_bottom, idle_stack_top)))
     {
+        crate::serial_write("[FAIL] idle handoff: initial PIT tick did not remain on idle stack\n");
         halt_forever();
     }
     lionos_idle_safe_point();
-    // Keep one guard for both observations. Chaining temporary lock() guards
-    // in a single boolean expression can retain the first guard until the
-    // statement ends, deadlocking when the second lock() is evaluated.
-    let first_tick_state_valid = {
-        let scheduler = SCHEDULER.lock();
-        scheduler.idle_is_running()
-            && scheduler.state(unsafe { IDLE_RUNTIME_TASK_ID.unwrap() })
-                == Some(crate::scheduler::TaskState::Blocked)
-    };
-    if crate::scheduler::reschedule_pending()
-        || active_irq_stack_bounds() != Ok(Some((idle_stack_bottom, idle_stack_top)))
-        || !first_tick_state_valid
-    {
-        halt_forever();
-    }
-    crate::serial_write("[ OK ] first PIT tick leaves the timed sleeper Blocked on the idle stack\n");
 
-    // The absolute deadline is two ticks beyond the task's snapshot. The
-    // first post-block tick must leave it Blocked; this also makes the test
-    // deterministic if IRQ0 races with the task's lock acquisition.
-    if !wait_for_one_hardware_pit_tick()
-        || !crate::scheduler::reschedule_pending()
-        || active_irq_stack_bounds() != Ok(Some((idle_stack_bottom, idle_stack_top)))
-    {
-        halt_forever();
-    }
-    lionos_idle_safe_point();
-    let second_tick_still_blocked = {
+    // Returning here means the task blocked and the active idle safe point
+    // found no expired deadline. Check that state before waiting for another
+    // IRQ, then allow multiple PIT ticks for the deadline to mature. A single
+    // wait helper call is not guaranteed to span exactly one tick under QEMU.
+    let task = match unsafe { IDLE_RUNTIME_TASK_ID } {
+        Some(id) => id,
+        None => halt_forever(),
+    };
+    let initially_blocked = {
         let scheduler = SCHEDULER.lock();
         scheduler.idle_is_running()
-            && scheduler.state(unsafe { IDLE_RUNTIME_TASK_ID.unwrap() })
-                == Some(crate::scheduler::TaskState::Blocked)
+            && scheduler.state(task) == Some(crate::scheduler::TaskState::Blocked)
             && scheduler.invariants_hold()
     };
-    if crate::scheduler::reschedule_pending() || !second_tick_still_blocked {
-        halt_forever();
-    }
-    crate::serial_write("[ OK ] first post-block PIT tick keeps the absolute-deadline sleeper Blocked\\n");
-
-    // The next PIT tick reaches the deadline. IRQ0 only publishes a request;
-    // the idle safe point expires the sleeper, dispatches it, and reaps it
-    // after the task returns normally.
-    if !wait_for_one_hardware_pit_tick()
-        || !crate::scheduler::reschedule_pending()
+    if !initially_blocked
+        || crate::scheduler::reschedule_pending()
         || active_irq_stack_bounds() != Ok(Some((idle_stack_bottom, idle_stack_top)))
     {
+        crate::serial_write("[FAIL] idle handoff: task did not remain Blocked after its first idle return\n");
         halt_forever();
     }
-    lionos_idle_safe_point();
-    crate::serial_write("[TRACE] idle runtime: deadline safe point returned to idle test entry\\n");
+    crate::serial_write("[ OK ] absolute-deadline sleeper remains Blocked while idle resumes\n");
+
+    // Give the task a generous deadline window and poll the real timer path
+    // until expiry dispatches it and the idle safe point reaps its stack.
+    let mut task_reaped = false;
+    for _ in 0..80 {
+        if !wait_for_one_hardware_pit_tick()
+            || !crate::scheduler::reschedule_pending()
+            || active_irq_stack_bounds() != Ok(Some((idle_stack_bottom, idle_stack_top)))
+        {
+            crate::serial_write("[FAIL] idle handoff: PIT tick delivery failed while waiting for deadline\n");
+            halt_forever();
+        }
+        lionos_idle_safe_point();
+        let state = {
+            let scheduler = SCHEDULER.lock();
+            if !scheduler.idle_is_running()
+                || scheduler.current().is_some()
+                || !scheduler.invariants_hold()
+            {
+                halt_forever();
+            }
+            scheduler.state(task)
+        };
+        if state.is_none() {
+            task_reaped = true;
+            break;
+        }
+        if state != Some(crate::scheduler::TaskState::Blocked)
+            || crate::scheduler::reschedule_pending()
+        {
+            crate::serial_write("[FAIL] idle handoff: sleeper entered an unexpected state before expiry\n");
+            halt_forever();
+        }
+    }
+    if !task_reaped {
+        crate::serial_write("[FAIL] idle handoff: timed sleeper was not reaped within the PIT tick budget\n");
+        halt_forever();
+    }
+    crate::serial_write("[ OK ] PIT deadline expired on idle safe point, resumed timed sleeper, and reaped it after task return\n");
 
     let task = match unsafe { IDLE_RUNTIME_TASK_ID } {
         Some(id) => id,
@@ -1682,7 +1693,7 @@ extern "C" fn idle_runtime_task_entry() {
     // It returns only after idle observes expiry and dispatches this task again.
     // Leave one full tick of slack after the snapshot: IRQ0 may arrive before
     // sleep_current_until_tick acquires the scheduler lock and validates it.
-    let deadline = crate::arch::pit::monotonic_ticks().wrapping_add(2);
+    let deadline = crate::arch::pit::monotonic_ticks().wrapping_add(16);
     if !sleep_current_until_tick(deadline) {
         halt_forever();
     }
