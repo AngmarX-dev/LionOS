@@ -2,7 +2,9 @@ Allocator boundary regression test tightened: the exact-exclusive-page-ceiling c
 
 Multiboot2 end-tag regression test fix: write the tag type field through a `u32` pointer, matching the 32-bit wire-format field. Both corruption and restoration now update the complete field rather than a single byte. Estimated kernel migration progress remains approximately 58%.
 
-ACPI physical-memory authorization hardening: the firmware-range gate now independently requires a well-formed terminal Multiboot2 end tag at the exact end of the declared block. Previously, a missing end tag could still authorize a firmware range if an earlier memory-map tag was valid, despite this gate rechecking the block immediately before physical reads. Added a regression that removes the end tag and verifies authorization fails. Estimated kernel migration progress remains approximately 58%.\n\nPAE permission-query regression fix: capture `mapped_kernel_page` immediately after the single-page write-permission downgrade and before the range API restores write access. The previous test queried the mapping only after restoration, so it incorrectly expected a read-only result from a writable PTE. The test now observes each API state at the correct point; estimated kernel migration progress remains approximately 58%.
+ACPI physical-memory authorization hardening: the firmware-range gate now independently requires a well-formed terminal Multiboot2 end tag at the exact end of the declared block. Previously, a missing end tag could still authorize a firmware range if an earlier memory-map tag was valid, despite this gate rechecking the block immediately before physical reads. Added a regression that removes the end tag and verifies authorization fails. Estimated kernel migration progress remains approximately 58%.
+
+PAE permission-query regression fix: capture `mapped_kernel_page` immediately after the single-page write-permission downgrade and before the range API restores write access. The previous test queried the mapping only after restoration, so it incorrectly expected a read-only result from a writable PTE. The test now observes each API state at the correct point; estimated kernel migration progress remains approximately 58%.
 
 The PAE permission-update regression now reports downgrade and range-restore subconditions independently, allowing the next QEMU run to isolate the remaining hardware-bit or permission assertion. Estimated kernel migration progress remains approximately 58%.
 
@@ -268,7 +270,13 @@ ACPI MADT processor records now expose a common decoded identity for legacy Loca
 
 ACPI support now validates bounded MADT (Multiple APIC Description Table) record streams, including known fixed record sizes, unknown-record skipping, and the optional local-APIC address override. The parser exposes allocation-free iteration and rejects truncated, zero-length, undersized, or duplicate override records. It only parses caller-provided mapped bytes; firmware mapping, APIC MMIO access, and interrupt-controller activation remain future work. A QEMU fixture byte-order error in the local-APIC address-override test was corrected; the parser implementation is unchanged. Migration progress remains approximately 54%.
 
-The paging layer now provides a bounded physical-range copy primitive for firmware data outside the early 256 MiB identity map. It maps one page fragment at a time through a dedicated scratch virtual page, performs volatile reads, and removes each mapping before advancing; QEMU boot self-test covers an unaligned range crossing a page boundary and verifies mapping-pin cleanup. This is the physical-access foundation for ACPI table traversal, not full ACPI discovery, so overall progress remains approximately 54%.\n\nCI source-audit follow-up: the physical-copy boot diagnostic now uses the kernel's single newline escape rather than emitting a literal backslash-n sequence. The bounded physical-copy implementation and approximately 54% progress estimate are unchanged.\n\nACPI discovery now follows the validated Multiboot RSDP into physical RSDT/XSDT tables. Root-table checksums and nonzero bounded entries are verified using fixed-size streaming reads; candidate MADT tables are checksum-validated and their variable-length records are walked one at a time, including the local-APIC address override. XSDT is preferred with RSDT fallback. Discovery only reports metadata and never activates APIC hardware. The physical firmware path is boot-integrated; migration progress remains approximately 54% pending broader firmware/QEMU coverage and APIC-safe mapping policy.\n\n# LionOS Rust Kernel Migration
+The paging layer now provides a bounded physical-range copy primitive for firmware data outside the early 256 MiB identity map. It maps one page fragment at a time through a dedicated scratch virtual page, performs volatile reads, and removes each mapping before advancing; QEMU boot self-test covers an unaligned range crossing a page boundary and verifies mapping-pin cleanup. This is the physical-access foundation for ACPI table traversal, not full ACPI discovery, so overall progress remains approximately 54%.
+
+CI source-audit follow-up: the physical-copy boot diagnostic now uses the kernel's single newline escape rather than emitting a literal backslash-n sequence. The bounded physical-copy implementation and approximately 54% progress estimate are unchanged.
+
+ACPI discovery now follows the validated Multiboot RSDP into physical RSDT/XSDT tables. Root-table checksums and nonzero bounded entries are verified using fixed-size streaming reads; candidate MADT tables are checksum-validated and their variable-length records are walked one at a time, including the local-APIC address override. XSDT is preferred with RSDT fallback. Discovery only reports metadata and never activates APIC hardware. The physical firmware path is boot-integrated; migration progress remains approximately 54% pending broader firmware/QEMU coverage and APIC-safe mapping policy.
+
+# LionOS Rust Kernel Migration
 
 <p align="center">
   <strong>Kernel migration roadmap</strong><br>
@@ -685,7 +693,8 @@ The zeroed-frame boot self-test now invokes its failure-reporting closure only a
 The recycled zeroed-frame QEMU test now audits allocator invariants at each lifecycle boundary: after allocation, after release, after zeroed reacquisition and after final release. It checks exact free-frame accounting alongside reservation bits, ownership bits and mapping-reference metadata, so a correct byte pattern cannot mask allocator bookkeeping corruption. CI requires the expanded runtime diagnostic. This is stronger runtime verification of the existing allocator path; progress remains approximately 54%.
 
 
-CI repair: the UART line-ending byte literals now use Rust's single-escape `b'\n'` and `b'\r'` forms. The previous double-escaped forms were parsed as multi-codepoint byte literals and stopped the freestanding kernel build. This is a compile fix only; the kernel progress estimate remains approximately 54%.
+CI repair: the UART line-ending byte literals now use Rust's single-escape `b'
+'` and `b'\r'` forms. The previous double-escaped forms were parsed as multi-codepoint byte literals and stopped the freestanding kernel build. This is a compile fix only; the kernel progress estimate remains approximately 54%.
 
 
 MMIO permission updates are now supported after mapping creation: callers can toggle RW without replacing the physical page or weakening the mandatory non-executable policy. The operation is serialized with mapping updates, validates allocator pin ownership, and performs local TLB invalidation. QEMU checks read-only, idempotent and writable-restoration transitions. Remote TLB shootdowns remain out of scope, and the overall progress estimate remains approximately 54%.
@@ -861,7 +870,8 @@ The keyboard foreground API now includes allocation-free batch consumers for dec
 QEMU boot self-tests now exercise both keyboard batch consumers end to end. The event batch verifies ordering, empty-output non-consumption, and untouched output beyond the returned prefix; the ASCII batch verifies modifier/release filtering, bounded writes, and the same empty-slice contract. The CI boot-log gate requires this regression marker. Estimated kernel progress remains approximately 54%; terminal/shell integration and broader input subsystem work are still outstanding.
 
 
-QEMU CI repair: keyboard batch self-test failure diagnostics now use single Rust newline escapes, so serial output contains actual line endings instead of literal `\n` text. The existing CI source guard remains enabled; no kernel capability or progress percentage changed (approximately 54%).
+QEMU CI repair: keyboard batch self-test failure diagnostics now use single Rust newline escapes, so serial output contains actual line endings instead of literal `
+` text. The existing CI source guard remains enabled; no kernel capability or progress percentage changed (approximately 54%).
 
 The ACPI RSDP validator now follows the ACPI 2.0+ root-pointer fallback rules: an extended RSDP may omit either RSDT or XSDT, but it must provide at least one aligned nonzero root-table address. Legacy ACPI 1.0 still requires its RSDT pointer. Boot self-tests cover XSDT-only and no-root-pointer cases. This fixes the QEMU/GRUB boot rejection without dereferencing firmware tables; progress remains approximately 54%.
 
@@ -1054,7 +1064,8 @@ The QEMU kernel self-test reports the current diagnostic `Runtime sleep APIs rej
 
 #### QEMU serial diagnostic escaping
 
-The workflow's Rust-source audit correctly rejected six idle-handoff failure diagnostics that used a double-escaped newline (`\\n`) and would therefore print a literal backslash sequence. Those diagnostics now use the normal Rust newline escape (`\n`), preserving readable one-line serial output and satisfying the existing audit. The scheduler behavior and estimated migration progress are unchanged (approximately 58%).
+The workflow's Rust-source audit correctly rejected six idle-handoff failure diagnostics that used a double-escaped newline (`\\n`) and would therefore print a literal backslash sequence. Those diagnostics now use the normal Rust newline escape (`
+`), preserving readable one-line serial output and satisfying the existing audit. The scheduler behavior and estimated migration progress are unchanged (approximately 58%).
 
 #### Contiguous-frame release atomicity regression
 
@@ -1087,3 +1098,7 @@ The ACPI root-table self-test now rejects checksum-correct XSDTs whose payload i
 #### ACPI firmware-read authorization header revalidation
 
 The ACPI physical-range authorization gate now rechecks the live Multiboot2 total-size field and reserved header word immediately before scanning the memory-map tags. This prevents a stale size argument or post-validation header corruption from being treated as an authorized firmware-memory description. Boot self-tests cover a mismatched live size, a nonzero reserved word, and successful authorization after restoring the header. Estimated kernel migration progress remains approximately 58%; this is defensive validation, not a new kernel subsystem.
+
+#### Documentation line-break normalization
+
+Repaired literal backslash-n sequences that had been inserted between documentation paragraphs and SVG metadata entries. README headings and paragraphs now render as separate lines, and the progress SVG metadata remains validly separated. No kernel behavior or migration milestone changed; estimated kernel migration progress remains approximately 58%.
