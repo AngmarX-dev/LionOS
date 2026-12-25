@@ -1,3 +1,5 @@
+PIT overflow-regression test correction: the maximum u32 tick delta and maximum u16 divisor still produce a nanosecond value within u64. The previous new assertions incorrectly expected None; corrected them to exact checked values. The explicit u128-to-u64 guards remain as defensive checks. Progress remains approximately 58%.
+
 PIT duration conversion hardening: nanosecond APIs now reject results that cannot fit in their public u64 return type instead of truncating a u128 intermediate. Added compile-time boundary checks for maximum u16 reload divisors and long elapsed/deadline intervals. This is a correctness fix, not a new kernel subsystem; estimated migration progress remains approximately 58%.
 
 QEMU scheduler handoff now completes successfully in CI after the idle-to-bootstrap checkpoints were added. Strengthened the CI log contract so it explicitly requires the real assembly context-switch round trip, registered-idle handoff, production idle registration, first PIT sleep tick, and timed-wake/reap path. This improves regression detection, not kernel feature coverage; estimated migration progress remains approximately 58%.

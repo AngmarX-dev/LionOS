@@ -598,8 +598,8 @@ const _: [(); 1] = [(); matches!(elapsed_nanoseconds(u32::MAX, 0, 11_932), Some(
 const _: [(); 1] = [(); matches!(elapsed_nanoseconds(7, 7, 11_932), Some(0)) as usize];
 const _: [(); 1] = [(); matches!(elapsed_nanoseconds(0, 1, 0), None) as usize];
 const _: [(); 1] = [(); matches!(elapsed_nanoseconds(0, u32::MAX, 1), Some(3_599_591_089_205)) as usize];
-const _: [(); 1] = [(); matches!(elapsed_nanoseconds(0, u32::MAX, u16::MAX), None) as usize];
-const _: [(); 1] = [(); matches!(nanoseconds_until_deadline(0, i32::MAX as u32, u16::MAX), None) as usize];
+const _: [(); 1] = [(); matches!(elapsed_nanoseconds(0, u32::MAX, u16::MAX), Some(235_899_202_031_060_642)) as usize];
+const _: [(); 1] = [(); matches!(nanoseconds_until_deadline(0, i32::MAX as u32, u16::MAX), Some(117_949_600_988_068_040)) as usize];
 
 // Millisecond conversion uses the actual reload divisor and wrapping delta.
 const _: [(); 1] = [(); matches!(elapsed_milliseconds(10, 11, 11_932), Some(10)) as usize];
