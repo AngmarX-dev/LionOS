@@ -4651,12 +4651,12 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
 
-    unsafe { asm!("sti", options(nomem, nostack)); }
-    for _ in 0..100_000_000u32 {
-        if arch::pit::ticks() != initial_ticks {
-            break;
-        }
-        unsafe { asm!("pause", options(nomem, nostack, preserves_flags)); }
+    // Sleep until the first timer interrupt instead of burning a large
+    // instruction-count budget in QEMU's software CPU emulator. HLT is safe
+    // here because STI is already active and the PIT IRQ0 line is unmasked:
+    // an arriving IRQ wakes the CPU and the atomic tick snapshot is rechecked.
+    while arch::pit::ticks() == initial_ticks {
+        unsafe { asm!("hlt", options(nomem, nostack)); }
     }
     unsafe { asm!("cli", options(nomem, nostack)); }
 
