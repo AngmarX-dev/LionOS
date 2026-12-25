@@ -737,6 +737,36 @@ const fn exception_vector_has_fixed_zero_error_code(vector: u32) -> bool {
     matches!(vector, 8 | 17)
 }
 
+/// Ensure the exception error-code classifiers form a consistent ABI partition.
+///
+/// Selector and fixed-zero classifications must be subsets of the CPU-pushed
+/// domain and must never overlap. Out-of-range vectors must not inherit any
+/// architectural error-code classification.
+const fn exception_error_code_classifiers_are_consistent() -> bool {
+    let mut vector = 0;
+    while vector < EXCEPTION_VECTOR_COUNT as u32 {
+        let has_cpu_error_code = exception_vector_has_error_code(vector);
+        let selector_error_code = exception_vector_has_selector_error_code(vector);
+        let fixed_zero_error_code = exception_vector_has_fixed_zero_error_code(vector);
+        if (selector_error_code || fixed_zero_error_code) && !has_cpu_error_code {
+            return false;
+        }
+        if selector_error_code && fixed_zero_error_code {
+            return false;
+        }
+        vector += 1;
+    }
+
+    !exception_vector_has_error_code(EXCEPTION_VECTOR_COUNT as u32)
+        && !exception_vector_has_selector_error_code(EXCEPTION_VECTOR_COUNT as u32)
+        && !exception_vector_has_fixed_zero_error_code(EXCEPTION_VECTOR_COUNT as u32)
+        && !exception_vector_has_error_code(u32::MAX)
+        && !exception_vector_has_selector_error_code(u32::MAX)
+        && !exception_vector_has_fixed_zero_error_code(u32::MAX)
+}
+
+const _: [(); 1] = [(); exception_error_code_classifiers_are_consistent() as usize];
+
 /// Validate CPU-pushed error-code fields; synthetic and fixed-zero codes must be zero.
 const fn exception_error_code_layout_valid(vector: u32, error_code: u32) -> bool {
     if exception_vector_has_selector_error_code(vector) {

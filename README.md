@@ -1243,3 +1243,8 @@ Updated the QEMU boot-log assertion for the selector-exception regression to mat
 #### Exception error-code const-evaluation budget repair
 
 The CI compiler hit its const-evaluation operation limit because the exhaustive 16-bit selector-code sweep was repeated for all 32 exception vectors. The check now sweeps the complete 0–65535 selector domain once, then validates every exception vector with representative zero, low-half, high-half, and full-width words. This preserves complete selector-domain coverage and per-vector ABI classification while keeping compile-time work bounded. It is a validation implementation repair, not a new kernel subsystem; estimated kernel migration progress remains approximately 58%.
+
+
+#### Exception error-code classifier invariant
+
+Added a compile-time invariant over all 32 architectural exception vectors: selector and fixed-zero error-code classes must both be subsets of the CPU-pushed error-code domain and must remain mutually exclusive. The check also rejects accidental classification of out-of-range vector values. This protects the Rust side of the NASM/Rust exception-frame ABI without adding a subsystem; estimated kernel migration progress remains approximately 58%.
