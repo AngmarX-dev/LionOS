@@ -1761,19 +1761,26 @@ pub fn sleep_current_for_microseconds(duration_us: u64) -> bool {
     if duration_us == 0 {
         return false;
     }
-    let deadline = match crate::arch::pit::deadline_after_microseconds_since_now(duration_us) {
-        Some(deadline) => deadline,
+    let mut scheduler = SCHEDULER.lock();
+    // Capture the current task's ESP slot before Blocked clears current.
+    // Use one tick snapshot for both deadline construction and validation so
+    // lock acquisition latency cannot turn a valid short sleep into a past one.
+    let blocked_saved_esp = match scheduler.current_saved_esp_ptr() {
+        Some(pointer) => pointer,
         None => return false,
     };
-    let mut scheduler = SCHEDULER.lock();
     let now = crate::arch::pit::monotonic_ticks();
+    let divisor = match crate::arch::pit::configured_divisor() {
+        Some(divisor) => divisor,
+        None => return false,
+    };
+    let deadline = match crate::arch::pit::deadline_after_microseconds(now, duration_us, divisor) {
+        Some(deadline) if deadline != now => deadline,
+        _ => return false,
+    };
     let blocked = match scheduler.block_current_until(now, deadline) {
         Ok(id) => id,
         Err(_) => return false,
-    };
-    let blocked_saved_esp = match scheduler.current_saved_esp_ptr() {
-        Some(pointer) => pointer,
-        None => halt_forever(),
     };
     match scheduler.plan_next_runnable() {
         Ok(plan) => {

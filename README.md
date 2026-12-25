@@ -779,3 +779,6 @@ Timed-block diagnostic source-audit correction: normalize the new scheduler succ
 #### Public task sleep API
 
 The runtime now exposes `sleep_current_for_microseconds(duration_us)`. It derives a wrap-safe deadline from a single configured PIT snapshot, rejects zero/unavailable/ambiguous durations, transitions the current task to timed Blocked, and transfers control to a Ready task or the registered idle context. The live task ESP is captured by the architecture switch while local interrupts remain disabled. If neither a successor nor idle context exists, it rolls the task back to Ready and returns false instead of stranding the CPU. The lower-level deadline state machine and QEMU boot checks remain enabled; this API is an initial cooperative sleep primitive, not timer preemption. Estimated kernel migration progress is recalibrated from approximately 55% to 56%.
+
+
+Sleep API correctness follow-up: capture the current task's saved-ESP slot before the Running -> Blocked transition clears the scheduler's current-task identity. Build the PIT deadline from the same tick snapshot used for scheduler validation, after acquiring the IRQ-safe scheduler lock; this removes a race where lock latency could make a short deadline appear already expired. No progress percentage change (approximately 56%).
