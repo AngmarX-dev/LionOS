@@ -1045,7 +1045,7 @@ pub struct AcpiMadtEntry<'a> {
     pub record: &'a [u8],
 }
 
-/// Decoded processor identity from MADT type 0 (Local APIC) or type 9 (x2APIC).
+/// Decoded processor identity from MADT type 0 (Local APIC), type 7 (Local SAPIC), or type 9 (x2APIC).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AcpiMadtProcessorInfo {
     /// ACPI Processor UID used by firmware tables.
@@ -1056,6 +1056,8 @@ pub struct AcpiMadtProcessorInfo {
     pub flags: u32,
     /// True when the identity came from an x2APIC record.
     pub is_x2apic: bool,
+    /// True when the identity came from a Local SAPIC record.
+    pub is_sapic: bool,
 }
 
 impl AcpiMadtProcessorInfo {
@@ -1085,6 +1087,17 @@ impl AcpiMadtEntry<'_> {
                     self.record[4], self.record[5], self.record[6], self.record[7],
                 ]),
                 is_x2apic: false,
+                is_sapic: false,
+            }),
+            7 => Some(AcpiMadtProcessorInfo {
+                processor_uid: self.record[2] as u32,
+                // Local SAPIC identity is the (SAPIC ID, SAPIC EID) pair.
+                apic_id: ((self.record[3] as u32) << 8) | self.record[4] as u32,
+                flags: u32::from_le_bytes([
+                    self.record[8], self.record[9], self.record[10], self.record[11],
+                ]),
+                is_x2apic: false,
+                is_sapic: true,
             }),
             9 => Some(AcpiMadtProcessorInfo {
                 processor_uid: u32::from_le_bytes([
@@ -1097,6 +1110,7 @@ impl AcpiMadtEntry<'_> {
                     self.record[8], self.record[9], self.record[10], self.record[11],
                 ]),
                 is_x2apic: true,
+                is_sapic: false,
             }),
             _ => None,
         }
@@ -1560,7 +1574,8 @@ pub fn acpi_madt_processor_topology_valid(bytes: &[u8]) -> Option<bool> {
             }
             if let Some(second_cpu) = second.processor_info() {
                 if first_cpu.processor_uid == second_cpu.processor_uid
-                    || first_cpu.apic_id == second_cpu.apic_id
+                    || (first_cpu.is_sapic == second_cpu.is_sapic
+                        && first_cpu.apic_id == second_cpu.apic_id)
                 {
                     return Some(false);
                 }
@@ -1965,6 +1980,38 @@ pub fn self_test_failure_code() -> u32 {
     );
     if !matches!(parse_acpi_madt(&local_sapic_madt), Some(info) if info.entry_count == 1) {
         return 92;
+    }
+    if !matches!(AcpiMadtEntries::new(&local_sapic_madt).and_then(|mut entries| entries.next()).and_then(|entry| entry.processor_info()),
+        Some(info) if info.processor_uid == 1 && info.apic_id == 0x0203 && info.is_sapic && !info.is_x2apic)
+    {
+        return 104;
+    }
+    // Local SAPIC topology must reject duplicate processor UIDs and duplicate
+    // (SAPIC ID, SAPIC EID) pairs, even when the numeric UID differs.
+    let mut duplicate_sapic_uid = [0u8; 86];
+    duplicate_sapic_uid[..44].copy_from_slice(&local_sapic_madt[..44]);
+    duplicate_sapic_uid[4..8].copy_from_slice(&86u32.to_le_bytes());
+    duplicate_sapic_uid[44..65].copy_from_slice(&local_sapic_madt[44..65]);
+    duplicate_sapic_uid[65..86].copy_from_slice(&local_sapic_madt[44..65]);
+    duplicate_sapic_uid[9] = 0;
+    duplicate_sapic_uid[9] = 0u8.wrapping_sub(
+        duplicate_sapic_uid.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)),
+    );
+    if acpi_madt_processor_topology_valid(&duplicate_sapic_uid) != Some(false)
+        || parse_acpi_madt(&duplicate_sapic_uid).is_some()
+    {
+        return 105;
+    }
+    let mut duplicate_sapic_id = duplicate_sapic_uid;
+    duplicate_sapic_id[67] = 2; // distinct processor UID
+    duplicate_sapic_id[9] = 0;
+    duplicate_sapic_id[9] = 0u8.wrapping_sub(
+        duplicate_sapic_id.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)),
+    );
+    if acpi_madt_processor_topology_valid(&duplicate_sapic_id) != Some(false)
+        || parse_acpi_madt(&duplicate_sapic_id).is_some()
+    {
+        return 106;
     }
     for (offset, value) in [(49usize, 1u8), (52, 3)] {
         let mut invalid_local_sapic = local_sapic_madt;

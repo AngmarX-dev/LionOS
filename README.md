@@ -1307,3 +1307,7 @@ Corrected the serial diagnostic insertion so the two MADT success messages are s
 #### Build failure repair: MADT self-test dispatch
 
 The CI compiler identified a literal escaped newline accidentally inserted between the two MADT self-test dispatch statements. Replaced it with a real source line break, keeping the independent failure codes (102 and 103) as separate executable checks. The runtime diagnostic strings were already valid; no behavior or progress estimate changed. This repair is covered by the normal freestanding build and QEMU CI pipeline.
+
+#### ACPI Local SAPIC topology validation
+
+Extended the normalized MADT processor-identity decoder to include Local SAPIC records. It now checks Local SAPIC processor UIDs and the combined SAPIC ID/EID identity pair for duplicates, while keeping Local SAPIC hardware identifiers in their own namespace instead of comparing them as Local APIC/x2APIC IDs. Added boot self-tests for normalized decoding and both duplicate-identity cases. This closes a validation gap in an already-supported MADT record type; it does not add APIC runtime support, so estimated kernel migration progress remains approximately 58%.
