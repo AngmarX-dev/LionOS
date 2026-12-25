@@ -1208,3 +1208,8 @@ Expanded the Set 1 decoder self-test to exercise every mismatching byte at each 
 #### Exhaustive Print Screen fake-Shift framing regression
 
 Added a hardware-independent decoder regression for both Print Screen framing bytes (E0 2A and E0 AA). For every possible following byte, the test compares emitted events and modifier state with a reference decoder that never received the fake frame, while a real left Shift remains held. A second byte checks that any candidate E0/E1 prefix is preserved consistently. This is additional input-decoder coverage, not a new migration milestone; estimated kernel migration progress remains approximately 58%.
+
+
+#### Print Screen framing reference-model correction
+
+Corrected the exhaustive fake-Shift regression's reference path: the reference decoder now receives the real Shift make but not the E0/fake-Shift framing bytes. The test compares decoder state immediately after framing, before feeding each candidate byte, so it detects both an accidental Shift transition and a leaked E0 prefix rather than reproducing the framing in the reference. Migration progress remains approximately 58%.

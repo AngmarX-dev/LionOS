@@ -2174,9 +2174,9 @@ pub fn print_screen_framing_self_test() -> bool {
             let expected_shift = reference.feed(0x2A);
             if actual_shift != expected_shift
                 || decoder.feed(0xE0).is_some()
-                || reference.feed(0xE0).is_some()
                 || decoder.feed(fake_shift).is_some()
-                || reference.modifiers().contains(MOD_SHIFT) != true
+                || !reference.modifiers().contains(MOD_SHIFT)
+                || decoder.modifiers() != reference.modifiers()
             {
                 return false;
             }
