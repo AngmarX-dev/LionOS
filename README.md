@@ -1,3 +1,5 @@
+PAE MMIO-window index validation now checks the first and final PTE of every reserved 2 MiB page table, covering all 128 table boundaries and the full 256 MiB window at compile time. This is address-translation regression coverage only; estimated kernel migration progress remains approximately 58%.
+
 Legacy PIC routing now has an exhaustive compile-time regression: IRQ0/IRQ1/IRQ2 retain PIT/keyboard/cascade ownership, IRQ3–15 remain explicitly unhandled, and out-of-domain values including u8::MAX cannot be routed. This validates the dispatch policy without changing runtime behavior; estimated kernel migration progress remains approximately 58%.
 
 Task-stack generation boundary regression now proves the final issuable ID (u64::MAX - 1) can be allocated and safely retired, while the terminal u64::MAX counter rejects later allocations without mutating retired history or scrubbed storage. The self-test restores the pool and does not consume production IDs; estimated kernel migration progress remains approximately 58%.

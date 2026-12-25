@@ -471,6 +471,32 @@ const _: [(); 1] = [(); kernel_pte_entry_valid(
     0x1000_0000 | PRESENT | WRITABLE | (1 << 3) | ACCESSED
 ) as usize];
 
+/// Check both ends of every reserved 2 MiB MMIO page table. This proves
+/// that each table's first and final PTE resolve to the expected table/page
+/// pair, including every transition between adjacent tables.
+const fn mmio_table_boundaries_are_contiguous() -> bool {
+    let mut table = 0usize;
+    while table < MMIO_PT_COUNT {
+        let table_base = MMIO_BASE as u64
+            + table as u64 * 512 * PAGE_SIZE as u64;
+        if table_base > u32::MAX as u64
+            || !mmio_page_indices_match(table_base as u32, table, 0)
+        {
+            return false;
+        }
+        let last_page = table_base + 511 * PAGE_SIZE as u64;
+        if last_page > u32::MAX as u64
+            || !mmio_page_indices_match(last_page as u32, table, 511)
+        {
+            return false;
+        }
+        table += 1;
+    }
+    true
+}
+
+const _: [(); 1] = [(); mmio_table_boundaries_are_contiguous() as usize];
+
 /// Resolve an aligned virtual address to its reserved MMIO page-table indices.
 /// This is pure validation: it does not dereference page-table memory.
 const fn mmio_page_indices(virtual_address: u32) -> Option<(usize, usize)> {
