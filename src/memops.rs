@@ -30,6 +30,8 @@ pub unsafe extern "C" fn memcpy(
             src = inout(reg) src as usize => _,
             dest = inout(reg) dest as usize => _,
             len = inout(reg) len => _,
+            // String instructions overwrite ECX; keep LLVM from assuming it survives.
+            lateout("ecx") _,
         );
     }
     dest
@@ -58,6 +60,12 @@ pub unsafe extern "C" fn memset(
             dest = inout(reg) dest as usize => _,
             value = inout(reg) value as u32 => _,
             len = inout(reg) len => _,
+            // String instructions overwrite ECX; keep LLVM from assuming it survives.
+            lateout("ecx") _,
+
+            // STOSB also overwrites EAX with the fill byte.
+
+            lateout("eax") _,
         );
     }
     dest
@@ -102,6 +110,8 @@ pub unsafe extern "C" fn memmove(
                 src = inout(reg) src_address => _,
                 dest = inout(reg) dest_address => _,
                 len = inout(reg) len => _,
+                // String instructions overwrite ECX; keep LLVM from assuming it survives.
+                lateout("ecx") _,
             );
         } else {
             asm!(
@@ -120,6 +130,8 @@ pub unsafe extern "C" fn memmove(
                 src = inout(reg) src_address => _,
                 dest = inout(reg) dest_address => _,
                 len = inout(reg) len => _,
+                // String instructions overwrite ECX; keep LLVM from assuming it survives.
+                lateout("ecx") _,
             );
         }
     }
