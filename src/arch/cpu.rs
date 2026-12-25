@@ -678,6 +678,13 @@ pub fn self_test() -> bool {
     let hybrid_no_leaf1a = decode_hybrid_core_info(
         all, CpuVendor::Intel, 7, 1 << 15, 0x4000_0000,
     );
+    // Leaf 7 and leaf 0x1A have independent availability boundaries.
+    let hybrid_leaf7_unavailable = decode_hybrid_core_info(
+        all, CpuVendor::Intel, 6, 1 << 15, 0x4000_0000,
+    );
+    let hybrid_leaf1a_unavailable = decode_hybrid_core_info(
+        all, CpuVendor::Intel, 0x19, 1 << 15, 0x4000_0000,
+    );
     let no_hybrid_flag = decode_hybrid_core_info(
         all, CpuVendor::Intel, 0x1A, 0, 0x4000_0000,
     );
@@ -824,6 +831,10 @@ pub fn self_test() -> bool {
         && hybrid_unknown_type.core_type == CpuCoreType::Unknown
         && hybrid_no_leaf1a.hybrid
         && hybrid_no_leaf1a.core_type == CpuCoreType::Unknown
+        && !hybrid_leaf7_unavailable.hybrid
+        && hybrid_leaf7_unavailable.core_type == CpuCoreType::Unknown
+        && hybrid_leaf1a_unavailable.hybrid
+        && hybrid_leaf1a_unavailable.core_type == CpuCoreType::Unknown
         && !no_hybrid_flag.hybrid
         && no_hybrid_flag.core_type == CpuCoreType::Unknown
         && !non_intel_hybrid_bits.hybrid

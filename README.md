@@ -1351,3 +1351,8 @@ The public RSDT/XSDT entry accessor now delegates final address decoding to the 
 #### Intel hybrid-core identification
 
 CPU feature discovery now checks the Intel hybrid-capability bit in CPUID leaf 7 and, when advertised, decodes leaf 0x1A core type as Intel Core or Intel Atom. Unknown types remain unknown, and AMD/other vendors cannot be misclassified by Intel-specific bit patterns. The reported class belongs only to the logical processor executing CPUID; per-CPU discovery and scheduler placement remain future work. This improves early CPU capability reporting but does not complete heterogeneous scheduling, so estimated kernel migration progress remains approximately 58%.
+
+
+#### Intel hybrid CPUID leaf-boundary regressions
+
+Expanded the CPU boot self-test to exercise both independent CPUID availability boundaries: a reported maximum basic leaf below 7 must suppress the hybrid capability bit, while a maximum below 0x1A may retain the hybrid-capable flag but must not decode a core class from an unavailable leaf. These cases prevent synthetic register values from bypassing architectural leaf availability. No runtime feature or scheduler support was added; estimated migration progress remains approximately 58%.
