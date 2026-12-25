@@ -262,6 +262,13 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     // disabled, and the IDT/PIC are not ready until later initialization.
     unsafe { asm!("cli", options(nomem, nostack)); }
     serial_init();
+    // Validate the bounded UART transmitter at the earliest safe point. Keep
+    // this CI-visible check independent of later PIT/IRQ diagnostic paths.
+    if !serial_write("[ OK ] UART bounded transmit completed without dropped bytes\n")
+        || serial_tx_timeout_count() != 0
+    {
+        halt_forever();
+    }
     if !arch::rtc::self_test() {
         serial_write("[FAIL] RTC calendar decoder self-test failed\n");
         halt_forever();

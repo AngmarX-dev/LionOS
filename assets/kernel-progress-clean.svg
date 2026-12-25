@@ -1,6 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="600" height="38" viewBox="0 0 600 38" role="img" aria-labelledby="t d">
   <title id="t">LionOS kernel migration progress</title>
   <desc id="d">The registered idle context now completes a real bootstrap-to-idle-to-bootstrap stack handoff under QEMU. Timed task blocking is available with wrap-safe deadlines and safe-point expiry. Approximately fifty-eight percent complete. </desc>
+  <metadata>UART bounded-transmit CI marker now runs immediately after COM1 initialization and verifies zero transmit timeouts; the later post-IRQ guard remains. Estimated kernel migration progress approximately 58%.</metadata>
   <metadata>Timed-block invalid saved-ESP regression confirms rejection leaves the Running task and prior saved context unchanged; validation-only, estimated kernel migration remains approximately 58%.</metadata>
   <rect x="0" y="0" width="600" height="38" rx="19" fill="#30363d"/>
   <path d="M19 0 H348 V38 H19 A19 19 0 0 1 0 19 A19 19 0 0 1 19 0 Z" fill="#2da44e"/>
