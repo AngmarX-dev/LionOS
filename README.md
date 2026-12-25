@@ -1297,3 +1297,8 @@ Added an exhaustive early-boot self-test for the MADT record minimum-length tabl
 #### Exhaustive ACPI MADT interrupt-flag domain validation
 
 Added an early-boot cross-check for all 65,536 possible ACPI interrupt flag words. The independent oracle decodes polarity, trigger mode, and reserved bits separately, then compares the result with the production validator. This covers every valid conforming/high/low and edge/level combination, both reserved encoding-10 cases, and every upper reserved-bit pattern. QEMU CI requires the exact serial diagnostic. This is parser validation hardening rather than a new kernel subsystem; estimated kernel migration progress remains approximately 58%.
+
+
+#### ACPI MADT interrupt-flag diagnostic source repair
+
+Corrected the serial diagnostic insertion so the two MADT success messages are separate Rust statements rather than containing a literal backslash-n between statements. The diagnostic text and exhaustive 16-bit validation are unchanged. Migration progress remains approximately 58%; this is a source-generation repair, not a new kernel milestone.
