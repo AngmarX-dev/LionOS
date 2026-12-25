@@ -406,7 +406,7 @@ fn status_register_domain_self_test() -> bool {
                 reference_hour_byte(0x12, binary, hour_24).map(|hour| {
                     let second = if binary { 16 } else { 10 };
                     let minute = if binary { 32 } else { 20 };
-                    let year = if binary { 36 } else { 2024 };
+                    let year = if binary { 2036 } else { 2024 };
                     (year, 1, 1, hour, minute, second)
                 })
             } else {
