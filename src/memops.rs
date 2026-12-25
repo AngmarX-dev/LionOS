@@ -184,6 +184,22 @@ pub unsafe extern "C" fn strlen(ptr: *const c_char) -> usize {
     length
 }
 
+/// Read EFLAGS.DF to verify that string primitives leave the C ABI's
+/// required forward string direction active on return.
+#[inline(always)]
+fn direction_flag_is_clear() -> bool {
+    let flags: u32;
+    unsafe {
+        asm!(
+            "pushfd",
+            "pop {flags:e}",
+            flags = out(reg) flags,
+            options(preserves_flags),
+        );
+    }
+    flags & (1 << 10) == 0
+}
+
 /// Exercise the freestanding C-ABI memory primitives without relying on
 /// compiler-generated memory operations to initialize the test buffers.
 #[inline(never)]
@@ -306,6 +322,7 @@ pub(crate) fn self_test() -> bool {
             8,
         );
         if backward_result != backward_target.cast::<c_void>()
+            || !direction_flag_is_clear()
             || overlap_ptr.read_volatile() != 0
             || overlap_ptr.add(1).read_volatile() != 1
         {

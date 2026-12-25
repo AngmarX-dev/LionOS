@@ -1134,3 +1134,8 @@ The reserved physical-copy scratch page is now protected from all public MMIO pe
 #### Paging scratch-page unaligned-alias isolation
 
 A follow-up audit found that the reserved scratch-page checks compared the caller's raw virtual address, while page-table indexing naturally ignores the page offset. An unaligned address inside the same page could therefore reach the same PTE through the public single-page APIs. Public map, unmap, and single-page permission-update APIs now require page-aligned virtual addresses before applying the reserved-page guard. The QEMU physical-copy regression attempts unaligned map, unmap, and permission operations against the live scratch page and confirms they are rejected without changing its read-only mapping. This closes an alias-validation gap; estimated kernel migration progress remains approximately 58%.
+
+
+#### Memory primitive direction-flag ABI regression
+
+The freestanding memory self-test now reads EFLAGS after the backward-overlap `memmove` path and asserts that the x86 direction flag is clear on return. This pins the ABI requirement that string operations must not leak a set DF into compiler-generated code, independently of the byte-copy result checks. No new subsystem is claimed; estimated kernel migration progress remains approximately 58%.
