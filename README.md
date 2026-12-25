@@ -1336,3 +1336,8 @@ Unified the RSDT/XSDT entry decoder used by the in-memory parser and early physi
 #### ACPI duplicate-MADT root fallback
 
 A root table containing more than one MADT reference is now rejected as a whole, rather than terminating discovery immediately. This preserves the documented fallback behavior: when an XSDT is malformed because it contains duplicate MADTs, discovery can still evaluate the independently validated RSDT. A boot self-test covers first-MADT acceptance, unrelated-table neutrality, and duplicate rejection; QEMU CI checks the matching diagnostic. No APIC runtime capability is added, so estimated kernel migration progress remains approximately 58%.
+
+
+#### ACPI fallback diagnostic newline correction
+
+Corrected the duplicate-MADT boot diagnostic to use an actual Rust newline escape rather than emitting the two literal characters backslash and n. The prior CI run had already completed compilation and QEMU boot, then correctly failed its serial-output hygiene check on this diagnostic. The behavior of ACPI root validation is unchanged; estimated kernel migration progress remains approximately 58%.
