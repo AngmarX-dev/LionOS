@@ -476,6 +476,65 @@ fn calendar_byte_domain_self_test() -> bool {
     true
 }
 
+/// Exhaust day/month decoding at Gregorian century leap-year boundaries.
+fn calendar_century_boundary_self_test() -> bool {
+    for year in [2000u16, 2100, 2400] {
+        for binary in [false, true] {
+            let century = (year / 100) as u8;
+            let year_byte = (year % 100) as u8;
+            let encode = |value: u8| {
+                if binary { value } else { (value / 10) << 4 | (value % 10) }
+            };
+            let base = RawTime {
+                second: 0,
+                minute: 0,
+                hour: 0,
+                day: 1,
+                month: 1,
+                year: encode(year_byte),
+                century: encode(century),
+                status_b: (if binary { BINARY_MODE } else { 0 }) | HOUR_24_MODE,
+                status_d: RTC_VALID_RAM,
+            };
+            let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+            let mut day_raw = 0u16;
+            while day_raw <= 255 {
+                let expected_day = reference_year_byte(day_raw as u8, binary);
+                let mut month_raw = 0u16;
+                while month_raw <= 255 {
+                    let expected_month = reference_year_byte(month_raw as u8, binary);
+                    let expected = match (expected_day, expected_month) {
+                        (Some(day), Some(month)) if (1..=12).contains(&month) => {
+                            let limit = match month {
+                                1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+                                4 | 6 | 9 | 11 => 30,
+                                2 => if leap { 29 } else { 28 },
+                                _ => 0,
+                            };
+                            if day >= 1 && day <= limit {
+                                Some((year, month as u8, day as u8))
+                            } else {
+                                None
+                            }
+                        }
+                        _ => None,
+                    };
+                    let sample = RawTime {
+                        day: day_raw as u8,
+                        month: month_raw as u8,
+                        ..base
+                    };
+                    let actual = decode_raw(sample).map(|time| (time.year, time.month, time.day));
+                    if actual != expected { return false; }
+                    month_raw += 1;
+                }
+                day_raw += 1;
+            }
+        }
+    }
+    true
+}
+
 /// Compare the constant-time Gregorian offset against a simple reference walk.
 fn year_offset_matches_reference() -> bool {
     let mut year = 2000u16;
@@ -570,6 +629,7 @@ pub(crate) fn self_test() -> bool {
         || !clock_field_byte_domain_self_test()
         || !status_register_domain_self_test()
         || !calendar_byte_domain_self_test()
+        || !calendar_century_boundary_self_test()
         || !year_offset_matches_reference()
         || !calendar_cycle_boundary_self_test()
     {
