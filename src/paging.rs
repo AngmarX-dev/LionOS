@@ -1205,39 +1205,6 @@ fn mmio_range_permission_self_test() -> bool {
     const VIRTUAL: u32 = MMIO_BASE + 0x0040_0000;
     let baseline = crate::memory::free_frame_count();
 
-    // Exercise the exclusive ceiling at both sides of a complete-page edge.
-    // The allocator's first free frame must fit when the ceiling is exactly
-    // its exclusive end, but must not fit when that ceiling is one byte lower.
-    let Some(ceiling_probe) = crate::memory::allocate_contiguous_frames(1, 1) else {
-        return false;
-    };
-    let Some(exact_page_ceiling) = ceiling_probe.checked_add(PAGE_SIZE) else {
-        let _ = crate::memory::free_frame(ceiling_probe);
-        return false;
-    };
-    if !crate::memory::free_frame(ceiling_probe) {
-        return false;
-    }
-    let exact_ceiling_allocation = crate::memory::allocate_contiguous_frames_below(
-        1, 1, exact_page_ceiling,
-    );
-    let (exact_ceiling_reused, exact_ceiling_released) = match exact_ceiling_allocation {
-        Some(address) => (
-            address == ceiling_probe,
-            crate::memory::free_frame(address),
-        ),
-        None => (false, true),
-    };
-    let partial_page_rejected = crate::memory::allocate_contiguous_frames_below(
-        1, 1, exact_page_ceiling - 1,
-    ).is_none();
-    if !exact_ceiling_released
-        || !partial_page_rejected
-        || crate::memory::free_frame_count() != baseline
-        || !crate::memory::invariants_hold()
-    {
-        return false;
-    }
     let Some(run_start) = crate::memory::allocate_contiguous_frames(2, 1) else {
         return false;
     };
@@ -1712,6 +1679,40 @@ fn identity_section_permissions_self_test() -> bool {
 fn boundary_contiguous_allocation_self_test() -> bool {
     if !crate::memory::invariants_hold() { return false; }
     let baseline = crate::memory::free_frame_count();
+
+    // Exercise the exclusive ceiling at both sides of a complete-page edge.
+    // The allocator's first free frame must fit when the ceiling is exactly
+    // its exclusive end, but must not fit when that ceiling is one byte lower.
+    let Some(ceiling_probe) = crate::memory::allocate_contiguous_frames(1, 1) else {
+        return false;
+    };
+    let Some(exact_page_ceiling) = ceiling_probe.checked_add(PAGE_SIZE) else {
+        let _ = crate::memory::free_frame(ceiling_probe);
+        return false;
+    };
+    if !crate::memory::free_frame(ceiling_probe) {
+        return false;
+    }
+    let exact_ceiling_allocation = crate::memory::allocate_contiguous_frames_below(
+        1, 1, exact_page_ceiling,
+    );
+    let (exact_ceiling_reused, exact_ceiling_released) = match exact_ceiling_allocation {
+        Some(address) => (
+            address == ceiling_probe,
+            crate::memory::free_frame(address),
+        ),
+        None => (false, true),
+    };
+    let partial_page_rejected = crate::memory::allocate_contiguous_frames_below(
+        1, 1, exact_page_ceiling - 1,
+    ).is_none();
+    if !exact_ceiling_released
+        || !partial_page_rejected
+        || crate::memory::free_frame_count() != baseline
+        || !crate::memory::invariants_hold()
+    {
+        return false;
+    }
     // A 64 KiB boundary contains 16 physical 4 KiB frames.
     if crate::memory::allocate_contiguous_frames_with_boundary(3, 1, 0).is_some()
         || crate::memory::allocate_contiguous_frames_with_boundary(3, 1, 12).is_some()

@@ -1,3 +1,5 @@
+Paging test organization: moved the exclusive-page-ceiling allocator regression into `boundary_contiguous_allocation_self_test`, alongside the bounded/boundary allocation cases it validates. The assertion and cleanup behavior are unchanged; the MMIO permission test is again limited to mapping permissions. Estimated migration progress remains approximately 58%.
+
 Test cleanup refinement: the exclusive-ceiling regression now releases whichever frame the bounded allocator actually returns, even if an unexpected concurrent allocation means it is not the original probe frame. This keeps a failed assertion from leaking allocator ownership; progress remains approximately 58%.
 
 Memory allocator ceiling regression: the paging boot self-test now proves that an exclusive address ceiling exactly at the end of the first free page admits that page, while a ceiling one byte lower rejects it. The test verifies reuse of the same lowest free frame, releases it, and checks allocator count/invariants are restored. Validation coverage only; estimated kernel migration progress remains approximately 58%.
