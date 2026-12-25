@@ -1,3 +1,5 @@
+Runtime timed-sleep boundary regression: the QEMU self-test now checks both zero duration and u64::MAX (which exceeds the PIT half-range) through the public sleep API. Both must be rejected without changing current/runnable task state, stack-pool accounting, scheduler invariants, or the deferred-reschedule flag. This is boundary validation only; timer preemption remains out of scope and estimated migration progress remains approximately 58%.
+
 Serial diagnostic escape correction: the new zero-duration sleep regression marker now uses ordinary Rust newline escapes so the QEMU log and CI exact-string assertion observe a real line ending. No runtime policy or progress estimate changed; migration remains approximately 58%.
 
 Runtime sleep API regression: QEMU boot self-test now calls the public timed-sleep entry point with a zero duration and verifies rejection leaves the current task, runnable count, task-stack accounting, scheduler invariants, and deferred-reschedule flag unchanged. This validates invalid-request atomicity only; it does not claim timer preemption or a new scheduler milestone, so estimated kernel migration progress remains approximately 58%.

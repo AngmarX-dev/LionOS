@@ -102,7 +102,7 @@ jobs:
           # Assert the current scheduler lifecycle diagnostics; the previous idle/PIT smoke-test strings were removed when those checks were consolidated.
           grep -F "[ OK ] Scheduler block/wake lifecycle defers dispatch until a safe point" build/rust-serial.log
           grep -F "[ OK ] Scheduler timed-block deadlines reject ambiguity, expire wrap-safe and coalesce deferred wakeups" build/rust-serial.log
-          grep -F "[ OK ] Runtime timed sleep rejects zero-duration requests without changing scheduler state" build/rust-serial.log
+          grep -F "[ OK ] Runtime timed sleep rejects zero and overflowing durations without changing scheduler state" build/rust-serial.log
           grep -F "[ OK ] Scheduler refuses to reap a task that still owns the CPU" build/rust-serial.log
           grep -F "[ OK ] Scheduler batch reaping retires all exited tasks exactly once" build/rust-serial.log
           grep -F "[ OK ] Scheduler distinguishes no runnable task from invalid dispatch state" build/rust-serial.log
