@@ -1203,3 +1203,8 @@ Added a hardware-independent exhaustive runtime regression for the typematic par
 #### Exhaustive malformed Pause-sequence recovery regression
 
 Expanded the Set 1 decoder self-test to exercise every mismatching byte at each of the five partial Pause-sequence continuation positions. Each case compares both the immediate result and a follow-up byte against a fresh decoder, covering ordinary keys, modifier transitions, and E0/E1 prefix resynchronization. This strengthens malformed-input regression coverage only; estimated kernel migration progress remains approximately 58%.
+
+
+#### Exhaustive Print Screen fake-Shift framing regression
+
+Added a hardware-independent decoder regression for both Print Screen framing bytes (E0 2A and E0 AA). For every possible following byte, the test compares emitted events and modifier state with a reference decoder that never received the fake frame, while a real left Shift remains held. A second byte checks that any candidate E0/E1 prefix is preserved consistently. This is additional input-decoder coverage, not a new migration milestone; estimated kernel migration progress remains approximately 58%.

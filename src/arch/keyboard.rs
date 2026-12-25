@@ -2160,8 +2160,51 @@ pub fn pause_mismatch_reprocess_self_test() -> bool {
     true
 }
 
+/// Exhaustively verify that Print Screen's fake E0-Shift framing bytes
+/// neither change a held real Shift key nor leak an extended prefix.
+pub fn print_screen_framing_self_test() -> bool {
+    for fake_shift in [0x2A, 0xAA] {
+        for candidate in 0u16..=u8::MAX as u16 {
+            let byte = candidate as u8;
+            let mut decoder = ScancodeDecoder::new();
+            let mut reference = ScancodeDecoder::new();
+
+            // Hold a real left Shift before feeding the fake Print Screen byte.
+            let actual_shift = decoder.feed(0x2A);
+            let expected_shift = reference.feed(0x2A);
+            if actual_shift != expected_shift
+                || decoder.feed(0xE0).is_some()
+                || reference.feed(0xE0).is_some()
+                || decoder.feed(fake_shift).is_some()
+                || reference.modifiers().contains(MOD_SHIFT) != true
+            {
+                return false;
+            }
+
+            let actual = decoder.feed(byte);
+            let expected = reference.feed(byte);
+            if actual != expected || decoder.modifiers() != reference.modifiers() {
+                return false;
+            }
+
+            // Ensure a candidate prefix has identical meaning on the next byte.
+            let actual_probe = decoder.feed(0x30);
+            let expected_probe = reference.feed(0x30);
+            if actual_probe != expected_probe
+                || decoder.modifiers() != reference.modifiers()
+            {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 /// Exercise Set 1 decoder state transitions without touching controller or queue hardware.
 pub fn decoder_self_test() -> bool {
+    if !print_screen_framing_self_test() {
+        return false;
+    }
     if !pause_mismatch_reprocess_self_test() {
         return false;
     }
