@@ -1439,16 +1439,14 @@ pub fn allocate_frame() -> Option<u32> {
     }
 }
 
-/// Allocate a physically contiguous run of frames with a power-of-two alignment.
-///
-/// The count is the number of 4 KiB frames; alignment_frames aligns the first
-/// physical frame index (for example, 4 requests a 16 KiB boundary). The
-/// returned run is allocator-owned and each frame must be released separately
-/// with free_frame. No allocator metadata is changed unless the complete run
-/// has been validated.
 /// Allocate an aligned contiguous run whose exclusive physical end is below a limit.
-/// The limit is rounded down to a complete frame boundary; a run is never
-/// returned if any byte would lie at or above max_address_exclusive.
+///
+/// `count` is the number of 4 KiB frames, and `alignment_frames` aligns the
+/// first physical frame index. The limit is rounded down to a complete frame
+/// boundary; no byte in the returned run reaches `max_address_exclusive`.
+/// The complete run can be released atomically with
+/// `free_contiguous_frames`, or frame by frame with `free_frame` after all
+/// mapping references have been removed. No metadata changes on failed allocation.
 pub fn allocate_contiguous_frames_below(
     count: usize,
     alignment_frames: usize,
@@ -1463,6 +1461,11 @@ pub fn allocate_contiguous_frames_below(
 }
 
 /// Allocate a physically contiguous run of frames with a power-of-two alignment.
+///
+/// `count` is the number of 4 KiB frames; `alignment_frames` aligns the
+/// first physical frame index (for example, 4 requests a 16 KiB boundary).
+/// Release the complete run atomically with `free_contiguous_frames`, or
+/// release individual frames with `free_frame` once their mappings are gone.
 pub fn allocate_contiguous_frames(count: usize, alignment_frames: usize) -> Option<u32> {
     allocate_contiguous_frames_bounded(count, alignment_frames, MAX_FRAMES)
 }

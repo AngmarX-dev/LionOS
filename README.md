@@ -1,3 +1,5 @@
+Contiguous physical-frame allocation documentation now distinguishes the address-ceiling API from the general allocator and describes both supported release paths: atomic whole-run release with `free_contiguous_frames` and per-frame release with `free_frame` after unmapping. This corrects an ambiguous/misattached API contract; kernel migration estimate remains approximately 58%.
+
 Allocator metric API documentation now matches the actual snapshots: mapping-reference totals exclude reserved boot frames, while fragmentation metrics report the free-run layout under the allocator lock. Corrected the misplaced self-test documentation as well. This is documentation accuracy only; estimated kernel migration progress remains approximately 58%.
 
 PIT overflow-regression test correction: the maximum u32 tick delta and maximum u16 divisor still produce a nanosecond value within u64. The previous new assertions incorrectly expected None; corrected them to exact checked values. The explicit u128-to-u64 guards remain as defensive checks. Progress remains approximately 58%.
