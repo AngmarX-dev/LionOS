@@ -1714,7 +1714,7 @@ extern "C" fn idle_runtime_task_entry() {
     if !sleep_current_until_tick(deadline) {
         halt_forever();
     }
-    crate::serial_write("[ OK ] absolute-deadline sleep resumed through the already-active idle context\\n");
+    crate::serial_write("[ OK ] absolute-deadline sleep resumed through the already-active idle context\n");
 }
 
 /// Idle-context safe point invoked after HLT returns from an interrupt.
