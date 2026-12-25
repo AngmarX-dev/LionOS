@@ -794,7 +794,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] Scheduler batch reaping did not retire all exited tasks cleanly\n");
         halt_forever();
     }
-    serial_write("[ OK ] Scheduler batch reaping retires all exited tasks exactly once\n");
+    serial_write("[ OK ] Scheduler batch reaping retires exited tasks while preserving the running task\n");
     if !scheduler::Scheduler::reap_all_exited_preflight_self_test() {
         serial_write("[FAIL] Scheduler batch reaper mutated task slots after a failed preflight\n");
         halt_forever();

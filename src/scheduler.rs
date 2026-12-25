@@ -2073,8 +2073,8 @@ impl Scheduler {
             ids[index] = Some(id);
         }
 
-        // Retire only the first three tasks. The fourth remains Ready so the
-        // batch operation must preserve live, non-Exited scheduler records.
+        // Retire the first three tasks, then leave the fourth Running while
+        // the batch reaper releases only the Exited records.
         for expected in ids[..3].iter().flatten().copied() {
             if unsafe { scheduler.select_next_unchecked() } != Ok(expected)
                 || !scheduler.exit_current()
@@ -2088,11 +2088,20 @@ impl Scheduler {
             Some(id) => id,
             None => return false,
         };
+        if unsafe { scheduler.select_next_unchecked() } != Ok(survivor)
+            || scheduler.state(survivor) != Some(TaskState::Running)
+            || scheduler.current != Some(survivor)
+            || !scheduler.invariants_hold()
+        {
+            return false;
+        }
+
         let reaped = unsafe { scheduler.reap_all_exited() };
         if reaped != Ok(3)
             || scheduler.slots.iter().filter(|slot| slot.state == TaskState::Empty).count()
                 != MAX_TASKS - 1
-            || scheduler.state(survivor) != Some(TaskState::Ready)
+            || scheduler.state(survivor) != Some(TaskState::Running)
+            || scheduler.current != Some(survivor)
             || !scheduler.saved_stack_is_valid(survivor)
             || scheduler.stack_bounds(survivor) != Some((0x8000, 0x9000))
             || !ids[..3].iter().flatten().all(|id| {
@@ -2100,10 +2109,10 @@ impl Scheduler {
                     && scheduler.context(*id).is_none()
                     && scheduler.stack_bounds(*id).is_none()
             })
-            || scheduler.current.is_some()
             || !scheduler.invariants_hold()
             || unsafe { scheduler.reap_all_exited() } != Ok(0)
-            || scheduler.state(survivor) != Some(TaskState::Ready)
+            || scheduler.state(survivor) != Some(TaskState::Running)
+            || scheduler.current != Some(survivor)
             || !scheduler.invariants_hold()
         {
             return false;

@@ -1,3 +1,5 @@
+Batch scheduler-reaping regression now keeps one task Running while reclaiming three Exited tasks, then verifies the active task, saved stack and scheduler invariants remain intact across a second no-op reap. QEMU CI requires the exact diagnostic. This adds lifecycle validation only; estimated kernel migration progress remains approximately 58%.
+
 Extended the scheduler timed-block regression to exercise the exact signed half-range boundary: `i32::MAX` ticks is accepted and expires only at its deadline, while the next tick is rejected without changing the running task's saved stack pointer or lifecycle metadata. Estimated kernel migration progress remains approximately 58%.
 
 Consolidated the bounded zeroed contiguous-frame regression into the existing paging allocator self-test instead of maintaining a duplicate boot test in `main.rs`. The shared test now also verifies four-frame alignment for both the poisoned allocation and its zeroed recycled replacement, alongside its existing boundary, ceiling, zeroing and accounting checks. Estimated kernel migration progress remains approximately 58%.
