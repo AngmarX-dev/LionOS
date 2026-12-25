@@ -1218,3 +1218,8 @@ Corrected the exhaustive fake-Shift regression's reference path: the reference d
 #### Exhaustive Set 1 extended-prefix precedence regression
 
 Added a hardware-independent boot self-test that checks every possible byte following an E0 prefix. It verifies repeated E0 retention, E1 replacement with Pause parsing, one-byte consumption for ordinary extended scancodes, and suppression of Print Screen fake-Shift framing without modifier changes. A follow-up key confirms that E0 does not leak beyond its intended byte. This expands decoder input-domain coverage without adding a kernel subsystem; estimated migration progress remains approximately 58%.
+
+
+#### Exhaustive 8042 status-path consistency regression
+
+Expanded the controller status boot self-test across all 256 status-register values. For each value it now cross-checks the base 8042 classification against IRQ byte acceptance, both keyboard-readiness states, and the non-blocking polling action (including whether an errored output byte must be drained). This protects the shared status semantics across all three input paths; no hardware I/O is performed by the test. Kernel migration estimate remains approximately 58%.

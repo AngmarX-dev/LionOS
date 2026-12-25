@@ -610,28 +610,49 @@ pub const fn classify_controller_output_status(status: u8) -> ControllerOutputSt
     }
 }
 
-/// Exhaustively verify that every status byte is classified consistently.
+/// Exhaustively verify that IRQ, polling, and controller paths agree on
+/// every possible 8042 status byte, including readiness gating.
 fn controller_status_classification_is_valid() -> bool {
-    for raw in 0u16..=255 {
+    for raw in 0u16..=u8::MAX as u16 {
         let status = raw as u8;
         let classified = classify_controller_output_status(status);
         let has_error = status & 0xC0 != 0;
-        if has_error {
-            if classified != (ControllerOutputStatus::Error {
+        let expected = if has_error {
+            ControllerOutputStatus::Error {
                 timeout: status & 0x40 != 0,
                 parity: status & 0x80 != 0,
-            }) {
-                return false;
             }
         } else if status & 0x01 == 0 {
-            if classified != ControllerOutputStatus::Empty {
-                return false;
-            }
+            ControllerOutputStatus::Empty
         } else if status & 0x20 != 0 {
-            if classified != ControllerOutputStatus::Auxiliary {
-                return false;
+            ControllerOutputStatus::Auxiliary
+        } else {
+            ControllerOutputStatus::Keyboard
+        };
+
+        if classified != expected {
+            return false;
+        }
+
+        let is_keyboard = matches!(expected, ControllerOutputStatus::Keyboard);
+        if irq_status_accepts_scancode(status) != is_keyboard
+            || irq_status_accepts_scancode_when_ready(status, false)
+            || irq_status_accepts_scancode_when_ready(status, true) != is_keyboard
+        {
+            return false;
+        }
+
+        let expected_poll = match expected {
+            ControllerOutputStatus::Empty => KeyboardPollAction::NoData,
+            ControllerOutputStatus::Keyboard => KeyboardPollAction::ReadScancode,
+            ControllerOutputStatus::Auxiliary => KeyboardPollAction::DiscardAuxiliary,
+            ControllerOutputStatus::Error { .. } => {
+                KeyboardPollAction::DiscardControllerError {
+                    output_pending: status & 0x01 != 0,
+                }
             }
-        } else if classified != ControllerOutputStatus::Keyboard {
+        };
+        if classify_keyboard_poll_status(status) != expected_poll {
             return false;
         }
     }
