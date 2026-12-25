@@ -761,3 +761,8 @@ CI source-audit correction: idle-handoff trace messages use single Rust newline 
 #### Registered idle-context handoff fix
 
 The QEMU handoff stall was caused by the probe calling the cooperative stack-switch API with live IF still set. The API deliberately requires live interrupts disabled while allowing the saved EFLAGS snapshot to retain IF=1. The probe now captures its resume flags first, then executes CLI before switching back to the bootstrap stack. This aligns the runtime call with the existing `cooperative_switch_state_valid` contract. Migration progress remains approximately 52%; this fixes a test/ABI contract violation rather than completing a new subsystem.
+
+
+#### CI workflow syntax correction
+
+The QEMU boot command's final continuation (`-d int,cpu_reset -D build/qemu-int.log`) was indented outside the YAML `run` block. GitHub therefore rejected the workflow before creating a job. The continuation is now aligned with the other shell command lines. Kernel migration progress remains approximately 52%; this CI configuration repair does not represent a new kernel subsystem.

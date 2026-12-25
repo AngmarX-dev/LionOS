@@ -77,7 +77,7 @@ jobs:
             -cdrom build/lionos-rust.iso -boot d \
             -display none -serial file:build/rust-serial.log \
             -monitor none -no-reboot -no-shutdown \
-  -d int,cpu_reset -D build/qemu-int.log
+            -d int,cpu_reset -D build/qemu-int.log
           qemu_status=$?
           set -e
           if [ "$qemu_status" -ne 124 ] && [ "$qemu_status" -ne 0 ]; then
