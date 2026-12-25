@@ -371,12 +371,28 @@ pub(crate) fn self_test() -> bool {
         status_b: BINARY_MODE | HOUR_24_MODE,
         status_d: RTC_VALID_RAM,
     };
-    // Snapshot acceptance requires two present, field-identical samples.
+    // Every captured CMOS field participates in the stable-snapshot decision.
+    // Perturb each field independently so a future equality implementation
+    // cannot accidentally omit one source of torn calendar or mode state.
+    let snapshot_field_mismatches = [
+        RawTime { second: bcd_24.second ^ 1, ..bcd_24 },
+        RawTime { minute: bcd_24.minute ^ 1, ..bcd_24 },
+        RawTime { hour: bcd_24.hour ^ 1, ..bcd_24 },
+        RawTime { day: bcd_24.day ^ 1, ..bcd_24 },
+        RawTime { month: bcd_24.month ^ 1, ..bcd_24 },
+        RawTime { year: bcd_24.year ^ 1, ..bcd_24 },
+        RawTime { century: bcd_24.century ^ 1, ..bcd_24 },
+        RawTime { status_b: bcd_24.status_b ^ 1, ..bcd_24 },
+        RawTime { status_d: bcd_24.status_d ^ 1, ..bcd_24 },
+    ];
     if stable_snapshot(None, None).is_some()
         || stable_snapshot(Some(bcd_24), None).is_some()
         || stable_snapshot(None, Some(bcd_24)).is_some()
         || stable_snapshot(Some(bcd_24), Some(binary_24)).is_some()
         || stable_snapshot(Some(bcd_24), Some(bcd_24)) != Some(bcd_24)
+        || !snapshot_field_mismatches.iter().all(|sample| {
+            stable_snapshot(Some(bcd_24), Some(*sample)).is_none()
+        })
     {
         return false;
     }
