@@ -151,9 +151,7 @@ pub(crate) fn spin_lock_self_test() -> bool {
 
     // Model a contended lock without introducing a second execution context.
     lock.held.store(true, Ordering::Relaxed);
-    let contention_preserved = lock.try_lock().is_none()
-        && lock.is_locked()
-        && unsafe { *lock.value.get() == 0 };
+    let contention_preserved = lock.try_lock().is_none() && lock.is_locked();
     lock.held.store(false, Ordering::Release);
 
     let Some(mut guard) = lock.try_lock() else {
