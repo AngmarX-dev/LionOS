@@ -281,9 +281,82 @@ fn year_offset_matches_reference() -> bool {
     days_before_year(10_000) == expected_days
 }
 
+/// Exhaustively validate every month boundary in one Gregorian 400-year cycle.
+///
+/// The reference month length is computed independently from the production
+/// helper. Each month's first/last civil timestamps must be contiguous, and
+/// weekday numbering must advance exactly once across every boundary.
+fn calendar_cycle_boundary_self_test() -> bool {
+    let mut year = 2000u16;
+    let mut expected_days = 0u64;
+    while year < 2400 {
+        let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+        let mut month = 1u8;
+        while month <= 12 {
+            let expected_month_days = match month {
+                1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+                4 | 6 | 9 | 11 => 30,
+                2 => if leap { 29 } else { 28 },
+                _ => return false,
+            };
+            if days_in_month(year, month) != expected_month_days {
+                return false;
+            }
+
+            let first = RtcTime { year, month, day: 1, hour: 0, minute: 0, second: 0 };
+            let last = RtcTime {
+                year, month, day: expected_month_days,
+                hour: 0, minute: 0, second: 0,
+            };
+            let first_seconds = match first.seconds_since_2000() {
+                Some(value) => value,
+                None => return false,
+            };
+            let last_seconds = match last.seconds_since_2000() {
+                Some(value) => value,
+                None => return false,
+            };
+            if first_seconds != expected_days * 86_400
+                || last_seconds != first_seconds + (expected_month_days as u64 - 1) * 86_400
+            {
+                return false;
+            }
+            let next_month = if month == 12 {
+                RtcTime { year: year + 1, month: 1, day: 1, hour: 0, minute: 0, second: 0 }
+            } else {
+                RtcTime { year, month: month + 1, day: 1, hour: 0, minute: 0, second: 0 }
+            };
+            let next_seconds = match next_month.seconds_since_2000() {
+                Some(value) => value,
+                None => return false,
+            };
+            let last_weekday = match last.weekday_sunday_zero() {
+                Some(value) => value,
+                None => return false,
+            };
+            let next_weekday = match next_month.weekday_sunday_zero() {
+                Some(value) => value,
+                None => return false,
+            };
+            if next_seconds != last_seconds + 86_400
+                || next_weekday != (last_weekday + 1) % 7
+            {
+                return false;
+            }
+            expected_days += expected_month_days as u64;
+            month += 1;
+        }
+        year += 1;
+    }
+    expected_days == 146_097
+        && days_before_year(2400) == expected_days
+        && RtcTime { year: 2400, month: 1, day: 1, hour: 0, minute: 0, second: 0 }
+            .seconds_since_2000() == Some(expected_days * 86_400)
+}
+
 /// Pure decoder fixtures used by the boot-time self-test.
 pub(crate) fn self_test() -> bool {
-    if !year_offset_matches_reference() {
+    if !year_offset_matches_reference() || !calendar_cycle_boundary_self_test() {
         return false;
     }
     let bcd_24 = RawTime {
