@@ -1263,3 +1263,8 @@ The ring-0 interrupt return contract now routes CS checks through a dedicated co
 #### Multiboot2 physical memory-map ordering regressions
 
 Expanded the boot-info parser self-test to distinguish valid adjacent memory regions from overlapping and out-of-order descriptors. A two-entry fixture now proves that an entry beginning exactly at the prior region's exclusive end is accepted, while a one-byte overlap and a reversed base address are rejected. The original overlap fixture is restored before ACPI authorization checks, keeping those checks independent. CI asserts the updated boot diagnostic. This hardens the existing boot metadata boundary; no new subsystem or GUI work was added, so estimated kernel migration progress remains approximately 58%.
+
+
+#### Exhaustive Multiboot2 memory-map tag layout validation
+
+Added a boot-time cross-check over every tag size from 0 through 512 bytes, entry sizes from 0 through 64 bytes, and representative valid/invalid version values. The test compares the production layout predicate against an independent rule, including the minimum header and entry sizes, exact payload divisibility, and version-zero requirement. Additional maximum-width cases cover arithmetic boundaries. CI now asserts the expanded diagnostic. This strengthens the existing boot metadata parser without adding a subsystem; estimated kernel migration progress remains approximately 58%.

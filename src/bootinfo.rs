@@ -83,6 +83,35 @@ pub(crate) const fn memory_map_layout_valid(size: usize, entry_size: usize, entr
         && (size - 16) % entry_size == 0
 }
 
+/// Runtime cross-check of the complete small Multiboot2 memory-map layout
+/// domain. The independent predicate does not call the production helper.
+fn memory_map_layout_domain_is_exhaustive() -> bool {
+    let versions = [0u32, 1, u32::MAX];
+    let mut size = 0usize;
+    while size <= 512 {
+        let mut entry_size = 0usize;
+        while entry_size <= 64 {
+            let mut version_index = 0usize;
+            while version_index < versions.len() {
+                let version = versions[version_index];
+                let expected = size >= 16
+                    && entry_size >= 24
+                    && version == 0
+                    && (size - 16) % entry_size == 0;
+                if memory_map_layout_valid(size, entry_size, version) != expected {
+                    return false;
+                }
+                version_index += 1;
+            }
+            entry_size += 1;
+        }
+        size += 1;
+    }
+    memory_map_layout_valid(usize::MAX, 24, 0) == ((usize::MAX - 16) % 24 == 0)
+        && !memory_map_layout_valid(usize::MAX, usize::MAX, 0)
+        && !memory_map_layout_valid(16, usize::MAX, 0)
+}
+
 /// Validate a version-zero memory-map descriptor without interpreting
 /// unknown region types as usable RAM. Only type 1 is released by the frame
 /// allocator; every other nonzero type remains reserved for forward compatibility.
@@ -1440,6 +1469,7 @@ pub enum BootInfoError {
 /// The fixtures live on the current kernel stack, so this also exercises the
 /// same 32-bit pointer conversion and unaligned field reads used at boot.
 pub fn self_test_failure_code() -> u32 {
+    if !memory_map_layout_domain_is_exhaustive() { return 99; }
     // ACPI 1.0 and 2.0+ RSDP fixtures validate both checksum domains and
     // reject malformed extended lengths before any firmware address is used.
     let mut legacy_rsdp = [0u8; 20];
