@@ -766,3 +766,8 @@ The QEMU handoff stall was caused by the probe calling the cooperative stack-swi
 #### CI workflow syntax correction
 
 The QEMU boot command's final continuation (`-d int,cpu_reset -D build/qemu-int.log`) was indented outside the YAML `run` block. GitHub therefore rejected the workflow before creating a job. The continuation is now aligned with the other shell command lines. Kernel migration progress remains approximately 52%; this CI configuration repair does not represent a new kernel subsystem.
+
+
+#### Timed scheduler blocking
+
+Blocked tasks can now carry a bounded wrapping PIT deadline. The scheduler rejects zero-delay and ambiguous half-range deadlines before changing the Running task, preflights every expired task's saved stack before waking any of them, clears deadlines on manual wake or other state transitions, and coalesces one deferred reschedule request for an expiry batch. Expiration runs at scheduler safe points, not in IRQ0, so interrupt context still never switches stacks. Boot self-tests cover before/at expiry, u32 wraparound, invalid deadlines, manual cancellation and request coalescing. This adds the first timed-blocking scheduler primitive; a public sleep API and timer-driven IRQ preemption remain incomplete. Estimated kernel migration progress is recalibrated from approximately 54% to 55%.

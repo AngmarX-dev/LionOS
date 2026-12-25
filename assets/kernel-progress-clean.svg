@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="600" height="38" viewBox="0 0 600 38" role="img" aria-labelledby="t d">
   <title id="t">LionOS kernel migration progress</title>
-  <desc id="d">PIT IRQ0 HLT wait currently triggers QEMU exit status 1. Added serial checkpoints, IRQ-entry marker and QEMU interrupt/reset trace artifact to isolate the fault; root cause remains under investigation. Approximately fifty-two percent complete. </desc>
+  <desc id="d">The registered idle context now completes a real bootstrap-to-idle-to-bootstrap stack handoff under QEMU. Timed task blocking is available with wrap-safe deadlines and safe-point expiry. Approximately fifty-five percent complete. </desc>
   <rect x="0" y="0" width="600" height="38" rx="19" fill="#30363d"/>
-  <path d="M19 0 H312 V38 H19 A19 19 0 0 1 0 19 A19 19 0 0 1 19 0 Z" fill="#2da44e"/>
+  <path d="M19 0 H328 V38 H19 A19 19 0 0 1 0 19 A19 19 0 0 1 19 0 Z" fill="#2da44e"/>
   <metadata>PIT IRQ0 boot test now uses an interrupt-driven HLT wait instead of a large CPU-burning polling loop; IRQ delivery remains mandatory. Estimated kernel migration progress remains approximately 52%.</metadata>
   <metadata>Context switch now verifies live EFLAGS.IF=0 immediately before assembly handoff while preserving the saved task IF policy; compile-time fixtures cover enabled and disabled states. Progress remains approximately 52%.</metadata>
   <metadata>Keyboard protocol audit: boot self-test exhaustively classifies all 256 PS/2 response bytes; only ACK and RESEND are control values, all others remain device data. Progress remains approximately 52%.</metadata>
@@ -183,4 +183,5 @@
   <metadata>Source-audit correction: idle-handoff trace messages use single Rust newline escapes, matching the CI guard. No runtime behavior or estimated migration progress change; approximately 52%.</metadata>
   <metadata>QEMU idle handoff root cause fixed: the probe saved EFLAGS with IF=1 but called cooperative switch while live IF was still enabled. It now captures resume flags, executes CLI, then switches back. This satisfies cooperative_switch_state_valid. Estimated migration progress remains approximately 52%.</metadata>
   <metadata>CI workflow repair: aligned the QEMU command's final continuation with the YAML run block. Previous workflow runs failed before job creation due to malformed indentation. Kernel migration estimate unchanged at approximately 52%.</metadata>
+  <metadata>Timed scheduler blocking: validated future PIT deadlines, atomic preflight of expired saved stacks, wraparound expiry, manual-wake cancellation, and one deferred reschedule request per batch. Expiry runs at scheduler safe points, never inside IRQ0. Estimated progress approximately 55%.</metadata>
 </svg>

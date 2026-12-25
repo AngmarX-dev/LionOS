@@ -143,6 +143,8 @@ struct TaskSlot {
     stack_bottom: u32,
     stack_top: u32,
     stack_handle: Option<crate::task_stack::StackHandle>,
+    /// Optional wrapping PIT deadline for a timed Blocked task.
+    wake_deadline: Option<u32>,
 }
 
 impl TaskSlot {
@@ -153,6 +155,7 @@ impl TaskSlot {
         stack_bottom: 0,
         stack_top: 0,
         stack_handle: None,
+        wake_deadline: None,
     };
 }
 
@@ -453,6 +456,7 @@ impl Scheduler {
             stack_bottom,
             stack_top,
             stack_handle: None,
+            wake_deadline: None,
         };
         Ok(id)
     }
@@ -509,6 +513,7 @@ impl Scheduler {
                         stack_bottom: allocation.bottom,
                         stack_top: allocation.top,
                         stack_handle: Some(allocation.handle),
+                        wake_deadline: None,
                     };
                     return Err(SchedulerError::StackReleaseFailed);
                 }
@@ -675,6 +680,70 @@ impl Scheduler {
             return Err(SchedulerError::InvalidTransition);
         }
         Ok(id)
+    }
+
+    /// Save and block the Running task until a wrapping PIT deadline.
+    ///
+    /// The deadline must be strictly in the future and no more than i32::MAX
+    /// ticks ahead of the supplied snapshot, keeping expiry unambiguous.
+    pub fn block_current_until_with_stack(
+        &mut self,
+        saved_esp: u32,
+        now: u32,
+        deadline: u32,
+    ) -> Result<TaskId, SchedulerError> {
+        let delay = deadline.wrapping_sub(now);
+        if delay == 0 || delay > i32::MAX as u32 {
+            return Err(SchedulerError::InvalidTransition);
+        }
+        let id = self.block_current_with_stack(saved_esp)?;
+        let index = self.index_of(id)?;
+        self.slots[index].wake_deadline = Some(deadline);
+        if !self.invariants_hold() {
+            return Err(SchedulerError::InvalidTransition);
+        }
+        Ok(id)
+    }
+
+    /// Wake all timed Blocked tasks whose deadlines have been reached.
+    ///
+    /// All due tasks are preflighted before mutation. Expiry only changes
+    /// scheduler metadata and publishes one deferred request; it never switches
+    /// stacks. Call from a scheduler-safe point, not from an IRQ handler.
+    pub fn wake_expired(&mut self, now: u32) -> Result<usize, SchedulerError> {
+        if !self.invariants_hold() {
+            return Err(SchedulerError::InvalidTransition);
+        }
+        let mut due = [false; MAX_TASKS];
+        let mut count = 0usize;
+        for (index, slot) in self.slots.iter().enumerate() {
+            if slot.state != TaskState::Blocked {
+                continue;
+            }
+            if let Some(deadline) = slot.wake_deadline {
+                if crate::arch::pit::deadline_reached(now, deadline) {
+                    if !Self::stack_frame_is_valid(slot, slot.context.esp) {
+                        return Err(SchedulerError::InvalidStack);
+                    }
+                    due[index] = true;
+                    count += 1;
+                }
+            }
+        }
+        if count == 0 {
+            return Ok(0);
+        }
+        for (index, expired) in due.iter().copied().enumerate() {
+            if expired {
+                self.slots[index].state = TaskState::Ready;
+                self.slots[index].wake_deadline = None;
+            }
+        }
+        request_reschedule();
+        if !self.invariants_hold() {
+            return Err(SchedulerError::InvalidTransition);
+        }
+        Ok(count)
     }
 
     /// Select the next Ready task with a fully validated saved stack frame.
@@ -917,6 +986,7 @@ impl Scheduler {
         let Ok(index) = self.index_of(id) else { return false; };
         if self.slots[index].state != TaskState::Running { return false; }
         self.slots[index].state = next;
+        self.slots[index].wake_deadline = None;
         self.current = None;
         true
     }
@@ -1016,6 +1086,7 @@ impl Scheduler {
             return false;
         }
         self.slots[index].state = TaskState::Ready;
+        self.slots[index].wake_deadline = None;
         request_reschedule();
         true
     }
@@ -1282,6 +1353,7 @@ impl Scheduler {
                     || slot.stack_bottom != 0
                     || slot.stack_top != 0
                     || slot.stack_handle.is_some()
+                    || slot.wake_deadline.is_some()
                 {
                     return false;
                 }
@@ -1300,6 +1372,7 @@ impl Scheduler {
 
             if !kernel_stack_bounds_valid(slot.stack_bottom, slot.stack_top)
                 || !task_context_eflags_valid(slot.context.eflags)
+                || (slot.wake_deadline.is_some() && slot.state != TaskState::Blocked)
             {
                 return false;
             }
@@ -1596,12 +1669,79 @@ impl Scheduler {
         let unprepared = valid && Self::block_wake_unprepared_case();
         let _ = crate::serial_write("[TRACE] block/wake unprepared case returned\n");
         let stale_generation = unprepared && Self::block_wake_stale_generation_case();
+        let timed_deadlines = stale_generation && Self::timed_block_deadline_self_test();
+        if timed_deadlines {
+            let _ = crate::serial_write("[ OK ] Scheduler timed-block deadlines reject ambiguity, expire wrap-safe and coalesce deferred wakeups\\n");
+        }
         let _ = crate::serial_write("[TRACE] block/wake stale-generation case returned\n");
         let _ = take_reschedule_request();
         if pending_before {
             request_reschedule();
         }
-        valid && unprepared && stale_generation
+        valid && unprepared && stale_generation && timed_deadlines
+    }
+
+    /// Validate timed blocking, wraparound expiry and manual wake cancellation.
+    #[inline(never)]
+    fn timed_block_deadline_self_test() -> bool {
+        let _ = take_reschedule_request();
+        let scheduler = Self::reset_block_wake_test_scheduler();
+        let task = match scheduler.create_task(0x1400, 0xA000, 0xB000) {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        if unsafe { scheduler.set_initial_stack(task, 0xAFE8) }.is_err()
+            || scheduler.select_next_runnable() != Ok(task)
+        {
+            return false;
+        }
+        let before_esp = scheduler.context(task).map(|context| context.esp);
+        if scheduler.block_current_until_with_stack(0xAFD8, 100, 100)
+                != Err(SchedulerError::InvalidTransition)
+            || scheduler.block_current_until_with_stack(0xAFD8, 100, 0x8000_0064)
+                != Err(SchedulerError::InvalidTransition)
+            || scheduler.current() != Some(task)
+            || scheduler.state(task) != Some(TaskState::Running)
+            || scheduler.context(task).map(|context| context.esp) != before_esp
+            || !scheduler.invariants_hold()
+        {
+            return false;
+        }
+        if scheduler.block_current_until_with_stack(0xAFD8, 100, 105) != Ok(task)
+            || scheduler.state(task) != Some(TaskState::Blocked)
+            || scheduler.wake_expired(104) != Ok(0)
+            || scheduler.state(task) != Some(TaskState::Blocked)
+            || reschedule_pending()
+            || scheduler.wake_expired(105) != Ok(1)
+            || scheduler.state(task) != Some(TaskState::Ready)
+            || scheduler.wake_expired(106) != Ok(0)
+            || !reschedule_pending()
+            || !scheduler.invariants_hold()
+        {
+            return false;
+        }
+        if !take_reschedule_request()
+            || scheduler.select_next_runnable() != Ok(task)
+            || scheduler.block_current_until_with_stack(0xAFD8, u32::MAX - 2, 2) != Ok(task)
+            || scheduler.wake_expired(1) != Ok(0)
+            || scheduler.wake_expired(2) != Ok(1)
+            || scheduler.state(task) != Some(TaskState::Ready)
+            || !take_reschedule_request()
+            || !scheduler.invariants_hold()
+        {
+            return false;
+        }
+        if scheduler.select_next_runnable() != Ok(task)
+            || scheduler.block_current_until_with_stack(0xAFD8, 10, 20) != Ok(task)
+            || !scheduler.wake(task)
+            || scheduler.state(task) != Some(TaskState::Ready)
+            || scheduler.wake_expired(30) != Ok(0)
+            || !reschedule_pending()
+            || !scheduler.invariants_hold()
+        {
+            return false;
+        }
+        take_reschedule_request()
     }
 
     /// Ensure an active task cannot be reaped while it still owns the CPU.

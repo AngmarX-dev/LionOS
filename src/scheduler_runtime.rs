@@ -1868,6 +1868,12 @@ pub fn block_current_and_schedule() -> bool {
 /// No stack switch is ever attempted from an interrupt handler.
 pub fn reschedule_if_requested() -> bool {
     let mut scheduler = SCHEDULER.lock();
+    // Expire timed blocks only at a scheduler-safe point, never from IRQ0.
+    // The timer handler publishes ticks and a deferred request; this path
+    // performs the bounded scheduler-state transition after IRQ return.
+    if scheduler.wake_expired(crate::arch::pit::monotonic_ticks()).is_err() {
+        halt_forever();
+    }
     let current = match scheduler.current() {
         Some(id) => id,
         None => return false,
