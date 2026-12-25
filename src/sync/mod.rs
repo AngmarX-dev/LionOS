@@ -153,11 +153,30 @@ pub(crate) fn irq_spin_lock_self_test() -> bool {
 
         let mut guard = lock.lock();
         *guard = 0x51A7;
-        if !lock.is_locked() || lock.try_lock().is_some() || !lock.is_locked() {
+        // The lock must mask local IRQs before exposing the protected value.
+        if interrupts_enabled_now()
+            || !lock.is_locked()
+            || lock.try_lock().is_some()
+            // A failed nested try_lock must restore the disabled IF state
+            // captured by its own irq_save_disable call, not enable IRQs.
+            || interrupts_enabled_now()
+            || !lock.is_locked()
+        {
+            return false;
+        }
+        // A second, independent IRQ lock models nested kernel lock layering.
+        // Releasing the inner guard must leave the outer guard's IRQ mask intact.
+        let inner = IrqSpinLock::new(0xBEEF_u32);
+        let inner_guard = inner.lock();
+        if interrupts_enabled_now() || *inner_guard != 0xBEEF {
+            return false;
+        }
+        drop(inner_guard);
+        if interrupts_enabled_now() || !lock.is_locked() {
             return false;
         }
         drop(guard);
-        if lock.is_locked() || *lock.lock() != 0x51A7 {
+        if interrupts_enabled_now() || lock.is_locked() || *lock.lock() != 0x51A7 {
             return false;
         }
 
@@ -174,6 +193,14 @@ pub(crate) fn irq_spin_lock_self_test() -> bool {
 
     unsafe { irq_restore(original_flags); }
     result
+}
+
+/// Read IF without changing the caller's interrupt state.
+#[inline]
+fn interrupts_enabled_now() -> bool {
+    let flags: u32;
+    unsafe { core::arch::asm!("pushfd", "pop {0:e}", out(reg) flags); }
+    interrupts_were_enabled(flags)
 }
 
 /// Save the caller's interrupt-enable state and disable local maskable IRQs.
