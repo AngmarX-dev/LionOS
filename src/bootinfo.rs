@@ -502,6 +502,38 @@ pub fn acpi_root_table_entry(bytes: &[u8], index: u32) -> Option<u64> {
 
 
 
+/// Cross-check framebuffer tag layout rules over a bounded size/palette domain.
+/// The expected expression is independent of the production match implementation.
+fn framebuffer_tag_layout_domain_is_exhaustive() -> bool {
+    let mut size = 0usize;
+    while size <= 544 {
+        let mut palette = 0u16;
+        while palette <= 180 {
+            let mut framebuffer_type = 0u8;
+            while framebuffer_type <= 3 {
+                let expected = match framebuffer_type {
+                    0 => size >= 34 && (palette as usize) * 3 <= size - 34,
+                    1 => size >= 38,
+                    2 => size >= 32,
+                    _ => false,
+                };
+                if framebuffer_tag_layout_valid(framebuffer_type, size, palette) != expected {
+                    return false;
+                }
+                framebuffer_type += 1;
+            }
+            palette += 1;
+        }
+        size += 1;
+    }
+    framebuffer_tag_layout_valid(0, 34 + (u16::MAX as usize) * 3, u16::MAX)
+        && !framebuffer_tag_layout_valid(0, 33 + (u16::MAX as usize) * 3, u16::MAX)
+        && framebuffer_tag_layout_valid(0, usize::MAX, u16::MAX)
+        && framebuffer_tag_layout_valid(1, usize::MAX, 0)
+        && framebuffer_tag_layout_valid(2, usize::MAX, 0)
+        && !framebuffer_tag_layout_valid(u8::MAX, usize::MAX, u16::MAX)
+}
+
 /// Local APIC MMIO bases are page-granular physical addresses.
 pub(crate) const fn apic_mmio_address_valid(address: u64) -> bool {
     address != 0 && address & 0xFFF == 0
@@ -1528,6 +1560,7 @@ pub enum BootInfoError {
 pub fn self_test_failure_code() -> u32 {
     if !memory_map_layout_domain_is_exhaustive() { return 99; }
     if !memory_map_entry_domain_is_exhaustive() { return 100; }
+    if !framebuffer_tag_layout_domain_is_exhaustive() { return 101; }
     // ACPI 1.0 and 2.0+ RSDP fixtures validate both checksum domains and
     // reject malformed extended lengths before any firmware address is used.
     let mut legacy_rsdp = [0u8; 20];

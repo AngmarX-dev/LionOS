@@ -1272,3 +1272,8 @@ Expanded the boot-info parser self-test to distinguish valid adjacent memory reg
 #### Exhaustive Multiboot2 memory-map tag layout validation
 
 Added a boot-time cross-check over every tag size from 0 through 512 bytes, entry sizes from 0 through 64 bytes, and representative valid/invalid version values. The test compares the production layout predicate against an independent rule, including the minimum header and entry sizes, exact payload divisibility, and version-zero requirement. Additional maximum-width cases cover arithmetic boundaries. CI now asserts the expanded diagnostic. This strengthens the existing boot metadata parser without adding a subsystem; estimated kernel migration progress remains approximately 58%.
+
+
+#### Multiboot2 framebuffer tag layout domain validation
+
+Added a boot-time cross-check for indexed-color, RGB and text framebuffer tag payload layouts. The self-test sweeps every tag size from 0 through 544 bytes, palette counts from 0 through 180, and all defined framebuffer type values plus an unknown type. It compares the production validator against an independent predicate, then checks the maximum 16-bit palette count, its one-byte-short boundary, and maximum-size inputs. CI now requires the corresponding boot diagnostic. This hardens existing boot metadata validation rather than adding a new kernel subsystem; estimated migration progress remains approximately 58%.
