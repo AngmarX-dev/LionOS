@@ -1706,7 +1706,8 @@ fn boundary_contiguous_allocation_self_test() -> bool {
     let partial_page_rejected = crate::memory::allocate_contiguous_frames_below(
         1, 1, exact_page_ceiling - 1,
     ).is_none();
-    if !exact_ceiling_released
+    if !exact_ceiling_reused
+        || !exact_ceiling_released
         || !partial_page_rejected
         || crate::memory::free_frame_count() != baseline
         || !crate::memory::invariants_hold()
