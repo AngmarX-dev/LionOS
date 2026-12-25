@@ -1158,3 +1158,7 @@ The zero-length fast paths for `memcpy`, `memset`, and `memmove` now each verify
 #### Memmove edge-path ABI regression
 
 Extended the memory primitive self-test to verify the returned pointer, unchanged ESP, and clear EFLAGS.DF for same-address non-empty moves and both adjacent non-overlapping layouts. These cases take the forward string path despite differing overlap relationships, so they now receive explicit ABI postcondition checks alongside the byte-result assertions. Estimated kernel migration progress remains approximately 58%; this is regression coverage only.
+
+#### Exhaustive memmove stack-balance regression
+
+The exhaustive 12-byte differential memmove matrix now snapshots ESP immediately before every valid source-offset, destination-offset, and length combination, then verifies that the stack pointer is unchanged on return. This extends the ABI stack-balance check from selected edge cases to the entire overlap/non-overlap matrix, including zero-length calls. The byte-for-byte reference comparison and DF-clear assertion remain in place. This is regression coverage only; estimated kernel migration progress remains approximately 58%.

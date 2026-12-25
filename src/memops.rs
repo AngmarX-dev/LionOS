@@ -502,12 +502,16 @@ pub(crate) fn self_test() -> bool {
                             expected[destination_offset + index] = snapshot[index];
                         }
                         let target = overlap_ptr.add(destination_offset);
+                        let stack_before = current_stack_pointer();
                         let result = memmove(
                             target.cast::<c_void>(),
                             overlap_ptr.add(source_offset).cast::<c_void>(),
                             length,
                         );
-                        if result != target.cast::<c_void>() || !direction_flag_is_clear() {
+                        if result != target.cast::<c_void>()
+                            || current_stack_pointer() != stack_before
+                            || !direction_flag_is_clear()
+                        {
                             return false;
                         }
                         for index in 0..12 {
