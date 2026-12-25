@@ -2225,7 +2225,10 @@ pub fn self_test() -> bool {
                 && mapped_kernel_page(TEST_VIRTUAL)
                     == Some((frame as u64, WRITABLE as u32));
 
-        // Permission updates must preserve CPU-maintained Accessed/Dirty bits.
+        // Permission updates must preserve every CPU-maintained Accessed/Dirty bit
+        // already observed in the baseline. The CPU may legitimately set an
+        // additional bit between PTE snapshots, so require monotonic retention
+        // rather than exact equality of hardware-owned state.
         // Exercise both the single-page and range APIs against the same live PTE.
         let hardware_bits_before_permission_updates =
             valid_test_pte & PTE_HARDWARE_FLAGS;
@@ -2237,12 +2240,12 @@ pub fn self_test() -> bool {
         let restored_permission_pte = test_pte.read_volatile();
         let permission_updates_preserve_hardware_bits =
             single_permission_downgrade
-                && downgraded_permission_pte & PTE_HARDWARE_FLAGS
+                && downgraded_permission_pte & hardware_bits_before_permission_updates
                     == hardware_bits_before_permission_updates
                 && downgraded_permission_pte & WRITABLE == 0
                 && mapped_kernel_page(TEST_VIRTUAL) == Some((frame as u64, 0))
                 && range_permission_restore
-                && restored_permission_pte & PTE_HARDWARE_FLAGS
+                && restored_permission_pte & hardware_bits_before_permission_updates
                     == hardware_bits_before_permission_updates
                 && restored_permission_pte & WRITABLE != 0
                 && mapped_kernel_page(TEST_VIRTUAL)

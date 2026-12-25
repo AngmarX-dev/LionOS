@@ -1,3 +1,5 @@
+PAE paging regression correction: Accessed/Dirty validation now requires permission updates to retain all hardware bits already set in the baseline, while allowing the processor to set additional hardware-maintained bits between snapshots. Exact equality was too strict because those bits are CPU-owned and may change asynchronously.
+
 Paging hardware-bit regression: permission-update validation now snapshots and preserves the Accessed/Dirty bits actually observed after touching the mapped page, without incorrectly requiring an emulator to expose both bits as set. This keeps the test focused on the API contract: permission changes must not alter CPU-maintained PTE state.
 
 Paging test organization: moved the exclusive-page-ceiling allocator regression into `boundary_contiguous_allocation_self_test`, alongside the bounded/boundary allocation cases it validates. The assertion and cleanup behavior are unchanged; the MMIO permission test is again limited to mapping permissions. Estimated migration progress remains approximately 58%.
