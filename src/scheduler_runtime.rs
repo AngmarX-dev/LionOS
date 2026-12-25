@@ -1510,6 +1510,7 @@ extern "C" fn idle_runtime_entry() -> ! {
         halt_forever();
     }
     lionos_idle_safe_point();
+    crate::serial_write("[TRACE] idle runtime: second safe point returned to idle test entry\n");
 
     let task = match unsafe { IDLE_RUNTIME_TASK_ID } {
         Some(id) => id,
@@ -1537,6 +1538,7 @@ extern "C" fn idle_runtime_entry() -> ! {
         None => halt_forever(),
     };
     let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
+    crate::serial_write("[TRACE] idle runtime: restoring bootstrap stack after timed-wake test\n");
     unsafe { switch_to_bootstrap(&mut *idle_saved_esp, flags); }
     halt_forever()
 }
