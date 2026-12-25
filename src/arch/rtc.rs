@@ -392,6 +392,46 @@ fn clock_field_byte_domain_self_test() -> bool {
     true
 }
 
+/// Exhaustively validate the RTC status-B/status-D control-byte domain.
+fn status_register_domain_self_test() -> bool {
+    for status_b in 0u16..=255 {
+        for status_d in 0u16..=255 {
+            let status_b = status_b as u8;
+            let status_d = status_d as u8;
+            let binary = status_b & BINARY_MODE != 0;
+            let hour_24 = status_b & HOUR_24_MODE != 0;
+            let expected = if status_d & RTC_VALID_RAM != 0
+                && status_b & UPDATE_INHIBIT == 0
+            {
+                reference_hour_byte(0x12, binary, hour_24).map(|hour| {
+                    let second = if binary { 16 } else { 10 };
+                    let minute = if binary { 32 } else { 20 };
+                    let year = if binary { 36 } else { 2024 };
+                    (year, 1, 1, hour, minute, second)
+                })
+            } else {
+                None
+            };
+            let sample = RawTime {
+                second: 0x10,
+                minute: 0x20,
+                hour: 0x12,
+                day: 1,
+                month: 1,
+                year: 0x24,
+                century: 0,
+                status_b,
+                status_d,
+            };
+            let actual = decode_raw(sample).map(|time| {
+                (time.year, time.month, time.day, time.hour, time.minute, time.second)
+            });
+            if actual != expected { return false; }
+        }
+    }
+    true
+}
+
 /// Exhaustively compare raw day/month bytes against an independent calendar oracle.
 fn calendar_byte_domain_self_test() -> bool {
     for binary in [false, true] {
@@ -528,6 +568,7 @@ pub(crate) fn self_test() -> bool {
     if !full_year_byte_domain_self_test()
         || !hour_byte_domain_self_test()
         || !clock_field_byte_domain_self_test()
+        || !status_register_domain_self_test()
         || !calendar_byte_domain_self_test()
         || !year_offset_matches_reference()
         || !calendar_cycle_boundary_self_test()
