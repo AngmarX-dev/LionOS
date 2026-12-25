@@ -753,3 +753,6 @@ CI regression fix: applied the nonzero, 4 KiB-aligned Local APIC MMIO guard to t
 #### QEMU idle-context handoff diagnostics
 
 The latest boot trace showed QEMU reaching the real i686 context-switch smoke test, then timing out before the registered-idle-context handoff self-test reported completion. Serial checkpoints now bracket idle-context registration, dispatch planning, the bootstrap-to-probe stack switch, the probe's return switch, and the return to the bootstrap stack. This is diagnostic instrumentation, not a claimed scheduler fix; the migration estimate remains approximately 52% until the handoff is validated.
+
+
+CI source-audit correction: idle-handoff trace messages use single Rust newline escapes, matching the repository's serial-diagnostic source guard. No runtime behavior or progress estimate changed.
