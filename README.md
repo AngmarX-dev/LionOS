@@ -1323,3 +1323,7 @@ The QEMU boot self-test exposed that the Local SAPIC-versus-APIC namespace regre
 #### ACPI processor-topology API documentation
 
 Corrected the Rust documentation attachment for the shared MADT processor-identity predicate and the public in-memory topology validator. The predicate now documents the namespace-aware identity rule, while the public API documents its validation contract and treatment of disabled/online-capable processors. This is a documentation/API clarity correction only; runtime behavior and the approximately 58% migration estimate are unchanged.
+
+#### ACPI root-table entry fail-closed handling
+
+Physical ACPI discovery no longer skips root-table entries whose target pointer is zero, unreadable, or outside the validated physical-memory view. Such an entry now invalidates that root scan, preventing the kernel from accepting a MADT found only after silently dropping malformed entries. The discovery path may still try the alternate RSDT after an invalid XSDT, but it never accepts a partial scan. This tightens early-boot firmware validation without changing APIC activation or adding a subsystem; estimated kernel migration progress remains approximately 58%.

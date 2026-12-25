@@ -1011,16 +1011,25 @@ pub unsafe fn discover_acpi_madt(
         // the interrupt topology when duplicate MADT pointers are present.
         let mut madt_seen = false;
         let mut selected_madt = None;
+        let mut root_valid = true;
         for index in 0..root_info.entry_count {
+            // Every root entry must resolve to a nonzero, readable table
+            // address. Skipping a malformed pointer could silently accept a
+            // partial topology from the remaining entries.
             let Some(table_address) = (unsafe {
                 read_physical_acpi_root_entry(&memory, root_address, root_info, index)
             }) else {
-                continue;
+                root_valid = false;
+                break;
             };
             let mut signature = [0u8; 4];
             if !unsafe {
                 memory.copy(table_address, &mut signature)
-            } || signature != *b"APIC" {
+            } {
+                root_valid = false;
+                break;
+            }
+            if signature != *b"APIC" {
                 continue;
             }
             if madt_seen {
@@ -1028,6 +1037,11 @@ pub unsafe fn discover_acpi_madt(
             }
             madt_seen = true;
             selected_madt = unsafe { read_physical_acpi_madt(&memory, table_address) };
+        }
+        // A malformed XSDT can still fall back to a separately valid RSDT,
+        // but no MADT discovered through a partially scanned root is trusted.
+        if !root_valid {
+            continue;
         }
         if let Some(madt) = selected_madt {
             return Some(madt);
