@@ -1267,6 +1267,13 @@ fn mmio_range_permission_self_test() -> bool {
     // A range lookup must reject adjacent virtual pages whose backing frames
     // are not physically contiguous, even when both PTEs are individually valid.
     let Some(probe_run) = crate::memory::allocate_contiguous_frames(2, 1) else {
+        // The original two-page fixture is already mapped. If probe allocation
+        // fails under memory pressure, retire both mappings before returning so
+        // the failed self-test does not strand allocator-owned pinned frames.
+        let first_removed = unsafe { unmap_kernel_page(VIRTUAL) };
+        let second_removed = unsafe { unmap_kernel_page(VIRTUAL + PAGE_SIZE) };
+        if first_removed { release_self_test_frame(run_start); }
+        if second_removed { release_self_test_frame(run_start + PAGE_SIZE); }
         return false;
     };
     let probe_frame = probe_run + PAGE_SIZE;
