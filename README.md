@@ -791,3 +791,5 @@ The dedicated `lionos_idle_safe_point` now expires timed Blocked tasks from the 
 #### End-to-end timed sleep / idle wake validation
 
 The QEMU runtime handoff test now starts its final task with a two-tick PIT deadline instead of manually waking an untimed Blocked task. It verifies the first tick leaves the task Blocked, then waits for a real hardware IRQ0 delivery while the dedicated idle stack owns the CPU. The idle safe point must expire the deadline, dispatch the task, observe its normal return, and reap its pool-backed stack before returning to the bootstrap harness. This validates the timed-sleeper-to-idle-to-task lifecycle end to end; it does not enable timer preemption. Estimated kernel migration progress is recalibrated to approximately 58%.
+
+QEMU test sequencing correction: the real hardware IRQ0 delivery that reaches the two-tick deadline is now the single PIT wait immediately followed by the idle safe point. The redundant intermediate idle wait was removed so the test cannot dispatch the sleeper before its final deadline assertion. This is test precision only; estimated progress remains approximately 58%.

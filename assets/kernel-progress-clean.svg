@@ -189,4 +189,5 @@
   <metadata>Sleep API hardening: capture the saved-ESP slot before clearing current task identity and calculate/validate deadlines against one PIT tick snapshot under the scheduler lock. Estimated progress remains approximately 56%.</metadata>
   <metadata>Integrated timed-task expiry into the dedicated idle safe point. PIT IRQ still only requests deferred work; after IRQ return the idle stack expires due tasks and dispatches safely. Estimated progress approximately 57%.</metadata>
   <metadata>QEMU runtime handoff now exercises a timed sleeper end to end: the first PIT tick leaves it Blocked, a real hardware IRQ0 reaches its deadline on idle, and the idle safe point dispatches it before normal task return and stack reaping. Timer preemption remains disabled. Estimated progress approximately 58%.</metadata>
+  <metadata>QEMU test sequencing correction: use the one real IRQ0 delivery that reaches the two-tick deadline immediately before the idle safe point; remove the redundant intermediate idle wait. Test precision only; estimated progress remains approximately 58%.</metadata>
 </svg>
