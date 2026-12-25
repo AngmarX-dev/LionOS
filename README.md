@@ -1,3 +1,5 @@
+Scheduler batch-reaping regression follow-up: after validating that a Running survivor remains active through batch reclamation and stale-ID checks, the metadata-only test now explicitly yields it before asserting the final Ready/dormant state. This repairs a test-state mismatch without changing scheduler behavior; progress remains approximately 58%.
+
 Scheduler runtime regression now batch-reaps two pool-backed tasks without ever switching onto their synthetic stacks. It verifies both task records retire, the stack-pool allocation count returns to baseline, pool/scheduler invariants hold, and a second reap is a no-op. QEMU CI requires the exact diagnostic. This adds lifecycle validation only; estimated kernel migration progress remains approximately 58%.
 
 Batch scheduler-reaping regression now keeps one task Running while reclaiming three Exited tasks, then verifies the active task, saved stack and scheduler invariants remain intact across a second no-op reap. QEMU CI requires the exact diagnostic. This adds lifecycle validation only; estimated kernel migration progress remains approximately 58%.

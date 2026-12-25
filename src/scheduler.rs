@@ -2131,16 +2131,27 @@ impl Scheduler {
             Some(id) => id,
             None => return false,
         };
-        replacement.shares_slot_with(stale)
-            && replacement != stale
-            && scheduler.state(stale).is_none()
-            && scheduler.context(stale).is_none()
-            && scheduler.stack_bounds(stale).is_none()
-            && unsafe { scheduler.reap_exited(stale) } == Err(SchedulerError::InvalidTask)
-            && scheduler.state(replacement) == Some(TaskState::Ready)
-            && scheduler.saved_stack_is_valid(replacement)
-            && scheduler.stack_bounds(replacement) == Some((0xA000, 0xB000))
+        if !replacement.shares_slot_with(stale)
+            || replacement == stale
+            || scheduler.state(stale).is_some()
+            || scheduler.context(stale).is_some()
+            || scheduler.stack_bounds(stale).is_some()
+            || unsafe { scheduler.reap_exited(stale) } != Err(SchedulerError::InvalidTask)
+            || scheduler.state(replacement) != Some(TaskState::Ready)
+            || !scheduler.saved_stack_is_valid(replacement)
+            || scheduler.stack_bounds(replacement) != Some((0xA000, 0xB000))
+            || scheduler.state(survivor) != Some(TaskState::Running)
+            || scheduler.current != Some(survivor)
+            || !scheduler.invariants_hold()
+        {
+            return false;
+        }
+
+        // The metadata-only test has finished observing the active survivor.
+        // Yield it before asserting the final dormant scheduler state.
+        scheduler.yield_current()
             && scheduler.state(survivor) == Some(TaskState::Ready)
+            && scheduler.current.is_none()
             && scheduler.invariants_hold()
     }
 
