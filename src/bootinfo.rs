@@ -675,9 +675,10 @@ unsafe fn read_physical_acpi_madt(memory: &AcpiPhysicalMemory, address: u64) -> 
         }
         // Validate the same interrupt-polarity and trigger encodings as the
         // in-memory parser, using only the bounded fixed prefix we need.
-        if matches!(prefix[0], 1 | 2 | 3 | 4 | 5 | 6 | 8 | 10) {
+        if matches!(prefix[0], 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 10) {
             // I/O SAPIC and Platform Interrupt Source records both require
-            // their complete 16-byte fixed prefixes for validation.
+            // their complete 16-byte fixed prefixes. Local SAPIC validation
+            // needs its reserved bytes and flags through byte 11.
             let prefix_length = if prefix[0] == 6 || prefix[0] == 8 {
                 16
             } else {
@@ -1089,15 +1090,15 @@ const _: [(); 0] = [(); acpi_madt_interrupt_flags_valid(0x0002) as usize];
 const _: [(); 0] = [(); acpi_madt_interrupt_flags_valid(0x0008) as usize];
 const _: [(); 0] = [(); acpi_madt_interrupt_flags_valid(0x0010) as usize];
 
-/// Processor Local APIC and x2APIC records define only Enabled and
-/// Online Capable in their flags word; all remaining bits are reserved.
+/// Processor Local APIC, Local SAPIC and x2APIC flags define Enabled and
+/// Online Capable; the latter is reserved whenever Enabled is set.
 const fn acpi_madt_processor_flags_valid(flags: u32) -> bool {
-    flags & !3 == 0
+    flags & !3 == 0 && flags & 3 != 3
 }
 const _: [(); 1] = [(); acpi_madt_processor_flags_valid(0) as usize];
 const _: [(); 1] = [(); acpi_madt_processor_flags_valid(1) as usize];
 const _: [(); 1] = [(); acpi_madt_processor_flags_valid(2) as usize];
-const _: [(); 1] = [(); acpi_madt_processor_flags_valid(3) as usize];
+const _: [(); 0] = [(); acpi_madt_processor_flags_valid(3) as usize];
 const _: [(); 0] = [(); acpi_madt_processor_flags_valid(4) as usize];
 const _: [(); 0] = [(); acpi_madt_processor_flags_valid(u32::MAX) as usize];
 
@@ -1136,6 +1137,17 @@ fn acpi_madt_record_flags_valid(entry_type: u8, record: &[u8]) -> bool {
             record[12], record[13], record[14], record[15],
         ]);
         return apic_mmio_address_valid(address);
+    }
+    if entry_type == 7 {
+        // Local SAPIC: bytes 5..8 are reserved; the 32-bit flags at
+        // bytes 8..12 use the Local APIC Enabled/Online Capable encoding.
+        if record.len() < 16 || record[5..8].iter().any(|byte| *byte != 0) {
+            return false;
+        }
+        let flags = u32::from_le_bytes([
+            record[8], record[9], record[10], record[11],
+        ]);
+        return acpi_madt_processor_flags_valid(flags);
     }
     if entry_type == 8 {
         // Platform Interrupt Source: MPS INTI flags at 2..4, interrupt
@@ -1613,6 +1625,16 @@ pub fn self_test_failure_code() -> u32 {
     if AcpiMadtEntries::new(&reserved_legacy_cpu_flags).is_some()
         || parse_acpi_madt(&reserved_legacy_cpu_flags).is_some()
         || acpi_madt_processor_topology_valid(&reserved_legacy_cpu_flags).is_some() { return 76; }
+    // Enabled and Online Capable cannot both be set: Online Capable is
+    // reserved for a processor already marked Enabled.
+    let mut contradictory_legacy_cpu_flags = madt;
+    contradictory_legacy_cpu_flags[48..52].copy_from_slice(&3u32.to_le_bytes());
+    contradictory_legacy_cpu_flags[9] = 0;
+    contradictory_legacy_cpu_flags[9] = 0u8.wrapping_sub(
+        contradictory_legacy_cpu_flags.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)),
+    );
+    if AcpiMadtEntries::new(&contradictory_legacy_cpu_flags).is_some()
+        || parse_acpi_madt(&contradictory_legacy_cpu_flags).is_some() { return 90; }
     let mut unaligned_base_madt = madt;
     unaligned_base_madt[36] |= 1;
     unaligned_base_madt[9] = 0;
@@ -1700,13 +1722,46 @@ pub fn self_test_failure_code() -> u32 {
         }
     }
 
+    // Local SAPIC records share the Local APIC flags semantics and have
+    // three reserved bytes before the flags word.
+    let mut local_sapic_madt = [0u8; 60];
+    local_sapic_madt[..4].copy_from_slice(b"APIC");
+    local_sapic_madt[4..8].copy_from_slice(&60u32.to_le_bytes());
+    local_sapic_madt[36..40].copy_from_slice(&0xFEE0_0000u32.to_le_bytes());
+    local_sapic_madt[44..60].copy_from_slice(&[
+        7, 16, 1, 2, 3, 0, 0, 0, 1, 0, 0, 0, 0x42, 0, 0, 0,
+    ]);
+    local_sapic_madt[9] = 0u8.wrapping_sub(
+        local_sapic_madt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)),
+    );
+    if !matches!(parse_acpi_madt(&local_sapic_madt), Some(info) if info.entry_count == 1) {
+        return 92;
+    }
+    for (offset, value) in [(49usize, 1u8), (52, 3)] {
+        let mut invalid_local_sapic = local_sapic_madt;
+        if offset == 49 {
+            invalid_local_sapic[offset] = value;
+        } else {
+            invalid_local_sapic[52..56].copy_from_slice(&(value as u32).to_le_bytes());
+        }
+        invalid_local_sapic[9] = 0;
+        invalid_local_sapic[9] = 0u8.wrapping_sub(
+            invalid_local_sapic.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)),
+        );
+        if AcpiMadtEntries::new(&invalid_local_sapic).is_some()
+            || parse_acpi_madt(&invalid_local_sapic).is_some()
+        {
+            return 93;
+        }
+    }
+
     // x2APIC records carry 32-bit APIC IDs and processor UIDs; normalize
     // both legacy and x2APIC records to the same processor-info interface.
     let mut x2_madt = [0u8; 60];
     x2_madt[..4].copy_from_slice(b"APIC");
     x2_madt[4..8].copy_from_slice(&60u32.to_le_bytes());
     x2_madt[36..40].copy_from_slice(&0xFEE0_0000u32.to_le_bytes());
-    x2_madt[44..60].copy_from_slice(&[9, 16, 0, 0, 0x34, 0x12, 0, 0, 3, 0, 0, 0, 0x42, 0, 0, 0]);
+    x2_madt[44..60].copy_from_slice(&[9, 16, 0, 0, 0x34, 0x12, 0, 0, 2, 0, 0, 0, 0x42, 0, 0, 0]);
     x2_madt[9] = 0u8.wrapping_sub(x2_madt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
     let mut reserved_x2_cpu_flags = x2_madt;
     reserved_x2_cpu_flags[52..56].copy_from_slice(&4u32.to_le_bytes());
@@ -1717,8 +1772,16 @@ pub fn self_test_failure_code() -> u32 {
     if AcpiMadtEntries::new(&reserved_x2_cpu_flags).is_some()
         || parse_acpi_madt(&reserved_x2_cpu_flags).is_some()
         || acpi_madt_processor_topology_valid(&reserved_x2_cpu_flags).is_some() { return 77; }
+    let mut contradictory_x2_cpu_flags = x2_madt;
+    contradictory_x2_cpu_flags[52..56].copy_from_slice(&3u32.to_le_bytes());
+    contradictory_x2_cpu_flags[9] = 0;
+    contradictory_x2_cpu_flags[9] = 0u8.wrapping_sub(
+        contradictory_x2_cpu_flags.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)),
+    );
+    if AcpiMadtEntries::new(&contradictory_x2_cpu_flags).is_some()
+        || parse_acpi_madt(&contradictory_x2_cpu_flags).is_some() { return 91; }
     let x2_cpu = AcpiMadtEntries::new(&x2_madt).and_then(|mut list| list.next()?.processor_info());
-    if !matches!(x2_cpu, Some(cpu) if cpu.processor_uid == 0x42 && cpu.apic_id == 0x1234 && cpu.flags == 3 && cpu.is_enabled() && cpu.is_online_capable() && cpu.is_x2apic) { return 54; }
+    if !matches!(x2_cpu, Some(cpu) if cpu.processor_uid == 0x42 && cpu.apic_id == 0x1234 && cpu.flags == 2 && !cpu.is_enabled() && cpu.is_online_capable() && cpu.is_x2apic) { return 54; }
     if acpi_madt_processor_topology_valid(&madt) != Some(true)
         || acpi_madt_processor_topology_valid(&x2_madt) != Some(true) { return 61; }
     // Duplicate processor UIDs and duplicate APIC IDs are independently
