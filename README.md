@@ -1184,3 +1184,7 @@ PS/2 Set 1 initialization now consumes the same `DeviceCommandSequence` state ma
 #### PS/2 Set 1 live sequence transition verification
 
 The live Set 1 setup path now checks each ACK transition returned by DeviceCommandSequence, including the acknowledged command index and the exact next command byte, rather than discarding intermediate transition results. An unexpected tracker state is recorded while preserving the unconditional F4 scan-restart attempt; the final ACK must explicitly produce Complete. This strengthens protocol-state consistency checks without claiming hardware-in-loop coverage or a new migration milestone. Estimated kernel migration progress remains approximately 58%.
+
+#### PS/2 Set 1 configuration failure preservation
+
+The Set 1 result combiner now retains an internal command-sequence mismatch even when the mandatory F4 restart also fails, instead of reporting only the restart error. A new hardware-independent boot regression covers success, command failure, restart failure, paired command/restart failure, sequence mismatch, and paired mismatch/restart failure. The runtime still attempts F4 recovery before returning. This is diagnostic/error-path hardening, so estimated kernel migration progress remains approximately 58%.

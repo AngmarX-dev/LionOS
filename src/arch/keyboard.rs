@@ -1153,6 +1153,7 @@ const _: [(); 0xF4] = [(); KEYBOARD_SET1_INITIALIZATION_SEQUENCE[3] as usize];
 pub enum KeyboardSet1ConfigureError {
     Command { command: u8, error: DeviceCommandIoError },
     SequenceStateMismatch,
+    SequenceStateMismatchAndRestart(DeviceCommandIoError),
     Restart(DeviceCommandIoError),
     CommandAndRestart {
         command: u8,
@@ -1161,23 +1162,55 @@ pub enum KeyboardSet1ConfigureError {
     },
 }
 
-/// Combine the Set 1 negotiation result with the mandatory scan-restart result.
+/// Combine negotiation, sequence validation and mandatory scan-restart outcomes.
 pub(crate) fn finish_keyboard_set1_configuration(
     command_failure: Option<(u8, DeviceCommandIoError)>,
+    sequence_state_mismatch: bool,
     restart: Result<(), DeviceCommandIoError>,
 ) -> Result<(), KeyboardSet1ConfigureError> {
-    match (command_failure, restart) {
-        (None, Ok(())) => Ok(()),
-        (None, Err(restart)) => Err(KeyboardSet1ConfigureError::Restart(restart)),
-        (Some((command, error)), Ok(())) => {
-            Err(KeyboardSet1ConfigureError::Command { command, error })
-        }
-        (Some((command, error)), Err(restart)) => {
-            Err(KeyboardSet1ConfigureError::CommandAndRestart {
+    if let Some((command, error)) = command_failure {
+        return match restart {
+            Ok(()) => Err(KeyboardSet1ConfigureError::Command { command, error }),
+            Err(restart) => Err(KeyboardSet1ConfigureError::CommandAndRestart {
                 command, error, restart,
-            })
-        }
+            }),
+        };
     }
+
+    if sequence_state_mismatch {
+        return match restart {
+            Ok(()) => Err(KeyboardSet1ConfigureError::SequenceStateMismatch),
+            Err(restart) => Err(
+                KeyboardSet1ConfigureError::SequenceStateMismatchAndRestart(restart)
+            ),
+        };
+    }
+
+    match restart {
+        Ok(()) => Ok(()),
+        Err(restart) => Err(KeyboardSet1ConfigureError::Restart(restart)),
+    }
+}
+
+/// Hardware-independent regression for preserving every Set 1 failure combination.
+pub fn keyboard_set1_result_self_test() -> bool {
+    use KeyboardSet1ConfigureError as Error;
+    let timeout = DeviceCommandIoError::ResponseTimeout;
+    let overflow = DeviceCommandIoError::ScancodeQueueFull;
+
+    finish_keyboard_set1_configuration(None, false, Ok(())) == Ok(())
+        && finish_keyboard_set1_configuration(None, false, Err(timeout))
+            == Err(Error::Restart(timeout))
+        && finish_keyboard_set1_configuration(Some((0xF0, timeout)), false, Ok(()))
+            == Err(Error::Command { command: 0xF0, error: timeout })
+        && finish_keyboard_set1_configuration(Some((0x01, timeout)), false, Err(overflow))
+            == Err(Error::CommandAndRestart {
+                command: 0x01, error: timeout, restart: overflow,
+            })
+        && finish_keyboard_set1_configuration(None, true, Ok(()))
+            == Err(Error::SequenceStateMismatch)
+        && finish_keyboard_set1_configuration(None, true, Err(overflow))
+            == Err(Error::SequenceStateMismatchAndRestart(overflow))
 }
 
 pub fn configure_keyboard_set1() -> Result<(), KeyboardSet1ConfigureError> {
@@ -1238,14 +1271,11 @@ pub fn configure_keyboard_set1() -> Result<(), KeyboardSet1ConfigureError> {
         let restart = send_keyboard_command_byte(restart_command);
         if command_failure.is_none() && restart.is_ok() {
             let final_progress = sequence.observe(0xFA);
-            if sequence_state_mismatch
-                || final_progress != CommandSequenceProgress::Complete
-                || !sequence.is_complete()
-            {
-                return Err(KeyboardSet1ConfigureError::SequenceStateMismatch);
+            if final_progress != CommandSequenceProgress::Complete || !sequence.is_complete() {
+                sequence_state_mismatch = true;
             }
         }
-        finish_keyboard_set1_configuration(command_failure, restart)
+        finish_keyboard_set1_configuration(command_failure, sequence_state_mismatch, restart)
     })();
     unsafe { super::pic::irq_restore(flags); }
     result

@@ -290,6 +290,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[ OK ] PS/2 multi-byte command sequence validates ACK advancement, per-byte retry reset and terminal states\n");
+    if !arch::keyboard::keyboard_set1_result_self_test() {
+        serial_write("[FAIL] PS/2 Set 1 configuration result self-test failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] PS/2 Set 1 configuration result preserves command, sequence and restart failures\n");
     // The RTC is optional platform hardware: an absent, invalid or unstable
     // CMOS clock must not prevent the kernel from booting. PIT remains the
     // monotonic timer source when no wall-clock snapshot is available.
