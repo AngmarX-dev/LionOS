@@ -1976,6 +1976,50 @@ impl Scheduler {
             return false;
         }
 
+        if !take_reschedule_request() {
+            return false;
+        }
+
+        // The scheduler accepts the largest unambiguous future interval and
+        // rejects the first ambiguous one without mutating the Running task.
+        let scheduler = Self::reset_block_wake_test_scheduler();
+        let boundary_task = match scheduler.create_task(0x1C00, 0x16000, 0x17000) {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        if unsafe { scheduler.set_initial_stack(boundary_task, 0x16FE8) }.is_err()
+            || scheduler.select_next_runnable() != Ok(boundary_task)
+        {
+            return false;
+        }
+        let boundary_esp = scheduler.context(boundary_task).map(|context| context.esp);
+        let ambiguous_deadline = 100u32.wrapping_add(i32::MAX as u32).wrapping_add(1);
+        if scheduler.block_current_until_with_stack(
+            0x16FD8, 100, ambiguous_deadline,
+        ) != Err(SchedulerError::InvalidTransition)
+            || scheduler.current() != Some(boundary_task)
+            || scheduler.state(boundary_task) != Some(TaskState::Running)
+            || scheduler.context(boundary_task).map(|context| context.esp) != boundary_esp
+            || scheduler.slots[boundary_task.slot as usize].wake_deadline.is_some()
+            || !scheduler.invariants_hold()
+        {
+            return false;
+        }
+        let maximum_deadline = 100u32.wrapping_add(i32::MAX as u32);
+        if scheduler.block_current_until_with_stack(
+            0x16FD8, 100, maximum_deadline,
+        ) != Ok(boundary_task)
+            || scheduler.state(boundary_task) != Some(TaskState::Blocked)
+            || scheduler.wake_expired(maximum_deadline.wrapping_sub(1)) != Ok(0)
+            || scheduler.state(boundary_task) != Some(TaskState::Blocked)
+            || scheduler.wake_expired(maximum_deadline) != Ok(1)
+            || scheduler.state(boundary_task) != Some(TaskState::Ready)
+            || !reschedule_pending()
+            || !scheduler.invariants_hold()
+        {
+            return false;
+        }
+
         take_reschedule_request()
     }
 
