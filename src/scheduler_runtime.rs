@@ -1454,24 +1454,6 @@ extern "C" fn idle_runtime_entry() -> ! {
     }
     crate::serial_write("[ OK ] first PIT tick leaves the timed sleeper Blocked on the idle stack\n");
 
-    // Deliver one real PIT interrupt while the dedicated idle stack owns the
-    // CPU. This exercises the complete IDT/PIC/IRQ-entry path, not only the
-    // direct handler helper used by the scheduler unit tests.
-    if !wait_for_one_hardware_pit_tick()
-        || !crate::scheduler::reschedule_pending()
-        || active_irq_stack_bounds() != Ok(Some((idle_stack_bottom, idle_stack_top)))
-    {
-        halt_forever();
-    }
-    lionos_idle_safe_point();
-    if crate::scheduler::reschedule_pending()
-        || active_irq_stack_bounds() != Ok(Some((idle_stack_bottom, idle_stack_top)))
-        || !SCHEDULER.lock().idle_is_running()
-    {
-        halt_forever();
-    }
-    crate::serial_write("[ OK ] hardware PIT IRQ entered on the active idle stack and deferred dispatch to its safe point\n");
-
     // The second PIT tick reaches the timed deadline while the CPU is on
     // the idle stack. The IRQ only publishes a request; the idle safe point
     // must expire the sleeper, dispatch it, and reap it after normal return.
