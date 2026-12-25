@@ -829,3 +829,8 @@ Fixed the QEMU keyboard batch lock-LED self-test diagnostics to use real Rust ne
 ### Keyboard batch LED failure diagnostics
 
 The QEMU boot self-test now emits the batch LED result, controller stop reason, decoded event count, and final decoder LED mask before halting on a failed assertion. This is diagnostic instrumentation only; no keyboard behavior or migration milestone is claimed. Estimated kernel migration progress remains approximately 58%.
+
+
+### Deterministic keyboard batch LED self-test
+
+The QEMU batch LED fixture now consumes its synthetic scancodes directly from the software queue before synchronizing the resulting decoder state. It no longer mixes injected fixture bytes with live PS/2 controller polling, which could prepend real hardware input and invalidate the fixture's assumed event sequence. The live hardware-polling APIs remain covered by their separate tests. The temporary failure trace was removed; estimated migration progress remains approximately 58%.
