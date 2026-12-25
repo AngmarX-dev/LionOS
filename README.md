@@ -1417,3 +1417,8 @@ The boot-time TSS regression now walks every 16-byte-aligned ESP0 candidate from
 #### PIT frequency reporting semantics
 
 Clarified the `configured_frequency_millihz()` contract: its result is calculated from the nominal PIT input clock and programmed reload divisor. It is not an independent measurement of the oscillator or the rate at which IRQ0 is actually delivered. This prevents diagnostics and callers from treating a divisor-derived estimate as hardware feedback. No runtime behavior or subsystem coverage changed; estimated kernel migration progress remains approximately 58%.
+
+
+#### PIT time-estimate API contract
+
+Aligned the PIT conversion documentation across frequency, elapsed-time, and deadline helpers. These values are derived from the nominal PIT input clock, the programmed reload divisor, and delivered IRQ0 tick counts; they are not independent measurements of oscillator frequency, interrupt delivery cadence, or wall-clock time. Elapsed-time values remain quantized to delivered ticks. This is a precision-contract clarification only: no timer behavior or completed subsystem is claimed, and estimated kernel migration progress remains approximately 58%.

@@ -107,11 +107,11 @@ pub fn monotonic_ticks() -> u32 {
     ticks()
 }
 
-/// Return the actual channel-0 frequency in millihertz for a reload divisor.
+/// Estimate the nominal channel-0 frequency in millihertz for a reload divisor.
 ///
-/// The result is rounded to the nearest millihertz because the PIT input clock
-/// is fixed and the integer divisor rarely represents the requested rate exactly.
-/// A zero divisor is invalid.
+/// The result is derived from the nominal PIT input clock and rounded to the
+/// nearest millihertz. It is not a measurement of oscillator frequency or IRQ
+/// delivery rate. A zero divisor is invalid.
 pub const fn frequency_millihz(divisor: u16) -> Option<u32> {
     if divisor == 0 {
         None
@@ -142,8 +142,9 @@ pub fn configured_divisor() -> Option<u16> {
     }
 }
 
-/// Convert a wrapping tick interval to elapsed milliseconds using the actual
-/// PIT input clock and programmed reload divisor. Returns None for divisor 0.
+/// Estimate elapsed milliseconds from delivered ticks, the nominal PIT input
+/// clock, and the programmed reload divisor. This is tick-quantized time, not
+/// an independent wall-clock measurement. Returns None for divisor 0.
 /// The u64 intermediate keeps the full u32 tick interval multiplication safe.
 pub const fn elapsed_milliseconds(start: u32, end: u32, divisor: u16) -> Option<u64> {
     if divisor == 0 {
@@ -162,11 +163,11 @@ pub fn elapsed_milliseconds_since(start: u32) -> Option<u64> {
 }
 
 
-/// Convert a wrapping PIT tick interval to elapsed microseconds.
+/// Estimate elapsed microseconds from a wrapping PIT tick interval.
 ///
-/// The conversion splits whole seconds from remaining PIT input clocks before
-/// scaling, avoiding overflow even for the full u32 tick interval. The result
-/// is quantized to delivered PIT ticks, not wall-clock precision.
+/// The conversion uses the nominal PIT input clock and programmed divisor,
+/// splitting whole seconds from remaining input clocks before scaling to avoid
+/// overflow. The result is quantized to delivered ticks, not wall-clock precision.
 pub const fn elapsed_microseconds(start: u32, end: u32, divisor: u16) -> Option<u64> {
     if divisor == 0 {
         return None;
@@ -185,9 +186,10 @@ pub fn elapsed_microseconds_since(start: u32) -> Option<u64> {
     elapsed_microseconds(start, ticks(), divisor)
 }
 
-/// Convert a wrapping PIT tick interval to elapsed nanoseconds.
+/// Estimate elapsed nanoseconds from a wrapping PIT tick interval.
 ///
-/// A u128 intermediate preserves the full u32 tick interval without overflow;
+/// The estimate uses the nominal PIT input clock and programmed divisor. A
+/// u128 intermediate preserves the full u32 tick interval without overflow;
 /// integer division rounds down to the nearest representable nanosecond.
 pub const fn elapsed_nanoseconds(start: u32, end: u32, divisor: u16) -> Option<u64> {
     if divisor == 0 {
