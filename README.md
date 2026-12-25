@@ -1277,3 +1277,8 @@ Added a boot-time cross-check over every tag size from 0 through 512 bytes, entr
 #### Multiboot2 framebuffer tag layout domain validation
 
 Added a boot-time cross-check for indexed-color, RGB and text framebuffer tag payload layouts. The self-test sweeps every tag size from 0 through 544 bytes, palette counts from 0 through 180, and all defined framebuffer type values plus an unknown type. It compares the production validator against an independent predicate, then checks the maximum 16-bit palette count, its one-byte-short boundary, and maximum-size inputs. CI now requires the corresponding boot diagnostic. This hardens existing boot metadata validation rather than adding a new kernel subsystem; estimated migration progress remains approximately 58%.
+
+
+#### CI diagnostic source repair
+
+The framebuffer-layout self-test introduced in the preceding change was valid, but its boot diagnostic string was accidentally split during source generation, which prevented Rust compilation. Restored the complete escaped newline literal and corrected the workflow grep to match the exact serial output. The duplicate diagnostic line was removed. The migration estimate remains approximately 58%; this is a build/CI repair, not new kernel functionality.
