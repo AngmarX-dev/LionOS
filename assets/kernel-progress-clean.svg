@@ -219,4 +219,5 @@
   <metadata>QEMU lock-state fixture isolation: test Caps Lock make/break/make transitions directly on a decoder-owned batch, keeping shared IRQ queue lifecycle coverage in its dedicated tests. No runtime capability or progress change; approximately 58%.</metadata>
   <metadata>Caps Lock test parity fix: three make edges separated by breaks yield the expected enabled state; five transitions and output sentinel are checked. Test-only correction; progress approximately 58%.</metadata>
   <metadata>PIT IRQ0 is ignored until channel 0 has a published reload divisor. The boot self-test no longer injects a synthetic pre-initialization tick that shifted the monotonic time origin; progress estimate remains approximately 58%.</metadata>
+  <metadata>PIT early-IRQ self-test diagnostics use standard newline escapes for clean serial records; behavior unchanged and progress remains approximately 58%.</metadata>
 </svg>

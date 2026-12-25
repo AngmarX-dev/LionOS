@@ -2530,10 +2530,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         || scheduler::take_reschedule_request()
         || scheduler::reschedule_pending()
     {
-        serial_write("[FAIL] PIT accepted an IRQ before timer initialization or from a non-timer line\\n");
+        serial_write("[FAIL] PIT accepted an IRQ before timer initialization or from a non-timer line\n");
         halt_forever();
     }
-    serial_write("[ OK ] PIT ignores premature IRQ0 and unrelated IRQ lines before channel initialization\\n");
+    serial_write("[ OK ] PIT ignores premature IRQ0 and unrelated IRQ lines before channel initialization\n");
     match unsafe { arch::pit::init(PIT_TICK_HZ) } {
         Some(PIT_TICK_DIVISOR) => {
             if arch::pit::configured_divisor() != Some(PIT_TICK_DIVISOR)
