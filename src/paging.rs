@@ -1264,15 +1264,35 @@ fn mmio_range_permission_self_test() -> bool {
         && mapped_kernel_page(VIRTUAL + PAGE_SIZE)
             == Some(((run_start + PAGE_SIZE) as u64, WRITABLE as u32));
 
+    // Both pages remain allocator-owned and pinned until their PTEs are
+    // removed. Rejected releases must preserve the exact per-frame pin counts.
+    let pinned_release_rejected = !crate::memory::free_frame(run_start)
+        && !crate::memory::free_contiguous_frames(run_start, 2)
+        && crate::memory::free_frame_count() == baseline - 2
+        && mapped_kernel_page(VIRTUAL) == Some((run_start as u64, WRITABLE as u32))
+        && mapped_kernel_page(VIRTUAL + PAGE_SIZE)
+            == Some(((run_start + PAGE_SIZE) as u64, WRITABLE as u32))
+        && crate::memory::allocated_frame_mapping_refs_match(run_start as u64, 1)
+        && crate::memory::allocated_frame_mapping_refs_match(
+            (run_start + PAGE_SIZE) as u64, 1,
+        )
+        && crate::memory::invariants_hold();
+
     let first_removed = unsafe { unmap_kernel_page(VIRTUAL) };
     let second_removed = unsafe { unmap_kernel_page(VIRTUAL + PAGE_SIZE) };
+    let pins_dropped_after_unmap = first_removed && second_removed
+        && crate::memory::allocated_frame_mapping_refs_match(run_start as u64, 0)
+        && crate::memory::allocated_frame_mapping_refs_match(
+            (run_start + PAGE_SIZE) as u64, 0,
+        );
     let first_freed = first_removed && release_self_test_frame(run_start);
     let second_freed = second_removed && release_self_test_frame(run_start + PAGE_SIZE);
     cross_page_range_matches && full_two_page_range_matches
         && invalid_inputs_rejected && unmapped_tail_rejected_atomically
         && range_read_only && mixed_range_rejected_atomically
         && mixed_permission_translation_rejected
-        && range_writable && first_freed && second_freed
+        && range_writable && pinned_release_rejected && pins_dropped_after_unmap
+        && first_freed && second_freed
 }
 
 /// Release a frame owned by a paging self-test and report allocator failures.

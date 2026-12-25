@@ -1040,6 +1040,6 @@ The workflow's Rust-source audit correctly rejected six idle-handoff failure dia
 
 The PAE boot self-test now allocates a three-frame run, releases its interior frame individually, and verifies that a subsequent whole-run release is rejected without changing the two remaining allocations or the free-frame count. It then releases the surviving frames individually and confirms allocator invariants and the original free-count baseline are restored. This validates the all-or-nothing failure contract of contiguous release; no new memory-management capability is claimed, and estimated kernel migration progress remains approximately 58%.
 
-#### MMIO mapping-pin release regression
+#### MMIO mapping-pin lifecycle regression
 
-The MMIO range self-test now attempts both single-frame and contiguous-run release while two allocator-owned frames are still mapped. Both operations must reject the live mapping pins, preserve the free-frame count and retain both PTE translations; allocator invariants are checked before normal unmap and cleanup. This strengthens the mapping/allocator ownership contract without adding a new subsystem milestone; estimated kernel migration progress remains approximately 58%.
+The two-page MMIO permission self-test now checks exact allocator mapping-reference counts for both physical frames. It requires one pin per live PTE, verifies that rejected single-frame and contiguous-run releases preserve both pin counts, and confirms that unmapping both pages drops the counts to zero before frame release. This regression coverage is implemented in the current kernel self-test; estimated kernel migration progress remains approximately 58%.
