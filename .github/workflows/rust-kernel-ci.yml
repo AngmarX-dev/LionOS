@@ -138,7 +138,7 @@ jobs:
           grep -F "[ OK ] IDT exception-frame validation checks all vectors, fixed-zero and selector error-code layouts, ring-0 CS/EFLAGS and malformed frames" build/rust-serial.log
           grep -F "[ OK ] IDT return-frame validation rejects null EIP targets for IRQ and exception frames" build/rust-serial.log
           grep -F "[ OK ] Page-fault error-code decoder covers protection, access, privilege, reserved, fetch, key, shadow-stack and SGX flags" build/rust-serial.log
-          grep -F "[ OK ] #TS/#NP/#SS/#GP selector error-code decoder validates EXT, IDT, TI and selector index" build/rust-serial.log
+          grep -F "[ OK ] #TS/#NP/#SS/#GP selector decoder exhausts all 16-bit values and ignores reserved upper bits" build/rust-serial.log
           grep -F "[ OK ] Architectural exception-vector names cover all 32 CPU vectors and reject out-of-range values" build/rust-serial.log
           grep -F "cld ; Rust exception ABI: clear direction flag before entering Rust." boot/boot.asm
           grep -F "cld ; Rust IRQ ABI: clear direction flag before entering Rust." boot/boot.asm

@@ -1233,3 +1233,8 @@ Added a hardware-independent RTC boot self-test that walks all 4,800 month bound
 #### Exhaustive selector-exception error-code regression
 
 Expanded the boot-time #TS/#NP/#SS/#GP selector error-code self-test across every value in the complete 16-bit architectural domain. Each decoded EXT, IDT, TI and selector-index field is checked against its bit position, then the same value is checked again with all upper 16 bits set to ensure reserved high bits cannot affect the decoded selector fields. The migration estimate remains approximately 58%; this is stronger IDT validation rather than a new kernel subsystem.
+
+
+#### CI diagnostic contract synchronization
+
+Updated the QEMU boot-log assertion for the selector-exception regression to match the current runtime diagnostic. The previous assertion still expected the pre-exhaustive-test wording, so CI failed after the kernel self-test had already passed. The workflow now checks the exact message emitted by the exhaustive 16-bit selector-error-code test. This is a validation-script correction, not a new kernel subsystem; estimated migration progress remains approximately 58%.
