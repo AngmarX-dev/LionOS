@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="600" height="38" viewBox="0 0 600 38" role="img" aria-labelledby="t d">
   <title id="t">LionOS kernel migration progress</title>
-  <desc id="d">The registered idle context now completes a real bootstrap-to-idle-to-bootstrap stack handoff under QEMU. Timed task blocking is available with wrap-safe deadlines and safe-point expiry. Approximately fifty-six percent complete. </desc>
+  <desc id="d">The registered idle context now completes a real bootstrap-to-idle-to-bootstrap stack handoff under QEMU. Timed task blocking is available with wrap-safe deadlines and safe-point expiry. Approximately fifty-eight percent complete. </desc>
   <rect x="0" y="0" width="600" height="38" rx="19" fill="#30363d"/>
-  <path d="M19 0 H334 V38 H19 A19 19 0 0 1 0 19 A19 19 0 0 1 19 0 Z" fill="#2da44e"/>
+  <path d="M19 0 H348 V38 H19 A19 19 0 0 1 0 19 A19 19 0 0 1 19 0 Z" fill="#2da44e"/>
   <metadata>PIT IRQ0 boot test now uses an interrupt-driven HLT wait instead of a large CPU-burning polling loop; IRQ delivery remains mandatory. Estimated kernel migration progress remains approximately 52%.</metadata>
   <metadata>Context switch now verifies live EFLAGS.IF=0 immediately before assembly handoff while preserving the saved task IF policy; compile-time fixtures cover enabled and disabled states. Progress remains approximately 52%.</metadata>
   <metadata>Keyboard protocol audit: boot self-test exhaustively classifies all 256 PS/2 response bytes; only ACK and RESEND are control values, all others remain device data. Progress remains approximately 52%.</metadata>
@@ -188,4 +188,5 @@
   <metadata>Added the public cooperative sleep_current_for_microseconds runtime API. It uses wrap-safe PIT deadlines, switches only at a task safe point, preserves the live-stack handoff contract, and rolls back if no successor or idle context exists. Estimated progress approximately 56%.</metadata>
   <metadata>Sleep API hardening: capture the saved-ESP slot before clearing current task identity and calculate/validate deadlines against one PIT tick snapshot under the scheduler lock. Estimated progress remains approximately 56%.</metadata>
   <metadata>Integrated timed-task expiry into the dedicated idle safe point. PIT IRQ still only requests deferred work; after IRQ return the idle stack expires due tasks and dispatches safely. Estimated progress approximately 57%.</metadata>
+  <metadata>QEMU runtime handoff now exercises a timed sleeper end to end: the first PIT tick leaves it Blocked, a real hardware IRQ0 reaches its deadline on idle, and the idle safe point dispatches it before normal task return and stack reaping. Timer preemption remains disabled. Estimated progress approximately 58%.</metadata>
 </svg>

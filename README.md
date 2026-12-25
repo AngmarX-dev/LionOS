@@ -787,3 +787,7 @@ Sleep API correctness follow-up: capture the current task's saved-ESP slot befor
 #### Idle safe-point timed-wake integration
 
 The dedicated `lionos_idle_safe_point` now expires timed Blocked tasks from the current monotonic PIT snapshot before consuming the coalesced reschedule request. This closes an integration gap: the normal task safe point already expired deadlines, but the idle safe point had its own dispatch loop and previously did not. A sleeping last task can therefore be made Ready after its PIT deadline while the CPU is idle; the actual stack handoff still occurs only after IRQ return on the idle stack. Estimated migration progress is recalibrated to approximately 57%.
+
+#### End-to-end timed sleep / idle wake validation
+
+The QEMU runtime handoff test now starts its final task with a two-tick PIT deadline instead of manually waking an untimed Blocked task. It verifies the first tick leaves the task Blocked, then waits for a real hardware IRQ0 delivery while the dedicated idle stack owns the CPU. The idle safe point must expire the deadline, dispatch the task, observe its normal return, and reap its pool-backed stack before returning to the bootstrap harness. This validates the timed-sleeper-to-idle-to-task lifecycle end to end; it does not enable timer preemption. Estimated kernel migration progress is recalibrated to approximately 58%.

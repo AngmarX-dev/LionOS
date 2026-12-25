@@ -1296,8 +1296,10 @@ fn idle_to_task_handoff_self_test() -> bool {
 
     // Start the task once so it has a valid saved frame, then block it before
     // entering idle. The idle stack must be able to wake and dispatch it later.
+    let sleep_started_at = crate::arch::pit::monotonic_ticks();
+    let sleep_deadline = sleep_started_at.wrapping_add(2);
     if scheduler.select_next_runnable() != Ok(task)
-        || !scheduler.block_current()
+        || scheduler.block_current_until(sleep_started_at, sleep_deadline) != Ok(task)
         || scheduler.state(task) != Some(crate::scheduler::TaskState::Blocked)
         || !scheduler.invariants_hold()
     {
@@ -1445,10 +1447,12 @@ extern "C" fn idle_runtime_entry() -> ! {
     if crate::scheduler::reschedule_pending()
         || active_irq_stack_bounds() != Ok(Some((idle_stack_bottom, idle_stack_top)))
         || !SCHEDULER.lock().idle_is_running()
+        || SCHEDULER.lock().state(unsafe { IDLE_RUNTIME_TASK_ID.unwrap() })
+            != Some(crate::scheduler::TaskState::Blocked)
     {
         halt_forever();
     }
-    crate::serial_write("[ OK ] idle safe point consumes a timer request with no runnable task and remains on the idle stack\n");
+    crate::serial_write("[ OK ] first PIT tick leaves the timed sleeper Blocked on the idle stack\n");
 
     // Deliver one real PIT interrupt while the dedicated idle stack owns the
     // CPU. This exercises the complete IDT/PIC/IRQ-entry path, not only the
@@ -1468,41 +1472,30 @@ extern "C" fn idle_runtime_entry() -> ! {
     }
     crate::serial_write("[ OK ] hardware PIT IRQ entered on the active idle stack and deferred dispatch to its safe point\n");
 
-    // Wake a fully prepared Blocked task while idle owns the CPU. The wake
-    // API must publish deferred work without switching away from this stack.
+    // The second PIT tick reaches the timed deadline while the CPU is on
+    // the idle stack. The IRQ only publishes a request; the idle safe point
+    // must expire the sleeper, dispatch it, and reap it after normal return.
+    if !wait_for_one_hardware_pit_tick()
+        || !crate::scheduler::reschedule_pending()
+        || active_irq_stack_bounds() != Ok(Some((idle_stack_bottom, idle_stack_top)))
+    {
+        halt_forever();
+    }
+    lionos_idle_safe_point();
+
     let task = match unsafe { IDLE_RUNTIME_TASK_ID } {
         Some(id) => id,
         None => halt_forever(),
     };
-    if !wake_task(task)
-        || !crate::scheduler::reschedule_pending()
-        || SCHEDULER.lock().state(task) != Some(crate::scheduler::TaskState::Ready)
-    {
+    let timed_wake_completed = unsafe { IDLE_RUNTIME_TASK_PHASE == 1 }
+        && SCHEDULER.lock().state(task).is_none()
+        && SCHEDULER.lock().current().is_none()
+        && SCHEDULER.lock().idle_is_running()
+        && !crate::scheduler::reschedule_pending();
+    if !timed_wake_completed {
         halt_forever();
     }
-
-    // Also exercise PIT request publication while idle is active. Both events
-    // coalesce into one safe-point dispatch; neither handler switches stacks.
-    let ticks_before = crate::arch::pit::ticks();
-    crate::arch::pit::handle_irq(0);
-    if crate::arch::pit::ticks() != ticks_before.wrapping_add(1)
-        || !crate::scheduler::reschedule_pending()
-    {
-        halt_forever();
-    }
-
-    // A Ready task and pending timer request do not change stack ownership:
-    // until the idle safe point commits a context switch, IRQ entry must still
-    // validate frames against this live idle stack rather than the Ready task.
-    let idle_stack_bottom =
-        unsafe { core::ptr::addr_of_mut!(RUNTIME_IDLE_STACK.0) as *mut u32 as u32 };
-    let idle_stack_top =
-        idle_stack_bottom + core::mem::size_of::<RuntimeIdleStack>() as u32;
-    if active_irq_stack_bounds() != Ok(Some((idle_stack_bottom, idle_stack_top))) {
-        halt_forever();
-    }
-    crate::serial_write("[ OK ] idle retains IRQ stack ownership while a woken task is Ready before the safe-point handoff\n");
-    lionos_idle_safe_point();
+    crate::serial_write("[ OK ] PIT deadline expired on idle safe point, dispatched timed sleeper, and reaped it after task return\n");
 
     unsafe { IDLE_RUNTIME_TASK_PHASE = 2; }
     let mut scheduler = SCHEDULER.lock();
