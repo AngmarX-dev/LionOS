@@ -67,12 +67,9 @@ impl RtcTime {
             return None;
         }
 
-        let mut days = 0u64;
-        let mut year = 2000u16;
-        while year < self.year {
-            days += if leap_year(year) { 366 } else { 365 };
-            year += 1;
-        }
+        // Gregorian leap-day arithmetic makes the year offset O(1), even
+        // for the upper supported year, instead of walking up to 7,999 years.
+        let mut days = days_before_year(self.year);
 
         let mut month = 1u8;
         while month < self.month {
@@ -183,6 +180,24 @@ const fn days_in_month(year: u16, month: u8) -> u8 {
     }
 }
 
+/// Count Gregorian days from 2000-01-01 to the start of `year`.
+///
+/// The caller validates the supported year range first. Counting leap years
+/// arithmetically avoids a year-by-year loop in the runtime RTC conversion.
+const fn days_before_year(year: u16) -> u64 {
+    let completed = year as u64 - 1;
+    let epoch = 1999u64;
+    let leap_days = completed / 4 - completed / 100 + completed / 400
+        - (epoch / 4 - epoch / 100 + epoch / 400);
+    (year as u64 - 2000) * 365 + leap_days
+}
+
+// Pin the Gregorian epoch and century rules used by the constant-time offset.
+const _: [(); 0] = [(); days_before_year(2000) as usize];
+const _: [(); 366] = [(); days_before_year(2001) as usize];
+const _: [(); 36_525] = [(); days_before_year(2100) as usize];
+const _: [(); 146_097] = [(); days_before_year(2400) as usize];
+
 const fn decode_raw(raw: RawTime) -> Option<RtcTime> {
     // Status D.VRT is set only while the RTC's battery-backed data is valid.
     if raw.status_d & RTC_VALID_RAM == 0 { return None; }
@@ -236,8 +251,25 @@ pub unsafe fn read_time() -> Option<RtcTime> {
     result
 }
 
+/// Compare the constant-time Gregorian offset against a simple reference walk.
+fn year_offset_matches_reference() -> bool {
+    let mut year = 2000u16;
+    let mut expected_days = 0u64;
+    while year <= 9999 {
+        if days_before_year(year) != expected_days {
+            return false;
+        }
+        expected_days += if leap_year(year) { 366 } else { 365 };
+        year += 1;
+    }
+    days_before_year(10_000) == expected_days
+}
+
 /// Pure decoder fixtures used by the boot-time self-test.
 pub(crate) fn self_test() -> bool {
+    if !year_offset_matches_reference() {
+        return false;
+    }
     let bcd_24 = RawTime {
         second: 0x58, minute: 0x59, hour: 0x23,
         day: 0x29, month: 0x02, year: 0x00, century: 0x20,
