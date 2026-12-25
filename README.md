@@ -1,3 +1,5 @@
+Follow-up correction: E0 is a non-event prefix in Set 1, so modifier regression tests now consume each prefix as its own decoder input before asserting the corresponding extended make/break event. The corrected test remains included in the QEMU boot self-test; progress remains approximately 58%.
+
 PS/2 decoder regression now verifies left/right Shift, Control and Alt are tracked independently: releasing one physical key must leave the logical modifier active until its opposite-side key is also released. The QEMU boot assertion requires the updated exact diagnostic. This is expanded validation, not a new kernel subsystem milestone; estimated migration progress remains approximately 58%.
 
 Keyboard decoder regression now also checks Num Lock and Scroll Lock make-repeat-break edges and the complete Print Screen break framing (E0 B7 E0 AA), including suppression of its fake Shift release. QEMU CI requires the updated exact diagnostic; this remains validation work and estimated kernel migration progress stays approximately 58%.

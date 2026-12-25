@@ -2091,10 +2091,13 @@ pub fn decoder_self_test() -> bool {
     }
 
     let left_ctrl = decoder.feed(0x1D);
-    let right_ctrl = decoder.feed(0xE0).and_then(|_| decoder.feed(0x1D));
+    let right_ctrl_prefix = decoder.feed(0xE0);
+    let right_ctrl = decoder.feed(0x1D);
     let release_left_ctrl = decoder.feed(0x9D);
-    let release_right_ctrl = decoder.feed(0xE0).and_then(|_| decoder.feed(0x9D));
-    if !left_ctrl.map_or(false, |event| event.modifiers.contains(MOD_CTRL))
+    let right_ctrl_break_prefix = decoder.feed(0xE0);
+    let release_right_ctrl = decoder.feed(0x9D);
+    if right_ctrl_prefix.is_some() || right_ctrl_break_prefix.is_some()
+        || !left_ctrl.map_or(false, |event| event.modifiers.contains(MOD_CTRL))
         || !right_ctrl.map_or(false, |event| event.modifiers.contains(MOD_CTRL))
         || !release_left_ctrl.map_or(false, |event| event.modifiers.contains(MOD_CTRL))
         || !release_right_ctrl.map_or(false, |event| !event.modifiers.contains(MOD_CTRL))
@@ -2103,10 +2106,13 @@ pub fn decoder_self_test() -> bool {
     }
 
     let left_alt = decoder.feed(0x38);
-    let right_alt = decoder.feed(0xE0).and_then(|_| decoder.feed(0x38));
+    let right_alt_prefix = decoder.feed(0xE0);
+    let right_alt = decoder.feed(0x38);
     let release_left_alt = decoder.feed(0xB8);
-    let release_right_alt = decoder.feed(0xE0).and_then(|_| decoder.feed(0xB8));
-    if !left_alt.map_or(false, |event| event.modifiers.contains(MOD_ALT))
+    let right_alt_break_prefix = decoder.feed(0xE0);
+    let release_right_alt = decoder.feed(0xB8);
+    if right_alt_prefix.is_some() || right_alt_break_prefix.is_some()
+        || !left_alt.map_or(false, |event| event.modifiers.contains(MOD_ALT))
         || !right_alt.map_or(false, |event| event.modifiers.contains(MOD_ALT))
         || !release_left_alt.map_or(false, |event| event.modifiers.contains(MOD_ALT))
         || !release_right_alt.map_or(false, |event| !event.modifiers.contains(MOD_ALT))
