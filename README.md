@@ -1055,3 +1055,8 @@ The two-page MMIO permission self-test now checks exact allocator mapping-refere
 #### MMIO range contiguity regression
 
 The two-page MMIO permission self-test first removes the occupied second-page PTE before installing a separately allocated probe frame (the mapping API intentionally refuses to overwrite live PTEs). It verifies that range translation rejects the physically non-contiguous pair while the probe PTE remains valid, then unmaps the probe, releases its frames, restores the original mapping, and confirms the contiguous range resolves again. Estimated kernel migration progress remains approximately 58%.
+
+
+#### Paging permission updates preserve hardware state
+
+The MMIO paging boot self-test now exercises both the single-page writable-permission API and the range writable-permission API against a live mapping whose hardware Accessed and Dirty bits have been set by CPU page walks and writes. It verifies that the single-page downgrade clears only RW, the range restore sets only RW, and both operations preserve the exact hardware-maintained bits while keeping the mapping queryable. This closes a runtime regression-coverage gap; the implementation's migration scope is unchanged, so estimated kernel migration progress remains approximately 58%.

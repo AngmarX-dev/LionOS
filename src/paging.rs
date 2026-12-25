@@ -2218,6 +2218,29 @@ pub fn self_test() -> bool {
                 && mapped_kernel_page(TEST_VIRTUAL)
                     == Some((frame as u64, WRITABLE as u32));
 
+        // Permission updates must preserve CPU-maintained Accessed/Dirty bits.
+        // Exercise both the single-page and range APIs against the same live PTE.
+        let hardware_bits_before_permission_updates =
+            valid_test_pte & PTE_HARDWARE_FLAGS;
+        let single_permission_downgrade =
+            set_kernel_page_writable(TEST_VIRTUAL, false);
+        let downgraded_permission_pte = test_pte.read_volatile();
+        let range_permission_restore =
+            set_kernel_range_writable(TEST_VIRTUAL, PAGE_SIZE as usize, true);
+        let restored_permission_pte = test_pte.read_volatile();
+        let permission_updates_preserve_hardware_bits =
+            single_permission_downgrade
+                && downgraded_permission_pte & PTE_HARDWARE_FLAGS
+                    == hardware_bits_before_permission_updates
+                && downgraded_permission_pte & WRITABLE == 0
+                && mapped_kernel_page(TEST_VIRTUAL) == Some((frame as u64, 0))
+                && range_permission_restore
+                && restored_permission_pte & PTE_HARDWARE_FLAGS
+                    == hardware_bits_before_permission_updates
+                && restored_permission_pte & WRITABLE != 0
+                && mapped_kernel_page(TEST_VIRTUAL)
+                    == Some((frame as u64, WRITABLE as u32));
+
         // Retire the valid mapping exactly once, then verify duplicate teardown
         // is rejected. The following garbage-entry test starts from a truly
         // vacant slot and must not overwrite its malformed metadata.
@@ -2323,6 +2346,7 @@ pub fn self_test() -> bool {
             && invalid_unmap_rejected && malformed_unmap_rejected
             && malformed_query_rejected && unmapped_query_rejected
             && invalid_mapping_queries_rejected
+            && permission_updates_preserve_hardware_bits
             && free_candidate_mapping_rejected
             && free_while_mapped_rejected
             && initial_mapping_reference_count_matches
