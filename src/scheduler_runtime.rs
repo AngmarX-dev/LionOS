@@ -672,8 +672,11 @@ fn invalid_duration_sleep_rejection_self_test() -> bool {
     let zero_microseconds_accepted = sleep_current_for_microseconds(0);
     let zero_milliseconds_accepted = sleep_current_for_milliseconds(0);
     let zero_nanoseconds_accepted = sleep_current_for_nanoseconds(0);
-    let current_tick_deadline_accepted =
-        sleep_current_until_tick(crate::arch::pit::monotonic_ticks());
+    // With no Running task, even a valid future deadline must be rejected
+    // without changing scheduler state. The live task path is exercised by
+    // idle_to_task_handoff_self_test below.
+    let future_deadline_without_current_accepted =
+        sleep_current_until_tick(crate::arch::pit::monotonic_ticks().wrapping_add(1));
     let oversized_microseconds_accepted = sleep_current_for_microseconds(u64::MAX);
     let oversized_milliseconds_accepted = sleep_current_for_milliseconds(u64::MAX);
     let oversized_nanoseconds_accepted = sleep_current_for_nanoseconds(u64::MAX);
@@ -690,7 +693,7 @@ fn invalid_duration_sleep_rejection_self_test() -> bool {
     !zero_microseconds_accepted
         && !zero_milliseconds_accepted
         && !zero_nanoseconds_accepted
-        && !current_tick_deadline_accepted
+        && !future_deadline_without_current_accepted
         && !oversized_microseconds_accepted
         && !oversized_milliseconds_accepted
         && !oversized_nanoseconds_accepted
@@ -704,7 +707,7 @@ pub fn self_test() -> bool {
         crate::serial_write("[FAIL] Runtime invalid-duration microsecond/millisecond/nanosecond sleep rejection changed scheduler state\n");
         return false;
     }
-    crate::serial_write("[ OK ] Runtime microsecond/millisecond/nanosecond sleep APIs reject zero and overflowing durations without changing scheduler state\n");
+    crate::serial_write("[ OK ] Runtime sleep APIs reject zero/overflowing durations and absolute deadlines without a Running task, preserving scheduler state\n");
     if !active_irq_stack_bounds_resolution_self_test() {
         crate::serial_write("[FAIL] IRQ stack ownership resolver bootstrap/task/idle test failed\n");
         return false;
@@ -1393,13 +1396,10 @@ fn idle_to_task_handoff_self_test() -> bool {
     };
     unsafe { IDLE_RUNTIME_TASK_ID = Some(task); }
 
-    // Start the task once so it has a valid saved frame, then block it before
-    // entering idle. The idle stack must be able to wake and dispatch it later.
-    let sleep_started_at = crate::arch::pit::monotonic_ticks();
-    let sleep_deadline = sleep_started_at.wrapping_add(2);
-    if scheduler.select_next_runnable() != Ok(task)
-        || scheduler.block_current_until(sleep_started_at, sleep_deadline) != Ok(task)
-        || scheduler.state(task) != Some(crate::scheduler::TaskState::Blocked)
+    // Leave the task Ready. The idle safe point dispatches it after the
+    // first PIT tick; the task then exercises the public absolute-deadline
+    // sleep API and hands its live stack back to idle.
+    if scheduler.state(task) != Some(crate::scheduler::TaskState::Ready)
         || !scheduler.invariants_hold()
     {
         return false;
@@ -1654,6 +1654,14 @@ extern "C" fn idle_runtime_task_entry() {
     }
     crate::serial_write("[ OK ] hardware PIT IRQ entered on the active Task stack and deferred dispatch to its safe point\n");
     unsafe { IDLE_RUNTIME_TASK_PHASE = 1; }
+
+    
+    // Exercise the public absolute-deadline API from a real Running task.
+    // It returns only after idle observes expiry and dispatches this task again.
+    let deadline = crate::arch::pit::monotonic_ticks().wrapping_add(1);
+    if !sleep_current_until_tick(deadline) {
+        halt_forever();
+    }
 }
 
 /// Idle-context safe point invoked after HLT returns from an interrupt.
