@@ -828,7 +828,7 @@ Fixed the QEMU keyboard batch lock-LED self-test diagnostics to use real Rust ne
 
 ### Keyboard batch LED failure diagnostics
 
-The QEMU boot self-test now isolates the batch LED fixture's failure classes: decoded event count/order, output-tail preservation, each LED synchronization error category, and final decoder state. The earlier broad assertion hid which invariant failed; the more specific checks preserve the same runtime behavior while making the next QEMU failure actionable. Progress remains approximately 58%.
+The QEMU batch LED fixture now accepts both successful synchronization outcomes: Ok(true) when the device needed an update, and Ok(false) when an earlier keyboard test had already synchronized the same final Caps Lock mask. The previous assertion incorrectly treated the valid no-op result as a hardware failure. Device/IRQ errors, event order, output-tail preservation and final decoder state remain independently checked. Estimated kernel migration progress remains approximately 58%.
 
 
 ### Deterministic keyboard batch LED self-test

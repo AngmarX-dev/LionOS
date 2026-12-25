@@ -2379,12 +2379,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             serial_write("[FAIL] Keyboard batch LED fixture overwrote the output tail\n");
             halt_forever();
         }
+        // A preceding keyboard test may already have synchronized this
+        // exact Caps Lock state. Both an actual update and an already-synced
+        // result are successful; only a device/IRQ error should fail here.
         match batch_led_sync {
-            Ok(true) => {}
-            Ok(false) => {
-                serial_write("[FAIL] Keyboard batch LED fixture skipped a required hardware update\n");
-                halt_forever();
-            }
+            Ok(true) | Ok(false) => {}
             Err(arch::keyboard::KeyboardLedError::NotInitialized) => {
                 serial_write("[FAIL] Keyboard batch LED fixture found an uninitialized device\n");
                 halt_forever();

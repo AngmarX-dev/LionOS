@@ -203,5 +203,5 @@
   <metadata>Concurrent timed-wake wraparound regression: two sleepers have ordered deadlines on opposite sides of u32::MAX; the first wakes before wrap, the second remains Blocked across wrap until its own deadline. Runtime behavior unchanged; estimated migration progress remains approximately 58%.</metadata>
   <metadata>QEMU diagnostic follow-up: a failed batch lock-LED assertion now reports the LED synchronization result, controller stop reason, decoded event count and final decoder mask. Diagnostic instrumentation only; estimated progress remains approximately 58%.</metadata>
   <metadata>QEMU keyboard batch fixture now checks for an empty queue and excludes IRQ1 producers during synthetic enqueue/drain, preventing live-input interleaving. Estimated progress remains approximately 58%.</metadata>
-  <metadata>Keyboard batch LED failure reporting now separates event count/order, output-tail mutation, LED command/mask acknowledgement, IRQ-mask handling, and decoder-state failures; newline escapes are normalized for the serial audit. Diagnostic precision only; progress remains approximately 58%.</metadata>
+  <metadata>Keyboard batch LED fixture accepts Ok(true) for a required device update and Ok(false) when the final lock mask is already synchronized; real device/IRQ errors still fail. Estimated progress remains approximately 58%.</metadata>
 </svg>
