@@ -1264,6 +1264,45 @@ fn mmio_range_permission_self_test() -> bool {
         && mapped_kernel_page(VIRTUAL + PAGE_SIZE)
             == Some(((run_start + PAGE_SIZE) as u64, WRITABLE as u32));
 
+    // A range lookup must reject adjacent virtual pages whose backing frames
+    // are not physically contiguous, even when both PTEs are individually valid.
+    let Some(probe_run) = crate::memory::allocate_contiguous_frames(2, 1) else {
+        return false;
+    };
+    let probe_frame = probe_run + PAGE_SIZE;
+    if probe_frame == run_start + PAGE_SIZE {
+        release_self_test_frame(probe_frame);
+        release_self_test_frame(probe_run);
+        return false;
+    }
+    let probe_mapped = unsafe {
+        map_kernel_page(VIRTUAL + PAGE_SIZE, probe_frame as u64, WRITABLE as u32)
+    };
+    if !probe_mapped {
+        release_self_test_frame(probe_frame);
+        release_self_test_frame(probe_run);
+        return false;
+    }
+    let noncontiguous_range_rejected =
+        mapped_kernel_range(VIRTUAL, PAGE_SIZE as usize * 2).is_none()
+            && mapped_kernel_page(VIRTUAL + PAGE_SIZE)
+                == Some((probe_frame as u64, WRITABLE as u32));
+    let probe_removed = unsafe { unmap_kernel_page(VIRTUAL + PAGE_SIZE) };
+    if !probe_removed
+        || !release_self_test_frame(probe_frame)
+        || !release_self_test_frame(probe_run)
+    {
+        return false;
+    }
+    let original_second_mapping_restored = unsafe {
+        map_kernel_page(
+            VIRTUAL + PAGE_SIZE,
+            (run_start + PAGE_SIZE) as u64,
+            WRITABLE as u32,
+        )
+    } && mapped_kernel_range(VIRTUAL, PAGE_SIZE as usize * 2)
+        == Some((run_start as u64, WRITABLE as u32));
+
     // Both pages remain allocator-owned and pinned until their PTEs are
     // removed. Rejected releases must preserve the exact per-frame pin counts.
     let pinned_release_rejected = !crate::memory::free_frame(run_start)
@@ -1291,7 +1330,9 @@ fn mmio_range_permission_self_test() -> bool {
         && invalid_inputs_rejected && unmapped_tail_rejected_atomically
         && range_read_only && mixed_range_rejected_atomically
         && mixed_permission_translation_rejected
-        && range_writable && pinned_release_rejected && pins_dropped_after_unmap
+        && range_writable && noncontiguous_range_rejected
+        && original_second_mapping_restored
+        && pinned_release_rejected && pins_dropped_after_unmap
         && first_freed && second_freed
 }
 

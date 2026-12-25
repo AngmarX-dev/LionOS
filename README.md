@@ -1043,3 +1043,7 @@ The PAE boot self-test now allocates a three-frame run, releases its interior fr
 #### MMIO mapping-pin lifecycle regression
 
 The two-page MMIO permission self-test now checks exact allocator mapping-reference counts for both physical frames. It requires one pin per live PTE, verifies that rejected single-frame and contiguous-run releases preserve both pin counts, and confirms that unmapping both pages drops the counts to zero before frame release. This regression coverage is implemented in the current kernel self-test; estimated kernel migration progress remains approximately 58%.
+
+#### MMIO range contiguity regression
+
+The two-page MMIO permission self-test temporarily replaces the second page with a separately allocated frame from a distinct physical page. It verifies that the range-translation API rejects the resulting non-contiguous physical span while the individual PTE remains valid, then unmaps the probe, releases its frames, restores the original mapping, and confirms the contiguous range resolves again. Estimated kernel migration progress remains approximately 58%.
