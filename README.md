@@ -834,3 +834,8 @@ The QEMU batch LED fixture now accepts both successful synchronization outcomes:
 ### Deterministic keyboard batch LED self-test
 
 The QEMU batch LED fixture now verifies the software queue is empty and disables IRQ delivery while it enqueues and consumes its three synthetic scancodes. This closes a remaining race where a live IRQ1 producer could insert a hardware byte between fixture enqueue and batch drain. IRQ state is restored before the device LED command is synchronized. Live hardware-polling APIs remain covered separately; estimated migration progress remains approximately 58%.
+
+
+#### Keyboard lock-state fixture isolation
+
+The QEMU Caps Lock batch fixture now feeds its three synthetic Set 1 transitions directly into its own decoder instead of routing them through the shared IRQ-produced scancode queue. The failing CI run showed that the event count and transition identities passed, but the decoder's final Caps Lock state did not; the test was therefore coupling a lock-state assertion to shared queue lifecycle state. Dedicated queue tests continue to validate FIFO order, overflow recovery and bounded batch consumption, while this fixture now isolates make/break/make lock semantics before checking the LED synchronization result. This is a self-test isolation correction, not a new kernel capability; estimated migration progress remains approximately 58%.

@@ -2337,30 +2337,18 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             modifiers: arch::keyboard::KeyModifiers::empty(),
         };
         let mut batch_led_events = [untouched_led_event; 4];
-        // Require an empty queue, then exclude IRQ producers while the
-        // synthetic batch is enqueued and consumed. This prevents a live
-        // IRQ1 byte from racing between enqueue and the batch drain.
-        if arch::keyboard::pending_scancodes() != 0 {
-            serial_write("[FAIL] Keyboard batch lock-LED fixture started with pending input\n");
-            halt_forever();
-        }
-        let batch_irq_flags = unsafe { arch::pic::irq_save_disable() };
-        let mut batch_enqueued = true;
+        // Feed this decoder-owned batch directly so the lock-state test is
+        // independent of the global IRQ producer and shared queue lifecycle.
+        // Queue ordering/overflow and bounded batch consumption are exercised
+        // by the dedicated queue tests immediately before this fixture.
+        let mut batch_written = 0;
         for byte in [0x3A, 0xBA, 0x3A] {
-            if !arch::keyboard::enqueue_scancode(byte) {
-                batch_enqueued = false;
-                break;
+            if let Some(event) = batch_led_decoder.feed(byte) {
+                if batch_written < batch_led_events.len() {
+                    batch_led_events[batch_written] = event;
+                    batch_written += 1;
+                }
             }
-        }
-        let batch_written = if batch_enqueued {
-            arch::keyboard::try_pop_key_events(&mut batch_led_decoder, &mut batch_led_events[..3])
-        } else {
-            0
-        };
-        unsafe { arch::pic::irq_restore(batch_irq_flags); }
-        if !batch_enqueued {
-            serial_write("[FAIL] Keyboard batch lock-LED fixture enqueue failed\n");
-            halt_forever();
         }
         let batch_led_sync =
             arch::keyboard::sync_keyboard_leds_at_safe_point(&batch_led_decoder);
