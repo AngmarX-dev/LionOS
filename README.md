@@ -1253,3 +1253,8 @@ Added a compile-time invariant over all 32 architectural exception vectors: sele
 #### Exhaustive kernel-return EFLAGS domain validation
 
 Extended the IDT exception-frame boot self-test to sweep every 16-bit EFLAGS value, checking the required architectural bit 1 and the complete forbidden-bit mask against an independent predicate. The same sweep is repeated with the upper 16 bits set, so high-word reserved and privilege-sensitive bits are checked in combination with every low-word pattern. CI now asserts the updated diagnostic. This is stronger validation of the existing ring-0 return ABI, not a new subsystem; estimated kernel migration progress remains approximately 58%.
+
+
+#### Exhaustive kernel code-selector validation
+
+The ring-0 interrupt return contract now routes CS checks through a dedicated constant-time predicate and exhaustively tests every 16-bit selector value. The self-test also verifies that setting any upper 16 bits cannot alias the supported kernel code selector. Exception-frame validation runs this sweep during IDT initialization, and CI checks the updated boot diagnostic. This hardens the existing interrupt-frame ABI; no GUI or new subsystem was added, so the migration estimate remains approximately 58%.

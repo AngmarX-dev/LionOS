@@ -433,6 +433,28 @@ pub const fn kernel_return_eflags_valid(eflags: u32) -> bool {
     eflags & 0x2 != 0 && eflags & EFLAGS_FORBIDDEN_KERNEL_RETURN == 0
 }
 
+/// The current ring-0 interrupt ABI supports only the kernel code segment.
+pub const fn kernel_code_selector_valid(selector: u32) -> bool {
+    selector == 0x08
+}
+
+/// Exhaust the selector word and ensure upper bits cannot alias the kernel CS.
+fn kernel_code_selector_domain_is_exhaustive() -> bool {
+    let mut raw = 0u32;
+    while raw <= u16::MAX as u32 {
+        if kernel_code_selector_valid(raw) != (raw == 0x08) {
+            return false;
+        }
+        let with_upper_bits = raw | 0xFFFF_0000;
+        if kernel_code_selector_valid(with_upper_bits) {
+            return false;
+        }
+        raw += 1;
+    }
+    true
+}
+
+
 // The initial task frame and idle frame use these supported return states.
 // Reject a missing architectural bit 1, IOPL, NT, VM, and reserved bits.
 const _: [(); 1] = [(); kernel_return_eflags_valid(0x0000_0002) as usize];
@@ -481,7 +503,7 @@ impl InterruptContextFrame {
     pub fn is_valid_kernel_return(&self) -> bool {
         // A zero instruction pointer can never identify a valid kernel return
         // target: page zero is deliberately absent from the identity map.
-        self.eip != 0 && self.cs == 0x08 && kernel_return_eflags_valid(self.eflags)
+        self.eip != 0 && kernel_code_selector_valid(self.cs) && kernel_return_eflags_valid(self.eflags)
     }
 
     /// Validate the normalized frame for the expected legacy PIC IRQ line.
@@ -1514,7 +1536,9 @@ fn frame_validation_self_test() -> bool {
 /// Verify every installed exception vector and reject a frame whose
 /// PUSHAD saved-ESP field does not point at the normalized vector word.
 fn exception_frame_validation_self_test() -> bool {
-    if !kernel_return_eflags_domain_is_exhaustive() {
+    if !kernel_return_eflags_domain_is_exhaustive()
+        || !kernel_code_selector_domain_is_exhaustive()
+    {
         return false;
     }
     let mut frame = InterruptContextFrame {
@@ -1673,7 +1697,7 @@ pub(crate) unsafe fn init() {
         crate::serial_write("[FAIL] IDT raw exception-frame validation self-test failed\n");
         crate::halt_forever();
     }
-    crate::serial_write("[ OK ] IDT exception-frame validation checks all vectors, error-code layouts, exhaustive 16-bit EFLAGS domain, ring-0 CS and malformed frames\n");
+    crate::serial_write("[ OK ] IDT exception-frame validation checks all vectors, error-code layouts, exhaustive 16-bit EFLAGS and CS selector domains, and malformed frames\n");
     crate::serial_write("[ OK ] IDT return-frame validation rejects null EIP targets for IRQ and exception frames\n");
     if !page_fault_error_code_self_test() {
         crate::serial_write("[FAIL] Page-fault error-code decoder self-test failed\n");
