@@ -236,6 +236,52 @@ pub fn retire_idle_context() -> Result<(), crate::scheduler::SchedulerError> {
     retire_runtime_idle_context(&mut scheduler)
 }
 
+/// Verify batch reaping releases multiple real stack-pool allocations exactly once.
+///
+/// The synthetic scheduler never switches onto these stacks: both tasks are
+/// selected and retired as metadata transitions while this test remains on
+/// the bootstrap stack. The pool's live-allocation count must return to baseline.
+fn batch_pool_reap_self_test() -> bool {
+    let stacks_before = crate::task_stack::in_use_count();
+    let mut scheduler = crate::scheduler::Scheduler::new();
+    let first = match unsafe { scheduler.create_task_with_pool_stack(0x1400) } {
+        Ok(id) => id,
+        Err(_) => return false,
+    };
+    let second = match unsafe { scheduler.create_task_with_pool_stack(0x1500) } {
+        Ok(id) => id,
+        Err(_) => return false,
+    };
+
+    if first == second
+        || crate::task_stack::in_use_count() != stacks_before + 2
+        || !scheduler.invariants_hold()
+        || scheduler.select_next_runnable() != Ok(first)
+        || !scheduler.exit_current()
+        || scheduler.select_next_runnable() != Ok(second)
+        || !scheduler.exit_current()
+        || scheduler.current().is_some()
+        || scheduler.state(first) != Some(crate::scheduler::TaskState::Exited)
+        || scheduler.state(second) != Some(crate::scheduler::TaskState::Exited)
+        || !scheduler.invariants_hold()
+    {
+        return false;
+    }
+
+    let reaped = unsafe { scheduler.reap_all_exited() };
+    reaped == Ok(2)
+        && scheduler.state(first).is_none()
+        && scheduler.state(second).is_none()
+        && scheduler.current().is_none()
+        && crate::task_stack::in_use_count() == stacks_before
+        && crate::task_stack::invariants_hold()
+        && scheduler.invariants_hold()
+        && unsafe { scheduler.reap_all_exited() } == Ok(0)
+        && crate::task_stack::in_use_count() == stacks_before
+        && crate::task_stack::invariants_hold()
+        && scheduler.invariants_hold()
+}
+
 /// Verify bootstrap, Running-task and active-idle IRQ stack ownership resolution.
 fn active_irq_stack_bounds_resolution_self_test() -> bool {
     let bootstrap = crate::scheduler::Scheduler::new();
@@ -656,6 +702,11 @@ pub fn self_test() -> bool {
         crate::serial_write("[FAIL] IRQ stack ownership resolver bootstrap/task/idle test failed\n");
         return false;
     }
+    if !batch_pool_reap_self_test() {
+        crate::serial_write("[FAIL] Batch reaper failed to release pool-backed task stacks exactly once\n");
+        return false;
+    }
+    crate::serial_write("[ OK ] Batch reaper released multiple pool-backed task stacks exactly once and restored pool accounting\n");
     if !idle_context_initializer_self_test() {
         crate::serial_write("[FAIL] Runtime idle-context initialization self-test failed\n");
         return false;

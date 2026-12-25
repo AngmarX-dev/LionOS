@@ -107,6 +107,7 @@ jobs:
           grep -F "[ OK ] Runtime microsecond/nanosecond sleep APIs reject zero and overflowing durations without changing scheduler state" build/rust-serial.log
           grep -F "[ OK ] Scheduler refuses to reap a task that still owns the CPU" build/rust-serial.log
           grep -F "[ OK ] Scheduler batch reaping retires exited tasks while preserving the running task" build/rust-serial.log
+          grep -F "[ OK ] Batch reaper released multiple pool-backed task stacks exactly once and restored pool accounting" build/rust-serial.log
           grep -F "[ OK ] Scheduler distinguishes no runnable task from invalid dispatch state" build/rust-serial.log
           python3 - <<'PY'
           from pathlib import Path

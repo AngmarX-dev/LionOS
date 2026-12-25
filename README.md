@@ -1,3 +1,5 @@
+Scheduler runtime regression now batch-reaps two pool-backed tasks without ever switching onto their synthetic stacks. It verifies both task records retire, the stack-pool allocation count returns to baseline, pool/scheduler invariants hold, and a second reap is a no-op. QEMU CI requires the exact diagnostic. This adds lifecycle validation only; estimated kernel migration progress remains approximately 58%.
+
 Batch scheduler-reaping regression now keeps one task Running while reclaiming three Exited tasks, then verifies the active task, saved stack and scheduler invariants remain intact across a second no-op reap. QEMU CI requires the exact diagnostic. This adds lifecycle validation only; estimated kernel migration progress remains approximately 58%.
 
 Extended the scheduler timed-block regression to exercise the exact signed half-range boundary: `i32::MAX` ticks is accepted and expires only at its deadline, while the next tick is rejected without changing the running task's saved stack pointer or lifecycle metadata. Estimated kernel migration progress remains approximately 58%.
