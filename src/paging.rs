@@ -806,11 +806,14 @@ fn physical_copy_self_test() -> bool {
     };
     let public_map_rejected = !unsafe {
         map_kernel_page(PHYSICAL_COPY_VIRTUAL, scratch_probe as u64, 0)
+    } && !unsafe {
+        map_kernel_page(PHYSICAL_COPY_VIRTUAL + 1, scratch_probe as u64, 0)
     } && mapped_kernel_page(PHYSICAL_COPY_VIRTUAL).is_none()
         && crate::memory::allocated_frame_mapping_refs_match(scratch_probe as u64, 0);
     let internal_map = unsafe { map_physical_copy_page(scratch_probe as u64) };
     let public_permissions_rejected = internal_map
         && !unsafe { set_kernel_page_writable(PHYSICAL_COPY_VIRTUAL, true) }
+        && !unsafe { set_kernel_page_writable(PHYSICAL_COPY_VIRTUAL + 1, true) }
         && !unsafe {
             set_kernel_range_writable(PHYSICAL_COPY_VIRTUAL - 1, 2, true)
         }
@@ -818,6 +821,7 @@ fn physical_copy_self_test() -> bool {
             == Some((scratch_probe as u64, 0));
     let public_unmap_rejected = internal_map
         && !unsafe { unmap_kernel_page(PHYSICAL_COPY_VIRTUAL) }
+        && !unsafe { unmap_kernel_page(PHYSICAL_COPY_VIRTUAL + 1) }
         && mapped_kernel_page(PHYSICAL_COPY_VIRTUAL).is_some();
     let internal_unmap = if internal_map {
         unsafe { unmap_physical_copy_page() }
@@ -878,7 +882,10 @@ fn physical_copy_self_test() -> bool {
 /// shootdowns exist, the caller must ensure no other CPU can access this virtual
 /// address or retain a cached translation while the mapping is installed/changed.
 pub unsafe fn map_kernel_page(virtual_address: u32, physical_address: u64, flags: u32) -> bool {
-    if virtual_address == PHYSICAL_COPY_VIRTUAL {
+    // Mapping APIs operate on page bases. Reject offsets instead of letting
+    // an unaligned alias bypass the reserved scratch-page ownership check.
+    if virtual_address & (PAGE_SIZE - 1) != 0
+        || virtual_address == PHYSICAL_COPY_VIRTUAL {
         return false;
     }
     unsafe { map_kernel_page_inner(virtual_address, physical_address, flags) }
@@ -935,9 +942,10 @@ unsafe fn map_kernel_page_inner(virtual_address: u32, physical_address: u64, fla
 /// and ensure no other CPU can retain or use a cached translation; this API
 /// performs only a local TLB invalidation and is BSP/single-core only.
 pub unsafe fn set_kernel_page_writable(virtual_address: u32, writable: bool) -> bool {
-    // The physical-copy slot is private to copy_physical_range, including
-    // permission changes; callers must not alter its read-only policy.
-    if virtual_address == PHYSICAL_COPY_VIRTUAL
+    // Page permission APIs take page bases. Without this check an offset into
+    // the reserved scratch page would address the same PTE but evade the guard.
+    if virtual_address & (PAGE_SIZE - 1) != 0
+        || virtual_address == PHYSICAL_COPY_VIRTUAL
         || PAGING_STATE.load(Ordering::Acquire) != 2
     { return false; }
     let Some((table_index, pt_index)) = mmio_page_indices(virtual_address) else { return false; };
@@ -1221,7 +1229,10 @@ pub fn mapped_kernel_page_count() -> Option<usize> {
 /// invalidates only the calling CPU's TLB: the caller must also ensure that no
 /// other CPU can retain or use a cached translation before the frame is reused.
 pub unsafe fn unmap_kernel_page(virtual_address: u32) -> bool {
-    if virtual_address == PHYSICAL_COPY_VIRTUAL {
+    // Require a page base so an unaligned alias cannot tear down the private
+    // physical-copy PTE through the public MMIO interface.
+    if virtual_address & (PAGE_SIZE - 1) != 0
+        || virtual_address == PHYSICAL_COPY_VIRTUAL {
         return false;
     }
     unsafe { unmap_kernel_page_inner(virtual_address) }
