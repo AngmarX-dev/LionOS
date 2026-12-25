@@ -1,3 +1,5 @@
+Corrected the new PIC recovery warning to emit a real serial line ending rather than a literal backslash-n; recovery behavior is unchanged. Estimated kernel migration progress remains approximately 58%.
+
 PIC mask-transition recovery now uses one ordered fail-closed helper (slave before master), waits for I/O completion, reads back both masks, and retries once when a runtime mask update cannot be verified. Initialization and runtime recovery share the same sequence; a persistent mismatch is logged and the operation remains failed. This is defensive controller hardening only; estimated kernel migration progress remains approximately 58%.
 
 Follow-up correction: E0 is a non-event prefix in Set 1, so modifier regression tests now consume each prefix as its own decoder input before asserting the corresponding extended make/break event. The corrected test remains included in the QEMU boot self-test; progress remains approximately 58%.
