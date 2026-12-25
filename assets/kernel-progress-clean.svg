@@ -1,5 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="600" height="38" viewBox="0 0 600 38" role="img" aria-labelledby="t d">
   <title id="t">LionOS kernel migration progress</title>
+  <metadata>RTC self-test now covers binary-mode 12-hour midnight, noon, afternoon PM conversion, and invalid 0/13-hour values; the QEMU workflow requires the expanded decoder diagnostic. Validation depth only; estimated migration progress remains approximately 58%.</metadata>
   <metadata>Corrected the extended modifier self-test to feed E0 prefixes separately, since prefixes intentionally emit no KeyEvent. QEMU CI continues to assert the exact boot diagnostic; estimated progress remains approximately 58%.</metadata>
   <metadata>Added decoder regression for independent left/right Shift, Control and Alt state, verifying that releasing one side preserves the logical modifier until the other side is released. QEMU CI asserts the exact diagnostic; estimated progress remains approximately 58%.</metadata>
   <metadata>Expanded PS/2 Set 1 decoder regression to Num Lock and Scroll Lock repeat-edge handling and full Print Screen make/break framing, including fake Shift release suppression. QEMU CI asserts the exact marker; estimated progress remains approximately 58%.</metadata>

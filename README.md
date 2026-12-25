@@ -868,3 +868,8 @@ The QEMU Caps Lock batch fixture now feeds its three synthetic Set 1 transitions
 #### Keyboard Caps Lock batch parity correction
 
 The QEMU run after isolating the decoder exposed a second, deterministic test defect: two Caps Lock make edges in the three-byte make/break/make sequence toggle the lock twice, so a fresh decoder correctly ends with Caps Lock off. The fixture now uses three make edges separated by two break edges, validates all five transitions and preserves a sentinel output slot. This makes the asserted final LED mask of 4 consistent with Set 1 toggle semantics; the shared queue remains covered by its dedicated tests. No runtime kernel capability changed; estimated migration progress remains approximately 58%.
+
+
+#### RTC binary 12-hour conversion regression
+
+The RTC boot self-test now exercises binary-mode 12-hour midnight, noon, and an afternoon hour, plus rejects binary 12-hour values outside 1..=12. This complements the existing BCD 12-hour fixtures and makes PM-bit handling explicit in QEMU's serial-validated boot path. No new clock capability or subsystem milestone is claimed; estimated kernel migration progress remains approximately 58%.

@@ -252,6 +252,11 @@ pub(crate) fn self_test() -> bool {
     };
     let bcd_12_am = RawTime { hour: 0x12, status_b: 0, ..bcd_24 };
     let bcd_12_pm = RawTime { hour: 0x92, status_b: 0, ..bcd_24 };
+    let binary_12_am = RawTime { hour: 12, status_b: BINARY_MODE, ..binary_24 };
+    let binary_12_pm = RawTime { hour: 0x8C, status_b: BINARY_MODE, ..binary_24 };
+    let binary_1_pm = RawTime { hour: 0x81, status_b: BINARY_MODE, ..binary_24 };
+    let invalid_binary_12_hour = RawTime { hour: 13, status_b: BINARY_MODE, ..binary_24 };
+    let invalid_binary_12_zero = RawTime { hour: 0, status_b: BINARY_MODE, ..binary_24 };
     let invalid_bcd = RawTime { minute: 0x6A, ..bcd_24 };
     let invalid_date = RawTime { day: 0x30, ..bcd_24 };
     let invalid_vrt = RawTime { status_d: 0, ..bcd_24 };
@@ -260,6 +265,11 @@ pub(crate) fn self_test() -> bool {
         && decode_raw(binary_24) == decode_raw(bcd_24)
         && decode_raw(bcd_12_am).map_or(false, |t| t.hour == 0)
         && decode_raw(bcd_12_pm).map_or(false, |t| t.hour == 12)
+        && decode_raw(binary_12_am).map_or(false, |t| t.hour == 0)
+        && decode_raw(binary_12_pm).map_or(false, |t| t.hour == 12)
+        && decode_raw(binary_1_pm).map_or(false, |t| t.hour == 13)
+        && decode_raw(invalid_binary_12_hour).is_none()
+        && decode_raw(invalid_binary_12_zero).is_none()
         && decode_raw(invalid_bcd).is_none()
         && decode_raw(invalid_date).is_none()
         && decode_raw(invalid_vrt).is_none()

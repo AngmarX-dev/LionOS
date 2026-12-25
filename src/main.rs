@@ -273,7 +273,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] RTC calendar decoder self-test failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] RTC calendar decoder validates BCD/binary, 12/24-hour and Gregorian date fields\n");
+    serial_write("[ OK ] RTC calendar decoder validates BCD/binary 12/24-hour conversion, PM boundaries and Gregorian date fields\n");
     if !arch::keyboard::decoder_self_test() {
         serial_write("[FAIL] PS/2 Set 1 decoder state-machine self-test failed\n");
         halt_forever();
