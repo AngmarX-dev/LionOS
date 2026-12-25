@@ -2574,6 +2574,43 @@ impl CommandAckTracker {
     }
 }
 
+/// Exercise the device-command ACK tracker without accessing PS/2 hardware.
+pub fn command_ack_tracker_self_test() -> bool {
+    let mut tracker = CommandAckTracker::new(2);
+    if tracker.observe(0x1E) != AckProgress::UnexpectedData(0x1E)
+        || tracker.resend_count() != 0
+        || tracker.is_acknowledged()
+        || tracker.is_failed()
+    {
+        return false;
+    }
+    if tracker.observe(0xFE) != AckProgress::Retry
+        || tracker.resend_count() != 1
+        || tracker.observe(0xFE) != AckProgress::Retry
+        || tracker.resend_count() != 2
+        || tracker.observe(0xFE) != AckProgress::RetryLimitReached
+        || !tracker.is_failed()
+        || tracker.observe(0xFA) != AckProgress::RetryLimitReached
+    {
+        return false;
+    }
+
+    let mut no_retries = CommandAckTracker::new(0);
+    if no_retries.observe(0xFE) != AckProgress::RetryLimitReached
+        || no_retries.resend_count() != 0
+        || !no_retries.is_failed()
+    {
+        return false;
+    }
+
+    let mut acknowledged = CommandAckTracker::new(2);
+    acknowledged.observe(0xFA) == AckProgress::Acknowledged
+        && acknowledged.is_acknowledged()
+        && !acknowledged.is_failed()
+        && acknowledged.observe(0xFE) == AckProgress::RetryLimitReached
+        && acknowledged.is_failed()
+}
+
 /// Progress of a multi-byte device command sequence.
 #[must_use = "handle every command-sequence transition before advancing the device protocol"]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

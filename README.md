@@ -1162,3 +1162,7 @@ Extended the memory primitive self-test to verify the returned pointer, unchange
 #### Exhaustive memmove stack-balance regression
 
 The exhaustive 12-byte differential memmove matrix now snapshots ESP immediately before every valid source-offset, destination-offset, and length combination, then verifies that the stack pointer is unchanged on return. This extends the ABI stack-balance check from selected edge cases to the entire overlap/non-overlap matrix, including zero-length calls. The byte-for-byte reference comparison and DF-clear assertion remain in place. This is regression coverage only; estimated kernel migration progress remains approximately 58%.
+
+#### PS/2 command ACK/RESEND tracker regression
+
+Added a hardware-independent boot self-test for the keyboard device-command ACK tracker. It verifies that unrelated scancode data does not consume the resend budget, RESEND is bounded and failure remains terminal, a zero-retry policy rejects the first RESEND, and a RESEND after acknowledgement is rejected. The test runs before controller initialization and performs no port I/O. This adds protocol regression coverage only; estimated kernel migration progress remains approximately 58%.
