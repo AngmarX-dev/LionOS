@@ -1350,6 +1350,40 @@ fn acpi_madt_minimum_length(entry_type: u8) -> usize {
     }
 }
 
+/// Exhaustively verify every MADT record type and every u8 length against an
+/// independent ACPI record-size oracle. Unknown types retain the 2-byte header
+/// minimum so forward-compatible records can be skipped without overruns.
+fn acpi_madt_record_length_domain_is_exhaustive() -> bool {
+    let mut entry_type = 0u16;
+    while entry_type <= u8::MAX as u16 {
+        let expected = match entry_type {
+            0 => 8usize,
+            1 => 12,
+            2 => 10,
+            3 => 8,
+            4 => 6,
+            5 => 12,
+            6 => 16,
+            7 => 17,
+            8 => 16,
+            9 => 16,
+            10 => 12,
+            _ => 2,
+        };
+        let mut length = 0u16;
+        while length <= u8::MAX as u16 {
+            if (acpi_madt_minimum_length(entry_type as u8) <= length as usize)
+                != (expected <= length as usize)
+            {
+                return false;
+            }
+            length += 1;
+        }
+        entry_type += 1;
+    }
+    true
+}
+
 impl<'a> AcpiMadtEntries<'a> {
     /// Validate the complete MADT record stream before exposing an iterator.
     /// Unknown record types are retained, but all records need a bounded,
@@ -1561,6 +1595,7 @@ pub fn self_test_failure_code() -> u32 {
     if !memory_map_layout_domain_is_exhaustive() { return 99; }
     if !memory_map_entry_domain_is_exhaustive() { return 100; }
     if !framebuffer_tag_layout_domain_is_exhaustive() { return 101; }
+    if !acpi_madt_record_length_domain_is_exhaustive() { return 102; }
     // ACPI 1.0 and 2.0+ RSDP fixtures validate both checksum domains and
     // reject malformed extended lengths before any firmware address is used.
     let mut legacy_rsdp = [0u8; 20];
