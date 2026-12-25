@@ -655,6 +655,19 @@ fn reschedule_request_coalescing_self_test() -> bool {
         && !crate::scheduler::reschedule_pending()
 }
 
+/// A tick deadline is only useful after PIT channel 0 has been programmed.
+/// Keep the guard pure so its unavailable/invalid states can be checked at compile time.
+const fn pit_tick_clock_ready(divisor: Option<u16>) -> bool {
+    match divisor {
+        Some(value) => value != 0,
+        None => false,
+    }
+}
+
+const _: [(); 0] = [(); pit_tick_clock_ready(None) as usize];
+const _: [(); 0] = [(); pit_tick_clock_ready(Some(0)) as usize];
+const _: [(); 1] = [(); pit_tick_clock_ready(Some(1)) as usize];
+
 /// Zero-duration sleep requests are rejected before acquiring scheduler state.
 /// Verify that this invalid request cannot publish a reschedule, mutate task
 /// accounting, or disturb the scheduler's current/runnable task snapshot.
@@ -673,6 +686,9 @@ fn invalid_duration_sleep_rejection_self_test() -> bool {
     let zero_milliseconds_accepted = sleep_current_for_milliseconds(0);
     let zero_nanoseconds_accepted = sleep_current_for_nanoseconds(0);
     let zero_ticks_accepted = sleep_current_for_ticks(0);
+    let tick_clock_guard_valid = !pit_tick_clock_ready(None)
+        && !pit_tick_clock_ready(Some(0))
+        && pit_tick_clock_ready(crate::arch::pit::configured_divisor());
     // With no Running task, even a valid relative or absolute deadline must
     // be rejected without changing scheduler state. The live task path is
     // exercised by idle_to_task_handoff_self_test below.
@@ -700,6 +716,7 @@ fn invalid_duration_sleep_rejection_self_test() -> bool {
         && !future_deadline_without_current_accepted
         && !future_tick_delay_without_current_accepted
         && !ambiguous_tick_delay_accepted
+        && tick_clock_guard_valid
         && !oversized_microseconds_accepted
         && !oversized_milliseconds_accepted
         && !oversized_nanoseconds_accepted
@@ -713,7 +730,7 @@ pub fn self_test() -> bool {
         crate::serial_write("[FAIL] Runtime invalid-duration microsecond/millisecond/nanosecond sleep rejection changed scheduler state\n");
         return false;
     }
-    crate::serial_write("[ OK ] Runtime sleep APIs reject zero/overflowing durations, ambiguous tick delays, and deadlines without a Running task, preserving scheduler state\n");
+    crate::serial_write("[ OK ] Runtime tick sleeps require a configured PIT clock; sleep APIs reject zero/overflowing durations, ambiguous tick delays, and deadlines without a Running task, preserving scheduler state\n");
     if !active_irq_stack_bounds_resolution_self_test() {
         crate::serial_write("[FAIL] IRQ stack ownership resolver bootstrap/task/idle test failed\n");
         return false;
@@ -1943,14 +1960,19 @@ pub fn wake_task(id: crate::scheduler::TaskId) -> bool {
 /// Sleep the current task for a relative number of PIT ticks.
 ///
 /// The delay must be nonzero and no greater than i32::MAX ticks, keeping the
-/// wrapping deadline unambiguous. The current tick snapshot and deadline are
-/// captured under the scheduler lock, so callers do not need a racy two-step
-/// read/compute sequence. Returns false if no task can safely block.
+/// wrapping deadline unambiguous. PIT channel 0 must already be configured;
+/// otherwise the tick counter cannot advance and the request is rejected.
+/// The current tick snapshot and deadline are captured under the scheduler lock,
+/// so callers do not need a racy two-step read/compute sequence. Returns false
+/// if the clock is unavailable or no task can safely block.
 pub fn sleep_current_for_ticks(duration_ticks: u32) -> bool {
     if duration_ticks == 0 {
         return false;
     }
     let scheduler = SCHEDULER.lock();
+    if !pit_tick_clock_ready(crate::arch::pit::configured_divisor()) {
+        return false;
+    }
     let now = crate::arch::pit::monotonic_ticks();
     let deadline = match crate::arch::pit::deadline_after(now, duration_ticks) {
         Some(deadline) => deadline,
@@ -2013,12 +2035,16 @@ fn sleep_current_for_duration(duration: u64, nanoseconds: bool) -> bool {
 /// Sleep the current task until an absolute, wrapping PIT tick deadline.
 ///
 /// The deadline must be strictly in the future and no more than i32::MAX
-/// ticks ahead of the current monotonic snapshot. As with duration-based sleep,
+/// ticks ahead of the current monotonic snapshot. PIT channel 0 must already be
+/// configured so the deadline can actually expire. As with duration-based sleep,
 /// the context switch occurs with local interrupts disabled and is deferred to
-/// a task/idle scheduling boundary. Returns false when the deadline is invalid
-/// or no current task can safely block.
+/// a task/idle scheduling boundary. Returns false when the clock is unavailable,
+/// the deadline is invalid, or no current task can safely block.
 pub fn sleep_current_until_tick(deadline: u32) -> bool {
     let mut scheduler = SCHEDULER.lock();
+    if !pit_tick_clock_ready(crate::arch::pit::configured_divisor()) {
+        return false;
+    }
     let now = crate::arch::pit::monotonic_ticks();
     sleep_current_until_tick_locked(scheduler, now, deadline)
 }

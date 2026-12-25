@@ -1431,3 +1431,8 @@ Aligned the PIT conversion documentation across frequency, elapsed-time, and dea
 #### Live relative PIT-tick sleep handoff
 
 Extended the QEMU runtime task to exercise `sleep_current_for_ticks(16)` from a genuinely Running task after the absolute-deadline sleep path has resumed. The relative API must block the task, return control to the already-active idle context, wait for the PIT deadline, and resume the same task before emitting its success marker. CI now requires that exact serial marker, so compile-only or no-current-task rejection coverage cannot masquerade as a successful relative sleep handoff. This adds runtime-path coverage to the existing scheduler/timer integration but does not add preemptive scheduling or a new subsystem; estimated kernel migration progress remains approximately 58%.
+
+
+#### Reject tick sleeps before PIT initialization
+
+The relative-tick and absolute-deadline task sleep APIs now require a successfully published PIT channel-0 divisor before blocking a task. Previously, a caller could submit a valid future tick deadline before PIT initialization; the monotonic counter would remain static and the task could remain Blocked indefinitely. The guard runs under the scheduler lock before capturing the tick snapshot or changing task state. A pure guard predicate has compile-time checks for absent, zero, and valid divisors, and the QEMU CI diagnostic now records the clock-readiness contract. Migration progress remains approximately 58%: this closes a scheduler/timer integration defect rather than completing a new subsystem.
