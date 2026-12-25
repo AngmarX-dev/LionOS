@@ -144,6 +144,59 @@ const _: [(); 1] = [(); memory_map_entry_valid(u64::MAX - 1, 1, 1, 0) as usize];
 const _: [(); 1] = [(); memory_map_entry_valid(0, u64::MAX, 1, 0) as usize];
 const _: [(); 0] = [(); memory_map_entry_valid(u64::MAX, 1, 1, 0) as usize];
 
+/// Cross-check descriptor validity and ordering over representative boundary domains.
+/// The expected predicates are expressed independently from the production helpers.
+fn memory_map_entry_domain_is_exhaustive() -> bool {
+    let bases = [0u64, 1, 0x1000, u64::MAX - 1, u64::MAX];
+    let lengths = [0u64, 1, 2, 0x1000, u64::MAX];
+    let types = [0u32, 1, 2, u32::MAX];
+    let reserved_values = [0u32, 1, u32::MAX];
+    let mut bi = 0usize;
+    while bi < bases.len() {
+        let mut li = 0usize;
+        while li < lengths.len() {
+            let mut ti = 0usize;
+            while ti < types.len() {
+                let mut ri = 0usize;
+                while ri < reserved_values.len() {
+                    let base = bases[bi];
+                    let length = lengths[li];
+                    let region_type = types[ti];
+                    let reserved = reserved_values[ri];
+                    let expected = reserved == 0 && region_type != 0 && length != 0
+                        && base <= u64::MAX - length;
+                    if memory_map_entry_valid(base, length, region_type, reserved) != expected {
+                        return false;
+                    }
+                    ri += 1;
+                }
+                ti += 1;
+            }
+            li += 1;
+        }
+        bi += 1;
+    }
+
+    let previous_ends = [None, Some(0), Some(1), Some(u64::MAX - 1), Some(u64::MAX)];
+    let next_bases = [0u64, 1, 2, u64::MAX - 1, u64::MAX];
+    let mut pi = 0usize;
+    while pi < previous_ends.len() {
+        let mut ni = 0usize;
+        while ni < next_bases.len() {
+            let expected = match previous_ends[pi] {
+                Some(end) => next_bases[ni] >= end,
+                None => true,
+            };
+            if memory_map_entry_follows(previous_ends[pi], next_bases[ni]) != expected {
+                return false;
+            }
+            ni += 1;
+        }
+        pi += 1;
+    }
+    true
+}
+
 /// Multiboot2 memory-map entries must be ordered and must not overlap.
 /// Compare against the previous exclusive end to avoid addition overflow in
 /// the ordering check (entry validity has already checked that addition).
@@ -1474,6 +1527,7 @@ pub enum BootInfoError {
 /// same 32-bit pointer conversion and unaligned field reads used at boot.
 pub fn self_test_failure_code() -> u32 {
     if !memory_map_layout_domain_is_exhaustive() { return 99; }
+    if !memory_map_entry_domain_is_exhaustive() { return 100; }
     // ACPI 1.0 and 2.0+ RSDP fixtures validate both checksum domains and
     // reject malformed extended lengths before any firmware address is used.
     let mut legacy_rsdp = [0u8; 20];
