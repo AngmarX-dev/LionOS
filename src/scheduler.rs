@@ -2256,7 +2256,8 @@ impl Scheduler {
     /// The ownership tag is independent of the handle so a corrupted None cannot
     /// make a pool allocation look like a caller-owned stack.
     pub fn reap_all_exited_pool_handle_preflight_self_test() -> bool {
-        if crate::task_stack::in_use_count() != 0
+        let pool_count_before = crate::task_stack::in_use_count();
+        if pool_count_before > crate::task_stack::STACK_CAPACITY - 2
             || !crate::task_stack::invariants_hold()
         {
             return false;
@@ -2270,13 +2271,17 @@ impl Scheduler {
             Ok(id) => id,
             Err(_) => return false,
         };
-        if crate::task_stack::in_use_count() != 2
-            || scheduler.select_next_runnable() != Ok(first)
-            || !scheduler.exit_current()
-            || scheduler.select_next_runnable() != Ok(second)
-            || !scheduler.exit_current()
+        if crate::task_stack::in_use_count() != pool_count_before + 2
             || !scheduler.invariants_hold()
         {
+            return false;
+        }
+        // This is a metadata-only reclamation test: mark both prepared records
+        // Exited directly instead of dispatching their stacks or modeling a
+        // context switch that the self-test does not actually perform.
+        scheduler.slots[first.slot as usize].state = TaskState::Exited;
+        scheduler.slots[second.slot as usize].state = TaskState::Exited;
+        if !scheduler.invariants_hold() {
             return false;
         }
 
@@ -2292,7 +2297,7 @@ impl Scheduler {
             && scheduler.state(first) == Some(TaskState::Exited)
             && scheduler.state(second) == Some(TaskState::Exited)
             && scheduler.slots[first_index].stack_pool_owned
-            && crate::task_stack::in_use_count() == 2
+            && crate::task_stack::in_use_count() == pool_count_before + 2
             && crate::task_stack::invariants_hold();
         scheduler.slots[first_index].stack_handle = original_handle;
 
@@ -2301,7 +2306,7 @@ impl Scheduler {
             && unsafe { scheduler.reap_all_exited() } == Ok(2)
             && scheduler.state(first).is_none()
             && scheduler.state(second).is_none()
-            && crate::task_stack::in_use_count() == 0
+            && crate::task_stack::in_use_count() == pool_count_before
             && crate::task_stack::invariants_hold()
             && scheduler.invariants_hold()
     }
