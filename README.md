@@ -1346,3 +1346,8 @@ Corrected the duplicate-MADT boot diagnostic to use an actual Rust newline escap
 #### ACPI in-memory root-entry accessor parity
 
 The public RSDT/XSDT entry accessor now delegates final address decoding to the same exact-width, little-endian, nonzero-address helper already used by the root parser and physical-memory reader. Its checked offset and slice bounds remain unchanged, while duplicate decoding logic is removed. Existing RSDT/XSDT boot fixtures cover 32-bit and 64-bit addresses, invalid indices, partial strides, and null entries. This is a consistency hardening change rather than a new kernel subsystem; estimated migration progress remains approximately 58%.
+
+
+#### Intel hybrid-core identification
+
+CPU feature discovery now checks the Intel hybrid-capability bit in CPUID leaf 7 and, when advertised, decodes leaf 0x1A core type as Intel Core or Intel Atom. Unknown types remain unknown, and AMD/other vendors cannot be misclassified by Intel-specific bit patterns. The reported class belongs only to the logical processor executing CPUID; per-CPU discovery and scheduler placement remain future work. This improves early CPU capability reporting but does not complete heterogeneous scheduling, so estimated kernel migration progress remains approximately 58%.

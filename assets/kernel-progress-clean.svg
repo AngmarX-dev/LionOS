@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="180" viewBox="0 0 960 180" role="img" aria-labelledby="title desc">
   <title id="title">LionOS Rust kernel migration progress</title>
-  <desc id="desc">Estimated kernel migration progress: 58 percent. Kernel migration only; graphical interface work is excluded. Duplicate MADT roots fail closed with RSDT fallback; in-memory root-entry decoding shares the physical-path contract.</desc>
+  <desc id="desc">Estimated kernel migration progress: 58 percent. Kernel migration only; graphical interface work is excluded. Duplicate MADT roots fail closed with RSDT fallback; in-memory root-entry decoding shares the physical-path contract; Intel hybrid core class is decoded for the bootstrap CPU.</desc>
   <defs>
     <linearGradient id="track" x1="0" x2="1"><stop offset="0" stop-color="#243247"/><stop offset="1" stop-color="#34445d"/></linearGradient>
     <linearGradient id="fill" x1="0" x2="1"><stop offset="0" stop-color="#42b883"/><stop offset="1" stop-color="#78d6a5"/></linearGradient>

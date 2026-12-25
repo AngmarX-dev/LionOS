@@ -28,10 +28,22 @@ pub fn vendor() -> CpuVendor {
     #[allow(unreachable_code)] CpuVendor::Unknown
 }
 
-/// Features reported by CPUID leaves 1, 0xB and 0x1F.
+/// Core class reported for the currently executing Intel logical processor.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CpuCoreType {
+    /// No recognized hybrid core class was reported.
+    Unknown,
+    /// Intel Core-class logical processor (CPUID.1AH:EAX[31:24] = 40H).
+    IntelCore,
+    /// Intel Atom-class logical processor (CPUID.1AH:EAX[31:24] = 20H).
+    IntelAtom,
+}
+
+/// Features reported by CPUID leaves 1, 0x7, 0x1A, 0xB and 0x1F.
 ///
 /// `avx_osxsave` means the processor advertises XSAVE, OSXSAVE and AVX
-/// together. It does not mean AVX state has been enabled in XCR0.
+/// together. It does not mean AVX state has been enabled in XCR0. Hybrid
+/// metadata describes only the logical processor on which CPUID was run.
 #[derive(Clone, Copy)]
 pub struct CpuFeatures {
     pub cpuid: bool,
@@ -55,6 +67,10 @@ pub struct CpuFeatures {
     pub xsave: bool,
     pub osxsave: bool,
     pub avx_osxsave: bool,
+    /// CPUID.7.0:EDX[15] reports Intel hybrid-architecture capability.
+    pub hybrid: bool,
+    /// Core class of the logical processor executing the CPUID query.
+    pub core_type: CpuCoreType,
     pub topology_leaf_supported: bool,
     pub logical_processors_per_package: u16,
     pub initial_apic_id: u32,
@@ -80,6 +96,8 @@ impl CpuFeatures {
             xsave: false,
             osxsave: false,
             avx_osxsave: false,
+            hybrid: false,
+            core_type: CpuCoreType::Unknown,
             topology_leaf_supported: false,
             logical_processors_per_package: 1,
             initial_apic_id: 0,
@@ -121,12 +139,50 @@ pub const fn decode_features(
         xsave,
         osxsave,
         avx_osxsave: xsave && osxsave && avx,
+        hybrid: false,
+        core_type: CpuCoreType::Unknown,
         topology_leaf_supported: false,
         logical_processors_per_package: if logical_count == 0 { 1 } else { logical_count },
         initial_apic_id: (leaf1_ebx >> 24) as u32,
     }
 }
 
+
+/// Decode Intel hybrid capability and the executing logical processor's core class.
+///
+/// Leaf 0x7 subleaf 0 EDX[15] advertises hybrid architecture; leaf 0x1A
+/// identifies the current logical processor as Core (40H) or Atom (20H).
+/// Unknown classes remain explicit, and non-Intel vendors never inherit the
+/// Intel-specific interpretation.
+const fn decode_hybrid_core_info(
+    mut features: CpuFeatures,
+    vendor: CpuVendor,
+    max_basic_leaf: u32,
+    leaf7_edx: u32,
+    leaf1a_eax: u32,
+) -> CpuFeatures {
+    let hybrid = matches!(vendor, CpuVendor::Intel)
+        && max_basic_leaf >= 7
+        && leaf7_edx & (1 << 15) != 0;
+    features.hybrid = hybrid;
+    features.core_type = if hybrid && max_basic_leaf >= 0x1A {
+        match (leaf1a_eax >> 24) as u8 {
+            0x40 => CpuCoreType::IntelCore,
+            0x20 => CpuCoreType::IntelAtom,
+            _ => CpuCoreType::Unknown,
+        }
+    } else {
+        CpuCoreType::Unknown
+    };
+    features
+}
+
+const _: [(); 1] = [(); matches!(decode_hybrid_core_info(
+    decode_features(1, 0, 0, 0), CpuVendor::Intel, 0x1A, 1 << 15, 0x4000_0000,
+).core_type, CpuCoreType::IntelCore) as usize];
+const _: [(); 1] = [(); matches!(decode_hybrid_core_info(
+    decode_features(1, 0, 0, 0), CpuVendor::Intel, 0x1A, 1 << 15, 0x2000_0000,
+).core_type, CpuCoreType::IntelAtom) as usize];
 
 /// Decode extended processor features without treating an unavailable leaf as zero-valued support.
 const fn decode_extended_features(
@@ -529,10 +585,16 @@ pub fn features() -> CpuFeatures {
         if !cpuid_instruction_supported() {
             return CpuFeatures::unavailable();
         }
-        let maximum = core::arch::x86::__cpuid(0).eax;
+        let vendor_registers = core::arch::x86::__cpuid(0);
+        let maximum = vendor_registers.eax;
         if maximum < 1 {
             return CpuFeatures::unavailable();
         }
+        let vendor = decode_vendor(
+            vendor_registers.ebx,
+            vendor_registers.edx,
+            vendor_registers.ecx,
+        );
 
         let leaf = core::arch::x86::__cpuid(1);
         let extended_maximum = core::arch::x86::__cpuid(0x8000_0000).eax;
@@ -547,6 +609,23 @@ pub fn features() -> CpuFeatures {
             0
         };
         let mut result = decode_features(maximum, leaf.ebx, leaf.ecx, leaf.edx);
+        let hybrid_leaf7_edx = if vendor == CpuVendor::Intel && maximum >= 7 {
+            core::arch::x86::__cpuid_count(7, 0).edx
+        } else {
+            0
+        };
+        let hybrid_leaf1a_eax = if maximum >= 0x1A && hybrid_leaf7_edx & (1 << 15) != 0 {
+            core::arch::x86::__cpuid(0x1A).eax
+        } else {
+            0
+        };
+        result = decode_hybrid_core_info(
+            result,
+            vendor,
+            maximum,
+            hybrid_leaf7_edx,
+            hybrid_leaf1a_eax,
+        );
         result.physical_address_bits = decode_physical_address_bits(
             extended_maximum,
             extended_width_eax,
@@ -587,6 +666,24 @@ pub fn self_test() -> bool {
         | (1 << 26) | (1 << 27) | (1 << 28);
     let ebx = (12 << 16) | (0x2A << 24);
     let all = decode_features(1, ebx, ecx, edx);
+    let hybrid_core = decode_hybrid_core_info(
+        all, CpuVendor::Intel, 0x1A, 1 << 15, 0x4000_0000,
+    );
+    let hybrid_atom = decode_hybrid_core_info(
+        all, CpuVendor::Intel, 0x1A, 1 << 15, 0x2000_0000,
+    );
+    let hybrid_unknown_type = decode_hybrid_core_info(
+        all, CpuVendor::Intel, 0x1A, 1 << 15, 0x1000_0000,
+    );
+    let hybrid_no_leaf1a = decode_hybrid_core_info(
+        all, CpuVendor::Intel, 7, 1 << 15, 0x4000_0000,
+    );
+    let no_hybrid_flag = decode_hybrid_core_info(
+        all, CpuVendor::Intel, 0x1A, 0, 0x4000_0000,
+    );
+    let non_intel_hybrid_bits = decode_hybrid_core_info(
+        all, CpuVendor::Amd, 0x1A, 1 << 15, 0x4000_0000,
+    );
 
     let no_osxsave = decode_features(1, ebx, ecx & !(1 << 27), edx);
     let no_msr = decode_features(1, ebx, ecx, edx & !(1 << 5));
@@ -717,6 +814,20 @@ pub fn self_test() -> bool {
         && decode_vendor(0, 0, 0) == CpuVendor::Unknown
         && decode_vendor(0xFFFF_FFFF, 0xFFFF_FFFF, 0xFFFF_FFFF) == CpuVendor::Unknown
         && all.cpuid
+        && !all.hybrid
+        && all.core_type == CpuCoreType::Unknown
+        && hybrid_core.hybrid
+        && hybrid_core.core_type == CpuCoreType::IntelCore
+        && hybrid_atom.hybrid
+        && hybrid_atom.core_type == CpuCoreType::IntelAtom
+        && hybrid_unknown_type.hybrid
+        && hybrid_unknown_type.core_type == CpuCoreType::Unknown
+        && hybrid_no_leaf1a.hybrid
+        && hybrid_no_leaf1a.core_type == CpuCoreType::Unknown
+        && !no_hybrid_flag.hybrid
+        && no_hybrid_flag.core_type == CpuCoreType::Unknown
+        && !non_intel_hybrid_bits.hybrid
+        && non_intel_hybrid_bits.core_type == CpuCoreType::Unknown
         && all.max_basic_leaf == 1
         && all.physical_address_bits == 0
         && physical_address_width_valid(32)
