@@ -805,11 +805,6 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[ OK ] Scheduler batch reaper preflight rejects corrupt saved frames and cursors without partial cleanup\n");
-    if !scheduler::Scheduler::reap_all_exited_pool_handle_preflight_self_test() {
-        serial_write("[FAIL] Scheduler batch reaper accepted a missing pool-stack ownership handle\n");
-        halt_forever();
-    }
-    serial_write("[ OK ] Scheduler batch reaper rejects missing pool handles before releasing any owned stack\n");
     if !scheduler::Scheduler::dispatch_plan_revalidation_self_test() {
         serial_write("[FAIL] Scheduler dispatch plan invalidation/replay guard failed\n");
         halt_forever();
@@ -938,6 +933,14 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[ OK ] Scheduler pool-backed task creation, dispatch, exit and stack reap passed\n");
+
+    // Run this regression after the fixed-capacity pool stress test releases
+    // its temporary allocations; it requires two free pool slots.
+    if !scheduler::Scheduler::reap_all_exited_pool_handle_preflight_self_test() {
+        serial_write("[FAIL] Scheduler batch reaper accepted a missing pool-stack ownership handle\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler batch reaper rejects missing pool handles before releasing any owned stack\n");
 
     let stack_bottom = core::ptr::addr_of!(BOOTSTRAP_STACK_BOTTOM) as u32;
     let stack = core::ptr::addr_of!(stack_top) as u32;
