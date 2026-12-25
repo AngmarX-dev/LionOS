@@ -986,3 +986,8 @@ The batch-reaper preflight self-test now corrupts one Exited task's saved ESP wh
 #### Active-idle sleep handoff correction
 
 QEMU exposed a runtime transition that the prior synthetic tests did not cover: a Running task dispatched from an already-active idle stack could block while no other task was Ready. The sleep and cooperative block paths incorrectly attempted a fresh idle-dispatch plan, which is valid only for a dormant idle context and therefore rejected the active one. Both paths now distinguish the states: they resume the registered idle context through its live saved-ESP slot when idle is already running, and retain plan/commit for dormant idle fallback. The real absolute-deadline task test now emits an explicit success diagnostic after it resumes. This fixes a scheduler handoff defect; it does not add a new subsystem milestone, so estimated kernel migration progress remains approximately 58%.
+
+
+#### Idle continuation frame validation
+
+The QEMU idle-handoff regression showed that a saved idle stack is not always at its original first-run trampoline frame. After the idle context dispatches a task, the assembly switch stores a live continuation frame inside the idle safe point. The handoff validator previously applied the strict first-run idle-frame check to that continuation and rejected a valid saved context. Added a general bounded cooperative-frame validator and use it for the saved idle ESP, while preserving the strict first-run validator for initial idle-context registration. Estimated kernel migration progress remains approximately 58%.

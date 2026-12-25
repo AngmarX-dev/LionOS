@@ -1947,7 +1947,14 @@ fn prepare_idle_handoff_target(
     scheduler: &mut crate::scheduler::Scheduler,
 ) -> Option<(u32, u32, u32)> {
     let idle = scheduler.idle_context()?;
-    if !idle_context_frame_is_valid(idle) {
+    let (stack_bottom, stack_top) = idle.stack_bounds();
+    // The idle stack starts with a strict trampoline frame, but after its first
+    // dispatch the saved ESP points at a live cooperative continuation inside
+    // lionos_idle_safe_point. Validate the generic switch frame in either case;
+    // requiring the original idle trampoline here rejects a valid resumed frame.
+    if !unsafe {
+        context::saved_context_frame_pointer_valid(idle.saved_esp(), stack_bottom, stack_top)
+    } {
         return None;
     }
 

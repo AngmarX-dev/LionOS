@@ -199,6 +199,20 @@ fn saved_frame_address_in_stack(saved_esp: u32, stack_bottom: u32, stack_top: u3
     saved_esp >= stack_bottom && frame_end <= stack_top
 }
 
+/// Validate a previously saved cooperative context frame in its owning stack.
+///
+/// Unlike idle_frame_pointer_valid, this accepts both a dormant first-run
+/// idle frame and a live continuation frame saved by lionos_context_switch.
+/// The stack bounds must describe mapped, readable kernel memory owned by the
+/// destination context; containment is checked before dereferencing the frame.
+pub(crate) unsafe fn saved_context_frame_pointer_valid(
+    saved_esp: u32,
+    stack_bottom: u32,
+    stack_top: u32,
+) -> bool {
+    unsafe { saved_frame_pointer_valid(saved_esp, stack_bottom, stack_top) }
+}
+
 /// Validate a saved frame immediately before the assembly stack switch.
 ///
 /// # Safety
