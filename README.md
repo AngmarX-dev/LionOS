@@ -1,3 +1,5 @@
+Test cleanup refinement: the exclusive-ceiling regression now releases whichever frame the bounded allocator actually returns, even if an unexpected concurrent allocation means it is not the original probe frame. This keeps a failed assertion from leaking allocator ownership; progress remains approximately 58%.
+
 Memory allocator ceiling regression: the paging boot self-test now proves that an exclusive address ceiling exactly at the end of the first free page admits that page, while a ceiling one byte lower rejects it. The test verifies reuse of the same lowest free frame, releases it, and checks allocator count/invariants are restored. Validation coverage only; estimated kernel migration progress remains approximately 58%.
 
 Paging self-test cleanup: if the non-contiguous MMIO probe cannot allocate its temporary two-frame run, the already-installed original pair is now unmapped and each backing frame is released only after its PTE removal succeeds. This prevents a memory-pressure test failure from stranding allocator-owned pinned frames. No runtime mapping behavior or capability estimate changed; progress remains approximately 58%.

@@ -1218,11 +1218,16 @@ fn mmio_range_permission_self_test() -> bool {
     if !crate::memory::free_frame(ceiling_probe) {
         return false;
     }
-    let exact_ceiling_reused = crate::memory::allocate_contiguous_frames_below(
+    let exact_ceiling_allocation = crate::memory::allocate_contiguous_frames_below(
         1, 1, exact_page_ceiling,
-    ) == Some(ceiling_probe);
-    let exact_ceiling_released = exact_ceiling_reused
-        && crate::memory::free_frame(ceiling_probe);
+    );
+    let (exact_ceiling_reused, exact_ceiling_released) = match exact_ceiling_allocation {
+        Some(address) => (
+            address == ceiling_probe,
+            crate::memory::free_frame(address),
+        ),
+        None => (false, true),
+    };
     let partial_page_rejected = crate::memory::allocate_contiguous_frames_below(
         1, 1, exact_page_ceiling - 1,
     ).is_none();
