@@ -1051,17 +1051,29 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] TSS accepted an invalid ESP0 update or changed state\n");
         halt_forever();
     }
-    // Exercise a real ESP0 value transition and restore the bootstrap stack.
-    // The alternate value remains aligned and within the same bootstrap stack.
-    let alternate_stack = stack - 16;
-    if !arch::tss::set_kernel_stack(alternate_stack)
-        || arch::tss::kernel_stack() != alternate_stack
-        || !arch::tss::is_active()
-        || !arch::tss::set_kernel_stack(stack)
+    // Sweep every 16-byte-aligned ESP0 value that leaves the full
+    // privilege-transition frame inside the registered bootstrap stack.
+    // ESP0 is only consumed on a future privilege transition; this does not
+    // move the currently executing stack pointer.
+    let mut candidate_stack = stack_bottom + 32;
+    while candidate_stack <= stack {
+        if !arch::tss::set_kernel_stack(candidate_stack)
+            || arch::tss::kernel_stack() != candidate_stack
+            || !arch::tss::is_active()
+        {
+            serial_write("[FAIL] TSS rejected a valid aligned ESP0 position inside the bootstrap stack\n");
+            halt_forever();
+        }
+        candidate_stack = match candidate_stack.checked_add(16) {
+            Some(next) => next,
+            None => break,
+        };
+    }
+    if !arch::tss::set_kernel_stack(stack)
         || arch::tss::kernel_stack() != stack
         || !arch::tss::is_active()
     {
-        serial_write("[FAIL] TSS failed to update and restore a valid ESP0 value\n");
+        serial_write("[FAIL] TSS failed to restore the bootstrap ESP0 after the valid-range sweep\n");
         halt_forever();
     }
     serial_write("[ OK ] TSS bounds ESP0 updates to the registered stack interval and restores the bootstrap stack\n");

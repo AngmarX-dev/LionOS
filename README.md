@@ -1393,3 +1393,7 @@ Expanded the saved-context boot self-test to classify every one of the 32 EFLAGS
 #### PIT configured-frequency publication regression
 
 Extended the boot-time PIT checks to verify that the configured-frequency query remains unavailable before channel 0 is programmed, rejects a zero divisor, and reports the rounded hardware frequency implied by the 100 Hz boot divisor (99,998 millihertz) after successful initialization. This checks the published configuration against the pure conversion result without claiming that the PIT oscillator itself is independently measured. No new subsystem was added; estimated kernel migration progress remains approximately 58%.
+
+#### TSS valid ESP0 interval sweep
+
+The boot-time TSS regression now walks every 16-byte-aligned ESP0 candidate from the first position that leaves the full 24-byte privilege-transition frame inside the registered bootstrap stack through the stack limit. Each accepted candidate is read back and the active TSS contract is revalidated; the original bootstrap ESP0 is restored after the sweep. The current execution stack is not moved by this test. This strengthens boundary coverage without adding privilege-transition or user-mode functionality; estimated kernel migration progress remains approximately 58%.
