@@ -1768,6 +1768,66 @@ impl Scheduler {
         {
             return false;
         }
+        if !take_reschedule_request() {
+            return false;
+        }
+
+        // Multiple timed sleepers must expire as one safe-point batch. A
+        // deadline that is still in the future must remain Blocked, and the
+        // batch must publish only one coalesced deferred-reschedule signal.
+        let scheduler = Self::reset_block_wake_test_scheduler();
+        let first = match scheduler.create_task(0x1500, 0xC000, 0xD000) {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        let second = match scheduler.create_task(0x1600, 0xD000, 0xE000) {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        let third = match scheduler.create_task(0x1700, 0xE000, 0xF000) {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        if unsafe { scheduler.set_initial_stack(first, 0xCFE8) }.is_err()
+            || unsafe { scheduler.set_initial_stack(second, 0xDFE8) }.is_err()
+            || unsafe { scheduler.set_initial_stack(third, 0xEFE8) }.is_err()
+        {
+            return false;
+        }
+
+        for (expected, saved_esp, deadline) in [
+            (first, 0xCFD8, 10),
+            (second, 0xDFD8, 20),
+            (third, 0xEFD8, 30),
+        ] {
+            if scheduler.select_next_runnable() != Ok(expected)
+                || scheduler.block_current_until_with_stack(saved_esp, 0, deadline)
+                    != Ok(expected)
+                || scheduler.state(expected) != Some(TaskState::Blocked)
+                || !scheduler.invariants_hold()
+            {
+                return false;
+            }
+        }
+
+        if scheduler.current().is_some()
+            || reschedule_pending()
+            || scheduler.wake_expired(20) != Ok(2)
+            || scheduler.state(first) != Some(TaskState::Ready)
+            || scheduler.state(second) != Some(TaskState::Ready)
+            || scheduler.state(third) != Some(TaskState::Blocked)
+            || !reschedule_pending()
+            || scheduler.wake_expired(29) != Ok(0)
+            || scheduler.state(third) != Some(TaskState::Blocked)
+            || !take_reschedule_request()
+            || scheduler.wake_expired(30) != Ok(1)
+            || scheduler.state(third) != Some(TaskState::Ready)
+            || !reschedule_pending()
+            || !scheduler.invariants_hold()
+        {
+            return false;
+        }
+
         take_reschedule_request()
     }
 

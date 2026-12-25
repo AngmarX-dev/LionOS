@@ -795,3 +795,7 @@ The QEMU runtime handoff test now starts its final task with a two-tick PIT dead
 QEMU test sequencing correction: the real hardware IRQ0 delivery that reaches the two-tick deadline is now the single PIT wait immediately followed by the idle safe point. The redundant intermediate idle wait was removed so the test cannot dispatch the sleeper before its final deadline assertion. This is test precision only; estimated progress remains approximately 58%.
 
 QEMU timer-path coverage refinement: both deadline-boundary observations now use real IRQ0 deliveries through the IDT/PIC path. The first hardware tick must leave the task Blocked; the second reaches its deadline and is followed immediately by the idle safe point. Estimated migration progress remains approximately 58%.
+
+#### Batched timed-wake scheduler validation
+
+Extended the scheduler self-test with three simultaneously blocked tasks carrying distinct PIT deadlines. At the middle deadline, exactly the first two tasks must become Ready while the third remains Blocked; a later pre-deadline poll must not wake it. The final deadline then wakes only the remaining task. The test also verifies that each expiry batch publishes a coalesced deferred-reschedule request and preserves scheduler invariants. This adds regression coverage without changing runtime behavior; estimated kernel migration progress remains approximately 58%.
