@@ -1060,3 +1060,8 @@ The two-page MMIO permission self-test first removes the occupied second-page PT
 #### Paging permission updates preserve hardware state
 
 The MMIO paging boot self-test now exercises both the single-page writable-permission API and the range writable-permission API against a live mapping whose hardware Accessed and Dirty bits have been set by CPU page walks and writes. It verifies that the single-page downgrade clears only RW, the range restore sets only RW, and both operations preserve the exact hardware-maintained bits while keeping the mapping queryable. This closes a runtime regression-coverage gap; the implementation's migration scope is unchanged, so estimated kernel migration progress remains approximately 58%.
+
+
+#### Paging permission regression baseline ordering
+
+The QEMU run exposed a flaw in the new Accessed/Dirty preservation regression: it sampled the PTE before the first real access to the mapped test page, then compared against that stale hardware-bit snapshot after the CPU had legitimately updated it. The self-test now performs a volatile write through the mapping before capturing the baseline, so subsequent single-page and range permission changes are compared against the settled hardware state. This repairs the test, not the paging implementation; estimated kernel migration progress remains approximately 58%.

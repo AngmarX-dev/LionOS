@@ -2147,6 +2147,10 @@ pub fn self_test() -> bool {
             .cast::<PageTable>()
             .add(test_table_index);
         let test_pte = table_ptr(test_table).add(test_page_index);
+        // Touch the mapped page before taking the hardware-bit baseline.
+        // The CPU may set Accessed/Dirty during translation and writes; the
+        // regression must compare permission updates against that settled state.
+        unsafe { (TEST_VIRTUAL as *mut u32).write_volatile(PATTERN); }
         let valid_test_pte = test_pte.read_volatile();
         let nx_policy_applied = (valid_test_pte & PTE_NX != 0) == nx_enabled();
         // Exercise both sides of the negotiated NX policy. On NX-capable
