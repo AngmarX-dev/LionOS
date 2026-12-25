@@ -1,4 +1,6 @@
-GDT busy-TSS descriptor integrity regression: the boot self-test validates the expected descriptor, flips each of its 64 bits independently, and requires every mutation to be rejected. It also checks mismatched base/limit and invalid address inputs. The test is pure and never mutates the live GDT or the descriptor cached by TR. Estimated kernel migration progress remains approximately 58%.\n\nTSS lower-bound byte-domain regression: after LTR, the boot self-test tries every byte offset from `stack_bottom + 1` through `stack_bottom + 31`. Every candidate must be rejected while the original ESP0 and active TSS metadata remain unchanged. This complements the sweep of every valid 16-byte-aligned position and verifies the minimum 24-byte privilege-frame boundary. Estimated kernel migration progress remains approximately 58%.
+GDT busy-TSS descriptor integrity regression: the boot self-test validates the expected descriptor, flips each of its 64 bits independently, and requires every mutation to be rejected. It also checks mismatched base/limit and invalid address inputs. The test is pure and never mutates the live GDT or the descriptor cached by TR. Estimated kernel migration progress remains approximately 58%.
+
+TSS lower-bound byte-domain regression: after LTR, the boot self-test tries every byte offset from `stack_bottom + 1` through `stack_bottom + 31`. Every candidate must be rejected while the original ESP0 and active TSS metadata remain unchanged. This complements the sweep of every valid 16-byte-aligned position and verifies the minimum 24-byte privilege-frame boundary. Estimated kernel migration progress remains approximately 58%.
 
 RTC Gregorian century-boundary coverage: exhaustively tests every raw day/month byte pair in BCD and binary modes for years 2000, 2100, and 2400. This specifically verifies the divisible-by-100 exception and divisible-by-400 restoration in leap-year validation, using an independent calendar oracle. The previous RTC correction commit's QEMU CI completed successfully. Estimated kernel migration progress remains approximately 58%.
 
@@ -16,15 +18,19 @@ RTC year decoding domain coverage: exhaustively compare production year/century 
 
 RTC torn-snapshot field coverage: the pure CMOS snapshot validator now has a regression fixture that independently perturbs each of its nine captured fields (calendar bytes, century, and status B/D), proving that no individual field can be omitted from the equality contract. Runtime behavior is unchanged; estimated kernel migration progress remains approximately 58%.
 
-PIC API IRQ-domain parity: added an independent compile-time sweep over all 256 `u8` values, cross-checking the validity boundary shared by effective-mask queries, EOI port plans, normal EOI plans, and mask transitions. This guards against one public pure helper drifting from the 16-line 8259 domain while another remains strict. No hardware behavior or subsystem scope changed; estimated kernel migration progress remains approximately 58%.\n\nPIC mask API contract correction: replaced the stale single-CPU safety note with the actual guarantee: `PIC_ACCESS_LOCK` serializes controller transactions across CPUs, while explicitly not claiming APIC routing or complete SMP interrupt delivery. No runtime behavior or subsystem scope changed; estimated kernel migration progress remains approximately 58%.
+PIC API IRQ-domain parity: added an independent compile-time sweep over all 256 `u8` values, cross-checking the validity boundary shared by effective-mask queries, EOI port plans, normal EOI plans, and mask transitions. This guards against one public pure helper drifting from the 16-line 8259 domain while another remains strict. No hardware behavior or subsystem scope changed; estimated kernel migration progress remains approximately 58%.
+
+PIC mask API contract correction: replaced the stale single-CPU safety note with the actual guarantee: `PIC_ACCESS_LOCK` serializes controller transactions across CPUs, while explicitly not claiming APIC routing or complete SMP interrupt delivery. No runtime behavior or subsystem scope changed; estimated kernel migration progress remains approximately 58%.
 
 PIC IRQ-domain hardening: centralized the 16-line legacy IRQ validity predicate, exhaustively checked all 256 u8 inputs, and reject invalid mask requests before reading or writing PIC ports. Updated PIC API safety documentation to reflect the internal global IRQ-safe serialization lock rather than the obsolete single-CPU restriction. This is a correctness hardening change; estimated kernel migration progress remains approximately 58%.
 
 Legacy 8259 access serialization: added a global IRQ-safe lock around PIC remapping, mask read/modify/write, ISR selection/readback, and EOI port transactions. Local CLI alone only excludes same-CPU reentrancy; the shared lock also serializes concurrent callers across CPUs. Boot self-test checks lock contention and release without issuing hardware I/O. PIC remains a legacy single-controller path; this does not add APIC/SMP interrupt routing. Estimated kernel migration progress remains approximately 58%.
 
-Follow-up correction: normalized the serial diagnostic literals to a single Rust escape (`\n`), ensuring the QEMU output contains actual line breaks accepted by the serial-log validator.
+Follow-up correction: normalized the serial diagnostic literals to a single Rust escape (`
+`), ensuring the QEMU output contains actual line breaks accepted by the serial-log validator.
 
-QEMU regression fix: corrected two boot self-test diagnostics that contained a doubled backslash before `n`; the serial-log validator correctly rejected those literal `\\n` sequences because they were not line terminators. The plain spin-lock contention test now checks lock ownership without directly probing `UnsafeCell`; protected data is verified only after successful guard acquisition. Estimated kernel migration progress remains approximately 58%.
+QEMU regression fix: corrected two boot self-test diagnostics that contained a doubled backslash before `n`; the serial-log validator correctly rejected those literal `\
+` sequences because they were not line terminators. The plain spin-lock contention test now checks lock ownership without directly probing `UnsafeCell`; protected data is verified only after successful guard acquisition. Estimated kernel migration progress remains approximately 58%.
 
 Plain spin-lock try-acquire regression: added a boot self-test that models contention without a second execution context, proves a failed `try_lock` leaves ownership and protected data unchanged, then verifies successful acquisition, mutation, release, and value visibility. This covers the plain SMP spin-lock path separately from the IRQ-masking lock. Estimated kernel migration progress remains approximately 58%; this is synchronization validation, not a new subsystem.
 
@@ -443,7 +449,8 @@ Reserved physical frames are still mappable without allocator ownership, but pin
 
 Allocator initialization and its failure rollback now reset the per-frame mapping-reference table together with both ownership bitmaps and the free-frame counter. This keeps retry after a rejected boot memory map from inheriting stale pin metadata; the progress estimate remains 50% because this is lifecycle hardening, not a completed subsystem.
 
-The QEMU CI source audit caught one remaining IDT success diagnostic that emitted the two characters `\\n` instead of a line break. The Rust string now uses a real newline escape, matching the failure-path diagnostic; the boot log remains machine-readable and the serial-output audit can pass. The migration estimate remains 50%.
+The QEMU CI source audit caught one remaining IDT success diagnostic that emitted the two characters `\
+` instead of a line break. The Rust string now uses a real newline escape, matching the failure-path diagnostic; the boot log remains machine-readable and the serial-output audit can pass. The migration estimate remains 50%.
 
 The exhaustive exception-vector audit now distinguishes fixed-zero hardware error codes (#DF/#AC) from variable CPU-pushed codes, matching the frame validator and compile-time fixtures. The previous CI failure was caused by the audit still expecting nonzero values for every CPU-error-code vector; the audit predicate is corrected without relaxing either fixed-zero check. Progress remains 50%.
 
@@ -645,7 +652,8 @@ The QEMU exception-frame self-test exposed an incorrect expectation for selector
 The 32-bit TSS now names its I/O-map base and descriptor limit explicitly and validates the architectural no-bitmap boundary before loading TR. Because the base is one byte beyond the descriptor limit, user-mode port-I/O instructions remain denied; compile-time boundary fixtures and a post-write readback guard prevent a future TSS-size or limit change from silently enabling an unintended I/O bitmap. This is privilege-boundary hardening, not completion of ring-3 support; progress remains 50%.
 
 
-The TSS initialization compile failure caused by literal `\\n` text in the preflight condition is corrected: the condition now uses actual Rust line breaks. This restores parsing of the stack-pointer and no-I/O-bitmap checks; migration progress remains 50% because this is a build fix, not a completed subsystem.
+The TSS initialization compile failure caused by literal `\
+` text in the preflight condition is corrected: the condition now uses actual Rust line breaks. This restores parsing of the stack-pointer and no-I/O-bitmap checks; migration progress remains 50% because this is a build fix, not a completed subsystem.
 
 The pre-LIDT descriptor audit now rejects a null handler address even when the gate fields otherwise encode that address correctly. This closes a fail-closed gap where a corrupted zero entry in an exception/IRQ stub table could pass an equality-only descriptor audit and defer failure until the CPU dispatches through it. A compile-time negative fixture covers the null-target case; progress remains 50%.
 
@@ -659,7 +667,8 @@ The first CI compile of the bounded TSS change exposed two Rust compatibility is
 The CI failure in the TSS boundary fixtures came from treating a 24-byte endpoint as valid despite the independent 16-byte alignment requirement. The fixtures now use the first aligned accepted interval (32 bytes) and the nearest aligned rejected interval (16 bytes), and the boot self-test explicitly checks that undersized interval before loading TR. Progress remains approximately 50%.
 
 
-The latest QEMU CI failure was isolated to two new PAE self-test serial messages that used a double-escaped newline, causing the source audit to classify them as literal `\\n` output. Both messages now use a single Rust newline escape, preserving normal line-oriented diagnostics and allowing the existing serial-source audit to distinguish valid escapes from literal backslash text. This is a diagnostics-only CI repair; kernel behavior and the approximate 52% progress estimate are unchanged.
+The latest QEMU CI failure was isolated to two new PAE self-test serial messages that used a double-escaped newline, causing the source audit to classify them as literal `\
+` output. Both messages now use a single Rust newline escape, preserving normal line-oriented diagnostics and allowing the existing serial-source audit to distinguish valid escapes from literal backslash text. This is a diagnostics-only CI repair; kernel behavior and the approximate 52% progress estimate are unchanged.
 
 The IRQ and exception return-frame validator now rejects a null EIP in addition to invalid CS/EFLAGS. Page zero is deliberately absent from the kernel identity map, so a zero instruction pointer cannot be a valid ring-0 return target. QEMU boot self-tests exercise both IRQ snapshot materialization and raw exception-frame validation, and CI requires the combined success diagnostic. This is return-frame integrity hardening; the approximate migration estimate remains 52%.
 
@@ -1011,7 +1020,8 @@ Extended the timed scheduler self-test with two sleepers whose deadlines straddl
 
 #### Keyboard batch LED diagnostic newline repair
 
-Fixed the QEMU keyboard batch lock-LED self-test diagnostics to use real Rust newline escapes. The previous double-escaped strings emitted literal `\\n` text, causing the serial-log audit to fail even though the batch LED state checks themselves reached the expected runtime path. No keyboard behavior or subsystem capability changed; estimated kernel migration progress remains approximately 58%.
+Fixed the QEMU keyboard batch lock-LED self-test diagnostics to use real Rust newline escapes. The previous double-escaped strings emitted literal `\
+` text, causing the serial-log audit to fail even though the batch LED state checks themselves reached the expected runtime path. No keyboard behavior or subsystem capability changed; estimated kernel migration progress remains approximately 58%.
 
 
 ### Keyboard batch LED failure diagnostics
@@ -1112,7 +1122,8 @@ The QEMU kernel self-test reports the current diagnostic `Runtime sleep APIs rej
 
 #### QEMU serial diagnostic escaping
 
-The workflow's Rust-source audit correctly rejected six idle-handoff failure diagnostics that used a double-escaped newline (`\\n`) and would therefore print a literal backslash sequence. Those diagnostics now use the normal Rust newline escape (`
+The workflow's Rust-source audit correctly rejected six idle-handoff failure diagnostics that used a double-escaped newline (`\
+`) and would therefore print a literal backslash sequence. Those diagnostics now use the normal Rust newline escape (`
 `), preserving readable one-line serial output and satisfying the existing audit. The scheduler behavior and estimated migration progress are unchanged (approximately 58%).
 
 #### Contiguous-frame release atomicity regression
@@ -1204,14 +1215,16 @@ Added a hardware-independent boot self-test for the keyboard device-command ACK 
 
 #### PS/2 ACK/RESEND boot diagnostic newline fix
 
-Corrected the two PS/2 command ACK/RESEND self-test diagnostics to emit actual line breaks instead of the literal characters `\\n`. The previous output concatenated the ACK/RESEND success record with the following CMOS RTC record, causing the QEMU CI exact-line assertion for the RTC status to fail even though the keyboard tracker test itself passed. No protocol behavior or retry policy changed; estimated kernel migration progress remains approximately 58%.
+Corrected the two PS/2 command ACK/RESEND self-test diagnostics to emit actual line breaks instead of the literal characters `\
+`. The previous output concatenated the ACK/RESEND success record with the following CMOS RTC record, causing the QEMU CI exact-line assertion for the RTC status to fail even though the keyboard tracker test itself passed. No protocol behavior or retry policy changed; estimated kernel migration progress remains approximately 58%.
 
 
 #### PS/2 multi-byte command sequence regression
 
 Added a hardware-independent boot self-test for the multi-byte device-command sequence state machine. It covers unrelated data preservation, retry-budget exhaustion, terminal failure, ACK advancement, per-command retry-budget reset, successful completion, and empty sequences. The test runs before controller initialization and performs no port I/O. This adds protocol validation only; estimated kernel migration progress remains approximately 58%.
 
-PS/2 multi-byte command diagnostic newline repair: the QEMU boot log exposed that the new command-sequence self-test emitted literal `\n` characters instead of line breaks. The failure and success diagnostics now use the same newline escape convention as the surrounding serial messages, keeping the RTC line and PS/2 regression output independently matchable by CI. The state-machine checks themselves passed; this fixes the serial diagnostic contract. Estimated kernel migration progress remains approximately 58%.
+PS/2 multi-byte command diagnostic newline repair: the QEMU boot log exposed that the new command-sequence self-test emitted literal `
+` characters instead of line breaks. The failure and success diagnostics now use the same newline escape convention as the surrounding serial messages, keeping the RTC line and PS/2 regression output independently matchable by CI. The state-machine checks themselves passed; this fixes the serial diagnostic contract. Estimated kernel migration progress remains approximately 58%.
 
 PS/2 Set 1 initialization now consumes the same `DeviceCommandSequence` state machine that its hardware-independent regression exercises. Each command advances only after the byte-level transaction reports ACK; F4 remains an unconditional recovery attempt if an earlier command fails or its ACK is lost. The regression additionally walks the exact F5/F0/01/F4 initialization constant and verifies each transition and final completion. This closes a gap between isolated protocol testing and the live initialization path; estimated kernel migration progress remains approximately 58%.
 
