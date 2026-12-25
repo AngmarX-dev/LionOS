@@ -640,10 +640,10 @@ fn zero_duration_sleep_rejection_self_test() -> bool {
 #[inline(never)]
 pub fn self_test() -> bool {
     if !zero_duration_sleep_rejection_self_test() {
-        crate::serial_write("[FAIL] Runtime zero-duration sleep rejection changed scheduler state\\n");
+        crate::serial_write("[FAIL] Runtime zero-duration sleep rejection changed scheduler state\n");
         return false;
     }
-    crate::serial_write("[ OK ] Runtime timed sleep rejects zero-duration requests without changing scheduler state\\n");
+    crate::serial_write("[ OK ] Runtime timed sleep rejects zero-duration requests without changing scheduler state\n");
     if !active_irq_stack_bounds_resolution_self_test() {
         crate::serial_write("[FAIL] IRQ stack ownership resolver bootstrap/task/idle test failed\n");
         return false;

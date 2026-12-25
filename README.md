@@ -1,3 +1,5 @@
+Serial diagnostic escape correction: the new zero-duration sleep regression marker now uses ordinary Rust newline escapes so the QEMU log and CI exact-string assertion observe a real line ending. No runtime policy or progress estimate changed; migration remains approximately 58%.
+
 Runtime sleep API regression: QEMU boot self-test now calls the public timed-sleep entry point with a zero duration and verifies rejection leaves the current task, runnable count, task-stack accounting, scheduler invariants, and deferred-reschedule flag unchanged. This validates invalid-request atomicity only; it does not claim timer preemption or a new scheduler milestone, so estimated kernel migration progress remains approximately 58%.
 
 CI assertion synchronization: the QEMU kernel diagnostic was intentionally strengthened to require the exact supervisor write/non-present page-fault error code (`0x2`), but the workflow still grepped for the previous generic success message. The assertion now matches the exact diagnostic emitted by the exception handler. The stage-3 milestone remains asserted independently; the approximately 58% migration estimate is unchanged.
