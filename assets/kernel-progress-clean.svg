@@ -11,5 +11,5 @@
   <text x="924" y="75" text-anchor="end" fill="#eaf7f0" font-family="Inter,Segoe UI,sans-serif" font-size="27" font-weight="700">58%</text>
   <rect x="36" y="104" width="888" height="22" rx="11" fill="url(#track)"/>
   <rect x="36" y="104" width="515.04" height="22" rx="11" fill="url(#fill)"/>
-  <text x="36" y="153" fill="#91a2b8" font-family="Inter,Segoe UI,sans-serif" font-size="12">58% estimate · latest test: exhaustively validate all PS/2 typematic parameter bytes.</text>
+  <text x="36" y="153" fill="#91a2b8" font-family="Inter,Segoe UI,sans-serif" font-size="12">58% estimate · latest test: exhaustively verify malformed PS/2 Pause-sequence recovery.</text>
 </svg>

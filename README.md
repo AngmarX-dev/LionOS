@@ -1198,3 +1198,8 @@ The QEMU kernel CI exposed four stale boot self-test call sites after the Set 1 
 #### PS/2 typematic parameter validation regression
 
 Added a hardware-independent exhaustive runtime regression for the typematic parameter validator. It checks all 256 possible byte values against the PS/2 reserved-bit rule (bit 7 must be clear), and the boot self-test now runs it before device initialization. This closes the gap between four compile-time boundary assertions and complete input-domain coverage. Estimated kernel migration progress remains approximately 58%.
+
+
+#### Exhaustive malformed Pause-sequence recovery regression
+
+Expanded the Set 1 decoder self-test to exercise every mismatching byte at each of the five partial Pause-sequence continuation positions. Each case compares both the immediate result and a follow-up byte against a fresh decoder, covering ordinary keys, modifier transitions, and E0/E1 prefix resynchronization. This strengthens malformed-input regression coverage only; estimated kernel migration progress remains approximately 58%.

@@ -2118,8 +2118,53 @@ impl ScancodeDecoder {
     }
 }
 
+/// Exhaustively verify that every mismatching byte after a partial Pause
+/// sequence is reprocessed exactly as it would be by a fresh decoder.
+///
+/// This covers ordinary keys, modifier transitions, E0/E1 prefixes, and
+/// malformed continuation bytes at each of the five continuation positions.
+pub fn pause_mismatch_reprocess_self_test() -> bool {
+    let sequence = ScancodeDecoder::PAUSE_SEQUENCE;
+    for prefix_len in 1..sequence.len() {
+        for candidate in 0u16..=u8::MAX as u16 {
+            let byte = candidate as u8;
+            if byte == sequence[prefix_len] {
+                continue;
+            }
+
+            let mut decoder = ScancodeDecoder::new();
+            for prefix in sequence[..prefix_len].iter().copied() {
+                if decoder.feed(prefix).is_some() {
+                    return false;
+                }
+            }
+            let mut fresh = ScancodeDecoder::new();
+
+            let actual = decoder.feed(byte);
+            let expected = fresh.feed(byte);
+            if actual != expected || decoder.modifiers() != fresh.modifiers() {
+                return false;
+            }
+
+            // A second byte proves that a mismatching E0/E1 prefix was also
+            // retained or cleared exactly as in the fresh-decoder path.
+            let actual_probe = decoder.feed(0x30);
+            let expected_probe = fresh.feed(0x30);
+            if actual_probe != expected_probe
+                || decoder.modifiers() != fresh.modifiers()
+            {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 /// Exercise Set 1 decoder state transitions without touching controller or queue hardware.
 pub fn decoder_self_test() -> bool {
+    if !pause_mismatch_reprocess_self_test() {
+        return false;
+    }
     let mut decoder = ScancodeDecoder::new();
 
     let shift_make = decoder.feed(0x2A);
