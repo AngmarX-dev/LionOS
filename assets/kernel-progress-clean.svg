@@ -4,6 +4,7 @@
   <metadata>UART bounded-transmit CI marker now runs immediately after COM1 initialization and verifies zero transmit timeouts; the later post-IRQ guard remains. Estimated kernel migration progress approximately 58%.</metadata>
   <metadata>Timed-block invalid saved-ESP regression confirms rejection leaves the Running task and prior saved context unchanged; validation-only, estimated kernel migration remains approximately 58%.</metadata>
   <metadata>Multiboot2 memory-map parsing accepts unknown nonzero region types for forward compatibility, while the allocator continues to release only type 1 and reserves all others. ACPI reads remain limited to defined firmware types. Estimated kernel migration progress remains approximately 58%.</metadata>
+  <metadata>CI regression fixture aligned with forward-compatible Multiboot2 parsing: unknown nonzero types 6 and u32::MAX are accepted structurally, type 0 remains invalid, and only type 1 is released by the allocator. Progress remains approximately 58%.</metadata>
   <rect x="0" y="0" width="600" height="38" rx="19" fill="#30363d"/>
   <path d="M19 0 H348 V38 H19 A19 19 0 0 1 0 19 A19 19 0 0 1 19 0 Z" fill="#2da44e"/>
   <metadata>PIT IRQ0 boot test now uses an interrupt-driven HLT wait instead of a large CPU-burning polling loop; IRQ delivery remains mandatory. Estimated kernel migration progress remains approximately 52%.</metadata>
