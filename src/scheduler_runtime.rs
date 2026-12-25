@@ -672,6 +672,8 @@ fn invalid_duration_sleep_rejection_self_test() -> bool {
     let zero_microseconds_accepted = sleep_current_for_microseconds(0);
     let zero_milliseconds_accepted = sleep_current_for_milliseconds(0);
     let zero_nanoseconds_accepted = sleep_current_for_nanoseconds(0);
+    let current_tick_deadline_accepted =
+        sleep_current_until_tick(crate::arch::pit::monotonic_ticks());
     let oversized_microseconds_accepted = sleep_current_for_microseconds(u64::MAX);
     let oversized_milliseconds_accepted = sleep_current_for_milliseconds(u64::MAX);
     let oversized_nanoseconds_accepted = sleep_current_for_nanoseconds(u64::MAX);
@@ -686,8 +688,11 @@ fn invalid_duration_sleep_rejection_self_test() -> bool {
         )
     };
     !zero_microseconds_accepted
+        && !zero_milliseconds_accepted
         && !zero_nanoseconds_accepted
+        && !current_tick_deadline_accepted
         && !oversized_microseconds_accepted
+        && !oversized_milliseconds_accepted
         && !oversized_nanoseconds_accepted
         && before == after
         && after.2
@@ -1893,13 +1898,8 @@ fn sleep_current_for_duration(duration: u64, nanoseconds: bool) -> bool {
         return false;
     }
     let mut scheduler = SCHEDULER.lock();
-    // Capture the current task's ESP slot before Blocked clears current.
     // Use one tick snapshot for both deadline construction and validation so
     // lock acquisition latency cannot turn a valid short sleep into a past one.
-    let blocked_saved_esp = match scheduler.current_saved_esp_ptr() {
-        Some(pointer) => pointer,
-        None => return false,
-    };
     let now = crate::arch::pit::monotonic_ticks();
     let divisor = match crate::arch::pit::configured_divisor() {
         Some(divisor) => divisor,
@@ -1912,6 +1912,33 @@ fn sleep_current_for_duration(duration: u64, nanoseconds: bool) -> bool {
     } {
         Some(deadline) if deadline != now => deadline,
         _ => return false,
+    };
+    sleep_current_until_tick_locked(&mut scheduler, now, deadline)
+}
+
+/// Sleep the current task until an absolute, wrapping PIT tick deadline.
+///
+/// The deadline must be strictly in the future and no more than i32::MAX
+/// ticks ahead of the current monotonic snapshot. As with duration-based sleep,
+/// the context switch occurs with local interrupts disabled and is deferred to
+/// a task/idle scheduling boundary. Returns false when the deadline is invalid
+/// or no current task can safely block.
+pub fn sleep_current_until_tick(deadline: u32) -> bool {
+    let mut scheduler = SCHEDULER.lock();
+    let now = crate::arch::pit::monotonic_ticks();
+    sleep_current_until_tick_locked(&mut scheduler, now, deadline)
+}
+
+/// Shared locked implementation for duration- and absolute-deadline sleep APIs.
+fn sleep_current_until_tick_locked(
+    scheduler: &mut crate::scheduler::Scheduler,
+    now: u32,
+    deadline: u32,
+) -> bool {
+    // Capture the current task's ESP slot before Blocked clears current.
+    let blocked_saved_esp = match scheduler.current_saved_esp_ptr() {
+        Some(pointer) => pointer,
+        None => return false,
     };
     let blocked = match scheduler.block_current_until(now, deadline) {
         Ok(id) => id,
