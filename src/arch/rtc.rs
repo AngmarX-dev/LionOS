@@ -129,6 +129,17 @@ unsafe fn wait_for_update_end() -> bool {
     false
 }
 
+/// Accept two complete RTC samples only when every captured field agrees.
+///
+/// Keeping this decision pure makes the torn-snapshot rejection rule
+/// independently testable without touching CMOS ports.
+const fn stable_snapshot(first: Option<RawTime>, second: Option<RawTime>) -> Option<RawTime> {
+    match (first, second) {
+        (Some(left), Some(right)) if left == right => Some(right),
+        _ => None,
+    }
+}
+
 unsafe fn read_raw_time() -> Option<RawTime> {
     if !wait_for_update_end() { return None; }
     let raw = RawTime {
@@ -245,10 +256,10 @@ pub unsafe fn read_time() -> Option<RtcTime> {
     let flags = crate::arch::pic::irq_save_disable();
     let mut result = None;
     for _ in 0..SNAPSHOT_RETRIES {
-        let first = match read_raw_time() { Some(value) => value, None => continue };
-        let second = match read_raw_time() { Some(value) => value, None => continue };
-        if first == second {
-            result = decode_raw(second);
+        let first = read_raw_time();
+        let second = read_raw_time();
+        if let Some(snapshot) = stable_snapshot(first, second) {
+            result = decode_raw(snapshot);
             break;
         }
     }
@@ -281,6 +292,15 @@ pub(crate) fn self_test() -> bool {
         status_b: HOUR_24_MODE,
         status_d: RTC_VALID_RAM,
     };
+    // Snapshot acceptance requires two present, field-identical samples.
+    if stable_snapshot(None, None).is_some()
+        || stable_snapshot(Some(bcd_24), None).is_some()
+        || stable_snapshot(None, Some(bcd_24)).is_some()
+        || stable_snapshot(Some(bcd_24), Some(binary_24)).is_some()
+        || stable_snapshot(Some(bcd_24), Some(bcd_24)) != Some(bcd_24)
+    {
+        return false;
+    }
     let binary_24 = RawTime {
         second: 58, minute: 59, hour: 23,
         day: 29, month: 2, year: 0, century: 20,
