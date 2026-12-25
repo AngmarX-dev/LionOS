@@ -494,6 +494,73 @@ pub fn stale_handle_reuse_self_test() -> bool {
         && pool.invariants_hold()
 }
 
+
+/// Exercise full-capacity recovery and stale-handle isolation after reuse.
+///
+/// The pool is restored to its original empty state before this test returns.
+pub fn capacity_recovery_self_test() -> bool {
+    let mut pool = TASK_STACK_POOL.lock();
+    if pool.in_use_count() != 0 || !pool.invariants_hold() {
+        return false;
+    }
+
+    let mut allocations = [None; STACK_CAPACITY];
+    for index in 0..STACK_CAPACITY {
+        let Some(bounds) = pool.allocate() else {
+            for allocation in allocations.iter().flatten() {
+                let _ = unsafe { pool.release_reaped(allocation.handle) };
+            }
+            return false;
+        };
+        allocations[index] = Some(bounds);
+    }
+
+    let generation_at_capacity = pool.next_generation;
+    let capacity_rejection_is_atomic = pool.allocate().is_none()
+        && pool.next_generation == generation_at_capacity
+        && pool.in_use_count() == STACK_CAPACITY
+        && pool.invariants_hold()
+        && allocations.iter().flatten().all(|bounds| {
+            pool.owns(bounds.handle, bounds.bottom, bounds.top)
+        });
+
+    let retired = allocations[0].unwrap();
+    let retired_index = retired.handle.index as usize;
+    let released = unsafe { pool.release_reaped(retired.handle) };
+    allocations[0] = None;
+
+    let replacement = if released { pool.allocate() } else { None };
+    let replacement_valid = replacement.map_or(false, |bounds| {
+        bounds.handle.index as usize == retired_index
+            && bounds.handle.generation != retired.handle.generation
+            && bounds.bottom == retired.bottom
+            && bounds.top == retired.top
+            && pool.next_generation == generation_at_capacity + 1
+            && pool.owns(bounds.handle, bounds.bottom, bounds.top)
+            && !unsafe { pool.release_reaped(retired.handle) }
+            && pool.owns(bounds.handle, bounds.bottom, bounds.top)
+            && pool.in_use_count() == STACK_CAPACITY
+            && pool.invariants_hold()
+    });
+
+    if let Some(bounds) = replacement {
+        allocations[0] = Some(bounds);
+    }
+    let mut cleanup_succeeded = true;
+    for bounds in allocations.iter().flatten() {
+        if !unsafe { pool.release_reaped(bounds.handle) } {
+            cleanup_succeeded = false;
+        }
+    }
+
+    capacity_rejection_is_atomic
+        && released
+        && replacement_valid
+        && cleanup_succeeded
+        && pool.in_use_count() == 0
+        && pool.invariants_hold()
+}
+
 /// Exercise the allocator's terminal generation guard without consuming a
 /// generation or changing the live pool state. This must run before task stacks
 /// are allocated, while every slot is still empty.

@@ -945,3 +945,8 @@ The non-stack-saving timed-block API now validates the complete scheduler before
 #### PIC initialization fail-closed retry
 
 PIC remapping now retries the all-masked configuration if the initial interrupt-mask readback does not match the requested state. The retry masks slave IRQs before closing the master cascade, reads both masks again for diagnostics, and still reports initialization failure rather than enabling IRQ delivery on an uncertain controller state. This is a defensive initialization-path correction; estimated kernel migration progress remains approximately 58%.
+
+
+#### Task-stack capacity recovery regression
+
+The task-stack pool boot self-test now fills all slots, verifies a failed allocation leaves the generation counter, every live handle, every stack range and pool invariants unchanged, then releases one slot and allocates it again. The replacement must reuse the exact range with a fresh generation, while the retired handle must remain unable to release the replacement. The test reclaims every allocation and restores the pool before normal task creation. This strengthens allocator lifecycle validation only; estimated kernel migration progress remains approximately 58%.
