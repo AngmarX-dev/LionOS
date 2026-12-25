@@ -673,12 +673,19 @@ unsafe fn read_physical_acpi_madt(memory: &AcpiPhysicalMemory, address: u64) -> 
         {
             return None;
         }
-        // Validate the same interrupt-polarity and trigger encodings as the
-        // in-memory parser, using only the bounded fixed prefix we need.
-        if matches!(prefix[0], 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 10) {
+        // Validate the same record semantics as the in-memory parser. A
+        // Local SAPIC carries a variable-length UID string, so copy its full
+        // (u8-bounded) record rather than only its fixed prefix.
+        if prefix[0] == 7 {
+            let mut record = [0u8; u8::MAX as usize];
+            if !unsafe {
+                memory.copy(record_address, &mut record[..record_length])
+            } || !acpi_madt_record_flags_valid(prefix[0], &record[..record_length]) {
+                return None;
+            }
+        } else if matches!(prefix[0], 1 | 2 | 3 | 4 | 5 | 6 | 8 | 10) {
             // I/O SAPIC and Platform Interrupt Source records both require
-            // their complete 16-byte fixed prefixes. Local SAPIC validation
-            // needs its reserved bytes and flags through byte 11.
+            // their complete 16-byte fixed prefixes.
             let prefix_length = if prefix[0] == 6 || prefix[0] == 8 {
                 16
             } else {
@@ -1141,7 +1148,13 @@ fn acpi_madt_record_flags_valid(entry_type: u8, record: &[u8]) -> bool {
     if entry_type == 7 {
         // Local SAPIC: bytes 5..8 are reserved; the 32-bit flags at
         // bytes 8..12 use the Local APIC Enabled/Online Capable encoding.
-        if record.len() < 16 || record[5..8].iter().any(|byte| *byte != 0) {
+        if record.len() < 17
+            || record[5..8].iter().any(|byte| *byte != 0)
+            || record.last() != Some(&0)
+            || record[16..record.len() - 1]
+                .iter()
+                .any(|byte| *byte == 0 || !byte.is_ascii())
+        {
             return false;
         }
         let flags = u32::from_le_bytes([
@@ -1194,7 +1207,7 @@ fn acpi_madt_minimum_length(entry_type: u8) -> usize {
         4 => 6,  // Local APIC NMI
         5 => 12, // Local APIC Address Override
         6 => 16, // I/O SAPIC
-        7 => 16, // Local SAPIC fixed prefix
+        7 => 17, // Local SAPIC fixed fields plus NUL-terminated UID string
         8 => 16, // Platform Interrupt Sources
         9 => 16, // Processor Local x2APIC
         10 => 12, // Local x2APIC NMI
@@ -1722,14 +1735,15 @@ pub fn self_test_failure_code() -> u32 {
         }
     }
 
-    // Local SAPIC records share the Local APIC flags semantics and have
-    // three reserved bytes before the flags word.
-    let mut local_sapic_madt = [0u8; 60];
+    // Local SAPIC records share Local APIC flag semantics and carry a
+    // NUL-terminated ASCII processor UID string after their fixed fields.
+    let mut local_sapic_madt = [0u8; 65];
     local_sapic_madt[..4].copy_from_slice(b"APIC");
-    local_sapic_madt[4..8].copy_from_slice(&60u32.to_le_bytes());
+    local_sapic_madt[4..8].copy_from_slice(&65u32.to_le_bytes());
     local_sapic_madt[36..40].copy_from_slice(&0xFEE0_0000u32.to_le_bytes());
-    local_sapic_madt[44..60].copy_from_slice(&[
-        7, 16, 1, 2, 3, 0, 0, 0, 1, 0, 0, 0, 0x42, 0, 0, 0,
+    local_sapic_madt[44..65].copy_from_slice(&[
+        7, 21, 1, 2, 3, 0, 0, 0, 1, 0, 0, 0, 0x42, 0, 0, 0,
+        b'C', b'P', b'U', b'A', 0,
     ]);
     local_sapic_madt[9] = 0u8.wrapping_sub(
         local_sapic_madt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)),
@@ -1752,6 +1766,23 @@ pub fn self_test_failure_code() -> u32 {
             || parse_acpi_madt(&invalid_local_sapic).is_some()
         {
             return 93;
+        }
+    }
+    for invalid_kind in 0..3 {
+        let mut invalid_local_sapic = local_sapic_madt;
+        match invalid_kind {
+            0 => invalid_local_sapic[64] = b'X', // missing final NUL
+            1 => invalid_local_sapic[60] = 0x80, // non-ASCII byte
+            _ => invalid_local_sapic[61] = 0,    // embedded NUL
+        }
+        invalid_local_sapic[9] = 0;
+        invalid_local_sapic[9] = 0u8.wrapping_sub(
+            invalid_local_sapic.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)),
+        );
+        if AcpiMadtEntries::new(&invalid_local_sapic).is_some()
+            || parse_acpi_madt(&invalid_local_sapic).is_some()
+        {
+            return 94;
         }
     }
 
