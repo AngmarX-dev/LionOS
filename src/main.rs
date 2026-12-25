@@ -335,7 +335,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("\n");
         halt_forever();
     }
-    serial_write("[ OK ] Multiboot2 parser valid, malformed-tag and metadata self-tests passed\n");
+    serial_write("[ OK ] Multiboot2 parser validates ordered, adjacent and non-overlapping memory-map regions plus malformed-tag and metadata cases\n");
     let mut acpi_rsdp = None;
     let mut boot_info_total_size = 0u32;
     match unsafe { bootinfo::validate(boot_info) } {

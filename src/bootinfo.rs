@@ -2225,6 +2225,22 @@ pub fn self_test_failure_code() -> u32 {
         if !matches!(validate(firmware_memory_map_address as u32), Ok(summary) if summary.memory_map_entries == 1)
             || !matches!(validate(overlapping_memory_map_address as u32), Err(BootInfoError::InvalidMemoryMap))
         { return 61; }
+        // Adjacent physical regions are valid; overlapping and out-of-order
+        // descriptors must be rejected by the parser before allocator use.
+        write_unaligned(overlap_base.add(48).cast::<u64>(), 0x0020_2000);
+        if !matches!(validate(overlapping_memory_map_address as u32), Ok(summary) if summary.memory_map_entries == 2) {
+            return 96;
+        }
+        write_unaligned(overlap_base.add(48).cast::<u64>(), 0x0020_1FFF);
+        if !matches!(validate(overlapping_memory_map_address as u32), Err(BootInfoError::InvalidMemoryMap)) {
+            return 97;
+        }
+        write_unaligned(overlap_base.add(48).cast::<u64>(), 0x001F_FFFF);
+        if !matches!(validate(overlapping_memory_map_address as u32), Err(BootInfoError::InvalidMemoryMap)) {
+            return 98;
+        }
+        // Restore the original overlapping fixture for the ACPI authorization test.
+        write_unaligned(overlap_base.add(48).cast::<u64>(), 0x0020_1000);
         if !acpi_physical_range_is_firmware(
             firmware_memory_map_address as u32, 56, 0x0020_0800, 0x1000,
         ) { return 62; }

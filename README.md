@@ -1258,3 +1258,8 @@ Extended the IDT exception-frame boot self-test to sweep every 16-bit EFLAGS val
 #### Exhaustive kernel code-selector validation
 
 The ring-0 interrupt return contract now routes CS checks through a dedicated constant-time predicate and exhaustively tests every 16-bit selector value. The self-test also verifies that setting any upper 16 bits cannot alias the supported kernel code selector. Exception-frame validation runs this sweep during IDT initialization, and CI checks the updated boot diagnostic. This hardens the existing interrupt-frame ABI; no GUI or new subsystem was added, so the migration estimate remains approximately 58%.
+
+
+#### Multiboot2 physical memory-map ordering regressions
+
+Expanded the boot-info parser self-test to distinguish valid adjacent memory regions from overlapping and out-of-order descriptors. A two-entry fixture now proves that an entry beginning exactly at the prior region's exclusive end is accepted, while a one-byte overlap and a reversed base address are rejected. The original overlap fixture is restored before ACPI authorization checks, keeping those checks independent. CI asserts the updated boot diagnostic. This hardens the existing boot metadata boundary; no new subsystem or GUI work was added, so estimated kernel migration progress remains approximately 58%.

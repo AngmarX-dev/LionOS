@@ -87,6 +87,7 @@ jobs:
           fi
           cat build/rust-serial.log
           grep -F "[ OK ] Multiboot2 information block validated" build/rust-serial.log
+          grep -F "[ OK ] Multiboot2 parser validates ordered, adjacent and non-overlapping memory-map regions plus malformed-tag and metadata cases" build/rust-serial.log
           grep -F "[ OK ] RTC calendar decoder validates BCD/binary 12/24-hour conversion, PM boundaries and Gregorian date fields" build/rust-serial.log
           grep -E '^\[ (OK|WARN) \] CMOS RTC (stable hardware snapshot validated; seconds since 2000=|unavailable or invalid; continuing without wall-clock time|calendar is outside the supported range; continuing without wall-clock time)' build/rust-serial.log
           grep -F "[ OK ] PS/2 Set 1 decoder validates independent left/right modifiers, lock repeats, Print Screen framing and Pause recovery" build/rust-serial.log
