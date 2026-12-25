@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="600" height="38" viewBox="0 0 600 38" role="img" aria-labelledby="t d">
   <title id="t">LionOS kernel migration progress</title>
-  <desc id="d">PIT IRQ0 boot validation now waits with HLT for the first unmasked timer interrupt instead of a 100-million-iteration busy loop, allowing QEMU TCG to make progress. Approximately fifty-two percent complete. </desc>
+  <desc id="d">PIT IRQ0 HLT wait currently triggers QEMU exit status 1. Added serial checkpoints, IRQ-entry marker and QEMU interrupt/reset trace artifact to isolate the fault; root cause remains under investigation. Approximately fifty-two percent complete. </desc>
   <rect x="0" y="0" width="600" height="38" rx="19" fill="#30363d"/>
   <path d="M19 0 H312 V38 H19 A19 19 0 0 1 0 19 A19 19 0 0 1 19 0 Z" fill="#2da44e"/>
   <metadata>PIT IRQ0 boot test now uses an interrupt-driven HLT wait instead of a large CPU-burning polling loop; IRQ delivery remains mandatory. Estimated kernel migration progress remains approximately 52%.</metadata>

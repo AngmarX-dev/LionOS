@@ -76,7 +76,8 @@ jobs:
             -machine pc -cpu qemu32 -m 256M \
             -cdrom build/lionos-rust.iso -boot d \
             -display none -serial file:build/rust-serial.log \
-            -monitor none -no-reboot -no-shutdown
+            -monitor none -no-reboot -no-shutdown \
+  -d int,cpu_reset -D build/qemu-int.log
           qemu_status=$?
           set -e
           if [ "$qemu_status" -ne 124 ] && [ "$qemu_status" -ne 0 ]; then
@@ -325,5 +326,6 @@ jobs:
           name: lionos-rust-stage3-pic-masked-diagnostics
           path: |
             build/rust-serial.log
+            build/qemu-int.log
             build/lionos-rust.iso
           if-no-files-found: ignore

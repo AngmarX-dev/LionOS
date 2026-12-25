@@ -1,3 +1,5 @@
+PIT IRQ0 investigation: the prior interrupt-driven HLT change still makes QEMU exit with status 1 before the first tick. This commit adds serial checkpoints around STI/HLT, an IRQ-handler entry marker, and QEMU interrupt/reset tracing in the uploaded CI artifact. This is diagnostic instrumentation, not a claimed root-cause fix; progress remains approximately 52%.
+
 PIT IRQ boot-test fix: replaced the 100-million-iteration polling loop with an interrupt-driven `HLT` wait after unmasking IRQ0. The test now yields the emulated CPU until the first timer interrupt and rechecks the atomic tick counter, avoiding QEMU TCG instruction-count timeout without weakening the IRQ-delivery assertion. Kernel migration estimate remains approximately 52%.
 
 CPUID boot-path diagnostics: serial checkpoints now bracket hardware feature discovery and the pure feature/topology decoder self-test. The latest QEMU log stops immediately after the PIT deadline marker, before either CPUID success line, so these checkpoints distinguish a hardware CPUID discovery stall/fault from a decoder self-test failure. Diagnostic-only; estimated migration progress remains approximately 52%.

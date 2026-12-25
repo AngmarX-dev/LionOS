@@ -1697,6 +1697,7 @@ pub extern "C" fn lionos_exception_handler(frame: *const InterruptContextFrame) 
 /// Acknowledge a remapped legacy IRQ. The PIC remains masked during this stage.
 #[no_mangle]
 pub extern "C" fn lionos_irq_handler(frame: *const InterruptContextFrame) {
+    crate::serial_write("[TRACE] IRQ: Rust IRQ handler entered\n");
     let _interrupt_guard = crate::arch::context::InterruptHandlerGuard::try_enter()
         .unwrap_or_else(|| crate::halt_forever());
     // Resolve owner identity and bounds from one scheduler-locked snapshot.
