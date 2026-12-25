@@ -1,3 +1,5 @@
+Three-task scheduler regression now exercises a complete round-robin cycle across the cursor wrap, verifies each task's saved ESP survives yield/resume, and confirms exited tasks are skipped. QEMU CI requires the exact diagnostic; this is stronger scheduler validation, not a new preemption or GUI milestone. Estimated kernel migration progress remains approximately 58%.
+
 CI failure root cause: the QEMU kernel emitted the updated combined microsecond/nanosecond sleep diagnostic, but the workflow still required the previous microsecond-only marker. The assertion now matches the exact runtime message; no test was removed or weakened. Estimated kernel migration progress remains approximately 58%.
 
 Runtime timed-sleep API now exposes both microsecond and nanosecond entry points through the same scheduler handoff path. Positive nanosecond durations use upward PIT tick rounding; QEMU verifies zero and overflowing inputs for both units are rejected without scheduler or stack-accounting side effects. This remains cooperative sleep, not timer preemption; estimated kernel migration progress remains approximately 58%.

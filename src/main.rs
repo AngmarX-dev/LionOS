@@ -3528,9 +3528,9 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] Scheduler preserves validated ESP across cooperative yield and resume\n");
 
-    // Verify round-robin fairness across multiple prepared tasks. The stack
-    // addresses are metadata-only test ranges: no memory is dereferenced and
-    // no architecture context switch is performed.
+    // Verify three-task round-robin fairness, cursor wraparound and per-task ESP preservation.
+    // These are metadata-only stack ranges; no memory is dereferenced and no
+    // architecture context switch is performed.
     let mut fairness_scheduler = scheduler::Scheduler::new();
     let fairness_task_a = match fairness_scheduler.create_task(
         0x0010_6500, 0x0080_0000, 0x0080_1000,
@@ -3550,30 +3550,50 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             halt_forever();
         }
     };
+    let fairness_task_c = match fairness_scheduler.create_task(
+        0x0010_6700, 0x0080_4000, 0x0080_5000,
+    ) {
+        Ok(id) => id,
+        Err(_) => {
+            serial_write("[FAIL] Round-robin task C setup failed\n");
+            halt_forever();
+        }
+    };
     let fairness_esp_a = 0x0080_0100;
     let fairness_esp_b = 0x0080_2100;
+    let fairness_esp_c = 0x0080_4100;
     if unsafe { fairness_scheduler.set_initial_stack(fairness_task_a, fairness_esp_a) }.is_err()
         || unsafe { fairness_scheduler.set_initial_stack(fairness_task_b, fairness_esp_b) }.is_err()
+        || unsafe { fairness_scheduler.set_initial_stack(fairness_task_c, fairness_esp_c) }.is_err()
         || fairness_scheduler.select_next_runnable() != Ok(fairness_task_a)
         || fairness_scheduler.yield_current_with_stack(fairness_esp_a + 4)
             != Ok(fairness_task_a)
         || fairness_scheduler.select_next_runnable() != Ok(fairness_task_b)
         || fairness_scheduler.yield_current_with_stack(fairness_esp_b + 4)
             != Ok(fairness_task_b)
+        || fairness_scheduler.select_next_runnable() != Ok(fairness_task_c)
+        || fairness_scheduler.yield_current_with_stack(fairness_esp_c + 4)
+            != Ok(fairness_task_c)
+        // The cursor is now beyond the last Ready slot; selecting A proves
+        // the search wraps to slot zero without starving earlier tasks.
         || fairness_scheduler.select_next_runnable() != Ok(fairness_task_a)
         || fairness_scheduler.context(fairness_task_a).map(|context| context.esp)
             != Some(fairness_esp_a + 4)
         || fairness_scheduler.context(fairness_task_b).map(|context| context.esp)
             != Some(fairness_esp_b + 4)
+        || fairness_scheduler.context(fairness_task_c).map(|context| context.esp)
+            != Some(fairness_esp_c + 4)
     {
-        serial_write("[FAIL] Scheduler round-robin fairness or saved-context test failed\n");
+        serial_write("[FAIL] Scheduler three-task round-robin fairness, cursor wrap or saved-context test failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] Scheduler round-robin fairness and per-task ESP preservation validated\n");
+    serial_write("[ OK ] Scheduler three-task round-robin fairness wraps the cursor and preserves each task ESP\n");
     if !fairness_scheduler.exit_current()
         || fairness_scheduler.select_next_runnable() != Ok(fairness_task_b)
+        || !fairness_scheduler.exit_current()
+        || fairness_scheduler.select_next_runnable() != Ok(fairness_task_c)
     {
-        serial_write("[FAIL] Scheduler did not skip exited task during round-robin selection\n");
+        serial_write("[FAIL] Scheduler did not skip exited tasks during round-robin selection\n");
         halt_forever();
     }
     serial_write("[ OK ] Scheduler round-robin selection skips exited tasks\n");
