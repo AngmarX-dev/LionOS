@@ -1203,6 +1203,7 @@ pub unsafe fn unmap_kernel_page(virtual_address: u32) -> bool {
 /// a partially modified range when one page has different attributes.
 fn mmio_range_permission_self_test() -> bool {
     const VIRTUAL: u32 = MMIO_BASE + 0x0040_0000;
+    let baseline = crate::memory::free_frame_count();
     let Some(run_start) = crate::memory::allocate_contiguous_frames(2, 1) else {
         return false;
     };
