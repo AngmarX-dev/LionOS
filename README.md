@@ -1,3 +1,5 @@
+ACPI MADT type-8 Platform Interrupt Source records now validate the MPS polarity/trigger flags, the 1–3 interrupt-type enum, and the CPEI override reserved bits. The streaming physical-table path now reads and validates the full 16-byte record prefix too; boot fixtures reject malformed encodings. This closes a firmware-parser validation gap without enabling I/O SAPIC routing; estimated kernel migration progress remains approximately 58%.
+
 ACPI RSDT/XSDT entry lookup now uses checked multiplication and addition for byte offsets, then verifies the complete entry remains inside both the declared table and caller-bounded slice. Regression fixtures reject out-of-range indices including u32::MAX; this is defensive parser hardening, so estimated kernel migration progress remains approximately 58%.
 
 RTC snapshots now reject Status B.SET (update-inhibit) mode in addition to invalid battery-backed data. This prevents publishing a calendar while firmware or software has paused normal RTC updates to modify its registers; a boot-time regression covers the condition. Hardware robustness improvement only; estimated kernel migration progress remains approximately 58%.

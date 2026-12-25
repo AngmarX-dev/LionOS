@@ -675,10 +675,14 @@ unsafe fn read_physical_acpi_madt(memory: &AcpiPhysicalMemory, address: u64) -> 
         }
         // Validate the same interrupt-polarity and trigger encodings as the
         // in-memory parser, using only the bounded fixed prefix we need.
-        if matches!(prefix[0], 1 | 2 | 3 | 4 | 5 | 6 | 10) {
-            // I/O SAPIC records carry a 64-bit MMIO address through byte 15;
-            // other validated record kinds need at most the first 12 bytes.
-            let prefix_length = if prefix[0] == 6 { 16 } else { core::cmp::min(record_length, 12) };
+        if matches!(prefix[0], 1 | 2 | 3 | 4 | 5 | 6 | 8 | 10) {
+            // I/O SAPIC and Platform Interrupt Source records both require
+            // their complete 16-byte fixed prefixes for validation.
+            let prefix_length = if prefix[0] == 6 || prefix[0] == 8 {
+                16
+            } else {
+                core::cmp::min(record_length, 12)
+            };
             let mut record = [0u8; 16];
             if !unsafe {
                 memory.copy(record_address, &mut record[..prefix_length])
@@ -1132,6 +1136,21 @@ fn acpi_madt_record_flags_valid(entry_type: u8, record: &[u8]) -> bool {
             record[12], record[13], record[14], record[15],
         ]);
         return apic_mmio_address_valid(address);
+    }
+    if entry_type == 8 {
+        // Platform Interrupt Source: MPS INTI flags at 2..4, interrupt
+        // kind at 4, and a one-bit CPEI override field at 12..16.
+        if record.len() < 16 {
+            return false;
+        }
+        let inti_flags = u16::from_le_bytes([record[2], record[3]]);
+        let interrupt_type = record[4];
+        let platform_flags = u32::from_le_bytes([
+            record[12], record[13], record[14], record[15],
+        ]);
+        return acpi_madt_interrupt_flags_valid(inti_flags)
+            && matches!(interrupt_type, 1..=3)
+            && platform_flags & !1 == 0;
     }
     let (low, high) = match entry_type {
         2 => (8, 9),  // Interrupt Source Override
@@ -1645,6 +1664,42 @@ pub fn self_test_failure_code() -> u32 {
             return 87;
         }
     }
+    // Platform Interrupt Source records carry both MPS INTI flags and a
+    // separate one-bit CPEI override field. Validate both plus the type enum.
+    let mut platform_interrupt_madt = [0u8; 60];
+    platform_interrupt_madt[..4].copy_from_slice(b"APIC");
+    platform_interrupt_madt[4..8].copy_from_slice(&60u32.to_le_bytes());
+    platform_interrupt_madt[36..40].copy_from_slice(&0xFEE0_0000u32.to_le_bytes());
+    platform_interrupt_madt[44..60].copy_from_slice(&[
+        8, 16, 0, 0, 1, 2, 0, 0, 0x20, 0, 0, 0, 1, 0, 0, 0,
+    ]);
+    platform_interrupt_madt[9] = 0u8.wrapping_sub(
+        platform_interrupt_madt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)),
+    );
+    if !matches!(parse_acpi_madt(&platform_interrupt_madt), Some(info) if info.entry_count == 1) {
+        return 88;
+    }
+    for (record_offset, field_offset, value) in [
+        (46usize, 0usize, 2u8), // reserved MPS polarity encoding
+        (48, 0, 4),              // reserved interrupt type
+        (56, 1, 0),              // CPEI reserved bit
+    ] {
+        let mut invalid_platform_interrupt = platform_interrupt_madt;
+        invalid_platform_interrupt[record_offset + field_offset] = value;
+        if record_offset == 56 {
+            invalid_platform_interrupt[56..60].copy_from_slice(&2u32.to_le_bytes());
+        }
+        invalid_platform_interrupt[9] = 0;
+        invalid_platform_interrupt[9] = 0u8.wrapping_sub(
+            invalid_platform_interrupt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)),
+        );
+        if AcpiMadtEntries::new(&invalid_platform_interrupt).is_some()
+            || parse_acpi_madt(&invalid_platform_interrupt).is_some()
+        {
+            return 89;
+        }
+    }
+
     // x2APIC records carry 32-bit APIC IDs and processor UIDs; normalize
     // both legacy and x2APIC records to the same processor-info interface.
     let mut x2_madt = [0u8; 60];
