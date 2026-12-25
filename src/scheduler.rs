@@ -1828,6 +1828,52 @@ impl Scheduler {
             return false;
         }
 
+        if !take_reschedule_request() {
+            return false;
+        }
+
+        // Expiry is an all-or-nothing batch: a malformed saved frame in any
+        // due sleeper must prevent earlier valid sleepers from being published
+        // Ready. Restore the fixture afterwards and verify the whole batch.
+        let scheduler = Self::reset_block_wake_test_scheduler();
+        let first = match scheduler.create_task(0x1800, 0x11000, 0x12000) {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        let second = match scheduler.create_task(0x1900, 0x12000, 0x13000) {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        if unsafe { scheduler.set_initial_stack(first, 0x11FE8) }.is_err()
+            || unsafe { scheduler.set_initial_stack(second, 0x12FE8) }.is_err()
+            || scheduler.select_next_runnable() != Ok(first)
+            || scheduler.block_current_until_with_stack(0x11FD8, 0, 10) != Ok(first)
+            || scheduler.select_next_runnable() != Ok(second)
+            || scheduler.block_current_until_with_stack(0x12FD8, 0, 20) != Ok(second)
+        {
+            return false;
+        }
+        let second_index = second.slot as usize;
+        let second_saved_esp = scheduler.slots[second_index].context.esp;
+        scheduler.slots[second_index].context.esp = 0xDEAD;
+        if scheduler.wake_expired(20) != Err(SchedulerError::InvalidTransition)
+            || scheduler.state(first) != Some(TaskState::Blocked)
+            || scheduler.state(second) != Some(TaskState::Blocked)
+            || reschedule_pending()
+        {
+            return false;
+        }
+        scheduler.slots[second_index].context.esp = second_saved_esp;
+        if !scheduler.invariants_hold()
+            || scheduler.wake_expired(20) != Ok(2)
+            || scheduler.state(first) != Some(TaskState::Ready)
+            || scheduler.state(second) != Some(TaskState::Ready)
+            || !reschedule_pending()
+            || !scheduler.invariants_hold()
+        {
+            return false;
+        }
+
         take_reschedule_request()
     }
 

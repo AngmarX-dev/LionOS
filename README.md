@@ -799,3 +799,7 @@ QEMU timer-path coverage refinement: both deadline-boundary observations now use
 #### Batched timed-wake scheduler validation
 
 Extended the scheduler self-test with three simultaneously blocked tasks carrying distinct PIT deadlines. At the middle deadline, exactly the first two tasks must become Ready while the third remains Blocked; a later pre-deadline poll must not wake it. The final deadline then wakes only the remaining task. The test also verifies that each expiry batch publishes a coalesced deferred-reschedule request and preserves scheduler invariants. This adds regression coverage without changing runtime behavior; estimated kernel migration progress remains approximately 58%.
+
+#### Timed-wake batch atomicity regression
+
+The timed scheduler self-test now corrupts one due sleeper's saved ESP after two tasks have entered timed Blocked state. An expiry attempt must reject the entire batch without waking the other valid sleeper or publishing a deferred reschedule request. After restoring the saved frame, the same deadline must wake both tasks and preserve scheduler invariants. This validates fail-closed, all-or-nothing expiry behavior; runtime scheduling semantics and the estimated migration progress remain approximately 58%.
