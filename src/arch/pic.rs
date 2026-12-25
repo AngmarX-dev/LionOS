@@ -11,6 +11,21 @@ const SLAVE_VECTOR_OFFSET: u8 = 0x28;
 const CASCADE_IRQ: u8 = 2;
 const CASCADE_MASK: u8 = 1 << CASCADE_IRQ;
 
+/// The 8259 pair exposes exactly sixteen addressable IRQ lines.
+const fn legacy_irq_number_valid(irq: u8) -> bool { irq < 16 }
+
+/// Exhaust the u8 input domain so invalid IRQ values can never alias a PIC line.
+const fn legacy_irq_number_domain_is_exact() -> bool {
+    let mut value = 0u16;
+    while value <= u8::MAX as u16 {
+        if legacy_irq_number_valid(value as u8) != (value < 16) { return false; }
+        value += 1;
+    }
+    true
+}
+
+const _: [(); 1] = [(); legacy_irq_number_domain_is_exact() as usize];
+
 // OCW3 read-register selection: bit 3 enables register selection, bit 1
 // requests a read, and bit 0 selects ISR (1) or IRR (0).
 const OCW3_READ_IRR: u8 = 0x0A;
@@ -180,7 +195,7 @@ pub const fn mask_transition(master: u8, slave: u8, irq: u8, masked: bool) -> Op
     // Refuse to propagate an already-invalid cascade configuration. Without
     // this guard, changing an unrelated IRQ could preserve a masked master
     // cascade while one or more slave IRQs remain unmasked.
-    if irq >= 16 || (master & CASCADE_MASK != 0 && slave != 0xFF) {
+    if !legacy_irq_number_valid(irq) || (master & CASCADE_MASK != 0 && slave != 0xFF) {
         return None;
     }
     if irq < 8 {
@@ -369,11 +384,14 @@ const _: [(); 1] = [(); (!mask_pair_matches(0xFB, 0xFD, 0xFB, 0xFF)) as usize];
 /// Update a legacy IRQ mask while preserving the PIC cascade invariant.
 ///
 /// # Safety
-/// The caller must execute with permission to access the PIC I/O ports. The
-/// PIC must be initialized, and no other CPU may access the legacy PIC pair
-/// concurrently; local interrupt masking does not provide an SMP lock.
+/// The caller must execute with permission to access the PIC I/O ports, and
+/// the PIC must already be initialized. A global IRQ-safe lock serializes all
+/// register transactions across CPUs; invalid IRQ numbers are rejected before
+/// any controller I/O occurs.
 #[must_use = "the PIC mask transition must be checked before relying on IRQ delivery state"]
 pub(crate) unsafe fn set_irq_mask(irq: u8, masked: bool) -> bool {
+    // Reject malformed callers before touching either PIC data port.
+    if !legacy_irq_number_valid(irq) { return false; }
     let _access_guard = PIC_ACCESS_LOCK.lock();
     let master = inb(MASTER_DATA);
     let slave = inb(SLAVE_DATA);
@@ -413,16 +431,17 @@ pub(crate) unsafe fn set_irq_mask(irq: u8, masked: bool) -> bool {
 /// Mask one legacy IRQ line.
 ///
 /// # Safety
-/// The caller must satisfy the hardware-access and single-CPU serialization
-/// requirements of [`set_irq_mask`].
+/// The caller must satisfy the hardware-access and initialization
+/// requirements of [`set_irq_mask`]. Global controller serialization is
+/// provided internally.
 #[must_use = "the IRQ mask operation must be checked before relying on the resulting mask"]
 pub(crate) unsafe fn mask_irq(irq: u8) -> bool { set_irq_mask(irq, true) }
 /// Unmask one legacy IRQ line.
 ///
 /// # Safety
-/// The caller must satisfy the hardware-access and single-CPU serialization
+/// The caller must satisfy the hardware-access and initialization
 /// requirements of [`set_irq_mask`], and the corresponding handler/device
-/// must be ready to receive the interrupt.
+/// must be ready to receive the interrupt. Global serialization is internal.
 #[must_use = "the IRQ unmask operation must be checked before relying on interrupt delivery"]
 pub(crate) unsafe fn unmask_irq(irq: u8) -> bool { set_irq_mask(irq, false) }
 
@@ -520,7 +539,7 @@ const _: [(); 1] = [(); irq_mask_truth_table_valid() as usize];
 /// The caller must have permission to access the PIC I/O ports. The global
 /// access lock serializes this snapshot against every other PIC transaction.
 pub(crate) unsafe fn is_masked(irq: u8) -> Option<bool> {
-    if irq >= 16 { return None; }
+    if !legacy_irq_number_valid(irq) { return None; }
     let _access_guard = PIC_ACCESS_LOCK.lock();
     let master = inb(MASTER_DATA);
     let slave = if irq >= 8 { inb(SLAVE_DATA) } else { 0xFF };
@@ -530,8 +549,8 @@ pub(crate) unsafe fn is_masked(irq: u8) -> Option<bool> {
 /// Snapshot the master and slave PIC mask registers.
 ///
 /// # Safety
-/// The caller must have permission to access the PIC I/O ports, and no other
-/// CPU may access the legacy PIC pair concurrently.
+/// The caller must have permission to access the PIC I/O ports. The global
+/// IRQ-safe lock serializes this snapshot against concurrent PIC transactions.
 pub(crate) unsafe fn masks() -> (u8, u8) {
     let _access_guard = PIC_ACCESS_LOCK.lock();
     (inb(MASTER_DATA), inb(SLAVE_DATA))
@@ -545,7 +564,7 @@ pub const fn eoi_ports(irq: u8) -> Option<(u16, Option<u16>)> {
 
 /// EOI plan for a real or spurious legacy PIC interrupt.
 pub const fn eoi_plan(irq: u8, spurious: bool) -> Option<(Option<u16>, Option<u16>)> {
-    if irq >= 16 { return None; }
+    if !legacy_irq_number_valid(irq) { return None; }
     if spurious {
         if irq == 7 { Some((None, None)) }
         else if irq == 15 { Some((Some(MASTER_COMMAND), None)) }
@@ -727,10 +746,9 @@ const _: [(); 1] = [(); spurious_irq_policy_domain_is_exact() as usize];
 /// Classify a pending legacy IRQ before running its device handler.
 ///
 /// # Safety
-/// Call only from the legacy PIC interrupt path (or equivalent serialized
-/// controller context), with I/O-port access permitted. No other CPU may
-/// manipulate the PIC pair concurrently; local interrupt masking is not an
-/// SMP synchronization primitive.
+/// Call only from the legacy PIC interrupt path (or equivalent controller
+/// context), with I/O-port access permitted. The global IRQ-safe lock serializes
+/// ISR selection/readback and spurious-IRQ EOI transactions across CPUs.
 ///
 /// Real IRQs remain in service until the returned token is consumed by
 /// finish_irq after the device handler completes. Spurious IRQ7 receives no
@@ -775,8 +793,8 @@ pub(crate) unsafe fn begin_irq(irq: u8) -> Option<IrqCompletion> {
 /// Consume the completion token and send the normal EOI sequence, if needed.
 ///
 /// # Safety
-/// The caller must have I/O-port access and must complete the token in the
-/// serialized legacy PIC interrupt context that owns the corresponding IRQ.
+/// The caller must have I/O-port access and complete the token for the
+/// corresponding legacy IRQ. The global IRQ-safe lock serializes the EOI I/O.
 #[must_use = "a real IRQ must be acknowledged before returning from its handler"]
 pub(crate) unsafe fn finish_irq(completion: IrqCompletion) -> bool {
     if !completion.needs_eoi {
@@ -795,8 +813,8 @@ pub(crate) unsafe fn finish_irq(completion: IrqCompletion) -> bool {
 /// Complete an IRQ immediately for callers without a separate handler phase.
 ///
 /// # Safety
-/// The caller must satisfy the hardware-access and serialization requirements
-/// of [`begin_irq`] and may use this only when immediate completion is valid
+/// The caller must satisfy the hardware-access requirements of [`begin_irq`]
+/// and may use this only when immediate completion is valid
 /// for the device's interrupt handling protocol.
 pub(crate) unsafe fn acknowledge_irq(irq: u8) -> Option<bool> {
     let completion = begin_irq(irq)?;

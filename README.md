@@ -1,3 +1,5 @@
+PIC IRQ-domain hardening: centralized the 16-line legacy IRQ validity predicate, exhaustively checked all 256 u8 inputs, and reject invalid mask requests before reading or writing PIC ports. Updated PIC API safety documentation to reflect the internal global IRQ-safe serialization lock rather than the obsolete single-CPU restriction. This is a correctness hardening change; estimated kernel migration progress remains approximately 58%.
+
 Legacy 8259 access serialization: added a global IRQ-safe lock around PIC remapping, mask read/modify/write, ISR selection/readback, and EOI port transactions. Local CLI alone only excludes same-CPU reentrancy; the shared lock also serializes concurrent callers across CPUs. Boot self-test checks lock contention and release without issuing hardware I/O. PIC remains a legacy single-controller path; this does not add APIC/SMP interrupt routing. Estimated kernel migration progress remains approximately 58%.
 
 Follow-up correction: normalized the serial diagnostic literals to a single Rust escape (`\n`), ensuring the QEMU output contains actual line breaks accepted by the serial-log validator.
