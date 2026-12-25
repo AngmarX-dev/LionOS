@@ -1238,3 +1238,8 @@ Expanded the boot-time #TS/#NP/#SS/#GP selector error-code self-test across ever
 #### CI diagnostic contract synchronization
 
 Updated the QEMU boot-log assertion for the selector-exception regression to match the current runtime diagnostic. The previous assertion still expected the pre-exhaustive-test wording, so CI failed after the kernel self-test had already passed. The workflow now checks the exact message emitted by the exhaustive 16-bit selector-error-code test. This is a validation-script correction, not a new kernel subsystem; estimated migration progress remains approximately 58%.
+
+
+#### Exhaustive exception error-code ABI domain validation
+
+Strengthened the compile-time IDT error-code contract check to exercise every low 16-bit value for all 32 exception vectors. It now independently verifies selector exceptions accept only the architectural low-half domain, other CPU-error vectors preserve the complete pushed word, and synthetic/fixed-zero entries accept only zero. Each low-half value is also combined with two distinct upper-bit patterns to check reserved-bit handling across every vector. This is compile-time validation of the existing exception-frame ABI, not a new kernel subsystem; estimated migration progress remains approximately 58%.

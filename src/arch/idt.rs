@@ -775,22 +775,31 @@ const fn exception_error_code_layout_is_exhaustive() -> bool {
     let mut vector = 0;
     while vector < EXCEPTION_VECTOR_COUNT as u32 {
         let has_cpu_error_code = exception_vector_has_error_code(vector);
-        let nonzero_error_code_is_valid =
-            has_cpu_error_code
-                && !exception_vector_has_fixed_zero_error_code(vector);
-        if !exception_error_code_layout_valid(vector, 0)
-            || exception_error_code_layout_valid(vector, 1) != nonzero_error_code_is_valid
-        {
-            return false;
-        }
-        let high_reserved_bits_accepted =
-            exception_error_code_layout_valid(vector, 0x0001_0000);
-        if high_reserved_bits_accepted !=
-            (has_cpu_error_code
-                && !exception_vector_has_selector_error_code(vector)
-                && !exception_vector_has_fixed_zero_error_code(vector))
-        {
-            return false;
+        let selector_error_code = exception_vector_has_selector_error_code(vector);
+        let fixed_zero_error_code = exception_vector_has_fixed_zero_error_code(vector);
+        let mut raw = 0u32;
+        while raw <= u16::MAX as u32 {
+            // Independently model the ABI contract: selector exceptions accept
+            // exactly the low 16-bit domain; other CPU-error vectors preserve
+            // the complete CPU-pushed word; synthetic/fixed-zero entries accept
+            // only zero.
+            let expected_low_valid = selector_error_code
+                || (has_cpu_error_code && !fixed_zero_error_code)
+                || raw == 0;
+            if exception_error_code_layout_valid(vector, raw) != expected_low_valid {
+                return false;
+            }
+
+            let expected_high_valid =
+                has_cpu_error_code && !selector_error_code && !fixed_zero_error_code;
+            if exception_error_code_layout_valid(vector, raw | 0xFFFF_0000)
+                    != expected_high_valid
+                || exception_error_code_layout_valid(vector, raw | 0x8000_0000)
+                    != expected_high_valid
+            {
+                return false;
+            }
+            raw += 1;
         }
         vector += 1;
     }
