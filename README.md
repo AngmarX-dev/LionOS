@@ -1176,3 +1176,5 @@ Corrected the two PS/2 command ACK/RESEND self-test diagnostics to emit actual l
 #### PS/2 multi-byte command sequence regression
 
 Added a hardware-independent boot self-test for the multi-byte device-command sequence state machine. It covers unrelated data preservation, retry-budget exhaustion, terminal failure, ACK advancement, per-command retry-budget reset, successful completion, and empty sequences. The test runs before controller initialization and performs no port I/O. This adds protocol validation only; estimated kernel migration progress remains approximately 58%.
+
+PS/2 multi-byte command diagnostic newline repair: the QEMU boot log exposed that the new command-sequence self-test emitted literal `\n` characters instead of line breaks. The failure and success diagnostics now use the same newline escape convention as the surrounding serial messages, keeping the RTC line and PS/2 regression output independently matchable by CI. The state-machine checks themselves passed; this fixes the serial diagnostic contract. Estimated kernel migration progress remains approximately 58%.
