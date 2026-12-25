@@ -1110,3 +1110,7 @@ The allocator's independent Multiboot2 preflight now compares the live `total_si
 #### Frame allocator locked-boundary boot-info revalidation
 
 The frame allocator now repeats its complete Multiboot2 structural preflight after acquiring the allocator lock and immediately before creating rollback state or mutating any bitmap. This closes the validation-to-mutation gap introduced while initialization waits for the lock: stale or changed boot metadata is rejected before allocator state is touched. The earlier unlocked preflight remains in place to reject malformed input before entering the critical section. This is defensive hardening only; estimated kernel migration progress remains approximately 58%.
+
+#### Physical-copy scratch-page ownership
+
+The dedicated physical-copy scratch virtual page is now reserved behind private paging helpers. Public MMIO map and unmap calls reject that address, while the bounded physical-copy path uses the private map/teardown entry points. The QEMU physical-copy self-test verifies that public mapping cannot claim the slot and public unmapping cannot tear down an internally owned scratch mapping; it also checks that the internal teardown releases the allocator pin. This closes an API ownership hole without adding a new subsystem; estimated kernel migration progress remains approximately 58%.

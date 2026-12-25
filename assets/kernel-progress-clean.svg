@@ -1,5 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="600" height="38" viewBox="0 0 600 38" role="img" aria-labelledby="t d">
   <title id="t">LionOS kernel migration progress</title>
+  <metadata>Physical-copy scratch virtual page is reserved behind private paging map/unmap helpers; public MMIO calls reject it. QEMU regression coverage verifies slot ownership and pin release. Defensive API hardening only; estimated progress remains approximately 58%.</metadata>
   <metadata>Frame allocator initialization repeats full Multiboot2 structural validation under ALLOCATOR_LOCK immediately before bitmap mutation, closing the wait-for-lock validation gap. Defensive hardening only; estimated migration progress remains approximately 58%.</metadata>
   <metadata>ACPI firmware authorization now requires a valid terminal Multiboot2 end tag at the exact declared block boundary; a missing terminator cannot authorize physical firmware reads. Regression coverage added; estimated migration progress remains approximately 58%.</metadata>
   <metadata>PAE permission-query regression fix: the downgrade mapping query now runs before the range API restores write access, so each permission API is checked against its own resulting state. Estimated kernel migration progress remains approximately 58%.</metadata>

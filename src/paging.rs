@@ -770,14 +770,14 @@ pub unsafe fn copy_physical_range(
             PAGE_SIZE as usize - page_offset,
             destination.len() - copied,
         );
-        if !unsafe { map_kernel_page(PHYSICAL_COPY_VIRTUAL, page_address, 0) } {
+        if !unsafe { map_physical_copy_page(page_address) } {
             return false;
         }
         let source = (PHYSICAL_COPY_VIRTUAL as *const u8).wrapping_add(page_offset);
         for index in 0..chunk {
             destination[copied + index] = unsafe { source.add(index).read_volatile() };
         }
-        if !unsafe { unmap_kernel_page(PHYSICAL_COPY_VIRTUAL) } {
+        if !unsafe { unmap_physical_copy_page() } {
             return false;
         }
         copied += chunk;
@@ -798,6 +798,36 @@ fn physical_copy_self_test() -> bool {
             && !copy_physical_range(1, &mut empty_destination)
             && !copy_physical_range(1u64 << 52, &mut invalid_probe)
     } && mapped_kernel_page(PHYSICAL_COPY_VIRTUAL).is_none();
+
+    // The scratch slot is not part of the public MMIO mapping contract:
+    // public map/unmap calls must not be able to steal or tear it down.
+    let Some(scratch_probe) = crate::memory::allocate_frame() else {
+        return false;
+    };
+    let public_map_rejected = !unsafe {
+        map_kernel_page(PHYSICAL_COPY_VIRTUAL, scratch_probe as u64, 0)
+    } && mapped_kernel_page(PHYSICAL_COPY_VIRTUAL).is_none()
+        && crate::memory::allocated_frame_mapping_refs_match(scratch_probe as u64, 0);
+    let internal_map = unsafe { map_physical_copy_page(scratch_probe as u64) };
+    let public_unmap_rejected = internal_map
+        && !unsafe { unmap_kernel_page(PHYSICAL_COPY_VIRTUAL) }
+        && mapped_kernel_page(PHYSICAL_COPY_VIRTUAL).is_some();
+    let internal_unmap = if internal_map {
+        unsafe { unmap_physical_copy_page() }
+    } else {
+        false
+    };
+    let scratch_probe_unpinned = crate::memory::allocated_frame_mapping_refs_match(
+        scratch_probe as u64, 0,
+    );
+    let scratch_probe_released = scratch_probe_unpinned
+        && crate::memory::free_frame(scratch_probe);
+    if !public_map_rejected || !public_unmap_rejected || !internal_unmap
+        || !scratch_probe_released
+    {
+        return false;
+    }
+
     let Some(start) = crate::memory::allocate_contiguous_frames(2, 1) else {
         return false;
     };
@@ -841,6 +871,19 @@ fn physical_copy_self_test() -> bool {
 /// shootdowns exist, the caller must ensure no other CPU can access this virtual
 /// address or retain a cached translation while the mapping is installed/changed.
 pub unsafe fn map_kernel_page(virtual_address: u32, physical_address: u64, flags: u32) -> bool {
+    if virtual_address == PHYSICAL_COPY_VIRTUAL {
+        return false;
+    }
+    unsafe { map_kernel_page_inner(virtual_address, physical_address, flags) }
+}
+
+/// Internal mapping entry point for the physical-copy scratch page. The public
+/// MMIO API deliberately cannot claim this slot.
+unsafe fn map_physical_copy_page(physical_address: u64) -> bool {
+    unsafe { map_kernel_page_inner(PHYSICAL_COPY_VIRTUAL, physical_address, 0) }
+}
+
+unsafe fn map_kernel_page_inner(virtual_address: u32, physical_address: u64, flags: u32) -> bool {
     if PAGING_STATE.load(Ordering::Acquire) != 2 {
         return false;
     }
@@ -1162,6 +1205,18 @@ pub fn mapped_kernel_page_count() -> Option<usize> {
 /// invalidates only the calling CPU's TLB: the caller must also ensure that no
 /// other CPU can retain or use a cached translation before the frame is reused.
 pub unsafe fn unmap_kernel_page(virtual_address: u32) -> bool {
+    if virtual_address == PHYSICAL_COPY_VIRTUAL {
+        return false;
+    }
+    unsafe { unmap_kernel_page_inner(virtual_address) }
+}
+
+/// Internal teardown entry point for the physical-copy scratch page.
+unsafe fn unmap_physical_copy_page() -> bool {
+    unsafe { unmap_kernel_page_inner(PHYSICAL_COPY_VIRTUAL) }
+}
+
+unsafe fn unmap_kernel_page_inner(virtual_address: u32) -> bool {
     if PAGING_STATE.load(Ordering::Acquire) != 2 {
         return false;
     }
