@@ -833,4 +833,4 @@ The QEMU boot self-test now emits the batch LED result, controller stop reason, 
 
 ### Deterministic keyboard batch LED self-test
 
-The QEMU batch LED fixture now consumes its synthetic scancodes directly from the software queue before synchronizing the resulting decoder state. It no longer mixes injected fixture bytes with live PS/2 controller polling, which could prepend real hardware input and invalidate the fixture's assumed event sequence. The live hardware-polling APIs remain covered by their separate tests. The temporary failure trace was removed; estimated migration progress remains approximately 58%.
+The QEMU batch LED fixture now verifies the software queue is empty and disables IRQ delivery while it enqueues and consumes its three synthetic scancodes. This closes a remaining race where a live IRQ1 producer could insert a hardware byte between fixture enqueue and batch drain. IRQ state is restored before the device LED command is synchronized. Live hardware-polling APIs remain covered separately; estimated migration progress remains approximately 58%.
