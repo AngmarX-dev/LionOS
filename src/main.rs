@@ -66,12 +66,16 @@ unsafe fn validate_test_irq_frame_ptr(
 }
 
 unsafe fn outb(port: u16, value: u8) {
-    asm!("out dx, al", in("dx") port, in("al") value, options(nomem, nostack, preserves_flags));
+    // Port I/O is externally observable: retain the compiler memory barrier so
+    // surrounding UART state and buffer accesses cannot move across the write.
+    asm!("out dx, al", in("dx") port, in("al") value, options(nostack, preserves_flags));
 }
 
 unsafe fn inb(port: u16) -> u8 {
     let value: u8;
-    asm!("in al, dx", in("dx") port, out("al") value, options(nomem, nostack, preserves_flags));
+    // Status reads also delimit the UART polling sequence; do not mark port I/O
+    // as memory-free because compiler reordering could cross this observation.
+    asm!("in al, dx", in("dx") port, out("al") value, options(nostack, preserves_flags));
     value
 }
 
