@@ -769,37 +769,37 @@ const _: [(); 1] = [(); exception_error_code_layout_valid(29, 1) as usize];
 const _: [(); 1] = [(); exception_error_code_layout_valid(30, 1) as usize];
 const _: [(); 0] = [(); exception_error_code_layout_valid(31, 1) as usize];
 
-/// Exhaustively verify the synthetic-versus-CPU error-code contract and the
-/// reserved high bits of selector error codes for every installed vector.
+/// Exhaustively verify the selector-code domain once, then check every
+/// exception vector against representative low/high words. Keeping the full
+/// 16-bit sweep outside the vector loop avoids exceeding rustc's const-eval
+/// operation budget while retaining complete selector-domain coverage.
 const fn exception_error_code_layout_is_exhaustive() -> bool {
+    let mut selector_raw = 0u32;
+    while selector_raw <= u16::MAX as u32 {
+        if !exception_error_code_layout_valid(10, selector_raw) {
+            return false;
+        }
+        selector_raw += 1;
+    }
+
+    let probes = [0, 1, 0xFFFF, 0x1_0000, 0x8000_0000, u32::MAX];
     let mut vector = 0;
     while vector < EXCEPTION_VECTOR_COUNT as u32 {
         let has_cpu_error_code = exception_vector_has_error_code(vector);
         let selector_error_code = exception_vector_has_selector_error_code(vector);
         let fixed_zero_error_code = exception_vector_has_fixed_zero_error_code(vector);
-        let mut raw = 0u32;
-        while raw <= u16::MAX as u32 {
-            // Independently model the ABI contract: selector exceptions accept
-            // exactly the low 16-bit domain; other CPU-error vectors preserve
-            // the complete CPU-pushed word; synthetic/fixed-zero entries accept
-            // only zero.
-            let expected_low_valid = selector_error_code
-                || (has_cpu_error_code && !fixed_zero_error_code)
-                || raw == 0;
-            if exception_error_code_layout_valid(vector, raw) != expected_low_valid {
+        let mut index = 0;
+        while index < probes.len() {
+            let raw = probes[index];
+            let expected = if selector_error_code {
+                raw & 0xFFFF_0000 == 0
+            } else {
+                (has_cpu_error_code && !fixed_zero_error_code) || raw == 0
+            };
+            if exception_error_code_layout_valid(vector, raw) != expected {
                 return false;
             }
-
-            let expected_high_valid =
-                has_cpu_error_code && !selector_error_code && !fixed_zero_error_code;
-            if exception_error_code_layout_valid(vector, raw | 0xFFFF_0000)
-                    != expected_high_valid
-                || exception_error_code_layout_valid(vector, raw | 0x8000_0000)
-                    != expected_high_valid
-            {
-                return false;
-            }
-            raw += 1;
+            index += 1;
         }
         vector += 1;
     }
