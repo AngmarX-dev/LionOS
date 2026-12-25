@@ -819,3 +819,8 @@ The timed scheduler self-test now corrupts one due sleeper's saved ESP after two
 #### Concurrent timed-wake deadlines across PIT tick wraparound
 
 Extended the timed scheduler self-test with two sleepers whose deadlines straddle the 32-bit PIT tick wrap. The earlier deadline expires immediately before wrap, while the later deadline remains Blocked both before and immediately after wrap and wakes only at its own deadline. The test checks each state transition, deferred-request consumption/publication and scheduler invariants. This strengthens wraparound regression coverage without changing runtime behavior; estimated kernel migration progress remains approximately 58%.
+
+
+#### Keyboard batch LED diagnostic newline repair
+
+Fixed the QEMU keyboard batch lock-LED self-test diagnostics to use real Rust newline escapes. The previous double-escaped strings emitted literal `\\n` text, causing the serial-log audit to fail even though the batch LED state checks themselves reached the expected runtime path. No keyboard behavior or subsystem capability changed; estimated kernel migration progress remains approximately 58%.
