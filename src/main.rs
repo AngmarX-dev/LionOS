@@ -115,74 +115,6 @@ fn test_zeroed_contiguous_frame_allocation() -> bool {
         && memory::free_frame_count() == before && memory::invariants_hold()
 }
 
-/// Exercise zeroing and boundary containment for a bounded contiguous DMA-style run.
-fn test_zeroed_contiguous_boundary_allocation() -> bool {
-    const FRAME_COUNT: usize = 3;
-    const ALIGNMENT_FRAMES: usize = 4;
-    const BOUNDARY_FRAMES: usize = 16;
-    const CEILING: u32 = 16 * 1024 * 1024;
-
-    let before = memory::free_frame_count();
-    let invalid_requests_rejected =
-        memory::allocate_zeroed_contiguous_frames_below_with_boundary(
-            0, ALIGNMENT_FRAMES, CEILING, BOUNDARY_FRAMES,
-        ).is_none()
-        && memory::allocate_zeroed_contiguous_frames_below_with_boundary(
-            FRAME_COUNT, 3, CEILING, BOUNDARY_FRAMES,
-        ).is_none()
-        && memory::allocate_zeroed_contiguous_frames_below_with_boundary(
-            FRAME_COUNT, ALIGNMENT_FRAMES, CEILING, 3,
-        ).is_none()
-        && memory::allocate_zeroed_contiguous_frames_below_with_boundary(
-            BOUNDARY_FRAMES + 1, 1, CEILING, BOUNDARY_FRAMES,
-        ).is_none()
-        && memory::free_frame_count() == before
-        && memory::invariants_hold();
-    if !invalid_requests_rejected {
-        return false;
-    }
-
-    let poisoned = match memory::allocate_contiguous_frames_with_boundary(
-        FRAME_COUNT, ALIGNMENT_FRAMES, BOUNDARY_FRAMES,
-    ) {
-        Some(address) => address,
-        None => return false,
-    };
-    unsafe {
-        core::ptr::write_bytes(
-            poisoned as *mut u8,
-            0xA5,
-            FRAME_COUNT * memory::PAGE_SIZE as usize,
-        );
-    }
-    if !memory::free_contiguous_frames(poisoned, FRAME_COUNT) {
-        return false;
-    }
-
-    let zeroed = match memory::allocate_zeroed_contiguous_frames_below_with_boundary(
-        FRAME_COUNT, ALIGNMENT_FRAMES, CEILING, BOUNDARY_FRAMES,
-    ) {
-        Some(address) => address,
-        None => return false,
-    };
-    let first_frame = (zeroed / memory::PAGE_SIZE) as usize;
-    let last_frame = first_frame + FRAME_COUNT - 1;
-    let range_valid = zeroed / memory::PAGE_SIZE % ALIGNMENT_FRAMES as u32 == 0
-        && zeroed as u64 + (FRAME_COUNT * memory::PAGE_SIZE as usize) as u64 <= CEILING as u64
-        && first_frame / BOUNDARY_FRAMES == last_frame / BOUNDARY_FRAMES;
-    let mut all_bytes_zero = range_valid;
-    for offset in 0..FRAME_COUNT * memory::PAGE_SIZE as usize {
-        if unsafe { core::ptr::read_volatile((zeroed as *const u8).add(offset)) } != 0 {
-            all_bytes_zero = false;
-            break;
-        }
-    }
-    let released = memory::free_contiguous_frames(zeroed, FRAME_COUNT);
-    all_bytes_zero && released
-        && memory::free_frame_count() == before
-        && memory::invariants_hold()
-}
-
 /// Verify allocator-wide mapping-reference metrics across a two-alias lifecycle.
 fn test_mapping_reference_metrics() -> bool {
     let before = match memory::mapping_reference_metrics() {
@@ -2689,11 +2621,6 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                 halt_forever();
             }
             serial_write("[ OK ] Zeroed contiguous frame allocation clears every byte across aligned recycled frames and restores allocator accounting\n");
-            if !test_zeroed_contiguous_boundary_allocation() {
-                serial_write("[FAIL] Bounded zeroed contiguous allocation crossed a device boundary or violated clearing/accounting invariants\n");
-                halt_forever();
-            }
-            serial_write("[ OK ] Bounded zeroed contiguous allocation respects alignment, exclusive ceiling and power-of-two device boundaries\n");
 
             // Poison a bounded low-memory run, release it, then require
             // the constrained zeroing API to recycle and clear every byte.

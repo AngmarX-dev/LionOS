@@ -1610,12 +1610,16 @@ fn boundary_contiguous_allocation_self_test() -> bool {
 
     // Poison a complete valid run, release it, then require the zeroed API
     // to return cleared contents before publishing the same owned range.
-    let Some(poisoned) = crate::memory::allocate_contiguous_frames_with_boundary(3, 1, 16) else {
+    const TEST_ALIGNMENT_FRAMES: usize = 4;
+    let Some(poisoned) = crate::memory::allocate_contiguous_frames_with_boundary(
+        3, TEST_ALIGNMENT_FRAMES, 16,
+    ) else {
         return false;
     };
     let first_frame = (poisoned / PAGE_SIZE) as usize;
     let last_frame = first_frame + 2;
-    if first_frame / 16 != last_frame / 16
+    if first_frame % TEST_ALIGNMENT_FRAMES != 0
+        || first_frame / 16 != last_frame / 16
         || crate::memory::free_frame_count() != baseline - 3
         || !crate::memory::invariants_hold()
     {
@@ -1634,7 +1638,7 @@ fn boundary_contiguous_allocation_self_test() -> bool {
     const DMA_TEST_CEILING: u32 = 16 * 1024 * 1024;
     let Some(zeroed) =
         crate::memory::allocate_zeroed_contiguous_frames_below_with_boundary(
-            3, 1, DMA_TEST_CEILING, 16,
+            3, TEST_ALIGNMENT_FRAMES, DMA_TEST_CEILING, 16,
         )
     else {
         return false;
@@ -1643,6 +1647,7 @@ fn boundary_contiguous_allocation_self_test() -> bool {
     let zeroed_last = zeroed_first + 2;
     let zeroed_end = zeroed as u64 + (3 * PAGE_SIZE) as u64;
     let mut all_zero = zeroed == poisoned
+        && zeroed_first % TEST_ALIGNMENT_FRAMES == 0
         && zeroed_end <= DMA_TEST_CEILING as u64
         && zeroed_first / 16 == zeroed_last / 16
         && crate::memory::free_frame_count() == baseline - 3
