@@ -515,6 +515,17 @@ pub fn capacity_recovery_self_test() -> bool {
         allocations[index] = Some(bounds);
     }
 
+    // Every fresh slot must be zeroed, and release must scrub the entire
+    // stack before the slot can be reused. Poison all live stacks so cleanup
+    // can verify the same guarantee across the complete fixed-capacity pool.
+    let initial_allocations_zeroed = allocations.iter().flatten().all(|bounds| {
+        let index = bounds.handle.index as usize;
+        pool.storage[index].0.iter().all(|byte| *byte == 0)
+    });
+    for bounds in allocations.iter().flatten() {
+        pool.storage[bounds.handle.index as usize].0.fill(0xA5);
+    }
+
     let generation_at_capacity = pool.next_generation;
     let capacity_rejection_is_atomic = pool.allocate().is_none()
         && pool.next_generation == generation_at_capacity
@@ -527,6 +538,8 @@ pub fn capacity_recovery_self_test() -> bool {
     let retired = allocations[0].unwrap();
     let retired_index = retired.handle.index as usize;
     let released = unsafe { pool.release_reaped(retired.handle) };
+    let retired_stack_scrubbed = released
+        && pool.storage[retired_index].0.iter().all(|byte| *byte == 0);
     allocations[0] = None;
 
     let replacement = if released { pool.allocate() } else { None };
@@ -553,10 +566,17 @@ pub fn capacity_recovery_self_test() -> bool {
         }
     }
 
-    capacity_rejection_is_atomic
+    let every_stack_scrubbed_after_cleanup = pool.storage.iter().all(|storage| {
+        storage.0.iter().all(|byte| *byte == 0)
+    });
+
+    initial_allocations_zeroed
+        && capacity_rejection_is_atomic
         && released
+        && retired_stack_scrubbed
         && replacement_valid
         && cleanup_succeeded
+        && every_stack_scrubbed_after_cleanup
         && pool.in_use_count() == 0
         && pool.invariants_hold()
 }

@@ -955,3 +955,8 @@ The task-stack pool boot self-test now fills all slots, verifies a failed alloca
 #### Capacity recovery compile correction
 
 The capacity-recovery self-test now explicitly types its fixed-size allocation ledger as `[Option<StackBounds>; STACK_CAPACITY]`. This resolves Rust's E0282 inference failure in the early-cleanup branch, where the compiler could not infer the array element type before the first successful allocation. No migration scope or progress estimate changed (approximately 58%).
+
+
+#### Full-capacity task-stack zeroing and scrub regression
+
+The capacity-recovery boot self-test now checks that all 16 fresh stack allocations are zeroed, poisons every live stack, and verifies that a released slot is completely scrubbed before its exact range is reused with a new generation. After releasing the remaining allocations, it scans every backing stack to confirm cleanup scrubbed the entire pool. The QEMU workflow requires the updated success diagnostic. This is allocator lifecycle validation only; estimated kernel migration progress remains approximately 58%.

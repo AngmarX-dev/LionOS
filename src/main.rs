@@ -722,7 +722,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] Kernel task stack pool capacity recovery or stale-handle isolation failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] Kernel task stack pool exhaustion is atomic and a released slot recovers with a fresh generation\n");
+    serial_write("[ OK ] Kernel task stack capacity exhaustion is atomic; fresh allocations are zeroed and every released slot is fully scrubbed before reuse\n");
     for index in 0..task_stack::STACK_CAPACITY {
         let allocation = match task_stack::allocate_task_stack() {
             Some(value) => value,

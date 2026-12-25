@@ -1,5 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="600" height="38" viewBox="0 0 600 38" role="img" aria-labelledby="t d">
   <title id="t">LionOS kernel migration progress</title>
+  <metadata>Full-capacity task-stack regression now verifies zeroed fresh allocations, full-stack scrubbing on release, zeroed reuse and complete-pool cleanup. QEMU CI requires the updated diagnostic; validation-only, estimated kernel migration progress remains approximately 58%.</metadata>
   <metadata>Scheduler timed-block self-test now covers the exact maximum unambiguous deadline and rejects the first ambiguous interval without state mutation. Validation expansion only; estimated migration progress remains approximately 58%.</metadata>
   <metadata>Capacity recovery test compile fix: explicitly type its allocation ledger as Option&lt;StackBounds&gt; to resolve E0282. Estimated migration progress remains approximately 58%.</metadata>
   <metadata>Consolidated bounded zeroed contiguous-frame validation into the paging self-test and added explicit four-frame alignment assertions. Validation cleanup only; estimated kernel migration progress remains approximately 58%.</metadata>
