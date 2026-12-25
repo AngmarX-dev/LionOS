@@ -1212,6 +1212,11 @@ pub unsafe fn init(boot_info: u32, total_size: u32) -> Result<MemoryStats, Memor
     if core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATOR_INITIALIZED)) {
         return Err(MemoryError::AlreadyInitialized);
     }
+    // Boot metadata may have changed while initialization waited for the
+    // allocator lock. Re-run the complete structural preflight at the
+    // mutation boundary, before rollback setup or any bitmap writes.
+    validate_boot_info(boot_info, total_size)?;
+
     // Declared after the lock guard so rollback runs while the allocator is
     // still locked on every early-return path.
     let mut init_rollback = AllocatorInitRollback { committed: false };
