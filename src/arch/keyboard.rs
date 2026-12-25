@@ -151,7 +151,24 @@ const KEYBOARD_INITIALIZING: u8 = 2;
 const KEYBOARD_READY: u8 = 3;
 static KEYBOARD_LIFECYCLE: AtomicU8 = AtomicU8::new(CONTROLLER_UNPREPARED);
 // 0xFF means hardware state is unknown and must be synchronized.
-static KEYBOARD_LED_MASK_SYNCED: AtomicU8 = AtomicU8::new(0xFF);
+const KEYBOARD_LED_MASK_UNKNOWN: u8 = 0xFF;
+static KEYBOARD_LED_MASK_SYNCED: AtomicU8 = AtomicU8::new(KEYBOARD_LED_MASK_UNKNOWN);
+
+/// Invalidate a cached device LED state after losing input bytes: a dropped
+/// lock-key make may have changed the hardware without reaching the decoder.
+fn invalidate_keyboard_led_cache(cache: &AtomicU8) {
+    cache.store(KEYBOARD_LED_MASK_UNKNOWN, Ordering::Release);
+}
+
+/// A cache hit is valid only for one of the three-bit PS/2 indicator masks.
+const fn keyboard_led_cache_matches(synced: u8, desired: u8) -> bool {
+    desired <= 0x07 && synced == desired
+}
+
+const _: [(); 1] = [(); keyboard_led_cache_matches(0, 0) as usize];
+const _: [(); 1] = [(); keyboard_led_cache_matches(7, 7) as usize];
+const _: [(); 0] = [(); keyboard_led_cache_matches(KEYBOARD_LED_MASK_UNKNOWN, 0) as usize];
+const _: [(); 0] = [(); keyboard_led_cache_matches(0, 8) as usize];
 
 /// Enqueue one raw set-1-compatible scancode from the active input producer.
 ///
@@ -767,7 +784,7 @@ pub fn send_keyboard_command_byte(command: u8) -> Result<(), DeviceCommandIoErro
         // A device reset can clear or reinitialize its lock indicators even if
         // the command later times out. Invalidate the cache before transmitting.
         if command == 0xFF {
-            KEYBOARD_LED_MASK_SYNCED.store(0xFF, Ordering::Release);
+            invalidate_keyboard_led_cache(&KEYBOARD_LED_MASK_SYNCED);
         }
         let mut ack = CommandAckTracker::new(DEVICE_COMMAND_MAX_RESENDS);
 
@@ -965,7 +982,9 @@ pub fn sync_keyboard_leds_at_safe_point(
         return Err(KeyboardLedError::NotInitialized);
     }
     let desired = decoder.lock_led_mask();
-    if KEYBOARD_LED_MASK_SYNCED.load(Ordering::Acquire) == desired {
+    if keyboard_led_cache_matches(
+        KEYBOARD_LED_MASK_SYNCED.load(Ordering::Acquire), desired,
+    ) {
         return Ok(false);
     }
 
@@ -1886,6 +1905,8 @@ impl ScancodeDecoder {
     /// while the consumer is draining and move the boundary past bytes already
     /// accepted after the first loss. Flushing to a sampled producer head is
     /// conservative and ensures no post-loss byte is decoded with stale state.
+    /// The hardware LED cache is also invalidated because a dropped lock-key
+    /// make may have toggled the device without updating this decoder.
     fn synchronize_after_queue_loss(&mut self) {
         let dropped = DROPPED.load(Ordering::Acquire);
         if dropped == self.observed_dropped {
@@ -1907,6 +1928,7 @@ impl ScancodeDecoder {
         self.num_lock = false;
         self.scroll_lock_down = false;
         self.scroll_lock = false;
+        invalidate_keyboard_led_cache(&KEYBOARD_LED_MASK_SYNCED);
         self.observed_dropped = dropped;
     }
 
@@ -2128,6 +2150,14 @@ pub fn decoder_self_test() -> bool {
     if !decoder.feed(0x30).map_or(false, |event| {
         event.scancode == 0x30 && event.pressed && !event.extended
     }) {
+        return false;
+    }
+
+    // Losing an input byte can hide a lock-key transition from the decoder.
+    // The device cache must become unknown so the next safe point rewrites LEDs.
+    let led_cache_probe = AtomicU8::new(0);
+    invalidate_keyboard_led_cache(&led_cache_probe);
+    if keyboard_led_cache_matches(led_cache_probe.load(Ordering::Acquire), 0) {
         return false;
     }
 
