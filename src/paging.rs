@@ -2345,6 +2345,43 @@ pub fn self_test() -> bool {
         let freed = unmapped && last_page_unmapped && final_mapping_references_released
             && release_self_test_frame(frame);
         let final_mapping_audit_empty = mapped_kernel_page_count() == Some(0);
+        macro_rules! trace_failed_mapping_checks {
+            ($($check:ident),+ $(,)?) => {
+                $(
+                    if !$check {
+                        crate::serial_write("[TRACE] PAE mapping predicate failed: ");
+                        crate::serial_write(stringify!($check));
+                        crate::serial_write("\n");
+                    }
+                )+
+            };
+        }
+        trace_failed_mapping_checks!(
+            user_mapping_rejected, duplicate_mapping_rejected, different_frame_replacement_rejected,
+            unknown_flags_rejected, caller_present_rejected, global_flag_rejected,
+            write_through_alias_rejected, cache_disable_alias_rejected, cache_alias_slot_stays_empty,
+            accessed_flag_rejected, dirty_flag_rejected, pat_flag_rejected, unaligned_frame_rejected,
+            null_physical_page_rejected, out_of_range_frame_rejected, unaligned_virtual_rejected,
+            duplicate_unmap_rejected, invalid_unmap_rejected, malformed_unmap_rejected,
+            malformed_query_rejected, unmapped_query_rejected, invalid_mapping_queries_rejected,
+            permission_updates_preserve_hardware_bits, free_candidate_mapping_rejected,
+            free_while_mapped_rejected, initial_mapping_reference_count_matches,
+            pinned_state_preserved_after_free_rejection, alias_mapped,
+            alias_mapping_reference_count_matches, alias_removed, free_after_one_alias_removed_rejected,
+            remaining_alias_state_preserved, primary_mapping_reference_released,
+            mapping_restored_after_malformed_rejection, write_through_live_query_rejected,
+            write_through_live_unmap_rejected, cache_disable_live_query_rejected,
+            cache_disable_live_unmap_rejected, cache_alias_mapping_restored,
+            hardware_bits_query_matches, nx_policy_applied, nx_policy_corruption_rejected,
+            malformed_empty_slot_rejected, nonpresent_garbage_query_rejected,
+            initial_mapping_query, empty_mmio_mapping_count, initial_mapping_count_matches,
+            alias_mapping_audit_count_matches, malformed_mapping_audit_rejected,
+            nonpresent_garbage_audit_rejected, final_mapping_audit_empty,
+            byte_translation_matches, last_page_offset_translation, remap_flags_preserved,
+            remap_query_matches, remap_round_trip, last_page_round_trip, remap_read_only,
+            remap_read_only_idempotent, remap_writable_restored, invalid_permission_change_rejected,
+            replacement_frame_freed, final_mapping_references_released, freed
+        );
         user_mapping_rejected && duplicate_mapping_rejected && unknown_flags_rejected
             && different_frame_replacement_rejected
             && caller_present_rejected && global_flag_rejected
