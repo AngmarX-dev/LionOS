@@ -1015,3 +1015,7 @@ The latest QEMU run built and packaged the kernel successfully but failed before
 #### Idle fallback integration-test ordering
 
 QEMU identified that the runtime handoff self-test attempted to plan idle fallback after creating a Ready task. The scheduler correctly rejects that plan: idle is only a fallback when no runnable task exists. The test now registers and enters the idle context first, then creates the timed-sleeper from the active idle stack through the public task-creation API. That publishes the task and requests deferred dispatch at the idle safe point, matching the production lifecycle instead of weakening the scheduler invariant. Estimated migration progress remains approximately 58%.
+
+#### Runtime sleep API CI assertion
+
+The QEMU kernel self-test reports the current diagnostic `Runtime sleep APIs reject zero/overflowing durations and absolute deadlines without a Running task, preserving scheduler state`. The CI serial-log assertion now matches that exact emitted line; the earlier assertion referred to a retired diagnostic and caused a false-negative workflow failure after the scheduler tests had passed. No scheduler behavior changed. Estimated migration progress remains approximately 58%.
