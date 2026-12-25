@@ -1327,3 +1327,7 @@ Corrected the Rust documentation attachment for the shared MADT processor-identi
 #### ACPI root-table entry fail-closed handling
 
 Physical ACPI discovery no longer skips root-table entries whose target pointer is zero, unreadable, or outside the validated physical-memory view. Such an entry now invalidates that root scan, preventing the kernel from accepting a MADT found only after silently dropping malformed entries. The discovery path may still try the alternate RSDT after an invalid XSDT, but it never accepts a partial scan. This tightens early-boot firmware validation without changing APIC activation or adding a subsystem; estimated kernel migration progress remains approximately 58%.
+
+#### ACPI root-entry decoder parity
+
+Unified the RSDT/XSDT entry decoder used by the in-memory parser and early physical-memory validator. Both paths now share the same exact-width contract (4-byte RSDT or 8-byte XSDT), little-endian interpretation, and rejection of null addresses. Added a boot self-test for truncated/oversized widths, zero addresses, and representative 32-/64-bit values. This removes duplicated decoding logic and guards parser parity; it does not add firmware or APIC runtime functionality, so estimated kernel migration progress remains approximately 58%.

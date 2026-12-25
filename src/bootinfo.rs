@@ -431,6 +431,40 @@ pub struct AcpiRootTableInfo {
     pub entry_width: u8,
 }
 
+/// Decode one ACPI root-table entry, accepting only the specified 32- or 64-bit widths.
+/// Zero is never a usable SDT physical address.
+fn acpi_root_entry_target(bytes: &[u8]) -> Option<u64> {
+    let address = match bytes.len() {
+        4 => u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as u64,
+        8 => u64::from_le_bytes([
+            bytes[0], bytes[1], bytes[2], bytes[3],
+            bytes[4], bytes[5], bytes[6], bytes[7],
+        ]),
+        _ => return None,
+    };
+    if address == 0 { None } else { Some(address) }
+}
+
+/// Check the exact-width and nonzero-address contract for root-table entries.
+fn acpi_root_entry_target_contract_valid() -> bool {
+    let mut length = 0usize;
+    while length <= 9 {
+        let bytes = [0x34u8, 0x12, 0, 0, 0x78, 0x56, 0x34, 0x12, 0];
+        let valid_width = length == 4 || length == 8;
+        let decoded = acpi_root_entry_target(&bytes[..length]);
+        if decoded.is_some() != valid_width { return false; }
+        length += 1;
+    }
+    let zero32 = [0u8; 4];
+    let zero64 = [0u8; 8];
+    let value32 = [0x78, 0x56, 0x34, 0x12];
+    let value64 = [0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01];
+    acpi_root_entry_target(&zero32).is_none()
+        && acpi_root_entry_target(&zero64).is_none()
+        && acpi_root_entry_target(&value32) == Some(0x1234_5678)
+        && acpi_root_entry_target(&value64) == Some(0x0102_0304_0506_0708)
+}
+
 /// Parse and validate an RSDT/XSDT and all of its non-null physical entries.
 /// The generic SDT header, declared length and checksum are validated first.
 pub fn parse_acpi_root_table(bytes: &[u8]) -> Option<AcpiRootTableInfo> {
@@ -450,15 +484,7 @@ pub fn parse_acpi_root_table(bytes: &[u8]) -> Option<AcpiRootTableInfo> {
     // belongs to the architecture-specific physical-memory layer.
     for index in 0..entry_count {
         let offset = 36usize.checked_add(index.checked_mul(entry_width)?)?;
-        let address = if entry_width == 4 {
-            u32::from_le_bytes([bytes[offset], bytes[offset + 1], bytes[offset + 2], bytes[offset + 3]]) as u64
-        } else {
-            u64::from_le_bytes([
-                bytes[offset], bytes[offset + 1], bytes[offset + 2], bytes[offset + 3],
-                bytes[offset + 4], bytes[offset + 5], bytes[offset + 6], bytes[offset + 7],
-            ])
-        };
-        if address == 0 {
+        if acpi_root_entry_target(&bytes[offset..offset + entry_width]).is_none() {
             return None;
         }
     }
@@ -702,12 +728,7 @@ unsafe fn read_physical_acpi_root(
         } {
             return None;
         }
-        let target = if entry_width == 4 {
-            u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as u64
-        } else {
-            u64::from_le_bytes(bytes)
-        };
-        if target == 0 {
+        if acpi_root_entry_target(&bytes[..entry_width]).is_none() {
             return None;
         }
         index = index.checked_add(1)?;
@@ -740,14 +761,7 @@ unsafe fn read_physical_acpi_root_entry(
     } {
         return None;
     }
-    let target = if width == 4 {
-        u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as u64
-    } else if width == 8 {
-        u64::from_le_bytes(bytes)
-    } else {
-        return None;
-    };
-    if target == 0 { None } else { Some(target) }
+    acpi_root_entry_target(&bytes[..width])
 }
 
 /// Validate and decode a MADT directly from physical firmware memory.
@@ -1651,6 +1665,7 @@ pub fn self_test_failure_code() -> u32 {
     if !framebuffer_tag_layout_domain_is_exhaustive() { return 101; }
     if !acpi_madt_record_length_domain_is_exhaustive() { return 102; }
     if !acpi_madt_interrupt_flags_domain_is_exhaustive() { return 103; }
+    if !acpi_root_entry_target_contract_valid() { return 104; }
     // ACPI 1.0 and 2.0+ RSDP fixtures validate both checksum domains and
     // reject malformed extended lengths before any firmware address is used.
     let mut legacy_rsdp = [0u8; 20];
