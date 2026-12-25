@@ -290,4 +290,5 @@
   <metadata>Allocator exact-ceiling regression now asserts first-fit reuse of the just-released frame; estimated migration progress remains approximately 58%.</metadata>
   <metadata>ACPI XSDT regression coverage now rejects checksum-correct tables with a partial 8-byte entry stride and null physical entries; this is parser validation coverage only, with no runtime capability increase. Estimated kernel migration progress remains approximately 58%.</metadata>
   <metadata>README follow-up: document the checksum-correct malformed-XSDT stride and null-entry regressions. Validation coverage only; estimated kernel migration progress remains approximately 58%.</metadata>
+  <metadata>ACPI firmware authorization now revalidates the live Multiboot2 header size and reserved word before trusting the memory-map tag stream. Defensive validation and regression coverage only; estimated progress remains approximately 58%.</metadata>
 </svg>

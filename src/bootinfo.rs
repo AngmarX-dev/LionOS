@@ -460,6 +460,12 @@ unsafe fn acpi_physical_range_is_firmware(
     if !boot_info_range_valid(boot_info, total_size) || length == 0
         || address.checked_add(length as u64).is_none() { return false; }
     let base = boot_info as *const u8;
+    // This authorization gate may run after the initial boot-info parse.
+    // Recheck the live block header so a stale size argument or corrupted
+    // reserved word cannot authorize reads using an obsolete snapshot.
+    if unsafe { read_unaligned(base.cast::<u32>()) } != total_size
+        || unsafe { read_unaligned(base.add(4).cast::<u32>()) } != 0
+    { return false; }
     let limit = total_size as usize;
     let mut offset = 8usize;
     let mut authorized = false;
@@ -2235,6 +2241,21 @@ pub fn self_test_failure_code() -> u32 {
             firmware_memory_map_address as u32, 56, 0x0020_0800, 0x1000,
         ) { return 82; }
         firmware_base.add(48).cast::<u32>().write_volatile(TAG_END);
+        // Revalidate the live Multiboot2 header as part of the authorization
+        // gate: a stale caller size or a changed reserved word must fail closed.
+        firmware_base.cast::<u32>().write_volatile(48);
+        if acpi_physical_range_is_firmware(
+            firmware_memory_map_address as u32, 56, 0x0020_0800, 0x1000,
+        ) { return 93; }
+        firmware_base.cast::<u32>().write_volatile(56);
+        firmware_base.add(4).cast::<u32>().write_volatile(1);
+        if acpi_physical_range_is_firmware(
+            firmware_memory_map_address as u32, 56, 0x0020_0800, 0x1000,
+        ) { return 94; }
+        firmware_base.add(4).cast::<u32>().write_volatile(0);
+        if !acpi_physical_range_is_firmware(
+            firmware_memory_map_address as u32, 56, 0x0020_0800, 0x1000,
+        ) { return 95; }
         // The same structurally valid tag becomes invalid when its sole
         // region is changed to zero length.
         write_unaligned(valid_map_base.add(32).cast::<u64>(), 0);

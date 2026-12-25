@@ -1082,3 +1082,8 @@ The QEMU run exposed a flaw in the new Accessed/Dirty preservation regression: i
 #### ACPI XSDT malformed-entry regression
 
 The ACPI root-table self-test now rejects checksum-correct XSDTs whose payload is not an integral number of 8-byte physical-address entries, and rejects null XSDT entry addresses. The regression also verifies that the indexed-entry accessor fails closed for both malformed tables. This adds parser validation coverage only; no runtime capability or migration scope change is claimed, and estimated kernel migration progress remains approximately 58%.
+
+
+#### ACPI firmware-read authorization header revalidation
+
+The ACPI physical-range authorization gate now rechecks the live Multiboot2 total-size field and reserved header word immediately before scanning the memory-map tags. This prevents a stale size argument or post-validation header corruption from being treated as an authorized firmware-memory description. Boot self-tests cover a mismatched live size, a nonzero reserved word, and successful authorization after restoring the header. Estimated kernel migration progress remains approximately 58%; this is defensive validation, not a new kernel subsystem.
