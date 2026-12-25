@@ -1,5 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="600" height="38" viewBox="0 0 600 38" role="img" aria-labelledby="t d">
   <title id="t">LionOS kernel migration progress</title>
+  <metadata>RTC snapshot decoding rejects Status B.SET update-inhibit mode so a paused clock-maintenance window cannot be exposed as a stable time; boot self-test covers it. Robustness improvement only; estimated progress remains approximately 58%.</metadata>
   <metadata>IRQ spin-lock self-test now checks live IF state across acquisition, failed try_lock contention and nested guard release. Validation hardening; estimated kernel migration progress remains approximately 58%.</metadata>
   <metadata>Fixed idle-runtime self-deadlock by consolidating repeated SchedulerLock reads into single-guard validation snapshots. Runtime fix; estimated kernel migration progress remains approximately 58%.</metadata>
   <metadata>Diagnosed the QEMU timeout to the scheduler idle/task return-handoff path: added phase-scoped serial checkpoints and explicit failure diagnostics around the task-return transition, idle-stack resume, exited-stack reaping, and safe-point successor selection. This is diagnostic hardening only; migration progress remains approximately 58%.</metadata>

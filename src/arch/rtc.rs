@@ -23,6 +23,7 @@ const UIP: u8 = 0x80;
 const RTC_VALID_RAM: u8 = 0x80;
 const BINARY_MODE: u8 = 0x04;
 const HOUR_24_MODE: u8 = 0x02;
+const UPDATE_INHIBIT: u8 = 0x80;
 const PM_FLAG: u8 = 0x80;
 const UIP_POLL_LIMIT: usize = 100_000;
 const SNAPSHOT_RETRIES: usize = 8;
@@ -200,7 +201,11 @@ const _: [(); 146_097] = [(); days_before_year(2400) as usize];
 
 const fn decode_raw(raw: RawTime) -> Option<RtcTime> {
     // Status D.VRT is set only while the RTC's battery-backed data is valid.
-    if raw.status_d & RTC_VALID_RAM == 0 { return None; }
+    // Status B.SET inhibits normal updates while software is changing the clock;
+    // do not publish a calendar snapshot from that maintenance window.
+    if raw.status_d & RTC_VALID_RAM == 0 || raw.status_b & UPDATE_INHIBIT != 0 {
+        return None;
+    }
     let binary = raw.status_b & BINARY_MODE != 0;
     let hour_24 = raw.status_b & HOUR_24_MODE != 0;
     let second = match decode_number(raw.second, binary) { Some(v) => v, None => return None };
@@ -292,6 +297,7 @@ pub(crate) fn self_test() -> bool {
     let invalid_bcd = RawTime { minute: 0x6A, ..bcd_24 };
     let invalid_date = RawTime { day: 0x30, ..bcd_24 };
     let invalid_vrt = RawTime { status_d: 0, ..bcd_24 };
+    let update_inhibited = RawTime { status_b: HOUR_24_MODE | UPDATE_INHIBIT, ..bcd_24 };
     let leap_century = RawTime { year: 0x00, day: 0x29, month: 0x02, ..bcd_24 };
     decode_raw(bcd_24) == Some(RtcTime { year: 2000, month: 2, day: 29, hour: 23, minute: 59, second: 58 })
         && decode_raw(binary_24) == decode_raw(bcd_24)
@@ -305,6 +311,7 @@ pub(crate) fn self_test() -> bool {
         && decode_raw(invalid_bcd).is_none()
         && decode_raw(invalid_date).is_none()
         && decode_raw(invalid_vrt).is_none()
+        && decode_raw(update_inhibited).is_none()
         && decode_raw(leap_century).is_some()
         && days_in_month(2100, 2) == 28
         && decode_full_year(0x24, 0x21, false) == Some(2124)
