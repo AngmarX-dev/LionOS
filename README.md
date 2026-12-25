@@ -1,3 +1,5 @@
+Physical-copy destination alias hardening: `copy_physical_range` now rejects destination slices whose address range overlaps its private scratch-mapping page, and rejects pointer-range overflow before taking the copy lock. Compile-time boundary cases cover full/partial overlap, adjacent non-overlap, empty ranges, and arithmetic overflow. The documented safety precondition is now enforced defensively; migration progress remains approximately 58%.
+
 Allocator boundary regression test tightened: the exact-exclusive-page-ceiling case now asserts that the allocator reuses the same just-released frame, not merely that some allocation succeeds and is later released. This prevents a false positive if the allocator skips the expected first-fit frame. Estimated kernel migration progress remains approximately 58%.
 
 Multiboot2 end-tag regression test fix: write the tag type field through a `u32` pointer, matching the 32-bit wire-format field. Both corruption and restoration now update the complete field rather than a single byte. Estimated kernel migration progress remains approximately 58%.

@@ -10,6 +10,27 @@ const MMIO_BASE: u32 = 0xF000_0000;
 const PHYSICAL_COPY_VIRTUAL: u32 = 0xFFFF_E000;
 const MAX_PHYSICAL_COPY_BYTES: usize = 64 * 1024;
 
+/// Reject copy destinations that alias the private physical-copy scratch page.
+/// The half-open destination range must be representable and disjoint from the
+/// one-page virtual mapping used internally by copy_physical_range.
+const fn physical_copy_destination_disjoint(destination: usize, length: usize) -> bool {
+    if length == 0 { return false; }
+    let end = match destination.checked_add(length) {
+        Some(value) => value,
+        None => return false,
+    };
+    let scratch_start = PHYSICAL_COPY_VIRTUAL as usize;
+    let scratch_end = scratch_start + PAGE_SIZE as usize;
+    end <= scratch_start || destination >= scratch_end
+}
+
+const _: [(); 1] = [(); physical_copy_destination_disjoint(0x1000, 16) as usize];
+const _: [(); 0] = [(); physical_copy_destination_disjoint(PHYSICAL_COPY_VIRTUAL as usize, 1) as usize];
+const _: [(); 0] = [(); physical_copy_destination_disjoint(PHYSICAL_COPY_VIRTUAL as usize - 1, 2) as usize];
+const _: [(); 1] = [(); physical_copy_destination_disjoint(PHYSICAL_COPY_VIRTUAL as usize - 16, 16) as usize];
+const _: [(); 1] = [(); physical_copy_destination_disjoint(PHYSICAL_COPY_VIRTUAL as usize + PAGE_SIZE as usize, 16) as usize];
+const _: [(); 0] = [(); physical_copy_destination_disjoint(usize::MAX - 3, 8) as usize];
+
 /// Validate a physical byte-copy request before acquiring the scratch mapping.
 /// The exclusive end may equal the CPU physical-address limit, but may not
 /// wrap, exceed the negotiated width, or request an empty/oversized transfer.
@@ -753,7 +774,9 @@ pub unsafe fn copy_physical_range(
         return false;
     }
     let bits = PHYSICAL_ADDRESS_BITS.load(Ordering::Acquire);
-    if !physical_copy_range_valid(physical_address, destination.len(), bits) {
+    if !physical_copy_range_valid(physical_address, destination.len(), bits)
+        || !physical_copy_destination_disjoint(destination.as_mut_ptr() as usize, destination.len())
+    {
         return false;
     }
 

@@ -1,1 +1,15 @@
-{"sha":"3ca19a9e1f8a81f4570ea93f8b460b206f769296","node_id":"C_kwDOUZyxl9oAKDNjYTE5YTllMWY4YTgxZjQ1NzBlYTkzZjhiNDYwYjIwNmY3NjkyOTY","url":"https://api.github.com/repos/AngmarX-dev/LionOS/git/commits/3ca19a9e1f8a81f4570ea93f8b460b206f769296","html_url":"https://github.com/AngmarX-dev/LionOS/commit/3ca19a9e1f8a81f4570ea93f8b460b206f769296","author":{"name":"AngmarX","email":"ehsan.afkari89@gmail.com","date":"2026-12-25T08:37:05Z"},"committer":{"name":"AngmarX","email":"ehsan.afkari89@gmail.com","date":"2026-12-25T08:37:05Z"},"tree":{"sha":"5c94ba0b7ea155382f53a761ecf20f385f08fd72","url":"https://api.github.com/repos/AngmarX-dev/LionOS/git/trees/5c94ba0b7ea155382f53a761ecf20f385f08fd72"},"message":"fix(paging): protect scratch page permissions","parents":[{"sha":"ac3f271b946700df167ce096e4c617ab44defa8e","url":"https://api.github.com/repos/AngmarX-dev/LionOS/git/commits/ac3f271b946700df167ce096e4c617ab44defa8e","html_url":"https://github.com/AngmarX-dev/LionOS/commit/ac3f271b946700df167ce096e4c617ab44defa8e"}],"verification":{"verified":false,"reason":"unsigned","signature":null,"payload":null,"verified_at":null}}
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="180" viewBox="0 0 960 180" role="img" aria-labelledby="title desc">
+  <title id="title">LionOS Rust kernel migration progress</title>
+  <desc id="desc">Estimated kernel migration progress: 58 percent. Kernel migration only; graphical interface work is excluded.</desc>
+  <defs>
+    <linearGradient id="track" x1="0" x2="1"><stop offset="0" stop-color="#243247"/><stop offset="1" stop-color="#34445d"/></linearGradient>
+    <linearGradient id="fill" x1="0" x2="1"><stop offset="0" stop-color="#42b883"/><stop offset="1" stop-color="#78d6a5"/></linearGradient>
+  </defs>
+  <rect width="960" height="180" rx="18" fill="#101a2a"/>
+  <text x="36" y="48" fill="#f3f6fb" font-family="Inter,Segoe UI,sans-serif" font-size="25" font-weight="700">LionOS · Rust-native kernel</text>
+  <text x="36" y="78" fill="#a9b8cb" font-family="Inter,Segoe UI,sans-serif" font-size="14">C → Rust migration · kernel scope only · GUI excluded</text>
+  <text x="924" y="75" text-anchor="end" fill="#eaf7f0" font-family="Inter,Segoe UI,sans-serif" font-size="27" font-weight="700">58%</text>
+  <rect x="36" y="104" width="888" height="22" rx="11" fill="url(#track)"/>
+  <rect x="36" y="104" width="515.04" height="22" rx="11" fill="url(#fill)"/>
+  <text x="36" y="153" fill="#91a2b8" font-family="Inter,Segoe UI,sans-serif" font-size="12">Estimate reflects implemented kernel subsystems and remaining integration work.</text>
+</svg>
