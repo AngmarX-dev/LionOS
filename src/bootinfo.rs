@@ -1614,7 +1614,8 @@ pub fn self_test_failure_code() -> u32 {
     if !memory_map_layout_domain_is_exhaustive() { return 99; }
     if !memory_map_entry_domain_is_exhaustive() { return 100; }
     if !framebuffer_tag_layout_domain_is_exhaustive() { return 101; }
-    if !acpi_madt_record_length_domain_is_exhaustive() { return 102; }\n    if !acpi_madt_interrupt_flags_domain_is_exhaustive() { return 103; }
+    if !acpi_madt_record_length_domain_is_exhaustive() { return 102; }
+    if !acpi_madt_interrupt_flags_domain_is_exhaustive() { return 103; }
     // ACPI 1.0 and 2.0+ RSDP fixtures validate both checksum domains and
     // reject malformed extended lengths before any firmware address is used.
     let mut legacy_rsdp = [0u8; 20];

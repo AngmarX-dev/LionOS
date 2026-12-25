@@ -1302,3 +1302,8 @@ Added an early-boot cross-check for all 65,536 possible ACPI interrupt flag word
 #### ACPI MADT interrupt-flag diagnostic source repair
 
 Corrected the serial diagnostic insertion so the two MADT success messages are separate Rust statements rather than containing a literal backslash-n between statements. The diagnostic text and exhaustive 16-bit validation are unchanged. Migration progress remains approximately 58%; this is a source-generation repair, not a new kernel milestone.
+
+
+#### Build failure repair: MADT self-test dispatch
+
+The CI compiler identified a literal escaped newline accidentally inserted between the two MADT self-test dispatch statements. Replaced it with a real source line break, keeping the independent failure codes (102 and 103) as separate executable checks. The runtime diagnostic strings were already valid; no behavior or progress estimate changed. This repair is covered by the normal freestanding build and QEMU CI pipeline.
