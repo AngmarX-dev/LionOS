@@ -109,7 +109,11 @@ fn memory_map_layout_domain_is_exhaustive() -> bool {
     }
     memory_map_layout_valid(usize::MAX, 24, 0) == ((usize::MAX - 16) % 24 == 0)
         && !memory_map_layout_valid(usize::MAX, usize::MAX, 0)
-        && !memory_map_layout_valid(16, usize::MAX, 0)
+        // A 16-byte tag contains only the fixed header and is a valid empty map,
+        // even when the advertised entry stride is very large.
+        && memory_map_layout_valid(16, usize::MAX, 0)
+        // The same stride must not make an undersized tag valid.
+        && !memory_map_layout_valid(15, usize::MAX, 0)
 }
 
 /// Validate a version-zero memory-map descriptor without interpreting
