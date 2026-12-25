@@ -1926,7 +1926,7 @@ fn sleep_current_for_duration(duration: u64, nanoseconds: bool) -> bool {
 pub fn sleep_current_until_tick(deadline: u32) -> bool {
     let mut scheduler = SCHEDULER.lock();
     let now = crate::arch::pit::monotonic_ticks();
-    sleep_current_until_tick_locked(&mut scheduler, now, deadline)
+    sleep_current_until_tick_locked(scheduler, now, deadline)
 }
 
 /// Shared locked implementation for duration- and absolute-deadline sleep APIs.
