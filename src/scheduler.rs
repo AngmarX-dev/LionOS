@@ -1742,6 +1742,32 @@ impl Scheduler {
             return false;
         }
 
+        // The saved-stack timed variant must reject unrelated scheduler
+        // corruption before publishing a new ESP or changing task state.
+        let mut corrupted_with_stack = Self::new();
+        let corrupted_stack_task = match corrupted_with_stack.create_task(0x13A0, 0xA000, 0xB000) {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        if unsafe { corrupted_with_stack.set_initial_stack(corrupted_stack_task, 0xAFE8) }.is_err()
+            || corrupted_with_stack.select_next_runnable() != Ok(corrupted_stack_task)
+        {
+            return false;
+        }
+        let original_esp = corrupted_with_stack.context(corrupted_stack_task).map(|context| context.esp);
+        corrupted_with_stack.cursor = MAX_TASKS;
+        let stack_variant_rejected_without_mutation =
+            corrupted_with_stack.block_current_until_with_stack(0xAFD8, 100, 105)
+                == Err(SchedulerError::InvalidTransition)
+                && corrupted_with_stack.current() == Some(corrupted_stack_task)
+                && corrupted_with_stack.state(corrupted_stack_task) == Some(TaskState::Running)
+                && corrupted_with_stack.context(corrupted_stack_task).map(|context| context.esp) == original_esp
+                && corrupted_with_stack.slots[corrupted_stack_task.slot as usize].wake_deadline.is_none();
+        corrupted_with_stack.cursor = 0;
+        if !stack_variant_rejected_without_mutation || !corrupted_with_stack.invariants_hold() {
+            return false;
+        }
+
         let scheduler = Self::reset_block_wake_test_scheduler();
         let task = match scheduler.create_task(0x1400, 0xA000, 0xB000) {
             Ok(id) => id,

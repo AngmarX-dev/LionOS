@@ -1,3 +1,5 @@
+Added a regression case for the saved-stack timed-block API: when unrelated scheduler metadata is corrupt, the call must reject before changing the running task, saved ESP, or wake deadline. This closes a test-coverage gap across both timed-block entry points; estimated kernel migration progress remains approximately 58%.
+
 Corrected the new PIC recovery warning to emit a real serial line ending rather than a literal backslash-n; recovery behavior is unchanged. Estimated kernel migration progress remains approximately 58%.
 
 PIC mask-transition recovery now uses one ordered fail-closed helper (slave before master), waits for I/O completion, reads back both masks, and retries once when a runtime mask update cannot be verified. Initialization and runtime recovery share the same sequence; a persistent mismatch is logged and the operation remains failed. This is defensive controller hardening only; estimated kernel migration progress remains approximately 58%.
