@@ -1012,10 +1012,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] TSS rejects inactive updates, malformed stack bounds and invalid cold-start ESP0 values\n");
     if !arch::gdt::busy_descriptor_validation_self_test() {
-        serial_write("[FAIL] GDT busy-TSS descriptor bit-domain self-test failed\\n");
+        serial_write("[FAIL] GDT busy-TSS descriptor bit-domain self-test failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] GDT busy-TSS descriptor validator rejects every single-bit mutation without touching the live descriptor\\n");
+    serial_write("[ OK ] GDT busy-TSS descriptor validator rejects every single-bit mutation without touching the live descriptor\n");
     serial_write("[TRACE] kernel: entering GDT setup\n");
     unsafe { arch::gdt::init(); }
     serial_write("[TRACE] kernel: GDT setup returned\n");
