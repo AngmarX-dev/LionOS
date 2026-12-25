@@ -313,6 +313,51 @@ fn full_year_byte_domain_self_test() -> bool {
     true
 }
 
+/// Independent reference conversion for the RTC hour byte in either encoding/mode.
+fn reference_hour_byte(raw: u8, binary: bool, hour_24: bool) -> Option<u8> {
+    let encoded = if hour_24 { raw } else { raw & 0x7F };
+    let value = if binary {
+        encoded as u16
+    } else {
+        let ones = (encoded & 0x0F) as u16;
+        let tens = (encoded >> 4) as u16;
+        if ones > 9 || tens > 9 { return None; }
+        tens * 10 + ones
+    };
+    if hour_24 {
+        if value <= 23 { Some(value as u8) } else { None }
+    } else if value == 0 || value > 12 {
+        None
+    } else {
+        let pm = raw & 0x80 != 0;
+        Some(if value == 12 { if pm { 12 } else { 0 } }
+            else if pm { value as u8 + 12 } else { value as u8 })
+    }
+}
+
+/// Exhaust every possible hour byte for BCD/binary and 12/24-hour modes.
+fn hour_byte_domain_self_test() -> bool {
+    let base = RawTime {
+        second: 0, minute: 0, hour: 0, day: 1, month: 1, year: 0,
+        century: 0x20, status_b: 0, status_d: RTC_VALID_RAM,
+    };
+    for binary in [false, true] {
+        for hour_24 in [false, true] {
+            let mut raw_hour = 0u16;
+            while raw_hour <= 255 {
+                let expected = reference_hour_byte(raw_hour as u8, binary, hour_24);
+                let mode = (if binary { BINARY_MODE } else { 0 })
+                    | (if hour_24 { HOUR_24_MODE } else { 0 });
+                let sample = RawTime { hour: raw_hour as u8, status_b: mode, ..base };
+                let actual = decode_raw(sample).map(|time| time.hour);
+                if actual != expected { return false; }
+                raw_hour += 1;
+            }
+        }
+    }
+    true
+}
+
 /// Compare the constant-time Gregorian offset against a simple reference walk.
 fn year_offset_matches_reference() -> bool {
     let mut year = 2000u16;
@@ -403,6 +448,7 @@ fn calendar_cycle_boundary_self_test() -> bool {
 /// Pure decoder fixtures used by the boot-time self-test.
 pub(crate) fn self_test() -> bool {
     if !full_year_byte_domain_self_test()
+        || !hour_byte_domain_self_test()
         || !year_offset_matches_reference()
         || !calendar_cycle_boundary_self_test()
     {

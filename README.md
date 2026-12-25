@@ -1,3 +1,5 @@
+RTC hour-byte domain coverage: exhaustively compare the production decoder against an independent reference for all 256 input bytes across BCD/binary and 12/24-hour modes. This exercises malformed BCD digits, the PM flag, midnight/noon conversion, and upper-hour rejection without changing runtime behavior. Estimated kernel migration progress remains approximately 58%.
+
 RTC year decoding domain coverage: exhaustively compare production year/century decoding against an independent reference for all 65,536 byte pairs in both BCD and binary modes. This covers malformed nibbles, absent-century sentinels, and supported century bounds; runtime decoding behavior is unchanged. Estimated kernel migration progress remains approximately 58%.
 
 RTC torn-snapshot field coverage: the pure CMOS snapshot validator now has a regression fixture that independently perturbs each of its nine captured fields (calendar bytes, century, and status B/D), proving that no individual field can be omitted from the equality contract. Runtime behavior is unchanged; estimated kernel migration progress remains approximately 58%.
