@@ -981,3 +981,8 @@ The capacity-recovery boot self-test now checks that all 16 fresh stack allocati
 #### Scheduler batch-reap saved-frame preflight regression
 
 The batch-reaper preflight self-test now corrupts one Exited task's saved ESP while another Exited task remains valid. It verifies the complete batch is rejected before either task record is cleared, restores the saved frame, and then repeats the existing invalid-cursor preflight case before allowing both tasks to be reclaimed. QEMU CI requires the updated serial diagnostic. This is scheduler failure-path validation only; estimated kernel migration progress remains approximately 58%.
+
+
+#### Active-idle sleep handoff correction
+
+QEMU exposed a runtime transition that the prior synthetic tests did not cover: a Running task dispatched from an already-active idle stack could block while no other task was Ready. The sleep and cooperative block paths incorrectly attempted a fresh idle-dispatch plan, which is valid only for a dormant idle context and therefore rejected the active one. Both paths now distinguish the states: they resume the registered idle context through its live saved-ESP slot when idle is already running, and retain plan/commit for dormant idle fallback. The real absolute-deadline task test now emits an explicit success diagnostic after it resumes. This fixes a scheduler handoff defect; it does not add a new subsystem milestone, so estimated kernel migration progress remains approximately 58%.

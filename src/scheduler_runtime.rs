@@ -1662,6 +1662,7 @@ extern "C" fn idle_runtime_task_entry() {
     if !sleep_current_until_tick(deadline) {
         halt_forever();
     }
+    crate::serial_write("[ OK ] absolute-deadline sleep resumed through the already-active idle context\\n");
 }
 
 /// Idle-context safe point invoked after HLT returns from an interrupt.
@@ -1937,6 +1938,35 @@ pub fn sleep_current_until_tick(deadline: u32) -> bool {
     sleep_current_until_tick_locked(scheduler, now, deadline)
 }
 
+/// Resolve a safe idle stack target for a task that has just blocked.
+///
+/// If idle is already executing, the task must resume that live idle context
+/// at its saved ESP; planning a fresh idle dispatch is invalid in that state.
+/// A dormant idle context still uses the normal plan/commit transition.
+fn prepare_idle_handoff_target(
+    scheduler: &mut crate::scheduler::Scheduler,
+) -> Option<(u32, u32, u32)> {
+    let idle = scheduler.idle_context()?;
+    if !idle_context_frame_is_valid(idle) {
+        return None;
+    }
+
+    let idle_saved_esp = if scheduler.idle_is_running() {
+        let saved_esp_ptr = scheduler.current_execution_saved_esp_ptr()?;
+        let saved_esp = unsafe { core::ptr::read_volatile(saved_esp_ptr) };
+        if saved_esp != idle.saved_esp() {
+            return None;
+        }
+        saved_esp
+    } else {
+        let plan = scheduler.plan_idle_dispatch().ok()?;
+        scheduler.commit_idle_dispatch_plan(plan).ok()?
+    };
+    let idle = scheduler.idle_context()?;
+    let (bottom, top) = idle.stack_bounds();
+    Some((idle_saved_esp, bottom, top))
+}
+
 /// Shared locked implementation for duration- and absolute-deadline sleep APIs.
 fn sleep_current_until_tick_locked(
     mut scheduler: crate::sync::IrqSpinLockGuard<'_, crate::scheduler::Scheduler>,
@@ -1967,20 +1997,12 @@ fn sleep_current_until_tick_locked(
             true
         }
         Err(crate::scheduler::SchedulerError::NoRunnableTask) => {
-            if let Some(idle) = scheduler.idle_context() {
-                if !idle_context_frame_is_valid(idle) {
-                    halt_forever();
-                }
-                let plan = match scheduler.plan_idle_dispatch() {
-                    Ok(plan) => plan,
-                    Err(_) => halt_forever(),
-                };
-                let idle_esp = match scheduler.commit_idle_dispatch_plan(plan) {
-                    Ok(esp) => esp,
-                    Err(_) => halt_forever(),
-                };
-                let idle = scheduler.idle_context().unwrap_or_else(|| halt_forever());
-                let (bottom, top) = idle.stack_bounds();
+            if scheduler.idle_context().is_some() {
+                let (idle_esp, bottom, top) =
+                    match prepare_idle_handoff_target(&mut scheduler) {
+                        Some(target) => target,
+                        None => halt_forever(),
+                    };
                 let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
                 unsafe {
                     context::switch_stack(&mut *blocked_saved_esp, idle_esp, bottom, top, flags);
@@ -2078,21 +2100,12 @@ pub fn block_current_and_schedule() -> bool {
             true
         }
         Err(crate::scheduler::SchedulerError::NoRunnableTask) => {
-            if let Some(idle) = scheduler.idle_context() {
-                let (idle_bottom, idle_top) = idle.stack_bounds();
-                if !idle_context_frame_is_valid(idle) {
-                    halt_forever();
-                }
-                let plan = match scheduler.plan_idle_dispatch() {
-                    Ok(plan) => plan,
-                    Err(_) => halt_forever(),
-                };
-                let idle_saved_esp = match scheduler.commit_idle_dispatch_plan(plan) {
-                    Ok(esp) => esp,
-                    Err(_) => halt_forever(),
-                };
-                let idle = scheduler.idle_context().unwrap_or_else(|| halt_forever());
-                let (idle_bottom, idle_top) = idle.stack_bounds();
+            if scheduler.idle_context().is_some() {
+                let (idle_saved_esp, idle_bottom, idle_top) =
+                    match prepare_idle_handoff_target(&mut scheduler) {
+                        Some(target) => target,
+                        None => halt_forever(),
+                    };
                 let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
                 unsafe { context::switch_stack(&mut *blocked_saved_esp, idle_saved_esp, idle_bottom, idle_top, flags); }
                 true
