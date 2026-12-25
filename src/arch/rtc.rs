@@ -267,6 +267,52 @@ pub unsafe fn read_time() -> Option<RtcTime> {
     result
 }
 
+/// Independent reference decoder for exhaustive year-byte domain checks.
+fn reference_year_byte(value: u8, binary: bool) -> Option<u16> {
+    if binary {
+        Some(value as u16)
+    } else {
+        let ones = (value & 0x0F) as u16;
+        let tens = (value >> 4) as u16;
+        if ones > 9 || tens > 9 { None } else { Some(tens * 10 + ones) }
+    }
+}
+
+fn reference_full_year(year_raw: u8, century_raw: u8, binary: bool) -> Option<u16> {
+    let year = match reference_year_byte(year_raw, binary) {
+        Some(value) if value <= 99 => value,
+        _ => return None,
+    };
+    if century_raw == 0 || century_raw == 0xFF {
+        return Some(2000 + year);
+    }
+    let century = match reference_year_byte(century_raw, binary) {
+        Some(value) if value >= 20 && value <= 99 => value,
+        _ => return None,
+    };
+    Some(century * 100 + year)
+}
+
+/// Exhaust every year/century byte pair in both RTC encoding modes.
+fn full_year_byte_domain_self_test() -> bool {
+    for binary in [false, true] {
+        let mut year = 0u16;
+        while year <= 255 {
+            let mut century = 0u16;
+            while century <= 255 {
+                let expected = reference_full_year(year as u8, century as u8, binary);
+                let actual = decode_full_year(year as u8, century as u8, binary);
+                if actual != expected {
+                    return false;
+                }
+                century += 1;
+            }
+            year += 1;
+        }
+    }
+    true
+}
+
 /// Compare the constant-time Gregorian offset against a simple reference walk.
 fn year_offset_matches_reference() -> bool {
     let mut year = 2000u16;
@@ -356,7 +402,10 @@ fn calendar_cycle_boundary_self_test() -> bool {
 
 /// Pure decoder fixtures used by the boot-time self-test.
 pub(crate) fn self_test() -> bool {
-    if !year_offset_matches_reference() || !calendar_cycle_boundary_self_test() {
+    if !full_year_byte_domain_self_test()
+        || !year_offset_matches_reference()
+        || !calendar_cycle_boundary_self_test()
+    {
         return false;
     }
     let bcd_24 = RawTime {
