@@ -4768,7 +4768,10 @@ extern "C" fn idle_context_handoff_probe() -> ! {
         IDLE_SWITCH_TEST_RAN = 1;
         IDLE_SWITCH_IF_ENABLED =
             (arch::context::capture_eflags() & 0x200 != 0) as u32;
+        // Preserve the probe's IF=1 resume policy, but enter the cooperative
+        // switch with live interrupts disabled as required by switch_stack.
         let task_flags = arch::context::capture_eflags();
+        core::arch::asm!("cli", options(nomem, nostack));
         let saved_esp_slot = IDLE_SWITCH_ACTIVE_ESP_SLOT as *mut u32;
         if saved_esp_slot.is_null() {
             halt_forever();

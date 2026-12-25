@@ -756,3 +756,8 @@ The latest boot trace showed QEMU reaching the real i686 context-switch smoke te
 
 
 CI source-audit correction: idle-handoff trace messages use single Rust newline escapes, matching the repository's serial-diagnostic source guard. No runtime behavior or progress estimate changed.
+
+
+#### Registered idle-context handoff fix
+
+The QEMU handoff stall was caused by the probe calling the cooperative stack-switch API with live IF still set. The API deliberately requires live interrupts disabled while allowing the saved EFLAGS snapshot to retain IF=1. The probe now captures its resume flags first, then executes CLI before switching back to the bootstrap stack. This aligns the runtime call with the existing `cooperative_switch_state_valid` contract. Migration progress remains approximately 52%; this fixes a test/ABI contract violation rather than completing a new subsystem.
