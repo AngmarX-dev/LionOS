@@ -1035,3 +1035,7 @@ The QEMU kernel self-test reports the current diagnostic `Runtime sleep APIs rej
 #### QEMU serial diagnostic escaping
 
 The workflow's Rust-source audit correctly rejected six idle-handoff failure diagnostics that used a double-escaped newline (`\\n`) and would therefore print a literal backslash sequence. Those diagnostics now use the normal Rust newline escape (`\n`), preserving readable one-line serial output and satisfying the existing audit. The scheduler behavior and estimated migration progress are unchanged (approximately 58%).
+
+#### Contiguous-frame release atomicity regression
+
+The PAE boot self-test now allocates a three-frame run, releases its interior frame individually, and verifies that a subsequent whole-run release is rejected without changing the two remaining allocations or the free-frame count. It then releases the surviving frames individually and confirms allocator invariants and the original free-count baseline are restored. This validates the all-or-nothing failure contract of contiguous release; no new memory-management capability is claimed, and estimated kernel migration progress remains approximately 58%.

@@ -1608,6 +1608,33 @@ fn boundary_contiguous_allocation_self_test() -> bool {
         return false;
     }
 
+    // A partially owned range must be rejected before any remaining frame
+    // is released. Free one interior frame first, then verify the failed batch
+    // release preserves both still-owned frames and the aggregate free count.
+    let Some(partial_run) = crate::memory::allocate_contiguous_frames(3, 1) else {
+        return false;
+    };
+    if !crate::memory::free_frame(partial_run + PAGE_SIZE) {
+        let _ = crate::memory::free_contiguous_frames(partial_run, 3);
+        return false;
+    }
+    let partial_free_count = crate::memory::free_frame_count();
+    let partial_release_rejected =
+        !crate::memory::free_contiguous_frames(partial_run, 3)
+            && crate::memory::free_frame_count() == partial_free_count
+            && crate::memory::invariants_hold();
+    let first_partial_frame_released = crate::memory::free_frame(partial_run);
+    let last_partial_frame_released =
+        crate::memory::free_frame(partial_run + PAGE_SIZE * 2);
+    if !partial_release_rejected
+        || !first_partial_frame_released
+        || !last_partial_frame_released
+        || crate::memory::free_frame_count() != baseline
+        || !crate::memory::invariants_hold()
+    {
+        return false;
+    }
+
     // Poison a complete valid run, release it, then require the zeroed API
     // to return cleared contents before publishing the same owned range.
     const TEST_ALIGNMENT_FRAMES: usize = 4;
