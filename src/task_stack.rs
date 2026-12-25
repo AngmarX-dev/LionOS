@@ -507,12 +507,43 @@ pub fn generation_exhaustion_self_test() -> bool {
     }
 
     let original_generation = pool.next_generation;
-    pool.next_generation = u64::MAX;
+
+    // The final representable generation is still valid: allocation may issue
+    // u64::MAX - 1 and advance the counter to the terminal u64::MAX sentinel.
+    pool.next_generation = u64::MAX - 1;
+    let Some(last_generation) = pool.allocate() else {
+        pool.next_generation = original_generation;
+        return false;
+    };
+    let last_index = last_generation.handle.index as usize;
+    let final_generation_issued = last_generation.handle.generation == u64::MAX - 1
+        && pool.next_generation == u64::MAX
+        && pool.owns(
+            last_generation.handle,
+            last_generation.bottom,
+            last_generation.top,
+        );
+    let final_generation_released = unsafe {
+        pool.release_reaped(last_generation.handle)
+    } && pool.slots[last_index].generation == u64::MAX - 1
+        && pool.slots[last_index].generation_issued
+        && pool.invariants_hold();
+
+    // Once the counter reaches u64::MAX, no further generation can be issued.
+    // Rejection must preserve the retired slot's history and its scrubbed bytes.
     let rejected_without_mutation = pool.allocate().is_none()
         && pool.next_generation == u64::MAX
         && pool.in_use_count() == 0
+        && pool.slots[last_index].generation == u64::MAX - 1
+        && pool.storage[last_index].0.iter().all(|byte| *byte == 0)
         && pool.invariants_hold();
+
+    // Restore the pristine pre-test pool without consuming a production ID.
+    pool.slots[last_index] = Slot::EMPTY;
     pool.next_generation = original_generation;
 
-    rejected_without_mutation && pool.invariants_hold()
+    final_generation_issued
+        && final_generation_released
+        && rejected_without_mutation
+        && pool.invariants_hold()
 }

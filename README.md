@@ -1,3 +1,5 @@
+Task-stack generation boundary regression now proves the final issuable ID (u64::MAX - 1) can be allocated and safely retired, while the terminal u64::MAX counter rejects later allocations without mutating retired history or scrubbed storage. The self-test restores the pool and does not consume production IDs; estimated kernel migration progress remains approximately 58%.
+
 Added a regression case for the saved-stack timed-block API: when unrelated scheduler metadata is corrupt, the call must reject before changing the running task, saved ESP, or wake deadline. This closes a test-coverage gap across both timed-block entry points; estimated kernel migration progress remains approximately 58%.
 
 Corrected the new PIC recovery warning to emit a real serial line ending rather than a literal backslash-n; recovery behavior is unchanged. Estimated kernel migration progress remains approximately 58%.
