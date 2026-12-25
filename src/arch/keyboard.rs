@@ -2175,6 +2175,32 @@ pub fn poll_key_events(decoder: &mut ScancodeDecoder, output: &mut [KeyEvent]) -
     KeyboardInputBatchPoll { controller, written }
 }
 
+/// Combined result of bounded event-batch polling and lock-LED synchronization.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct KeyboardInputBatchPollWithLedSync {
+    /// Controller accounting and number of decoded events written.
+    pub input: KeyboardInputBatchPoll,
+    /// Whether the hardware lock indicators changed, or why synchronization failed.
+    pub led_sync: Result<bool, KeyboardLedError>,
+}
+
+/// Poll a bounded event batch, then synchronize the final decoder lock state once.
+///
+/// This avoids issuing multiple PS/2 LED commands when one batch contains several
+/// lock-key transitions. Unsafe IRQ/controller states do not start a device command.
+pub fn poll_key_events_with_led_sync(
+    decoder: &mut ScancodeDecoder,
+    output: &mut [KeyEvent],
+) -> KeyboardInputBatchPollWithLedSync {
+    let input = poll_key_events(decoder, output);
+    let led_sync = match input.controller.stop {
+        KeyboardPollBatchStop::IrqNotMasked => Err(KeyboardLedError::IrqNotMasked),
+        KeyboardPollBatchStop::NotInitialized => Err(KeyboardLedError::NotInitialized),
+        _ => sync_keyboard_leds_at_safe_point(decoder),
+    };
+    KeyboardInputBatchPollWithLedSync { input, led_sync }
+}
+
 /// Poll up to the fixed hardware budget, then drain a batch of US-ASCII bytes.
 ///
 /// Non-text transitions are filtered by the persistent decoder. Unsafe controller

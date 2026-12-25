@@ -2329,6 +2329,51 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             halt_forever();
         }
         serial_write("[ OK ] Keyboard key-event polling synchronizes lock LEDs on state changes and skips redundant device commands\n");
+        // Batch polling synchronizes only the final lock state, even when
+        // the same lock key changes several times inside one bounded batch.
+        let mut batch_led_decoder = arch::keyboard::ScancodeDecoder::new();
+        for byte in [0x3A, 0xBA, 0x3A] {
+            if !arch::keyboard::enqueue_scancode(byte) {
+                serial_write("[FAIL] Keyboard batch lock-LED fixture enqueue failed\\n");
+                halt_forever();
+            }
+        }
+        let untouched_led_event = arch::keyboard::KeyEvent {
+            scancode: 0x7F, extended: true, pressed: true,
+            modifiers: arch::keyboard::KeyModifiers::empty(),
+        };
+        let mut batch_led_events = [untouched_led_event; 4];
+        let batch_led_result = arch::keyboard::poll_key_events_with_led_sync(
+            &mut batch_led_decoder, &mut batch_led_events[..3],
+        );
+        if batch_led_result.input.written != 3
+            || batch_led_events[0].scancode != 0x3A || !batch_led_events[0].pressed
+            || batch_led_events[1].scancode != 0x3A || batch_led_events[1].pressed
+            || batch_led_events[2].scancode != 0x3A || !batch_led_events[2].pressed
+            || batch_led_events[3] != untouched_led_event
+            || batch_led_result.led_sync != Ok(true)
+            || batch_led_decoder.lock_led_mask() != 4
+        {
+            serial_write("[FAIL] Keyboard batch event polling did not synchronize the final Caps Lock LED state\\n");
+            halt_forever();
+        }
+        if !arch::keyboard::enqueue_scancode(0xBA) {
+            serial_write("[FAIL] Keyboard batch Caps Lock release fixture enqueue failed\\n");
+            halt_forever();
+        }
+        let batch_led_release = arch::keyboard::poll_key_events_with_led_sync(
+            &mut batch_led_decoder, &mut batch_led_events[..1],
+        );
+        if batch_led_release.input.written != 1
+            || batch_led_events[0].scancode != 0x3A || batch_led_events[0].pressed
+            || batch_led_release.led_sync != Ok(false)
+            || batch_led_decoder.lock_led_mask() != 4
+            || arch::keyboard::pending_scancodes() != 0
+        {
+            serial_write("[FAIL] Keyboard batch lock-LED release did not preserve the synchronized state\\n");
+            halt_forever();
+        }
+        serial_write("[ OK ] Keyboard event batches synchronize the final lock-LED state once and preserve output bounds\\n");
         let mut batch_event_decoder = arch::keyboard::ScancodeDecoder::new();
         for byte in [0x2A, 0x1E, 0xAA, 0x30] {
             if !arch::keyboard::enqueue_scancode(byte) {
