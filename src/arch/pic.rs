@@ -66,6 +66,25 @@ pub(crate) unsafe fn irq_restore(flags: u32) {
     }
 }
 
+
+/// Force both legacy PICs into the all-masked state, closing slave sources
+/// before the master cascade. Return the observed masks after ordered writes.
+unsafe fn force_all_masked() -> (u8, u8) {
+    outb(SLAVE_DATA, 0xFF);
+    io_wait();
+    outb(MASTER_DATA, 0xFF);
+    io_wait();
+    (inb(MASTER_DATA), inb(SLAVE_DATA))
+}
+
+const fn masks_fully_closed(master: u8, slave: u8) -> bool {
+    master == 0xFF && slave == 0xFF
+}
+
+const _: [(); 1] = [(); masks_fully_closed(0xFF, 0xFF) as usize];
+const _: [(); 0] = [(); masks_fully_closed(0xFE, 0xFF) as usize];
+const _: [(); 0] = [(); masks_fully_closed(0xFF, 0xFE) as usize];
+
 /// Remap both 8259 PICs and mask all 16 IRQ lines.
 ///
 /// Local maskable interrupts remain disabled on return. Reinitialization can
@@ -112,7 +131,7 @@ pub(crate) unsafe fn init() -> bool {
     crate::serial_hex(slave as u32);
     crate::serial_write("\n");
 
-    if master == 0xFF && slave == 0xFF {
+    if masks_fully_closed(master, slave) {
         return true;
     }
 
@@ -120,12 +139,7 @@ pub(crate) unsafe fn init() -> bool {
     // Close slave sources first, then the master cascade, and verify the
     // fail-closed state once more before reporting initialization failure.
     crate::serial_write("[WARN] PIC: mask readback mismatch; retrying fail-closed masks\n");
-    outb(SLAVE_DATA, 0xFF);
-    io_wait();
-    outb(MASTER_DATA, 0xFF);
-    io_wait();
-    let retry_master = inb(MASTER_DATA);
-    let retry_slave = inb(SLAVE_DATA);
+    let (retry_master, retry_slave) = force_all_masked();
     crate::serial_write("[TRACE] PIC: fail-closed readback master=");
     crate::serial_hex(retry_master as u32);
     crate::serial_write(" slave=");
@@ -354,9 +368,17 @@ pub(crate) unsafe fn set_irq_mask(irq: u8, masked: bool) -> bool {
         let actual_master = inb(MASTER_DATA);
         let actual_slave = inb(SLAVE_DATA);
         if !mask_pair_matches(next_master, next_slave, actual_master, actual_slave) {
-            // Fail closed: mask slave sources before closing the master cascade.
-            outb(SLAVE_DATA, 0xFF);
-            outb(MASTER_DATA, 0xFF);
+            // Fail closed and verify the resulting controller state. If the
+            // first closure attempt is not observed, retry the ordered writes
+            // once more before returning failure to the caller.
+            let (mut closed_master, mut closed_slave) = force_all_masked();
+            if !masks_fully_closed(closed_master, closed_slave) {
+                crate::serial_write("[WARN] PIC: fail-closed mask readback mismatch; retrying once\\n");
+                (closed_master, closed_slave) = force_all_masked();
+            }
+            if !masks_fully_closed(closed_master, closed_slave) {
+                crate::serial_write("[FATAL] PIC: unable to verify all IRQs masked\\n");
+            }
             false
         } else {
             true
