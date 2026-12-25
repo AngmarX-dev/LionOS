@@ -196,6 +196,23 @@ pub unsafe extern "C" fn strlen(ptr: *const c_char) -> usize {
     length
 }
 
+/// Snapshot ESP without changing flags or touching the stack.
+///
+/// The string primitives stage their implicit operands with PUSH/POP; this
+/// probe catches an unbalanced stack sequence at the public C ABI boundary.
+#[inline(always)]
+fn current_stack_pointer() -> usize {
+    let stack: usize;
+    unsafe {
+        asm!(
+            "mov {stack:e}, esp",
+            stack = out(reg) stack,
+            options(nomem, nostack, preserves_flags),
+        );
+    }
+    stack
+}
+
 /// Read EFLAGS.DF to verify that string primitives leave the C ABI's
 /// required forward string direction active on return.
 #[inline(always)]
@@ -232,12 +249,16 @@ pub(crate) fn self_test() -> bool {
         }
 
         let copy_target = destination_ptr.add(2);
+        let copy_stack_before = current_stack_pointer();
         let copy_result = memcpy(
             copy_target.cast::<c_void>(),
             source_ptr.cast::<c_void>(),
             8,
         );
-        if copy_result != copy_target.cast::<c_void>() || !direction_flag_is_clear() {
+        if copy_result != copy_target.cast::<c_void>()
+            || current_stack_pointer() != copy_stack_before
+            || !direction_flag_is_clear()
+        {
             return false;
         }
 
@@ -255,8 +276,12 @@ pub(crate) fn self_test() -> bool {
         }
 
         let fill_target = destination_ptr.add(3);
+        let fill_stack_before = current_stack_pointer();
         let fill_result = memset(fill_target.cast::<c_void>(), 0x1234, 4);
-        if fill_result != fill_target.cast::<c_void>() || !direction_flag_is_clear() {
+        if fill_result != fill_target.cast::<c_void>()
+            || current_stack_pointer() != fill_stack_before
+            || !direction_flag_is_clear()
+        {
             return false;
         }
         for index in 0..12 {
@@ -328,12 +353,14 @@ pub(crate) fn self_test() -> bool {
             overlap_ptr.add(index).write_volatile(index as u8);
         }
         let backward_target = overlap_ptr.add(2);
+        let backward_stack_before = current_stack_pointer();
         let backward_result = memmove(
             backward_target.cast::<c_void>(),
             overlap_ptr.cast::<c_void>(),
             8,
         );
         if backward_result != backward_target.cast::<c_void>()
+            || current_stack_pointer() != backward_stack_before
             || !direction_flag_is_clear()
             || overlap_ptr.read_volatile() != 0
             || overlap_ptr.add(1).read_volatile() != 1
@@ -355,12 +382,16 @@ pub(crate) fn self_test() -> bool {
         for index in 0..12 {
             overlap_ptr.add(index).write_volatile(index as u8);
         }
+        let forward_stack_before = current_stack_pointer();
         let forward_result = memmove(
             overlap_ptr.cast::<c_void>(),
             overlap_ptr.add(2).cast::<c_void>(),
             8,
         );
-        if forward_result != overlap_ptr.cast::<c_void>() || !direction_flag_is_clear() {
+        if forward_result != overlap_ptr.cast::<c_void>()
+            || current_stack_pointer() != forward_stack_before
+            || !direction_flag_is_clear()
+        {
             return false;
         }
         for index in 0..8 {
