@@ -391,16 +391,26 @@ pub fn acpi_root_table_entry(bytes: &[u8], index: u32) -> Option<u64> {
     if index >= info.entry_count {
         return None;
     }
-    let offset = 36usize.checked_add(index as usize * info.entry_width as usize)?;
-    if info.entry_width == 4 {
-        Some(u32::from_le_bytes([
+    // Keep every offset operation checked even though the validated table
+    // length and index bound currently make overflow unreachable on i686.
+    // This prevents a future format-width change from turning indexing into
+    // wrapping arithmetic or allowing a read beyond the caller-bounded slice.
+    let width = info.entry_width as usize;
+    let entry_offset = (index as usize).checked_mul(width)?;
+    let offset = 36usize.checked_add(entry_offset)?;
+    let end = offset.checked_add(width)?;
+    if end > bytes.len() || end > info.length as usize {
+        return None;
+    }
+    match width {
+        4 => Some(u32::from_le_bytes([
             bytes[offset], bytes[offset + 1], bytes[offset + 2], bytes[offset + 3],
-        ]) as u64)
-    } else {
-        Some(u64::from_le_bytes([
+        ]) as u64),
+        8 => Some(u64::from_le_bytes([
             bytes[offset], bytes[offset + 1], bytes[offset + 2], bytes[offset + 3],
             bytes[offset + 4], bytes[offset + 5], bytes[offset + 6], bytes[offset + 7],
-        ]))
+        ])),
+        _ => None,
     }
 }
 
@@ -1444,7 +1454,11 @@ pub fn self_test_failure_code() -> u32 {
     rsdt[40..44].copy_from_slice(&0x2001u32.to_le_bytes());
     rsdt[9] = 0u8.wrapping_sub(rsdt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
     if !matches!(parse_acpi_root_table(&rsdt), Some(info) if info.signature == *b"RSDT" && info.revision == 1 && info.length == 44 && info.entry_count == 2 && info.entry_width == 4) { return 31; }
-    if acpi_root_table_entry(&rsdt, 0) != Some(0x1000) || acpi_root_table_entry(&rsdt, 1) != Some(0x2001) || acpi_root_table_entry(&rsdt, 2).is_some() { return 32; }
+    if acpi_root_table_entry(&rsdt, 0) != Some(0x1000)
+        || acpi_root_table_entry(&rsdt, 1) != Some(0x2001)
+        || acpi_root_table_entry(&rsdt, 2).is_some()
+        || acpi_root_table_entry(&rsdt, u32::MAX).is_some()
+    { return 32; }
 
     let mut xsdt = [0u8; 52];
     xsdt[..4].copy_from_slice(b"XSDT");
@@ -1454,7 +1468,10 @@ pub fn self_test_failure_code() -> u32 {
     xsdt[44..52].copy_from_slice(&0x2001u64.to_le_bytes());
     xsdt[9] = 0u8.wrapping_sub(xsdt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
     if !matches!(parse_acpi_root_table(&xsdt), Some(info) if info.signature == *b"XSDT" && info.revision == 2 && info.entry_count == 2 && info.entry_width == 8) { return 33; }
-    if acpi_root_table_entry(&xsdt, 0) != Some(0x1_0000_1000) || acpi_root_table_entry(&xsdt, 1) != Some(0x2001) { return 34; }
+    if acpi_root_table_entry(&xsdt, 0) != Some(0x1_0000_1000)
+        || acpi_root_table_entry(&xsdt, 1) != Some(0x2001)
+        || acpi_root_table_entry(&xsdt, u32::MAX).is_some()
+    { return 34; }
 
     let mut bad_sdt_checksum = rsdt;
     bad_sdt_checksum[40] ^= 1;

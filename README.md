@@ -1,3 +1,5 @@
+ACPI RSDT/XSDT entry lookup now uses checked multiplication and addition for byte offsets, then verifies the complete entry remains inside both the declared table and caller-bounded slice. Regression fixtures reject out-of-range indices including u32::MAX; this is defensive parser hardening, so estimated kernel migration progress remains approximately 58%.
+
 RTC snapshots now reject Status B.SET (update-inhibit) mode in addition to invalid battery-backed data. This prevents publishing a calendar while firmware or software has paused normal RTC updates to modify its registers; a boot-time regression covers the condition. Hardware robustness improvement only; estimated kernel migration progress remains approximately 58%.
 
 RTC civil-time conversion now computes Gregorian year offsets in constant time using leap-year arithmetic instead of iterating from 2000 to the requested year. Compile-time century fixtures and a boot-time differential check compare every supported year (2000–9999) against a simple reference walk; kernel migration progress remains approximately 58% because this is an efficiency improvement, not a completed subsystem.
