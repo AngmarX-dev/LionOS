@@ -839,3 +839,8 @@ The QEMU batch LED fixture now verifies the software queue is empty and disables
 #### Keyboard lock-state fixture isolation
 
 The QEMU Caps Lock batch fixture now feeds its three synthetic Set 1 transitions directly into its own decoder instead of routing them through the shared IRQ-produced scancode queue. The failing CI run showed that the event count and transition identities passed, but the decoder's final Caps Lock state did not; the test was therefore coupling a lock-state assertion to shared queue lifecycle state. Dedicated queue tests continue to validate FIFO order, overflow recovery and bounded batch consumption, while this fixture now isolates make/break/make lock semantics before checking the LED synchronization result. This is a self-test isolation correction, not a new kernel capability; estimated migration progress remains approximately 58%.
+
+
+#### Keyboard Caps Lock batch parity correction
+
+The QEMU run after isolating the decoder exposed a second, deterministic test defect: two Caps Lock make edges in the three-byte make/break/make sequence toggle the lock twice, so a fresh decoder correctly ends with Caps Lock off. The fixture now uses three make edges separated by two break edges, validates all five transitions and preserves a sentinel output slot. This makes the asserted final LED mask of 4 consistent with Set 1 toggle semantics; the shared queue remains covered by its dedicated tests. No runtime kernel capability changed; estimated migration progress remains approximately 58%.

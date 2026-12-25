@@ -2336,13 +2336,13 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             scancode: 0x7F, extended: true, pressed: true,
             modifiers: arch::keyboard::KeyModifiers::empty(),
         };
-        let mut batch_led_events = [untouched_led_event; 4];
+        let mut batch_led_events = [untouched_led_event; 6];
         // Feed this decoder-owned batch directly so the lock-state test is
         // independent of the global IRQ producer and shared queue lifecycle.
         // Queue ordering/overflow and bounded batch consumption are exercised
         // by the dedicated queue tests immediately before this fixture.
         let mut batch_written = 0;
-        for byte in [0x3A, 0xBA, 0x3A] {
+        for byte in [0x3A, 0xBA, 0x3A, 0xBA, 0x3A] {
             if let Some(event) = batch_led_decoder.feed(byte) {
                 if batch_written < batch_led_events.len() {
                     batch_led_events[batch_written] = event;
@@ -2352,18 +2352,20 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         }
         let batch_led_sync =
             arch::keyboard::sync_keyboard_leds_at_safe_point(&batch_led_decoder);
-        if batch_written != 3 {
+        if batch_written != 5 {
             serial_write("[FAIL] Keyboard batch LED fixture decoded an unexpected event count\n");
             halt_forever();
         }
         if batch_led_events[0].scancode != 0x3A || !batch_led_events[0].pressed
             || batch_led_events[1].scancode != 0x3A || batch_led_events[1].pressed
             || batch_led_events[2].scancode != 0x3A || !batch_led_events[2].pressed
+            || batch_led_events[3].scancode != 0x3A || batch_led_events[3].pressed
+            || batch_led_events[4].scancode != 0x3A || !batch_led_events[4].pressed
         {
             serial_write("[FAIL] Keyboard batch LED fixture decoded unexpected Caps Lock transitions\n");
             halt_forever();
         }
-        if batch_led_events[3] != untouched_led_event {
+        if batch_led_events[5] != untouched_led_event {
             serial_write("[FAIL] Keyboard batch LED fixture overwrote the output tail\n");
             halt_forever();
         }
