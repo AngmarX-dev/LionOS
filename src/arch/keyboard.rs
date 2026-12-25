@@ -2125,6 +2125,32 @@ pub fn poll_next_key_event(decoder: &mut ScancodeDecoder) -> KeyboardInputPoll {
     KeyboardInputPoll { controller, event }
 }
 
+/// Combined result of one bounded event poll and foreground lock-LED synchronization.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct KeyboardInputPollWithLedSync {
+    /// The ordinary controller and decoded-event result.
+    pub input: KeyboardInputPoll,
+    /// Whether hardware lock indicators changed, or why synchronization failed.
+    pub led_sync: Result<bool, KeyboardLedError>,
+}
+
+/// Poll one decoded key transition and synchronize lock LEDs at the same safe point.
+///
+/// The decoder remains caller-owned across calls. No PS/2 command is issued when
+/// the controller is uninitialized or IRQ1 is not masked; other bounded poll
+/// outcomes may safely synchronize the decoder's current lock state.
+pub fn poll_next_key_event_with_led_sync(
+    decoder: &mut ScancodeDecoder,
+) -> KeyboardInputPollWithLedSync {
+    let input = poll_next_key_event(decoder);
+    let led_sync = match input.controller {
+        KeyboardPollResult::IrqNotMasked => Err(KeyboardLedError::IrqNotMasked),
+        KeyboardPollResult::NotInitialized => Err(KeyboardLedError::NotInitialized),
+        _ => sync_keyboard_leds_at_safe_point(decoder),
+    };
+    KeyboardInputPollWithLedSync { input, led_sync }
+}
+
 
 /// Result of one bounded hardware poll followed by a batch of decoded input.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

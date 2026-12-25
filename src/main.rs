@@ -2290,6 +2290,45 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             serial_write("[FAIL] Keyboard event batch fixture could not isolate the software queue\n");
             halt_forever();
         }
+        let mut led_event_decoder = arch::keyboard::ScancodeDecoder::new();
+        if !arch::keyboard::enqueue_scancode(0x3A) {
+            serial_write("[FAIL] Keyboard lock-LED event fixture enqueue failed\n");
+            halt_forever();
+        }
+        let caps_pressed = arch::keyboard::poll_next_key_event_with_led_sync(&mut led_event_decoder);
+        if caps_pressed.input.event.map(|event| (event.scancode, event.pressed)) != Some((0x3A, true))
+            || caps_pressed.led_sync != Ok(true)
+            || led_event_decoder.lock_led_mask() != 4
+        {
+            serial_write("[FAIL] Keyboard event polling did not synchronize Caps Lock LED\n");
+            halt_forever();
+        }
+        if !arch::keyboard::enqueue_scancode(0xBA) {
+            serial_write("[FAIL] Keyboard Caps Lock release fixture enqueue failed\n");
+            halt_forever();
+        }
+        let caps_released = arch::keyboard::poll_next_key_event_with_led_sync(&mut led_event_decoder);
+        if caps_released.input.event.map(|event| (event.scancode, event.pressed)) != Some((0x3A, false))
+            || caps_released.led_sync != Ok(false)
+            || led_event_decoder.lock_led_mask() != 4
+        {
+            serial_write("[FAIL] Keyboard lock-LED synchronization did not remain idempotent on release\n");
+            halt_forever();
+        }
+        if !arch::keyboard::enqueue_scancode(0x3A) {
+            serial_write("[FAIL] Keyboard Caps Lock toggle fixture enqueue failed\n");
+            halt_forever();
+        }
+        let caps_toggled_off = arch::keyboard::poll_next_key_event_with_led_sync(&mut led_event_decoder);
+        if caps_toggled_off.input.event.map(|event| (event.scancode, event.pressed)) != Some((0x3A, true))
+            || caps_toggled_off.led_sync != Ok(true)
+            || led_event_decoder.lock_led_mask() != 0
+            || arch::keyboard::pending_scancodes() != 0
+        {
+            serial_write("[FAIL] Keyboard event polling failed to resynchronize the Caps Lock LED after toggle\n");
+            halt_forever();
+        }
+        serial_write("[ OK ] Keyboard key-event polling synchronizes lock LEDs on state changes and skips redundant device commands\n");
         let mut batch_event_decoder = arch::keyboard::ScancodeDecoder::new();
         for byte in [0x2A, 0x1E, 0xAA, 0x30] {
             if !arch::keyboard::enqueue_scancode(byte) {
