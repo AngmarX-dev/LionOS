@@ -1989,6 +1989,90 @@ impl ScancodeDecoder {
     }
 }
 
+/// Exercise Set 1 decoder state transitions without touching controller or queue hardware.
+pub fn decoder_self_test() -> bool {
+    let mut decoder = ScancodeDecoder::new();
+
+    let shift_make = decoder.feed(0x2A);
+    let shifted_a = decoder.feed(0x1E);
+    let shift_break = decoder.feed(0xAA);
+    if !shift_make.map_or(false, |event| event.pressed
+            && event.modifiers.contains(MOD_SHIFT))
+        || !shifted_a.map_or(false, |event| {
+            event.scancode == 0x1E
+                && event.pressed
+                && event.modifiers.contains(MOD_SHIFT)
+                && key_event_to_ascii(event) == Some(b'A')
+        })
+        || !shift_break.map_or(false, |event| !event.pressed
+            && !event.modifiers.contains(MOD_SHIFT))
+    {
+        return false;
+    }
+
+    // Repeated make bytes while a lock key is held must not toggle it twice.
+    let caps_first = decoder.feed(0x3A);
+    let caps_repeat = decoder.feed(0x3A);
+    let caps_release = decoder.feed(0xBA);
+    let caps_second_press = decoder.feed(0x3A);
+    if !caps_first.map_or(false, |event| event.modifiers.contains(MOD_CAPS_LOCK))
+        || !caps_repeat.map_or(false, |event| event.modifiers.contains(MOD_CAPS_LOCK))
+        || !caps_release.map_or(false, |event| event.modifiers.contains(MOD_CAPS_LOCK))
+        || !caps_second_press.map_or(false, |event| !event.modifiers.contains(MOD_CAPS_LOCK))
+    {
+        return false;
+    }
+
+    // E0 right-Control make/break must remain distinct from left-Control.
+    if decoder.feed(0xE0).is_some() { return false; }
+    let right_ctrl_make = decoder.feed(0x1D);
+    if !right_ctrl_make.map_or(false, |event| event.extended && event.pressed
+        && event.modifiers.contains(MOD_CTRL))
+        || decoder.feed(0xE0).is_some()
+        || !decoder.feed(0x9D).map_or(false, |event| {
+            event.extended && !event.pressed && !event.modifiers.contains(MOD_CTRL)
+        })
+    {
+        return false;
+    }
+
+    // Print Screen's fake E0-Shift framing must not alter real Shift state.
+    if decoder.feed(0xE0).is_some() || decoder.feed(0x2A).is_some()
+        || decoder.modifiers().contains(MOD_SHIFT)
+        || decoder.feed(0xE0).is_some()
+        || !decoder.feed(0x37).map_or(false, |event| event.extended && event.pressed)
+        || decoder.feed(0xE0).is_some()
+        || !decoder.feed(0xB7).map_or(false, |event| event.extended && !event.pressed)
+    {
+        return false;
+    }
+
+    // Pause is a six-byte sequence with no emitted key events.
+    let pause = [0xE1, 0x1D, 0x45, 0xE1, 0x9D, 0xC5];
+    for byte in pause {
+        if decoder.feed(byte).is_some() { return false; }
+    }
+    if !decoder.feed(0x30).map_or(false, |event| {
+        event.scancode == 0x30 && event.pressed && !event.extended
+    }) {
+        return false;
+    }
+
+    // A truncated Pause sequence must reprocess its mismatching byte.
+    let mut truncated = ScancodeDecoder::new();
+    if truncated.feed(0xE1).is_some()
+        || truncated.feed(0x1D).is_some()
+        || !truncated.feed(0x30).map_or(false, |event| {
+            event.scancode == 0x30 && event.pressed && !event.extended
+                && !event.modifiers.contains(MOD_CTRL)
+        })
+    {
+        return false;
+    }
+
+    true
+}
+
 /// Compare the loss generation sampled before decoding with the generation
 /// observed after decoding. A mismatch invalidates the event because an
 /// overflow may have happened between the pre-decode synchronization and pop.

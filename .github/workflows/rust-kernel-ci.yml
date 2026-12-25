@@ -88,6 +88,7 @@ jobs:
           cat build/rust-serial.log
           grep -F "[ OK ] Multiboot2 information block validated" build/rust-serial.log
           grep -E '^\[ (OK|WARN) \] CMOS RTC (stable hardware snapshot validated; seconds since 2000=|unavailable or invalid; continuing without wall-clock time|calendar is outside the supported range; continuing without wall-clock time)' build/rust-serial.log
+          grep -F "[ OK ] PS/2 Set 1 decoder validates modifiers, lock repeat, extended keys, Print Screen and Pause recovery" build/rust-serial.log
           grep -F "[ OK ] GDT loaded; kernel code/data segments active" build/rust-serial.log
           grep -F "[ OK ] 32-bit TSS loaded; ESP0=" build/rust-serial.log
           grep -F "[ OK ] 256-entry fail-closed IDT loaded" build/rust-serial.log
