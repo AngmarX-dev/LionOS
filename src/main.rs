@@ -714,10 +714,10 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
 
     if !crate::sync::spin_lock_self_test() {
-        serial_write("[FAIL] Plain spin-lock try-acquire self-test failed\\n");
+        serial_write("[FAIL] Plain spin-lock try-acquire self-test failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] Plain spin-lock try-acquire contention and release self-test passed\\n");
+    serial_write("[ OK ] Plain spin-lock try-acquire contention and release self-test passed\n");
 
     if !crate::sync::irq_spin_lock_self_test() {
         serial_write("[FAIL] IRQ spin-lock acquisition and release self-test failed\n");
