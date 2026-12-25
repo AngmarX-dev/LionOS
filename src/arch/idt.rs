@@ -791,6 +791,24 @@ struct PageFaultErrorCode {
     sgx_violation: bool,
 }
 
+/// The final boot probe performs a supervisor write to an unmapped page.
+/// Its architectural #PF error code must therefore be exactly W/R=1 with P=0;
+/// accepting any other bit would hide a privilege, reserved-bit, or protection fault.
+const CONTROLLED_PAGE_FAULT_ADDRESS: u32 = 0xF000_0000;
+const CONTROLLED_PAGE_FAULT_ERROR_CODE: u32 = 1 << 1;
+
+const fn controlled_page_fault_matches(address: u32, error_code: u32) -> bool {
+    address == CONTROLLED_PAGE_FAULT_ADDRESS
+        && error_code == CONTROLLED_PAGE_FAULT_ERROR_CODE
+}
+
+const _: [(); 1] = [(); controlled_page_fault_matches(0xF000_0000, 0x2) as usize];
+const _: [(); 0] = [(); controlled_page_fault_matches(0xF000_0000, 0x0) as usize];
+const _: [(); 0] = [(); controlled_page_fault_matches(0xF000_0000, 0x3) as usize];
+const _: [(); 0] = [(); controlled_page_fault_matches(0xF000_0000, 0x6) as usize];
+const _: [(); 0] = [(); controlled_page_fault_matches(0xF000_0000, 0xA) as usize];
+const _: [(); 0] = [(); controlled_page_fault_matches(0xF000_1000, 0x2) as usize];
+
 const fn decode_page_fault_error_code(error_code: u32) -> PageFaultErrorCode {
     PageFaultErrorCode {
         protection_violation: error_code & (1 << 0) != 0,
@@ -1678,8 +1696,10 @@ pub extern "C" fn lionos_exception_handler(frame: *const InterruptContextFrame) 
         crate::serial_hex(decoded.sgx_violation as u32);
         crate::serial_write("\n");
 
-        if fault_address == 0xF000_0000 && frame.error_code & 1 == 0 {
-            crate::serial_write("[ OK ] Page-fault CR2 and not-present error-code self-test passed\n");
+        if controlled_page_fault_matches(fault_address, frame.error_code) {
+            crate::serial_write("[ OK ] Page-fault CR2 and exact supervisor write/not-present error-code self-test passed\n");
+        } else {
+            crate::serial_write("[FAIL] Controlled page-fault address or exact supervisor write/not-present error code mismatch\n");
         }
     } else if matches!(frame.vector, 10 | 11 | 12 | 13) {
         let decoded = decode_segment_selector_error_code(frame.error_code);
