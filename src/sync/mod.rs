@@ -139,6 +139,36 @@ impl<T: ?Sized> IrqSpinLock<T> {
     pub fn is_locked(&self) -> bool { self.held.load(Ordering::Relaxed) }
 }
 
+/// Exercise plain spin-lock try-acquire contention and release semantics.
+///
+/// The held bit is set directly to model another CPU owning the lock; no
+/// protected value is accessed until a successful guard has been acquired.
+pub(crate) fn spin_lock_self_test() -> bool {
+    let lock = SpinLock::new(0u32);
+    if lock.is_locked() {
+        return false;
+    }
+
+    // Model a contended lock without introducing a second execution context.
+    lock.held.store(true, Ordering::Relaxed);
+    let contention_preserved = lock.try_lock().is_none()
+        && lock.is_locked()
+        && unsafe { *lock.value.get() == 0 };
+    lock.held.store(false, Ordering::Release);
+
+    let Some(mut guard) = lock.try_lock() else {
+        return false;
+    };
+    *guard = 0x51A7;
+    let acquired_value_visible = lock.is_locked() && *guard == 0x51A7;
+    drop(guard);
+
+    contention_preserved
+        && acquired_value_visible
+        && !lock.is_locked()
+        && *lock.lock() == 0x51A7
+}
+
 /// Exercise IRQ-lock acquisition, non-blocking contention, and controlled release.
 ///
 /// The test preserves the caller's original IF state and performs all lock
