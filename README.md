@@ -1188,3 +1188,8 @@ The live Set 1 setup path now checks each ACK transition returned by DeviceComma
 #### PS/2 Set 1 configuration failure preservation
 
 The Set 1 result combiner now retains an internal command-sequence mismatch even when the mandatory F4 restart also fails, instead of reporting only the restart error. A new hardware-independent boot regression covers success, command failure, restart failure, paired command/restart failure, sequence mismatch, and paired mismatch/restart failure. The runtime still attempts F4 recovery before returning. This is diagnostic/error-path hardening, so estimated kernel migration progress remains approximately 58%.
+
+
+#### PS/2 Set 1 result-matrix CI compile repair
+
+The QEMU kernel CI exposed four stale boot self-test call sites after the Set 1 result combiner gained its explicit sequence-state-mismatch argument. Updated each call to pass `false` for the non-mismatch cases, preserving the intended success, restart-failure, command-failure, and combined command/restart-failure expectations. This repairs the compile-time API mismatch; migration progress remains approximately 58%.

@@ -1519,17 +1519,17 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
 
     let set1_command_failure = arch::keyboard::DeviceCommandIoError::ResponseTimeout;
     let set1_restart_failure = arch::keyboard::DeviceCommandIoError::RetryLimitReached;
-    if arch::keyboard::finish_keyboard_set1_configuration(None, Ok(())) != Ok(())
+    if arch::keyboard::finish_keyboard_set1_configuration(None, false, Ok(())) != Ok(())
         || arch::keyboard::finish_keyboard_set1_configuration(
-            None, Err(set1_restart_failure)
+            None, false, Err(set1_restart_failure)
         ) != Err(arch::keyboard::KeyboardSet1ConfigureError::Restart(set1_restart_failure))
         || arch::keyboard::finish_keyboard_set1_configuration(
-            Some((0xF5, set1_command_failure)), Ok(())
+            Some((0xF5, set1_command_failure)), false, Ok(())
         ) != Err(arch::keyboard::KeyboardSet1ConfigureError::Command {
             command: 0xF5, error: set1_command_failure,
         })
         || arch::keyboard::finish_keyboard_set1_configuration(
-            Some((0x01, set1_command_failure)), Err(set1_restart_failure)
+            Some((0x01, set1_command_failure)), false, Err(set1_restart_failure)
         ) != Err(arch::keyboard::KeyboardSet1ConfigureError::CommandAndRestart {
             command: 0x01, error: set1_command_failure, restart: set1_restart_failure,
         })
