@@ -1,3 +1,5 @@
+PAE permission-query regression fix: capture `mapped_kernel_page` immediately after the single-page write-permission downgrade and before the range API restores write access. The previous test queried the mapping only after restoration, so it incorrectly expected a read-only result from a writable PTE. The test now observes each API state at the correct point; estimated kernel migration progress remains approximately 58%.
+
 The PAE permission-update regression now reports downgrade and range-restore subconditions independently, allowing the next QEMU run to isolate the remaining hardware-bit or permission assertion. Estimated kernel migration progress remains approximately 58%.
 
 PAE paging regression correction: Accessed/Dirty validation now requires permission updates to retain all hardware bits already set in the baseline, while allowing the processor to set additional hardware-maintained bits between snapshots. Exact equality was too strict because those bits are CPU-owned and may change asynchronously.

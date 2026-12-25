@@ -2235,15 +2235,16 @@ pub fn self_test() -> bool {
         let single_permission_downgrade =
             set_kernel_page_writable(TEST_VIRTUAL, false);
         let downgraded_permission_pte = test_pte.read_volatile();
-        let range_permission_restore =
-            set_kernel_range_writable(TEST_VIRTUAL, PAGE_SIZE as usize, true);
-        let restored_permission_pte = test_pte.read_volatile();
         let downgrade_hardware_bits_preserved =
             downgraded_permission_pte & hardware_bits_before_permission_updates
                 == hardware_bits_before_permission_updates;
         let downgrade_read_only = downgraded_permission_pte & WRITABLE == 0;
+        // Query the downgraded mapping before the range API restores write access.
         let downgrade_query_matches =
             mapped_kernel_page(TEST_VIRTUAL) == Some((frame as u64, 0));
+        let range_permission_restore =
+            set_kernel_range_writable(TEST_VIRTUAL, PAGE_SIZE as usize, true);
+        let restored_permission_pte = test_pte.read_volatile();
         let restore_hardware_bits_preserved =
             restored_permission_pte & hardware_bits_before_permission_updates
                 == hardware_bits_before_permission_updates;
