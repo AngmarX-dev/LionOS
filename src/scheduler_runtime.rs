@@ -670,8 +670,10 @@ fn invalid_duration_sleep_rejection_self_test() -> bool {
         )
     };
     let zero_microseconds_accepted = sleep_current_for_microseconds(0);
+    let zero_milliseconds_accepted = sleep_current_for_milliseconds(0);
     let zero_nanoseconds_accepted = sleep_current_for_nanoseconds(0);
     let oversized_microseconds_accepted = sleep_current_for_microseconds(u64::MAX);
+    let oversized_milliseconds_accepted = sleep_current_for_milliseconds(u64::MAX);
     let oversized_nanoseconds_accepted = sleep_current_for_nanoseconds(u64::MAX);
     let after = {
         let scheduler = SCHEDULER.lock();
@@ -694,10 +696,10 @@ fn invalid_duration_sleep_rejection_self_test() -> bool {
 #[inline(never)]
 pub fn self_test() -> bool {
     if !invalid_duration_sleep_rejection_self_test() {
-        crate::serial_write("[FAIL] Runtime invalid-duration microsecond/nanosecond sleep rejection changed scheduler state\n");
+        crate::serial_write("[FAIL] Runtime invalid-duration microsecond/millisecond/nanosecond sleep rejection changed scheduler state\n");
         return false;
     }
-    crate::serial_write("[ OK ] Runtime microsecond/nanosecond sleep APIs reject zero and overflowing durations without changing scheduler state\n");
+    crate::serial_write("[ OK ] Runtime microsecond/millisecond/nanosecond sleep APIs reject zero and overflowing durations without changing scheduler state\n");
     if !active_irq_stack_bounds_resolution_self_test() {
         crate::serial_write("[FAIL] IRQ stack ownership resolver bootstrap/task/idle test failed\n");
         return false;
@@ -1867,6 +1869,17 @@ pub fn wake_task(id: crate::scheduler::TaskId) -> bool {
 /// ambiguous, or there is no safe successor/idle context to run.
 pub fn sleep_current_for_microseconds(duration_us: u64) -> bool {
     sleep_current_for_duration(duration_us, false)
+}
+
+/// Sleep the current task for at least the requested number of milliseconds.
+///
+/// Milliseconds are converted with checked arithmetic and then use the same
+/// upward-rounded PIT tick conversion as the microsecond API.
+pub fn sleep_current_for_milliseconds(duration_ms: u64) -> bool {
+    let Some(duration_us) = duration_ms.checked_mul(1_000) else {
+        return false;
+    };
+    sleep_current_for_microseconds(duration_us)
 }
 
 /// Sleep the current task for at least the requested number of nanoseconds.

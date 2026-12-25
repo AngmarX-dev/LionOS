@@ -104,7 +104,7 @@ jobs:
           # Assert the current scheduler lifecycle diagnostics; the previous idle/PIT smoke-test strings were removed when those checks were consolidated.
           grep -F "[ OK ] Scheduler block/wake lifecycle defers dispatch until a safe point" build/rust-serial.log
           grep -F "[ OK ] Scheduler timed-block deadlines reject ambiguity, expire wrap-safe and coalesce deferred wakeups" build/rust-serial.log
-          grep -F "[ OK ] Runtime microsecond/nanosecond sleep APIs reject zero and overflowing durations without changing scheduler state" build/rust-serial.log
+          grep -F "[ OK ] Runtime microsecond/millisecond/nanosecond sleep APIs reject zero and overflowing durations without changing scheduler state" build/rust-serial.log
           grep -F "[ OK ] Scheduler refuses to reap a task that still owns the CPU" build/rust-serial.log
           grep -F "[ OK ] Scheduler batch reaper preflight rejects corrupt saved frames and cursors without partial cleanup" build/rust-serial.log
           grep -F "[ OK ] Scheduler batch reaper rejects missing pool handles before releasing any owned stack" build/rust-serial.log
@@ -296,7 +296,7 @@ jobs:
           grep -F "[ OK ] Architecture initial-frame bounds, alignment, exact-fit and high-address tests passed" build/rust-serial.log
           grep -F "[ OK ] Architecture initial-stack writer, entry/trampoline and canary tests passed" build/rust-serial.log
           grep -F "[ OK ] Architecture idle stack builder creates IF-enabled HLT trampoline frame and registers it" build/rust-serial.log
-          grep -F "[ OK ] Runtime microsecond/nanosecond sleep APIs reject zero and overflowing durations without changing scheduler state" build/rust-serial.log
+          grep -F "[ OK ] Runtime microsecond/millisecond/nanosecond sleep APIs reject zero and overflowing durations without changing scheduler state" build/rust-serial.log
           grep -F "[ OK ] Runtime idle-context validation rejects corrupted saved registers, EFLAGS and trampoline targets" build/rust-serial.log
           grep -F "[ OK ] Scheduler architecture-stack preparation integration test passed" build/rust-serial.log
           grep -F "[ OK ] i686 assembly context switch entered a first-run task and returned to the bootstrap stack" build/rust-serial.log
