@@ -213,9 +213,10 @@ pub const fn mask_transition(master: u8, slave: u8, irq: u8, masked: bool) -> Op
 
 /// Set one IRQ mask bit while preserving the previous CPU interrupt state.
 ///
-/// This is safe against local interrupt reentrancy on the bootstrap CPU. It
-/// is intentionally not advertised as SMP-safe; AP startup and a global PIC
-/// synchronization primitive must precede multi-CPU use.
+/// The global IRQ-safe access lock serializes this operation with every
+/// other PIC transaction, including callers running on different CPUs. This
+/// protects controller register state; it does not provide APIC routing or
+/// make the legacy 8259 a complete SMP interrupt controller.
 // Compile-time regression coverage for the cascade-aware mask transition.
 const fn mask_transition_matches(
     master: u8,
