@@ -1436,3 +1436,8 @@ Extended the QEMU runtime task to exercise `sleep_current_for_ticks(16)` from a 
 #### Reject tick sleeps before PIT initialization
 
 The relative-tick and absolute-deadline task sleep APIs now require a successfully published PIT channel-0 divisor before blocking a task. Previously, a caller could submit a valid future tick deadline before PIT initialization; the monotonic counter would remain static and the task could remain Blocked indefinitely. The guard runs under the scheduler lock before capturing the tick snapshot or changing task state. A pure guard predicate has compile-time checks for absent, zero, and valid divisors, and the QEMU CI diagnostic now records the clock-readiness contract. Migration progress remains approximately 58%: this closes a scheduler/timer integration defect rather than completing a new subsystem.
+
+
+#### CI assertion synchronization for PIT readiness
+
+Repaired the remaining QEMU workflow assertion that still expected the pre-readiness-guard scheduler diagnostic. The runtime log already emitted the new message requiring a configured PIT channel 0; this stale check caused CI to fail after successful freestanding compilation, ISO packaging, QEMU boot, and the live relative-tick sleep handoff. Updated the assertion to match the emitted diagnostic. This is a CI contract repair only; kernel behavior is unchanged and estimated migration progress remains approximately 58%.
