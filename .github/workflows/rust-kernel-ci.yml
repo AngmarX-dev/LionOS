@@ -98,6 +98,7 @@ jobs:
           grep -F "[ OK ] Multiboot2 framebuffer tag layouts validate every small size and palette-count combination plus maximum-width boundaries" build/rust-serial.log
           grep -F "[ OK ] ACPI MADT record minimum lengths validate all 256 types across all 256 u8 lengths" build/rust-serial.log
           grep -F "[ OK ] ACPI MADT interrupt polarity/trigger flags validate the complete 16-bit domain" build/rust-serial.log
+          grep -F "[ OK ] ACPI root scanning rejects duplicate MADTs while preserving validated RSDT fallback" build/rust-serial.log
           grep -F "[ OK ] RTC calendar decoder validates BCD/binary 12/24-hour conversion, PM boundaries and Gregorian date fields" build/rust-serial.log
           grep -E '^\[ (OK|WARN) \] CMOS RTC (stable hardware snapshot validated; seconds since 2000=|unavailable or invalid; continuing without wall-clock time|calendar is outside the supported range; continuing without wall-clock time)' build/rust-serial.log
           grep -F "[ OK ] PS/2 Set 1 decoder validates independent left/right modifiers, lock repeats, Print Screen framing and Pause recovery" build/rust-serial.log

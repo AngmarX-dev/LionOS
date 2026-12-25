@@ -1331,3 +1331,8 @@ Physical ACPI discovery no longer skips root-table entries whose target pointer 
 #### ACPI root-entry decoder parity
 
 Unified the RSDT/XSDT entry decoder used by the in-memory parser and early physical-memory validator. Both paths now share the same exact-width contract (4-byte RSDT or 8-byte XSDT), little-endian interpretation, and rejection of null addresses. Added a boot self-test for truncated/oversized widths, zero addresses, and representative 32-/64-bit values. This removes duplicated decoding logic and guards parser parity; it does not add firmware or APIC runtime functionality, so estimated kernel migration progress remains approximately 58%.
+
+
+#### ACPI duplicate-MADT root fallback
+
+A root table containing more than one MADT reference is now rejected as a whole, rather than terminating discovery immediately. This preserves the documented fallback behavior: when an XSDT is malformed because it contains duplicate MADTs, discovery can still evaluate the independently validated RSDT. A boot self-test covers first-MADT acceptance, unrelated-table neutrality, and duplicate rejection; QEMU CI checks the matching diagnostic. No APIC runtime capability is added, so estimated kernel migration progress remains approximately 58%.

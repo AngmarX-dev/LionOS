@@ -445,6 +445,34 @@ fn acpi_root_entry_target(bytes: &[u8]) -> Option<u64> {
     if address == 0 { None } else { Some(address) }
 }
 
+/// Track the unique MADT candidate in one ACPI root table.
+/// Non-APIC entries leave the state unchanged; a second APIC is rejected.
+fn acpi_root_madt_signature_accept(seen: &mut bool, signature: &[u8; 4]) -> bool {
+    if signature != b"APIC" {
+        return true;
+    }
+    if *seen {
+        return false;
+    }
+    *seen = true;
+    true
+}
+
+/// Verify unique-MADT tracking and ensure unrelated tables do not consume the slot.
+fn acpi_root_madt_signature_contract_valid() -> bool {
+    let mut seen = false;
+    let other = *b"SSDT";
+    let madt = *b"APIC";
+    acpi_root_madt_signature_accept(&mut seen, &other)
+        && !seen
+        && acpi_root_madt_signature_accept(&mut seen, &madt)
+        && seen
+        && acpi_root_madt_signature_accept(&mut seen, &other)
+        && seen
+        && !acpi_root_madt_signature_accept(&mut seen, &madt)
+        && seen
+}
+
 /// Check the exact-width and nonzero-address contract for root-table entries.
 fn acpi_root_entry_target_contract_valid() -> bool {
     let mut length = 0usize;
@@ -1043,13 +1071,15 @@ pub unsafe fn discover_acpi_madt(
                 root_valid = false;
                 break;
             }
+            if !acpi_root_madt_signature_accept(&mut madt_seen, &signature) {
+                // A duplicate MADT invalidates this root table, but does not
+                // prevent trying the independently validated legacy RSDT.
+                root_valid = false;
+                break;
+            }
             if signature != *b"APIC" {
                 continue;
             }
-            if madt_seen {
-                return None;
-            }
-            madt_seen = true;
             selected_madt = unsafe { read_physical_acpi_madt(&memory, table_address) };
         }
         // A malformed XSDT can still fall back to a separately valid RSDT,
@@ -1666,6 +1696,7 @@ pub fn self_test_failure_code() -> u32 {
     if !acpi_madt_record_length_domain_is_exhaustive() { return 102; }
     if !acpi_madt_interrupt_flags_domain_is_exhaustive() { return 103; }
     if !acpi_root_entry_target_contract_valid() { return 104; }
+    if !acpi_root_madt_signature_contract_valid() { return 105; }
     // ACPI 1.0 and 2.0+ RSDP fixtures validate both checksum domains and
     // reject malformed extended lengths before any firmware address is used.
     let mut legacy_rsdp = [0u8; 20];
