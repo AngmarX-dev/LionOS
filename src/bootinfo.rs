@@ -542,16 +542,7 @@ pub fn acpi_root_table_entry(bytes: &[u8], index: u32) -> Option<u64> {
     if end > bytes.len() || end > info.length as usize {
         return None;
     }
-    match width {
-        4 => Some(u32::from_le_bytes([
-            bytes[offset], bytes[offset + 1], bytes[offset + 2], bytes[offset + 3],
-        ]) as u64),
-        8 => Some(u64::from_le_bytes([
-            bytes[offset], bytes[offset + 1], bytes[offset + 2], bytes[offset + 3],
-            bytes[offset + 4], bytes[offset + 5], bytes[offset + 6], bytes[offset + 7],
-        ])),
-        _ => None,
-    }
+    acpi_root_entry_target(&bytes[offset..end])
 }
 
 

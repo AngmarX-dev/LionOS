@@ -1341,3 +1341,8 @@ A root table containing more than one MADT reference is now rejected as a whole,
 #### ACPI fallback diagnostic newline correction
 
 Corrected the duplicate-MADT boot diagnostic to use an actual Rust newline escape rather than emitting the two literal characters backslash and n. The prior CI run had already completed compilation and QEMU boot, then correctly failed its serial-output hygiene check on this diagnostic. The behavior of ACPI root validation is unchanged; estimated kernel migration progress remains approximately 58%.
+
+
+#### ACPI in-memory root-entry accessor parity
+
+The public RSDT/XSDT entry accessor now delegates final address decoding to the same exact-width, little-endian, nonzero-address helper already used by the root parser and physical-memory reader. Its checked offset and slice bounds remain unchanged, while duplicate decoding logic is removed. Existing RSDT/XSDT boot fixtures cover 32-bit and 64-bit addresses, invalid indices, partial strides, and null entries. This is a consistency hardening change rather than a new kernel subsystem; estimated migration progress remains approximately 58%.
