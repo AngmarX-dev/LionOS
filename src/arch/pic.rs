@@ -675,6 +675,37 @@ const _: [(); 1] = [(); matches!(spurious_irq_from_isr(6, 0x00), None) as usize]
 const _: [(); 1] = [(); matches!(spurious_irq_from_isr(8, 0x00), None) as usize];
 const _: [(); 1] = [(); matches!(spurious_irq_from_isr(u8::MAX, 0x00), None) as usize];
 
+// Exhaust the full ISR byte for both architecturally spurious-capable lines,
+// then exhaust the IRQ byte domain to prove no other line can enter this path.
+const fn spurious_irq_policy_domain_is_exact() -> bool {
+    let mut isr = 0u16;
+    while isr <= u8::MAX as u16 {
+        let expected = isr & 0x80 == 0;
+        match spurious_irq_from_isr(7, isr as u8) {
+            Some(actual) if actual == expected => {}
+            _ => return false,
+        }
+        match spurious_irq_from_isr(15, isr as u8) {
+            Some(actual) if actual == expected => {}
+            _ => return false,
+        }
+        isr += 1;
+    }
+
+    let mut irq = 0u16;
+    while irq <= u8::MAX as u16 {
+        match spurious_irq_from_isr(irq as u8, 0x00) {
+            Some(_) if irq == 7 || irq == 15 => {}
+            None if irq != 7 && irq != 15 => {}
+            _ => return false,
+        }
+        irq += 1;
+    }
+    true
+}
+
+const _: [(); 1] = [(); spurious_irq_policy_domain_is_exact() as usize];
+
 /// Classify a pending legacy IRQ before running its device handler.
 ///
 /// # Safety
