@@ -2208,11 +2208,11 @@ pub fn self_test_failure_code() -> u32 {
         ) { return 64; }
         // Firmware authorization must independently require a terminal end
         // tag; it cannot rely solely on an earlier validate() call.
-        firmware_base.add(48).write_volatile(0xFFFF);
+        firmware_base.add(48).cast::<u32>().write_volatile(0x0000_FFFF);
         if acpi_physical_range_is_firmware(
             firmware_memory_map_address as u32, 56, 0x0020_0800, 0x1000,
         ) { return 82; }
-        firmware_base.add(48).write_volatile(TAG_END);
+        firmware_base.add(48).cast::<u32>().write_volatile(TAG_END);
         // The same structurally valid tag becomes invalid when its sole
         // region is changed to zero length.
         write_unaligned(valid_map_base.add(32).cast::<u64>(), 0);

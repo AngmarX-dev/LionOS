@@ -286,4 +286,5 @@
   <metadata>QEMU paging regression fix: touch the live test mapping before capturing the Accessed/Dirty baseline, preventing legitimate CPU page-walk/write updates from being misclassified as permission-update corruption. Test-ordering correction only; estimated kernel migration progress remains approximately 58%.</metadata>
   <metadata>Temporary QEMU diagnostics report the exact failed PAE mapping self-test predicate; validation instrumentation only, estimated kernel migration progress remains approximately 58%.</metadata>
   <metadata>PAE permission-update diagnostics split single-page downgrade and range restore predicates; validation instrumentation only. Estimated kernel migration progress: approximately 58%.</metadata>
+  <metadata>Multiboot2 end-tag regression test now writes the full 32-bit tag type field for corruption and restoration; migration estimate remains approximately 58%.</metadata>
 </svg>
