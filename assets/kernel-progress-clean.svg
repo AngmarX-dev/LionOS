@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="180" viewBox="0 0 960 180" role="img" aria-labelledby="title desc">
   <title id="title">LionOS Rust kernel migration progress</title>
-  <desc id="desc">Estimated kernel migration progress: 58 percent. Kernel migration only; graphical interface work is excluded. Duplicate MADT roots fail closed with RSDT fallback; Intel hybrid-core decoding is gated by independent CPUID leaf-availability checks.</desc>
+  <desc id="desc">Estimated kernel migration progress: 58 percent. Kernel migration only; graphical interface work is excluded. Duplicate MADT roots fail closed with RSDT fallback; Cooperative context switching validates every EFLAGS bit against the saved-task policy.</desc>
   <defs>
     <linearGradient id="track" x1="0" x2="1"><stop offset="0" stop-color="#243247"/><stop offset="1" stop-color="#34445d"/></linearGradient>
     <linearGradient id="fill" x1="0" x2="1"><stop offset="0" stop-color="#42b883"/><stop offset="1" stop-color="#78d6a5"/></linearGradient>
@@ -11,5 +11,5 @@
   <text x="924" y="75" text-anchor="end" fill="#eaf7f0" font-family="Inter,Segoe UI,sans-serif" font-size="27" font-weight="700">58%</text>
   <rect x="36" y="104" width="888" height="22" rx="11" fill="url(#track)"/>
   <rect x="36" y="104" width="515.04" height="22" rx="11" fill="url(#fill)"/>
-  <text x="36" y="153" fill="#91a2b8" font-family="Inter,Segoe UI,sans-serif" font-size="12">58% estimate · Intel hybrid detection now tests CPUID leaf 7 and 0x1A availability boundaries.</text>
+  <text x="36" y="153" fill="#91a2b8" font-family="Inter,Segoe UI,sans-serif" font-size="12">58% estimate · context-switch self-tests now classify all EFLAGS bits and the live interrupt-mask contract.</text>
 </svg>

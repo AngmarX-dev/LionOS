@@ -1356,3 +1356,8 @@ CPU feature discovery now checks the Intel hybrid-capability bit in CPUID leaf 7
 #### Intel hybrid CPUID leaf-boundary regressions
 
 Expanded the CPU boot self-test to exercise both independent CPUID availability boundaries: a reported maximum basic leaf below 7 must suppress the hybrid capability bit, while a maximum below 0x1A may retain the hybrid-capable flag but must not decode a core class from an unavailable leaf. These cases prevent synthetic register values from bypassing architectural leaf availability. No runtime feature or scheduler support was added; estimated migration progress remains approximately 58%.
+
+
+#### Cooperative context EFLAGS classification coverage
+
+Expanded the saved-context boot self-test to classify every one of the 32 EFLAGS bit positions against the cooperative-switch policy, checking both the pure validator and the saved-frame validator. The test also rejects a missing architectural reserved bit 1 and exercises the saved-versus-live IF contract: a saved task may retain IF, but the live CPU must have interrupts masked at the switch boundary. This is validation hardening only; estimated kernel migration progress remains approximately 58%.

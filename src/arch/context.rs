@@ -287,25 +287,35 @@ pub(crate) fn saved_frame_validation_self_test() -> bool {
     }
     frame.return_address = 0x1000;
     let mut bit = 0;
+    let mut every_eflags_bit_classified = true;
     while bit < 32 {
         let flag = 1u32 << bit;
-        if COOPERATIVE_EFLAGS_FORBIDDEN & flag != 0 {
-            frame.eflags = 0x202 | flag;
-            if saved_frame_contents_valid(&frame)
-                || unsafe { saved_frame_pointer_valid(frame_address as u32, frame_address as u32, frame_top as u32) }
-            {
-                return false;
-            }
+        frame.eflags = 0x2 | flag;
+        let expected_valid = COOPERATIVE_EFLAGS_FORBIDDEN & flag == 0;
+        if cooperative_eflags_valid(frame.eflags) != expected_valid
+            || saved_frame_contents_valid(&frame) != expected_valid
+        {
+            every_eflags_bit_classified = false;
+            break;
         }
         bit += 1;
     }
+    frame.eflags = 0;
+    let rejects_missing_reserved_bit = !cooperative_eflags_valid(frame.eflags)
+        && !saved_frame_contents_valid(&frame);
     frame.eflags = 0x202;
     let restored_frame_valid = unsafe { saved_frame_pointer_valid(frame_address as u32, frame_address as u32, frame_top as u32) };
     restored_frame_valid
         && malformed_pointer_shapes_rejected
+        && every_eflags_bit_classified
+        && rejects_missing_reserved_bit
         && cooperative_eflags_valid(0x2)
         && cooperative_eflags_valid(0x202)
         && !cooperative_eflags_valid(0x402)
+        && cooperative_switch_state_valid(0x202, 0x2)
+        && cooperative_switch_state_valid(0x2, 0x2)
+        && !cooperative_switch_state_valid(0x202, 0x202)
+        && !cooperative_switch_state_valid(0x402, 0x2)
 }
 
 /// Byte size of the saved i686 context frame used by the switch assembly.
