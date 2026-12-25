@@ -1319,3 +1319,7 @@ The early-boot physical MADT streaming validator now includes Local SAPIC (type 
 #### Local SAPIC namespace regression fixture correction
 
 The QEMU boot self-test exposed that the Local SAPIC-versus-APIC namespace regression used an 8-bit Local APIC record with shifted fields and an invalid flags word. The SAPIC hardware identity under test is the pair (ID=2, EID=3), or 0x0203, which cannot be represented by a legacy 8-bit Local APIC ID. Rebuilt the fixture with a correctly laid out x2APIC record carrying the same numeric hardware ID and a distinct processor UID. This keeps the test focused on namespace separation instead of failing its own fixture validation. No runtime APIC behavior or migration milestone changed; estimated kernel migration progress remains approximately 58%.
+
+#### ACPI processor-topology API documentation
+
+Corrected the Rust documentation attachment for the shared MADT processor-identity predicate and the public in-memory topology validator. The predicate now documents the namespace-aware identity rule, while the public API documents its validation contract and treatment of disabled/online-capable processors. This is a documentation/API clarity correction only; runtime behavior and the approximately 58% migration estimate are unchanged.

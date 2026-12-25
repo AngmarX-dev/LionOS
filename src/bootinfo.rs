@@ -1553,15 +1553,8 @@ pub fn acpi_madt_routing_unique(bytes: &[u8]) -> Option<bool> {
     Some(true)
 }
 
-/// Validate processor identities across Local APIC, Local SAPIC and x2APIC MADT records.
-///
-/// ACPI processor UIDs and APIC IDs must each identify at most one processor.
-/// The check is allocation-free and deliberately includes disabled and
-/// online-capable records: firmware identity collisions are structural errors,
-/// not something to resolve later based on the current enabled state.
-/// Returns None for a malformed MADT and Some(false) for duplicate identities.
-/// Processor UIDs are global firmware identities. Hardware IDs are compared only
-/// within their own APIC namespace: Local SAPIC IDs are not APIC/x2APIC IDs.
+/// Processor UIDs are global firmware identities. Hardware IDs are compared
+/// only within their own namespace: Local SAPIC IDs are not APIC/x2APIC IDs.
 const fn acpi_madt_processor_identities_conflict(
     first: AcpiMadtProcessorInfo,
     second: AcpiMadtProcessorInfo,
@@ -1570,6 +1563,12 @@ const fn acpi_madt_processor_identities_conflict(
         || (first.is_sapic == second.is_sapic && first.apic_id == second.apic_id)
 }
 
+/// Validate processor identities across Local APIC, Local SAPIC and x2APIC MADT records.
+///
+/// The check is allocation-free and deliberately includes disabled and
+/// online-capable records: firmware identity collisions are structural errors,
+/// not something to resolve later based on the current enabled state.
+/// Returns None for a malformed MADT and Some(false) for duplicate identities.
 pub fn acpi_madt_processor_topology_valid(bytes: &[u8]) -> Option<bool> {
     let entries = AcpiMadtEntries::new(bytes)?;
     for first in entries {
