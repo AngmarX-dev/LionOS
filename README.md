@@ -1311,3 +1311,7 @@ The CI compiler identified a literal escaped newline accidentally inserted betwe
 #### ACPI Local SAPIC topology validation
 
 Extended the normalized MADT processor-identity decoder to include Local SAPIC records. It now checks Local SAPIC processor UIDs and the combined SAPIC ID/EID identity pair for duplicates, while keeping Local SAPIC hardware identifiers in their own namespace instead of comparing them as Local APIC/x2APIC IDs. Added boot self-tests for normalized decoding and both duplicate-identity cases. This closes a validation gap in an already-supported MADT record type; it does not add APIC runtime support, so estimated kernel migration progress remains approximately 58%.
+
+#### Physical ACPI Local SAPIC identity parity
+
+The early-boot physical MADT streaming validator now includes Local SAPIC (type 7) processor records in its UID and hardware-identity uniqueness scan, matching the in-memory MADT parser. Both paths share the same namespace-aware conflict predicate: processor UIDs are globally unique, while Local SAPIC (ID,EID) pairs are compared only with other Local SAPIC identities and APIC/x2APIC IDs remain in their own namespace. Added a regression fixture proving a numerically equal SAPIC and Local APIC hardware ID is not a false collision. This closes a physical-firmware validation parity gap without adding APIC runtime functionality; progress remains approximately 58%.

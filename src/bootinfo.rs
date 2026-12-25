@@ -862,11 +862,11 @@ unsafe fn read_physical_acpi_madt(memory: &AcpiPhysicalMemory, address: u64) -> 
     Some(AcpiMadtInfo { local_apic_address, flags, entry_count })
 }
 
-/// Check processor UID/APIC-ID uniqueness while streaming a physical MADT.
+/// Check processor UID/hardware-ID uniqueness while streaming a physical MADT.
 ///
-/// Uses only a pair of fixed 16-byte record buffers; firmware table size does
-/// not affect kernel-stack usage. The bounded 64 KiB table limit makes the
-/// quadratic scan predictable and avoids allocating during early boot.
+/// Uses only a pair of fixed 17-byte processor-prefix buffers; firmware table
+/// size does not affect kernel-stack usage. The bounded 64 KiB table limit
+/// makes the quadratic scan predictable and avoids allocating during early boot.
 unsafe fn physical_madt_processor_identities_unique(
     memory: &AcpiPhysicalMemory, address: u64, length: usize,
 ) -> Option<bool> {
@@ -882,18 +882,18 @@ unsafe fn physical_madt_processor_identities_unique(
         if first_length < first_minimum || first_length > length.checked_sub(first_offset)? {
             return None;
         }
-        if first_prefix[0] == 0 || first_prefix[0] == 9 {
-            let mut first_record = [0u8; 16];
+        if matches!(first_prefix[0], 0 | 7 | 9) {
+            let mut first_record = [0u8; 17];
             if !unsafe { memory.copy(first_address, &mut first_record[..first_minimum]) } {
-                return None;
-            }
-            if !acpi_madt_record_flags_valid(first_prefix[0], &first_record[..first_minimum]) {
                 return None;
             }
             let first = AcpiMadtEntry {
                 entry_type: first_prefix[0],
                 record: &first_record[..first_minimum],
             }.processor_info()?;
+            if !acpi_madt_processor_flags_valid(first.flags) {
+                return None;
+            }
             let mut second_offset = first_offset.checked_add(first_length)?;
             while second_offset < length {
                 let second_address = address.checked_add(second_offset as u64)?;
@@ -906,19 +906,19 @@ unsafe fn physical_madt_processor_identities_unique(
                 if second_length < second_minimum || second_length > length.checked_sub(second_offset)? {
                     return None;
                 }
-                if second_prefix[0] == 0 || second_prefix[0] == 9 {
-                    let mut second_record = [0u8; 16];
+                if matches!(second_prefix[0], 0 | 7 | 9) {
+                    let mut second_record = [0u8; 17];
                     if !unsafe { memory.copy(second_address, &mut second_record[..second_minimum]) } {
-                        return None;
-                    }
-                    if !acpi_madt_record_flags_valid(second_prefix[0], &second_record[..second_minimum]) {
                         return None;
                     }
                     let second = AcpiMadtEntry {
                         entry_type: second_prefix[0],
                         record: &second_record[..second_minimum],
                     }.processor_info()?;
-                    if first.processor_uid == second.processor_uid || first.apic_id == second.apic_id {
+                    if !acpi_madt_processor_flags_valid(second.flags) {
+                        return None;
+                    }
+                    if acpi_madt_processor_identities_conflict(first, second) {
                         return Some(false);
                     }
                 }
@@ -1553,13 +1553,23 @@ pub fn acpi_madt_routing_unique(bytes: &[u8]) -> Option<bool> {
     Some(true)
 }
 
-/// Validate processor identities across legacy Local APIC and x2APIC MADT records.
+/// Validate processor identities across Local APIC, Local SAPIC and x2APIC MADT records.
 ///
 /// ACPI processor UIDs and APIC IDs must each identify at most one processor.
 /// The check is allocation-free and deliberately includes disabled and
 /// online-capable records: firmware identity collisions are structural errors,
 /// not something to resolve later based on the current enabled state.
 /// Returns None for a malformed MADT and Some(false) for duplicate identities.
+/// Processor UIDs are global firmware identities. Hardware IDs are compared only
+/// within their own APIC namespace: Local SAPIC IDs are not APIC/x2APIC IDs.
+const fn acpi_madt_processor_identities_conflict(
+    first: AcpiMadtProcessorInfo,
+    second: AcpiMadtProcessorInfo,
+) -> bool {
+    first.processor_uid == second.processor_uid
+        || (first.is_sapic == second.is_sapic && first.apic_id == second.apic_id)
+}
+
 pub fn acpi_madt_processor_topology_valid(bytes: &[u8]) -> Option<bool> {
     let entries = AcpiMadtEntries::new(bytes)?;
     for first in entries {
@@ -1573,10 +1583,7 @@ pub fn acpi_madt_processor_topology_valid(bytes: &[u8]) -> Option<bool> {
                 continue;
             }
             if let Some(second_cpu) = second.processor_info() {
-                if first_cpu.processor_uid == second_cpu.processor_uid
-                    || (first_cpu.is_sapic == second_cpu.is_sapic
-                        && first_cpu.apic_id == second_cpu.apic_id)
-                {
+                if acpi_madt_processor_identities_conflict(first_cpu, second_cpu) {
                     return Some(false);
                 }
             }
@@ -2012,6 +2019,22 @@ pub fn self_test_failure_code() -> u32 {
         || parse_acpi_madt(&duplicate_sapic_id).is_some()
     {
         return 106;
+    }
+    // A Local SAPIC (ID,EID) pair belongs to a distinct hardware-ID
+    // namespace and must not collide with a numerically equal Local APIC ID.
+    let mut sapic_and_apic = [0u8; 73];
+    sapic_and_apic[..44].copy_from_slice(&local_sapic_madt[..44]);
+    sapic_and_apic[4..8].copy_from_slice(&73u32.to_le_bytes());
+    sapic_and_apic[44..65].copy_from_slice(&local_sapic_madt[44..65]);
+    sapic_and_apic[65..73].copy_from_slice(&[0, 8, 2, 0x02, 0x03, 1, 0, 0]);
+    sapic_and_apic[9] = 0;
+    sapic_and_apic[9] = 0u8.wrapping_sub(
+        sapic_and_apic.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)),
+    );
+    if acpi_madt_processor_topology_valid(&sapic_and_apic) != Some(true)
+        || parse_acpi_madt(&sapic_and_apic).is_none()
+    {
+        return 107;
     }
     for (offset, value) in [(49usize, 1u8), (52, 3)] {
         let mut invalid_local_sapic = local_sapic_madt;
