@@ -83,10 +83,11 @@ pub(crate) const fn memory_map_layout_valid(size: usize, entry_size: usize, entr
         && (size - 16) % entry_size == 0
 }
 
-/// Reject unknown version-zero memory-region types, nonzero reserved fields,
-/// empty ranges and overflowing physical ranges.
+/// Validate a version-zero memory-map descriptor without interpreting
+/// unknown region types as usable RAM. Only type 1 is released by the frame
+/// allocator; every other nonzero type remains reserved for forward compatibility.
 pub(crate) const fn memory_map_entry_valid(base: u64, length: u64, region_type: u32, reserved: u32) -> bool {
-    reserved == 0 && region_type >= 1 && region_type <= 5
+    reserved == 0 && region_type != 0
         && length != 0 && base.checked_add(length).is_some()
 }
 
@@ -96,7 +97,9 @@ const _: [(); 1] = [(); memory_map_entry_valid(0x1000, 0x2000, 3, 0) as usize];
 const _: [(); 1] = [(); memory_map_entry_valid(0x1000, 0x2000, 4, 0) as usize];
 const _: [(); 1] = [(); memory_map_entry_valid(0x1000, 0x2000, 5, 0) as usize];
 const _: [(); 0] = [(); memory_map_entry_valid(0x1000, 0x2000, 0, 0) as usize];
-const _: [(); 0] = [(); memory_map_entry_valid(0x1000, 0x2000, 6, 0) as usize];
+// Future nonzero types are structurally valid but remain reserved by the allocator.
+const _: [(); 1] = [(); memory_map_entry_valid(0x1000, 0x2000, 6, 0) as usize];
+const _: [(); 1] = [(); memory_map_entry_valid(0x1000, 0x2000, u32::MAX, 0) as usize];
 const _: [(); 0] = [(); memory_map_entry_valid(0x1000, 0x2000, 1, 1) as usize];
 const _: [(); 0] = [(); memory_map_entry_valid(u64::MAX - 0xFFF, 0x2000, 1, 0) as usize];
 const _: [(); 0] = [(); memory_map_entry_valid(0x1000, 0, 1, 0) as usize];

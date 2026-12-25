@@ -1285,6 +1285,7 @@ pub unsafe fn init(boot_info: u32, total_size: u32) -> Result<MemoryStats, Memor
                 let region_base = read_unaligned(entry.cast::<u64>());
                 let region_length = read_unaligned(entry.add(8).cast::<u64>());
                 let region_type = read_unaligned(entry.add(16).cast::<u32>());
+                // Only Multiboot type 1 is usable; unknown future types stay reserved.
                 if region_type != 1 && !reserve_range(region_base, region_length) {
                     return Err(MemoryError::AccountingOverflow);
                 }
