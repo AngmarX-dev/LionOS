@@ -1558,9 +1558,9 @@ extern "C" fn idle_runtime_entry() -> ! {
     }
     crate::serial_write("[ OK ] first PIT tick leaves the timed sleeper Blocked on the idle stack\n");
 
-    // The second PIT tick reaches the timed deadline while the CPU is on
-    // the idle stack. The IRQ only publishes a request; the idle safe point
-    // must expire the sleeper, dispatch it, and reap it after normal return.
+    // The absolute deadline is two ticks beyond the task's snapshot. The
+    // first post-block tick must leave it Blocked; this also makes the test
+    // deterministic if IRQ0 races with the task's lock acquisition.
     if !wait_for_one_hardware_pit_tick()
         || !crate::scheduler::reschedule_pending()
         || active_irq_stack_bounds() != Ok(Some((idle_stack_bottom, idle_stack_top)))
@@ -1568,7 +1568,29 @@ extern "C" fn idle_runtime_entry() -> ! {
         halt_forever();
     }
     lionos_idle_safe_point();
-    crate::serial_write("[TRACE] idle runtime: second safe point returned to idle test entry\n");
+    let second_tick_still_blocked = {
+        let scheduler = SCHEDULER.lock();
+        scheduler.idle_is_running()
+            && scheduler.state(unsafe { IDLE_RUNTIME_TASK_ID.unwrap() })
+                == Some(crate::scheduler::TaskState::Blocked)
+            && scheduler.invariants_hold()
+    };
+    if crate::scheduler::reschedule_pending() || !second_tick_still_blocked {
+        halt_forever();
+    }
+    crate::serial_write("[ OK ] first post-block PIT tick keeps the absolute-deadline sleeper Blocked\\n");
+
+    // The next PIT tick reaches the deadline. IRQ0 only publishes a request;
+    // the idle safe point expires the sleeper, dispatches it, and reaps it
+    // after the task returns normally.
+    if !wait_for_one_hardware_pit_tick()
+        || !crate::scheduler::reschedule_pending()
+        || active_irq_stack_bounds() != Ok(Some((idle_stack_bottom, idle_stack_top)))
+    {
+        halt_forever();
+    }
+    lionos_idle_safe_point();
+    crate::serial_write("[TRACE] idle runtime: deadline safe point returned to idle test entry\\n");
 
     let task = match unsafe { IDLE_RUNTIME_TASK_ID } {
         Some(id) => id,
@@ -1658,7 +1680,9 @@ extern "C" fn idle_runtime_task_entry() {
     
     // Exercise the public absolute-deadline API from a real Running task.
     // It returns only after idle observes expiry and dispatches this task again.
-    let deadline = crate::arch::pit::monotonic_ticks().wrapping_add(1);
+    // Leave one full tick of slack after the snapshot: IRQ0 may arrive before
+    // sleep_current_until_tick acquires the scheduler lock and validates it.
+    let deadline = crate::arch::pit::monotonic_ticks().wrapping_add(2);
     if !sleep_current_until_tick(deadline) {
         halt_forever();
     }

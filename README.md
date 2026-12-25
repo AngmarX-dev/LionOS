@@ -991,3 +991,9 @@ QEMU exposed a runtime transition that the prior synthetic tests did not cover: 
 #### Idle continuation frame validation
 
 The QEMU idle-handoff regression showed that a saved idle stack is not always at its original first-run trampoline frame. After the idle context dispatches a task, the assembly switch stores a live continuation frame inside the idle safe point. The handoff validator previously applied the strict first-run idle-frame check to that continuation and rejected a valid saved context. Added a general bounded cooperative-frame validator and use it for the saved idle ESP, while preserving the strict first-run validator for initial idle-context registration. Estimated kernel migration progress remains approximately 58%.
+
+#### Absolute-deadline scheduler test race correction
+
+The QEMU regression could fail intermittently when IRQ0 advanced the monotonic clock between the test task's deadline snapshot and acquisition of the scheduler lock. A deadline only one tick ahead could therefore be expired by the time the API validated it, testing a timing race rather than the live idle handoff. The test now leaves two ticks of slack and explicitly verifies that the first post-block tick keeps the task Blocked before the following tick expires and resumes it. Runtime deadline validation is unchanged; estimated kernel migration progress remains approximately 58%.
+
+
