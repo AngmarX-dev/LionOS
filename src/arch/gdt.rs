@@ -113,6 +113,37 @@ pub(crate) fn tss_descriptor_is_busy(base: u32, limit: u32) -> bool {
     busy_tss_descriptor_matches(base, limit, actual)
 }
 
+/// Cross-check the exact busy-TSS descriptor validator against single-bit damage.
+///
+/// This is a pure test: it never mutates the live GDT entry or the descriptor
+/// cached by TR. Every one of the 64 descriptor bits is flipped independently;
+/// none of those altered encodings may be accepted for the original base/limit.
+pub(crate) fn busy_descriptor_validation_self_test() -> bool {
+    const BASE: u32 = 0x1234_5678;
+    const LIMIT: u32 = 0x67;
+    let available = match encode_tss_descriptor(BASE, LIMIT) {
+        Some(value) => value,
+        None => return false,
+    };
+    let expected_busy = available | (0x2u64 << 40);
+    if !busy_tss_descriptor_matches(BASE, LIMIT, expected_busy) {
+        return false;
+    }
+
+    let mut bit = 0;
+    while bit < 64 {
+        if busy_tss_descriptor_matches(BASE, LIMIT, expected_busy ^ (1u64 << bit)) {
+            return false;
+        }
+        bit += 1;
+    }
+
+    !busy_tss_descriptor_matches(BASE ^ 1, LIMIT, expected_busy)
+        && !busy_tss_descriptor_matches(BASE, LIMIT - 1, expected_busy)
+        && !busy_tss_descriptor_matches(0, LIMIT, expected_busy)
+        && !busy_tss_descriptor_matches(u32::MAX, LIMIT, expected_busy)
+}
+
 // The inclusive descriptor limit may end at the final 32-bit address, but
 // advancing the same range by one byte must be rejected rather than wrapping.
 const _: [(); 1] = [(); (match encode_tss_descriptor(0xFFFF_FF98, 0x67) { Some(_) => true, None => false }) as usize];
