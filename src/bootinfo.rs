@@ -464,6 +464,7 @@ unsafe fn acpi_physical_range_is_firmware(
     let mut offset = 8usize;
     let mut authorized = false;
     let mut memory_map_seen = false;
+    let mut end_seen = false;
     while offset.checked_add(8).map_or(false, |end| end <= limit) {
         let tag = unsafe { base.add(offset) };
         let kind = unsafe { read_unaligned(tag.cast::<u32>()) };
@@ -501,11 +502,21 @@ unsafe fn acpi_physical_range_is_firmware(
                 entry_offset += entry_size;
             }
         }
-        if kind == TAG_END { break; }
+        if kind == TAG_END {
+            // This authorization gate is intentionally self-contained: the
+            // boot-info block may have changed since the initial validation.
+            // Never authorize firmware reads from a truncated or non-terminal
+            // tag stream, even if an earlier memory-map tag looked valid.
+            if size != 8 || offset.checked_add(8) != Some(limit) {
+                return false;
+            }
+            end_seen = true;
+            break;
+        }
         offset = aligned_tag_end(offset, size, limit);
         if offset == 0 { return false; }
     }
-    memory_map_seen && authorized
+    memory_map_seen && end_seen && authorized
 }
 
 /// Read a bounded ACPI SDT header only after firmware-region authorization.
@@ -2195,6 +2206,13 @@ pub fn self_test_failure_code() -> u32 {
         if acpi_physical_range_is_firmware(
             overlapping_memory_map_address as u32, 80, 0x0020_0800, 0x1000,
         ) { return 64; }
+        // Firmware authorization must independently require a terminal end
+        // tag; it cannot rely solely on an earlier validate() call.
+        firmware_base.add(48).write_volatile(0xFFFF);
+        if acpi_physical_range_is_firmware(
+            firmware_memory_map_address as u32, 56, 0x0020_0800, 0x1000,
+        ) { return 82; }
+        firmware_base.add(48).write_volatile(TAG_END);
         // The same structurally valid tag becomes invalid when its sole
         // region is changed to zero length.
         write_unaligned(valid_map_base.add(32).cast::<u64>(), 0);
