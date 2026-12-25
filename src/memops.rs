@@ -225,7 +225,7 @@ pub(crate) fn self_test() -> bool {
             source_ptr.cast::<c_void>(),
             8,
         );
-        if copy_result != copy_target.cast::<c_void>() {
+        if copy_result != copy_target.cast::<c_void>() || !direction_flag_is_clear() {
             return false;
         }
 
@@ -244,7 +244,7 @@ pub(crate) fn self_test() -> bool {
 
         let fill_target = destination_ptr.add(3);
         let fill_result = memset(fill_target.cast::<c_void>(), 0x1234, 4);
-        if fill_result != fill_target.cast::<c_void>() {
+        if fill_result != fill_target.cast::<c_void>() || !direction_flag_is_clear() {
             return false;
         }
         for index in 0..12 {
@@ -348,7 +348,7 @@ pub(crate) fn self_test() -> bool {
             overlap_ptr.add(2).cast::<c_void>(),
             8,
         );
-        if forward_result != overlap_ptr.cast::<c_void>() {
+        if forward_result != overlap_ptr.cast::<c_void>() || !direction_flag_is_clear() {
             return false;
         }
         for index in 0..8 {
@@ -452,7 +452,7 @@ pub(crate) fn self_test() -> bool {
                             overlap_ptr.add(source_offset).cast::<c_void>(),
                             length,
                         );
-                        if result != target.cast::<c_void>() {
+                        if result != target.cast::<c_void>() || !direction_flag_is_clear() {
                             return false;
                         }
                         for index in 0..12 {

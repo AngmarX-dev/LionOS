@@ -1139,3 +1139,8 @@ A follow-up audit found that the reserved scratch-page checks compared the calle
 #### Memory primitive direction-flag ABI regression
 
 The freestanding memory self-test now reads EFLAGS after the backward-overlap `memmove` path and asserts that the x86 direction flag is clear on return. This pins the ABI requirement that string operations must not leak a set DF into compiler-generated code, independently of the byte-copy result checks. No new subsystem is claimed; estimated kernel migration progress remains approximately 58%.
+
+
+#### Complete string-operation direction-flag coverage
+
+Expanded the memory primitive self-test to assert EFLAGS.DF is clear after `memcpy`, `memset`, forward `memmove`, and every case in the overlapping-copy differential matrix, in addition to the backward-overlap regression. This checks the ABI postcondition across both string-instruction directions and repeated edge-case paths. The estimated kernel migration progress remains approximately 58%; this is validation hardening, not a completed subsystem.
