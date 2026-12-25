@@ -960,3 +960,8 @@ The capacity-recovery self-test now explicitly types its fixed-size allocation l
 #### Full-capacity task-stack zeroing and scrub regression
 
 The capacity-recovery boot self-test now checks that all 16 fresh stack allocations are zeroed, poisons every live stack, and verifies that a released slot is completely scrubbed before its exact range is reused with a new generation. After releasing the remaining allocations, it scans every backing stack to confirm cleanup scrubbed the entire pool. The QEMU workflow requires the updated success diagnostic. This is allocator lifecycle validation only; estimated kernel migration progress remains approximately 58%.
+
+
+#### Scheduler batch-reap saved-frame preflight regression
+
+The batch-reaper preflight self-test now corrupts one Exited task's saved ESP while another Exited task remains valid. It verifies the complete batch is rejected before either task record is cleared, restores the saved frame, and then repeats the existing invalid-cursor preflight case before allowing both tasks to be reclaimed. QEMU CI requires the updated serial diagnostic. This is scheduler failure-path validation only; estimated kernel migration progress remains approximately 58%.

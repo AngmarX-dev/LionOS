@@ -2187,9 +2187,41 @@ impl Scheduler {
             }
         }
 
+        // First corrupt one Exited task's saved ESP while keeping the other
+        // task valid. The whole batch must fail preflight before clearing either
+        // slot; restoring the frame must make the same batch reclaimable.
+        let first = match ids[0] {
+            Some(id) => id,
+            None => return false,
+        };
+        let second = match ids[1] {
+            Some(id) => id,
+            None => return false,
+        };
+        let first_index = first.slot as usize;
+        let second_index = second.slot as usize;
+        let original_first_esp = scheduler.slots[first_index].context.esp;
+        let original_second_esp = scheduler.slots[second_index].context.esp;
+        let invalid_esp = scheduler.slots[first_index].stack_bottom
+            .saturating_sub(INITIAL_CONTEXT_BYTES);
+        scheduler.slots[first_index].context.esp = invalid_esp;
+        let invalid_frame_rejected_without_mutation = !scheduler.invariants_hold()
+            && unsafe { scheduler.reap_all_exited() }
+                == Err(SchedulerError::InvalidTransition)
+            && scheduler.current.is_none()
+            && scheduler.state(first) == Some(TaskState::Exited)
+            && scheduler.state(second) == Some(TaskState::Exited)
+            && scheduler.context(first).map_or(false, |context| context.esp == invalid_esp)
+            && scheduler.context(second).map_or(false, |context| {
+                context.esp == original_second_esp
+            })
+            && scheduler.stack_bounds(first).is_some()
+            && scheduler.stack_bounds(second).is_some();
+        scheduler.slots[first_index].context.esp = original_first_esp;
+
         let original_cursor = scheduler.cursor;
         scheduler.cursor = MAX_TASKS;
-        let rejected_without_mutation = unsafe { scheduler.reap_all_exited() }
+        let invalid_cursor_rejected_without_mutation = unsafe { scheduler.reap_all_exited() }
             == Err(SchedulerError::InvalidTransition)
             && ids.iter().flatten().all(|id| {
                 scheduler.state(*id) == Some(TaskState::Exited)
@@ -2199,7 +2231,8 @@ impl Scheduler {
             && scheduler.current.is_none();
 
         scheduler.cursor = original_cursor;
-        rejected_without_mutation
+        invalid_frame_rejected_without_mutation
+            && invalid_cursor_rejected_without_mutation
             && scheduler.invariants_hold()
             && unsafe { scheduler.reap_all_exited() } == Ok(2)
             && ids.iter().flatten().all(|id| {
