@@ -771,3 +771,6 @@ The QEMU boot command's final continuation (`-d int,cpu_reset -D build/qemu-int.
 #### Timed scheduler blocking
 
 Blocked tasks can now carry a bounded wrapping PIT deadline. The scheduler rejects zero-delay and ambiguous half-range deadlines before changing the Running task, preflights every expired task's saved stack before waking any of them, clears deadlines on manual wake or other state transitions, and coalesces one deferred reschedule request for an expiry batch. Expiration runs at scheduler safe points, not in IRQ0, so interrupt context still never switches stacks. Boot self-tests cover before/at expiry, u32 wraparound, invalid deadlines, manual cancellation and request coalescing. This adds the first timed-blocking scheduler primitive; a public sleep API and timer-driven IRQ preemption remain incomplete. Estimated kernel migration progress is recalibrated from approximately 54% to 55%.
+
+
+Timed-block diagnostic source-audit correction: normalize the new scheduler success message to one Rust newline escape, matching the serial-output source guard. Timed-block behavior and the approximately 55% migration estimate are unchanged.

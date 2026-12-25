@@ -184,4 +184,5 @@
   <metadata>QEMU idle handoff root cause fixed: the probe saved EFLAGS with IF=1 but called cooperative switch while live IF was still enabled. It now captures resume flags, executes CLI, then switches back. This satisfies cooperative_switch_state_valid. Estimated migration progress remains approximately 52%.</metadata>
   <metadata>CI workflow repair: aligned the QEMU command's final continuation with the YAML run block. Previous workflow runs failed before job creation due to malformed indentation. Kernel migration estimate unchanged at approximately 52%.</metadata>
   <metadata>Timed scheduler blocking: validated future PIT deadlines, atomic preflight of expired saved stacks, wraparound expiry, manual-wake cancellation, and one deferred reschedule request per batch. Expiry runs at scheduler safe points, never inside IRQ0. Estimated progress approximately 55%.</metadata>
+  <metadata>Diagnostic-only follow-up: the timed-block scheduler success message uses the required single Rust newline escape. Timed-block behavior and approximately 55% progress are unchanged.</metadata>
 </svg>

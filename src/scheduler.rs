@@ -1671,7 +1671,7 @@ impl Scheduler {
         let stale_generation = unprepared && Self::block_wake_stale_generation_case();
         let timed_deadlines = stale_generation && Self::timed_block_deadline_self_test();
         if timed_deadlines {
-            let _ = crate::serial_write("[ OK ] Scheduler timed-block deadlines reject ambiguity, expire wrap-safe and coalesce deferred wakeups\\n");
+            let _ = crate::serial_write("[ OK ] Scheduler timed-block deadlines reject ambiguity, expire wrap-safe and coalesce deferred wakeups\n");
         }
         let _ = crate::serial_write("[TRACE] block/wake stale-generation case returned\n");
         let _ = take_reschedule_request();
