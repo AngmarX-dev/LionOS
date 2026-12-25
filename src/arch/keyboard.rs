@@ -2200,8 +2200,79 @@ pub fn print_screen_framing_self_test() -> bool {
     true
 }
 
-/// Exercise Set 1 decoder state transitions without touching controller or queue hardware.
+/// Exhaustively verify E0 prefix precedence for every possible following byte.
+///
+/// A repeated E0 must remain pending, E1 must replace the E0 prefix with a
+/// Pause sequence, and all other bytes consume E0 exactly once. Print Screen's
+/// fake Shift framing bytes are suppressed without changing modifier state.
+pub fn extended_prefix_precedence_self_test() -> bool {
+    for candidate in 0u16..=u8::MAX as u16 {
+        let byte = candidate as u8;
+        let mut decoder = ScancodeDecoder::new();
+        if decoder.feed(0xE0).is_some() {
+            return false;
+        }
+
+        let event = decoder.feed(byte);
+        match byte {
+            0xE0 => {
+                if event.is_some() {
+                    return false;
+                }
+                let probe = decoder.feed(0x30);
+                if !probe.map_or(false, |event| {
+                    event.scancode == 0x30 && event.pressed && event.extended
+                }) {
+                    return false;
+                }
+            }
+            0xE1 => {
+                if event.is_some() {
+                    return false;
+                }
+                let probe = decoder.feed(0x30);
+                if !probe.map_or(false, |event| {
+                    event.scancode == 0x30 && event.pressed && !event.extended
+                }) {
+                    return false;
+                }
+            }
+            0x2A | 0xAA => {
+                if event.is_some() || decoder.modifiers().contains(MOD_SHIFT) {
+                    return false;
+                }
+                let probe = decoder.feed(0x30);
+                if !probe.map_or(false, |event| {
+                    event.scancode == 0x30 && event.pressed && !event.extended
+                }) {
+                    return false;
+                }
+            }
+            _ => {
+                if !event.map_or(false, |event| {
+                    event.scancode == (byte & 0x7F)
+                        && event.pressed == (byte & 0x80 == 0)
+                        && event.extended
+                }) {
+                    return false;
+                }
+                let probe = decoder.feed(0x30);
+                if !probe.map_or(false, |event| {
+                    event.scancode == 0x30 && event.pressed && !event.extended
+                }) {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
 pub fn decoder_self_test() -> bool {
+    if !extended_prefix_precedence_self_test() {
+        return false;
+    }
+
     if !print_screen_framing_self_test() {
         return false;
     }

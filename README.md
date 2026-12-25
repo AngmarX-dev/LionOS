@@ -1213,3 +1213,8 @@ Added a hardware-independent decoder regression for both Print Screen framing by
 #### Print Screen framing reference-model correction
 
 Corrected the exhaustive fake-Shift regression's reference path: the reference decoder now receives the real Shift make but not the E0/fake-Shift framing bytes. The test compares decoder state immediately after framing, before feeding each candidate byte, so it detects both an accidental Shift transition and a leaked E0 prefix rather than reproducing the framing in the reference. Migration progress remains approximately 58%.
+
+
+#### Exhaustive Set 1 extended-prefix precedence regression
+
+Added a hardware-independent boot self-test that checks every possible byte following an E0 prefix. It verifies repeated E0 retention, E1 replacement with Pause parsing, one-byte consumption for ordinary extended scancodes, and suppression of Print Screen fake-Shift framing without modifier changes. A follow-up key confirms that E0 does not leak beyond its intended byte. This expands decoder input-domain coverage without adding a kernel subsystem; estimated migration progress remains approximately 58%.
