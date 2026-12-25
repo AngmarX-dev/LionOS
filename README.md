@@ -886,3 +886,8 @@ PIT diagnostic string correction: the new early-IRQ self-test messages use ordin
 #### Scheduler timed-block corruption preflight
 
 The non-stack-saving timed-block API now validates the complete scheduler before changing the current task state. Its QEMU self-test corrupts an unrelated scheduler cursor and confirms the request is rejected without publishing a Blocked state or wake deadline; the cursor is then restored and invariants rechecked. This closes a partial-mutation path on invalid scheduler metadata, without claiming a new scheduling capability. Estimated kernel migration progress remains approximately 58%.
+
+
+#### PIC initialization fail-closed retry
+
+PIC remapping now retries the all-masked configuration if the initial interrupt-mask readback does not match the requested state. The retry masks slave IRQs before closing the master cascade, reads both masks again for diagnostics, and still reports initialization failure rather than enabling IRQ delivery on an uncertain controller state. This is a defensive initialization-path correction; estimated kernel migration progress remains approximately 58%.

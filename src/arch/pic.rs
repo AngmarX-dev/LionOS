@@ -112,7 +112,26 @@ pub(crate) unsafe fn init() -> bool {
     crate::serial_hex(slave as u32);
     crate::serial_write("\n");
 
-    master == 0xFF && slave == 0xFF
+    if master == 0xFF && slave == 0xFF {
+        return true;
+    }
+
+    // A failed readback must not leave a partially open interrupt controller.
+    // Close slave sources first, then the master cascade, and verify the
+    // fail-closed state once more before reporting initialization failure.
+    crate::serial_write("[WARN] PIC: mask readback mismatch; retrying fail-closed masks\n");
+    outb(SLAVE_DATA, 0xFF);
+    io_wait();
+    outb(MASTER_DATA, 0xFF);
+    io_wait();
+    let retry_master = inb(MASTER_DATA);
+    let retry_slave = inb(SLAVE_DATA);
+    crate::serial_write("[TRACE] PIC: fail-closed readback master=");
+    crate::serial_hex(retry_master as u32);
+    crate::serial_write(" slave=");
+    crate::serial_hex(retry_slave as u32);
+    crate::serial_write("\n");
+    false
 }
 
 /// Calculate a valid pair of PIC masks without performing hardware I/O.
