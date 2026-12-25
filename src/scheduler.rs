@@ -682,6 +682,33 @@ impl Scheduler {
         Ok(id)
     }
 
+    /// Block the current Running task until a wrapping PIT deadline.
+    ///
+    /// The architecture switch saves the live ESP into the task's context
+    /// after this metadata transition, while interrupts remain disabled.
+    /// The supplied deadline must be strictly future and within the
+    /// unambiguous half-range of the same PIT snapshot.
+    pub fn block_current_until(
+        &mut self,
+        now: u32,
+        deadline: u32,
+    ) -> Result<TaskId, SchedulerError> {
+        let delay = deadline.wrapping_sub(now);
+        if delay == 0 || delay > i32::MAX as u32 {
+            return Err(SchedulerError::InvalidTransition);
+        }
+        let id = self.current.ok_or(SchedulerError::InvalidTransition)?;
+        if !self.transition_current(TaskState::Blocked) {
+            return Err(SchedulerError::InvalidTransition);
+        }
+        let index = self.index_of(id)?;
+        self.slots[index].wake_deadline = Some(deadline);
+        if !self.invariants_hold() {
+            return Err(SchedulerError::InvalidTransition);
+        }
+        Ok(id)
+    }
+
     /// Save and block the Running task until a wrapping PIT deadline.
     ///
     /// The deadline must be strictly in the future and no more than i32::MAX

@@ -774,3 +774,8 @@ Blocked tasks can now carry a bounded wrapping PIT deadline. The scheduler rejec
 
 
 Timed-block diagnostic source-audit correction: normalize the new scheduler success message to one Rust newline escape, matching the serial-output source guard. Timed-block behavior and the approximately 55% migration estimate are unchanged.
+
+
+#### Public task sleep API
+
+The runtime now exposes `sleep_current_for_microseconds(duration_us)`. It derives a wrap-safe deadline from a single configured PIT snapshot, rejects zero/unavailable/ambiguous durations, transitions the current task to timed Blocked, and transfers control to a Ready task or the registered idle context. The live task ESP is captured by the architecture switch while local interrupts remain disabled. If neither a successor nor idle context exists, it rolls the task back to Ready and returns false instead of stranding the CPU. The lower-level deadline state machine and QEMU boot checks remain enabled; this API is an initial cooperative sleep primitive, not timer preemption. Estimated kernel migration progress is recalibrated from approximately 55% to 56%.

@@ -1750,6 +1750,86 @@ pub fn wake_task(id: crate::scheduler::TaskId) -> bool {
     woke && scheduler.invariants_hold()
 }
 
+/// Sleep the current task for at least the requested PIT duration.
+///
+/// The deadline is computed from one monotonic tick snapshot. The current task
+/// becomes Blocked and execution moves to another Ready task or the idle stack.
+/// Its live ESP is captured by the architecture switch with interrupts disabled.
+/// Returns false if PIT timing is unavailable, the duration is zero/ambiguous,
+/// or there is no safe successor/idle context to run.
+pub fn sleep_current_for_microseconds(duration_us: u64) -> bool {
+    if duration_us == 0 {
+        return false;
+    }
+    let deadline = match crate::arch::pit::deadline_after_microseconds_since_now(duration_us) {
+        Some(deadline) => deadline,
+        None => return false,
+    };
+    let mut scheduler = SCHEDULER.lock();
+    let now = crate::arch::pit::monotonic_ticks();
+    let blocked = match scheduler.block_current_until(now, deadline) {
+        Ok(id) => id,
+        Err(_) => return false,
+    };
+    let blocked_saved_esp = match scheduler.current_saved_esp_ptr() {
+        Some(pointer) => pointer,
+        None => halt_forever(),
+    };
+    match scheduler.plan_next_runnable() {
+        Ok(plan) => {
+            let next_saved_esp = plan.saved_esp();
+            if scheduler.commit_dispatch_plan(plan).is_err() {
+                halt_forever();
+            }
+            let next = plan.task();
+            let (bottom, top) = scheduler.stack_bounds(next).unwrap_or_else(|| halt_forever());
+            let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
+            unsafe {
+                context::switch_stack(&mut *blocked_saved_esp, next_saved_esp, bottom, top, flags);
+            }
+            true
+        }
+        Err(crate::scheduler::SchedulerError::NoRunnableTask) => {
+            if let Some(idle) = scheduler.idle_context() {
+                if !idle_context_frame_is_valid(idle) {
+                    halt_forever();
+                }
+                let plan = match scheduler.plan_idle_dispatch() {
+                    Ok(plan) => plan,
+                    Err(_) => halt_forever(),
+                };
+                let idle_esp = match scheduler.commit_idle_dispatch_plan(plan) {
+                    Ok(esp) => esp,
+                    Err(_) => halt_forever(),
+                };
+                let idle = scheduler.idle_context().unwrap_or_else(|| halt_forever());
+                let (bottom, top) = idle.stack_bounds();
+                let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
+                unsafe {
+                    context::switch_stack(&mut *blocked_saved_esp, idle_esp, bottom, top, flags);
+                }
+                true
+            } else {
+                // No context can make progress. Undo the timed block so this
+                // API cannot strand the only runnable task.
+                if !scheduler.wake(blocked) {
+                    halt_forever();
+                }
+                crate::scheduler::take_reschedule_request();
+                let plan = match scheduler.plan_next_runnable() {
+                    Ok(plan) if plan.task() == blocked => plan,
+                    _ => halt_forever(),
+                };
+                if scheduler.commit_dispatch_plan(plan) != Ok(blocked) {
+                    halt_forever();
+                }
+                false
+            }
+        }
+        Err(_) => halt_forever(),
+    }
+}
+
 /// Voluntarily yield the current task and hand execution to the next runnable task or idle.
 ///
 /// Unlike `reschedule_if_requested`, this operation does not require a pending
