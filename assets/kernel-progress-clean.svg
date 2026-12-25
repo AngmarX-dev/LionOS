@@ -187,4 +187,5 @@
   <metadata>Diagnostic-only follow-up: the timed-block scheduler success message uses the required single Rust newline escape. Timed-block behavior and approximately 55% progress are unchanged.</metadata>
   <metadata>Added the public cooperative sleep_current_for_microseconds runtime API. It uses wrap-safe PIT deadlines, switches only at a task safe point, preserves the live-stack handoff contract, and rolls back if no successor or idle context exists. Estimated progress approximately 56%.</metadata>
   <metadata>Sleep API hardening: capture the saved-ESP slot before clearing current task identity and calculate/validate deadlines against one PIT tick snapshot under the scheduler lock. Estimated progress remains approximately 56%.</metadata>
+  <metadata>Integrated timed-task expiry into the dedicated idle safe point. PIT IRQ still only requests deferred work; after IRQ return the idle stack expires due tasks and dispatches safely. Estimated progress approximately 57%.</metadata>
 </svg>

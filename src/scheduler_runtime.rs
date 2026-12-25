@@ -1593,6 +1593,12 @@ pub extern "C" fn lionos_idle_safe_point() {
         if unsafe { scheduler.reap_all_exited() }.is_err() {
             halt_forever();
         }
+        // The idle path does not pass through reschedule_if_requested().
+        // Expire timed sleepers here as well, after IRQ return and while the
+        // scheduler lock is held, before consuming the deferred PIT request.
+        if scheduler.wake_expired(crate::arch::pit::monotonic_ticks()).is_err() {
+            halt_forever();
+        }
         if !crate::scheduler::take_reschedule_request() {
             return;
         }

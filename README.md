@@ -782,3 +782,8 @@ The runtime now exposes `sleep_current_for_microseconds(duration_us)`. It derive
 
 
 Sleep API correctness follow-up: capture the current task's saved-ESP slot before the Running -> Blocked transition clears the scheduler's current-task identity. Build the PIT deadline from the same tick snapshot used for scheduler validation, after acquiring the IRQ-safe scheduler lock; this removes a race where lock latency could make a short deadline appear already expired. No progress percentage change (approximately 56%).
+
+
+#### Idle safe-point timed-wake integration
+
+The dedicated `lionos_idle_safe_point` now expires timed Blocked tasks from the current monotonic PIT snapshot before consuming the coalesced reschedule request. This closes an integration gap: the normal task safe point already expired deadlines, but the idle safe point had its own dispatch loop and previously did not. A sleeping last task can therefore be made Ready after its PIT deadline while the CPU is idle; the actual stack handoff still occurs only after IRQ return on the idle stack. Estimated migration progress is recalibrated to approximately 57%.
