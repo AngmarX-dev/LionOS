@@ -80,14 +80,21 @@ jobs:
             -d int,cpu_reset -D build/qemu-int.log
           qemu_status=$?
           set -e
-          if [ "$qemu_status" -ne 124 ] && [ "$qemu_status" -ne 0 ]; then
+          if [ "$qemu_status" -eq 2 ]; then
+            if ! grep -Fq "[ OK ] Page-fault CR2 and exact supervisor write/not-present error-code self-test passed" build/rust-serial.log; then
+              echo "QEMU used its expected debug-exit status without the controlled page-fault success marker"
+              cat build/rust-serial.log || true
+              exit 1
+            fi
+            echo "[ OK ] QEMU controlled page-fault halt produced the expected debug-exit status"
+          elif [ "$qemu_status" -ne 124 ] && [ "$qemu_status" -ne 0 ]; then
             echo "QEMU exited unexpectedly with status $qemu_status"
             cat build/rust-serial.log || true
             exit 1
           fi
           cat build/rust-serial.log
           grep -F "[ OK ] Multiboot2 information block validated" build/rust-serial.log
-          grep -F "[ OK ] Multiboot2 parser exhaustively validates memory-map layout, descriptor and ordering domains plus malformed metadata
+          grep -F "[ OK ] Multiboot2 parser exhaustively validates memory-map layout, descriptor and ordering domains plus malformed metadata" build/rust-serial.log
           grep -F "[ OK ] Multiboot2 framebuffer tag layouts validate every small size and palette-count combination plus maximum-width boundaries" build/rust-serial.log
           grep -F "[ OK ] RTC calendar decoder validates BCD/binary 12/24-hour conversion, PM boundaries and Gregorian date fields" build/rust-serial.log
           grep -E '^\[ (OK|WARN) \] CMOS RTC (stable hardware snapshot validated; seconds since 2000=|unavailable or invalid; continuing without wall-clock time|calendar is outside the supported range; continuing without wall-clock time)' build/rust-serial.log

@@ -1282,3 +1282,8 @@ Added a boot-time cross-check for indexed-color, RGB and text framebuffer tag pa
 #### CI diagnostic source repair
 
 The framebuffer-layout self-test introduced in the preceding change was valid, but its boot diagnostic string was accidentally split during source generation, which prevented Rust compilation. Restored the complete escaped newline literal and corrected the workflow grep to match the exact serial output. The duplicate diagnostic line was removed. The migration estimate remains approximately 58%; this is a build/CI repair, not new kernel functionality.
+
+
+#### QEMU controlled page-fault shutdown contract
+
+The QEMU smoke test deliberately triggers a supervisor write to an unmapped page. The exception handler validates CR2 and the exact not-present/write error code, emits the success diagnostic, then halts through the emulator debug-exit path (QEMU status 2). CI now accepts that status only when the exact page-fault success marker is present; status 0 and the existing timeout path remain valid, while every other exit and an unverified status-2 halt fail. Also repaired the Multiboot2 parser diagnostic grep so it checks the complete expected line in the serial log. This is CI/runtime-test contract repair only; kernel migration progress remains approximately 58%.
