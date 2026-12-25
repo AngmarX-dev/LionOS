@@ -1419,10 +1419,15 @@ fn idle_to_task_handoff_self_test() -> bool {
 
     let mut scheduler = SCHEDULER.lock();
     let idle_context_released = retire_runtime_idle_context(&mut scheduler).is_ok();
+    // The task is created on the idle stack, so its ID is published through
+    // the runtime test slot rather than a local in this bootstrap frame.
+    let task_reaped = unsafe { IDLE_RUNTIME_TASK_ID }
+        .map(|task| scheduler.state(task).is_none())
+        .unwrap_or(false);
     let valid = idle_context_released
+        && task_reaped
         && unsafe { IDLE_RUNTIME_TASK_PHASE == 2 }
         && scheduler.current().is_none()
-        && scheduler.state(task).is_none()
         && scheduler.idle_context().is_none()
         && !scheduler.idle_is_running()
         && scheduler.invariants_hold()
