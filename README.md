@@ -1,3 +1,5 @@
+RTC clock-field domain coverage: exhaustively compare all 65,536 second/minute byte pairs in both BCD and binary modes against an independent numeric decoder. This covers invalid BCD nibbles and values outside the 0–59 clock-field range without changing runtime behavior. Estimated kernel migration progress remains approximately 58%.
+
 RTC calendar-byte domain coverage: exhaustively compare all 65,536 raw day/month byte pairs in both BCD and binary modes against an independent Gregorian oracle (year 2024). This covers malformed digits, invalid months, impossible dates, and leap-February boundaries; runtime RTC behavior is unchanged. Estimated kernel migration progress remains approximately 58%.
 
 RTC hour-byte domain coverage: exhaustively compare the production decoder against an independent reference for all 256 input bytes across BCD/binary and 12/24-hour modes. This exercises malformed BCD digits, the PM flag, midnight/noon conversion, and upper-hour rejection without changing runtime behavior. Estimated kernel migration progress remains approximately 58%.

@@ -358,6 +358,40 @@ fn hour_byte_domain_self_test() -> bool {
     true
 }
 
+/// Exhaustively compare raw second/minute bytes against an independent oracle.
+fn clock_field_byte_domain_self_test() -> bool {
+    for binary in [false, true] {
+        let base = RawTime {
+            second: 0, minute: 0, hour: 0, day: 1, month: 1,
+            year: if binary { 24 } else { 0x24 },
+            century: 0,
+            status_b: (if binary { BINARY_MODE } else { 0 }) | HOUR_24_MODE,
+            status_d: RTC_VALID_RAM,
+        };
+        let mut second_raw = 0u16;
+        while second_raw <= 255 {
+            let expected_second = reference_year_byte(second_raw as u8, binary);
+            let mut minute_raw = 0u16;
+            while minute_raw <= 255 {
+                let expected_minute = reference_year_byte(minute_raw as u8, binary);
+                let expected = match (expected_second, expected_minute) {
+                    (Some(second), Some(minute)) if second <= 59 && minute <= 59 =>
+                        Some((second as u8, minute as u8)),
+                    _ => None,
+                };
+                let sample = RawTime {
+                    second: second_raw as u8, minute: minute_raw as u8, ..base
+                };
+                let actual = decode_raw(sample).map(|time| (time.second, time.minute));
+                if actual != expected { return false; }
+                minute_raw += 1;
+            }
+            second_raw += 1;
+        }
+    }
+    true
+}
+
 /// Exhaustively compare raw day/month bytes against an independent calendar oracle.
 fn calendar_byte_domain_self_test() -> bool {
     for binary in [false, true] {
@@ -493,6 +527,7 @@ fn calendar_cycle_boundary_self_test() -> bool {
 pub(crate) fn self_test() -> bool {
     if !full_year_byte_domain_self_test()
         || !hour_byte_domain_self_test()
+        || !clock_field_byte_domain_self_test()
         || !calendar_byte_domain_self_test()
         || !year_offset_matches_reference()
         || !calendar_cycle_boundary_self_test()
