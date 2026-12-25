@@ -824,3 +824,8 @@ Extended the timed scheduler self-test with two sleepers whose deadlines straddl
 #### Keyboard batch LED diagnostic newline repair
 
 Fixed the QEMU keyboard batch lock-LED self-test diagnostics to use real Rust newline escapes. The previous double-escaped strings emitted literal `\\n` text, causing the serial-log audit to fail even though the batch LED state checks themselves reached the expected runtime path. No keyboard behavior or subsystem capability changed; estimated kernel migration progress remains approximately 58%.
+
+
+### Keyboard batch LED failure diagnostics
+
+The QEMU boot self-test now emits the batch LED result, controller stop reason, decoded event count, and final decoder LED mask before halting on a failed assertion. This is diagnostic instrumentation only; no keyboard behavior or migration milestone is claimed. Estimated kernel migration progress remains approximately 58%.

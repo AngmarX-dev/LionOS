@@ -2354,7 +2354,33 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             || batch_led_result.led_sync != Ok(true)
             || batch_led_decoder.lock_led_mask() != 4
         {
-            serial_write("[FAIL] Keyboard batch event polling did not synchronize the final Caps Lock LED state\n");
+            let led_status = match batch_led_result.led_sync {
+                Ok(true) => 1,
+                Ok(false) => 2,
+                Err(arch::keyboard::KeyboardLedError::NotInitialized) => 3,
+                Err(arch::keyboard::KeyboardLedError::IrqNotMasked) => 4,
+                Err(arch::keyboard::KeyboardLedError::Command(_)) => 5,
+                Err(arch::keyboard::KeyboardLedError::Mask(_)) => 6,
+                Err(arch::keyboard::KeyboardLedError::IrqMaskTransitionFailed) => 7,
+            };
+            let stop_status = match batch_led_result.input.controller.stop {
+                arch::keyboard::KeyboardPollBatchStop::IrqNotMasked => 1,
+                arch::keyboard::KeyboardPollBatchStop::NotInitialized => 2,
+                arch::keyboard::KeyboardPollBatchStop::OutputEmpty => 3,
+                arch::keyboard::KeyboardPollBatchStop::BudgetExhausted => 4,
+                arch::keyboard::KeyboardPollBatchStop::QueueFull => 5,
+                arch::keyboard::KeyboardPollBatchStop::ControllerErrorWithoutData => 6,
+            };
+            serial_write("[TRACE] batch LED status=");
+            serial_hex(led_status);
+            serial_write(" stop=");
+            serial_hex(stop_status);
+            serial_write(" written=");
+            serial_hex(batch_led_result.input.written as u32);
+            serial_write(" decoder-mask=");
+            serial_hex(batch_led_decoder.lock_led_mask() as u32);
+            serial_write("\\n");
+            serial_write("[FAIL] Keyboard batch event polling did not synchronize the final Caps Lock LED state\\n");
             halt_forever();
         }
         if !arch::keyboard::enqueue_scancode(0xBA) {
