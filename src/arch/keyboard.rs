@@ -2075,6 +2075,45 @@ pub fn decoder_self_test() -> bool {
         return false;
     }
 
+    // Left and right modifier keys are independent physical state bits.
+    // Releasing one side must not clear the logical modifier while the other
+    // side remains held.
+    let left_shift = decoder.feed(0x2A);
+    let right_shift = decoder.feed(0x36);
+    let release_left_shift = decoder.feed(0xAA);
+    let release_right_shift = decoder.feed(0xB6);
+    if !left_shift.map_or(false, |event| event.modifiers.contains(MOD_SHIFT))
+        || !right_shift.map_or(false, |event| event.modifiers.contains(MOD_SHIFT))
+        || !release_left_shift.map_or(false, |event| event.modifiers.contains(MOD_SHIFT))
+        || !release_right_shift.map_or(false, |event| !event.modifiers.contains(MOD_SHIFT))
+    {
+        return false;
+    }
+
+    let left_ctrl = decoder.feed(0x1D);
+    let right_ctrl = decoder.feed(0xE0).and_then(|_| decoder.feed(0x1D));
+    let release_left_ctrl = decoder.feed(0x9D);
+    let release_right_ctrl = decoder.feed(0xE0).and_then(|_| decoder.feed(0x9D));
+    if !left_ctrl.map_or(false, |event| event.modifiers.contains(MOD_CTRL))
+        || !right_ctrl.map_or(false, |event| event.modifiers.contains(MOD_CTRL))
+        || !release_left_ctrl.map_or(false, |event| event.modifiers.contains(MOD_CTRL))
+        || !release_right_ctrl.map_or(false, |event| !event.modifiers.contains(MOD_CTRL))
+    {
+        return false;
+    }
+
+    let left_alt = decoder.feed(0x38);
+    let right_alt = decoder.feed(0xE0).and_then(|_| decoder.feed(0x38));
+    let release_left_alt = decoder.feed(0xB8);
+    let release_right_alt = decoder.feed(0xE0).and_then(|_| decoder.feed(0xB8));
+    if !left_alt.map_or(false, |event| event.modifiers.contains(MOD_ALT))
+        || !right_alt.map_or(false, |event| event.modifiers.contains(MOD_ALT))
+        || !release_left_alt.map_or(false, |event| event.modifiers.contains(MOD_ALT))
+        || !release_right_alt.map_or(false, |event| !event.modifiers.contains(MOD_ALT))
+    {
+        return false;
+    }
+
     // Pause is a six-byte sequence with no emitted key events.
     let pause = [0xE1, 0x1D, 0x45, 0xE1, 0x9D, 0xC5];
     for byte in pause {

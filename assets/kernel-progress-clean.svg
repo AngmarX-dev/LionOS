@@ -1,5 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="600" height="38" viewBox="0 0 600 38" role="img" aria-labelledby="t d">
   <title id="t">LionOS kernel migration progress</title>
+  <metadata>Added decoder regression for independent left/right Shift, Control and Alt state, verifying that releasing one side preserves the logical modifier until the other side is released. QEMU CI asserts the exact diagnostic; estimated progress remains approximately 58%.</metadata>
   <metadata>Expanded PS/2 Set 1 decoder regression to Num Lock and Scroll Lock repeat-edge handling and full Print Screen make/break framing, including fake Shift release suppression. QEMU CI asserts the exact marker; estimated progress remains approximately 58%.</metadata>
   <metadata>Added boot-time PS/2 Set 1 decoder regression coverage for modifiers, Caps Lock repeat, E0 right-Control, Print Screen framing, Pause sequence and malformed-Pause resynchronization. QEMU CI asserts the exact marker; estimated progress remains approximately 58%.</metadata>
   <metadata>Scheduler QEMU regression now cycles three prepared tasks across the round-robin cursor wrap, checks per-task saved ESP preservation, and skips exited tasks. CI asserts the exact diagnostic; validation depth improved, estimated progress remains approximately 58%.</metadata>
