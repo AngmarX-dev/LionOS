@@ -1913,7 +1913,7 @@ fn sleep_current_for_duration(duration: u64, nanoseconds: bool) -> bool {
         Some(deadline) if deadline != now => deadline,
         _ => return false,
     };
-    sleep_current_until_tick_locked(&mut scheduler, now, deadline)
+    sleep_current_until_tick_locked(scheduler, now, deadline)
 }
 
 /// Sleep the current task until an absolute, wrapping PIT tick deadline.
@@ -1931,7 +1931,7 @@ pub fn sleep_current_until_tick(deadline: u32) -> bool {
 
 /// Shared locked implementation for duration- and absolute-deadline sleep APIs.
 fn sleep_current_until_tick_locked(
-    scheduler: &mut crate::scheduler::Scheduler,
+    mut scheduler: crate::sync::IrqSpinLockGuard<'_, crate::scheduler::Scheduler>,
     now: u32,
     deadline: u32,
 ) -> bool {
