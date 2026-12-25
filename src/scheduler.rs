@@ -1874,6 +1874,48 @@ impl Scheduler {
             return false;
         }
 
+        if !take_reschedule_request() {
+            return false;
+        }
+
+        // Multiple deadlines that straddle u32::MAX must retain their order.
+        // Expiring the first must not wake the second early after wraparound.
+        let scheduler = Self::reset_block_wake_test_scheduler();
+        let before_wrap = match scheduler.create_task(0x1A00, 0x14000, 0x15000) {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        let after_wrap = match scheduler.create_task(0x1B00, 0x15000, 0x16000) {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        if unsafe { scheduler.set_initial_stack(before_wrap, 0x14FE8) }.is_err()
+            || unsafe { scheduler.set_initial_stack(after_wrap, 0x15FE8) }.is_err()
+            || scheduler.select_next_runnable() != Ok(before_wrap)
+            || scheduler.block_current_until_with_stack(
+                0x14FD8, u32::MAX - 3, u32::MAX - 1,
+            ) != Ok(before_wrap)
+            || scheduler.select_next_runnable() != Ok(after_wrap)
+            || scheduler.block_current_until_with_stack(
+                0x15FD8, u32::MAX - 3, 1,
+            ) != Ok(after_wrap)
+            || scheduler.wake_expired(u32::MAX - 2) != Ok(0)
+            || scheduler.state(before_wrap) != Some(TaskState::Blocked)
+            || scheduler.state(after_wrap) != Some(TaskState::Blocked)
+            || scheduler.wake_expired(u32::MAX - 1) != Ok(1)
+            || scheduler.state(before_wrap) != Some(TaskState::Ready)
+            || scheduler.state(after_wrap) != Some(TaskState::Blocked)
+            || !take_reschedule_request()
+            || scheduler.wake_expired(0) != Ok(0)
+            || scheduler.state(after_wrap) != Some(TaskState::Blocked)
+            || scheduler.wake_expired(1) != Ok(1)
+            || scheduler.state(after_wrap) != Some(TaskState::Ready)
+            || !reschedule_pending()
+            || !scheduler.invariants_hold()
+        {
+            return false;
+        }
+
         take_reschedule_request()
     }
 

@@ -803,3 +803,7 @@ Extended the scheduler self-test with three simultaneously blocked tasks carryin
 #### Timed-wake batch atomicity regression
 
 The timed scheduler self-test now corrupts one due sleeper's saved ESP after two tasks have entered timed Blocked state. An expiry attempt must reject the entire batch without waking the other valid sleeper or publishing a deferred reschedule request. After restoring the saved frame, the same deadline must wake both tasks and preserve scheduler invariants. This validates fail-closed, all-or-nothing expiry behavior; runtime scheduling semantics and the estimated migration progress remain approximately 58%.
+
+#### Concurrent timed-wake deadlines across PIT tick wraparound
+
+Extended the timed scheduler self-test with two sleepers whose deadlines straddle the 32-bit PIT tick wrap. The earlier deadline expires immediately before wrap, while the later deadline remains Blocked both before and immediately after wrap and wakes only at its own deadline. The test checks each state transition, deferred-request consumption/publication and scheduler invariants. This strengthens wraparound regression coverage without changing runtime behavior; estimated kernel migration progress remains approximately 58%.
