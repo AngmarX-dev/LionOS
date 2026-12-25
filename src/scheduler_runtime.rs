@@ -1435,9 +1435,7 @@ extern "C" fn idle_runtime_entry() -> ! {
         unsafe { core::ptr::addr_of_mut!(RUNTIME_IDLE_STACK.0) as *mut u32 as u32 };
     let idle_stack_top =
         idle_stack_bottom + core::mem::size_of::<RuntimeIdleStack>() as u32;
-    let idle_ticks_before = crate::arch::pit::ticks();
-    crate::arch::pit::handle_irq(0);
-    if crate::arch::pit::ticks() != idle_ticks_before.wrapping_add(1)
+    if !wait_for_one_hardware_pit_tick()
         || !crate::scheduler::reschedule_pending()
         || active_irq_stack_bounds() != Ok(Some((idle_stack_bottom, idle_stack_top)))
     {
