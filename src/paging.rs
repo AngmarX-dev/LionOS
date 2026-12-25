@@ -759,12 +759,15 @@ pub fn nx_enabled() -> bool {
  * assume that firmware memory is inside the early identity map and never
  * returns a direct physical pointer. The destination is caller-owned storage.
  *
+ * The destination is caller-owned storage. A destination that overlaps the
+ * private scratch virtual page is rejected before the copy lock is acquired.
+ *
  * # Safety
  * The complete physical range must be readable RAM or firmware memory reserved
  * by the platform and must remain stable for the duration of the copy. The
- * destination must be writable and must not overlap the dedicated scratch
- * virtual page. Call only from boot/foreground context, never from an IRQ
- * handler. The caller must not independently map the reserved scratch page.
+ * destination slice must describe valid writable memory for its full length.
+ * Call only from boot/foreground context, never from an IRQ handler. The caller
+ * must not independently map the reserved scratch page.
  */
 pub unsafe fn copy_physical_range(
     physical_address: u64,
@@ -834,6 +837,14 @@ fn physical_copy_self_test() -> bool {
     } && mapped_kernel_page(PHYSICAL_COPY_VIRTUAL).is_none()
         && crate::memory::allocated_frame_mapping_refs_match(scratch_probe as u64, 0);
     let internal_map = unsafe { map_physical_copy_page(scratch_probe as u64) };
+    // The scratch mapping makes this a valid writable slice, but the copy API
+    // must reject it before acquiring its lock or changing the live PTE.
+    let mut scratch_alias = unsafe {
+        core::slice::from_raw_parts_mut(PHYSICAL_COPY_VIRTUAL as *mut u8, 1)
+    };
+    let scratch_destination_rejected = internal_map
+        && !unsafe { copy_physical_range(scratch_probe as u64, &mut scratch_alias) }
+        && mapped_kernel_page(PHYSICAL_COPY_VIRTUAL) == Some((scratch_probe as u64, 0));
     let public_permissions_rejected = internal_map
         && !unsafe { set_kernel_page_writable(PHYSICAL_COPY_VIRTUAL, true) }
         && !unsafe { set_kernel_page_writable(PHYSICAL_COPY_VIRTUAL + 1, true) }
@@ -856,8 +867,9 @@ fn physical_copy_self_test() -> bool {
     );
     let scratch_probe_released = scratch_probe_unpinned
         && crate::memory::free_frame(scratch_probe);
-    if !public_map_rejected || !public_permissions_rejected
-        || !public_unmap_rejected || !internal_unmap || !scratch_probe_released
+    if !public_map_rejected || !scratch_destination_rejected
+        || !public_permissions_rejected || !public_unmap_rejected
+        || !internal_unmap || !scratch_probe_released
     {
         return false;
     }
