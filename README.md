@@ -1114,3 +1114,8 @@ The frame allocator now repeats its complete Multiboot2 structural preflight aft
 #### Physical-copy scratch-page ownership
 
 The dedicated physical-copy scratch virtual page is now reserved behind private paging helpers. Public MMIO map and unmap calls reject that address, while the bounded physical-copy path uses the private map/teardown entry points. The QEMU physical-copy self-test verifies that public mapping cannot claim the slot and public unmapping cannot tear down an internally owned scratch mapping; it also checks that the internal teardown releases the allocator pin. This closes an API ownership hole without adding a new subsystem; estimated kernel migration progress remains approximately 58%.
+
+
+#### Physical-copy scratch-page permission isolation
+
+The reserved physical-copy scratch page is now protected from all public MMIO permission-update entry points as well as public map/unmap calls. Single-page writable changes reject the exact scratch address, and range updates reject any interval whose covered pages include it, including a range that starts on the preceding page. The QEMU paging self-test attempts both forms while the private scratch mapping is live and verifies its read-only PTE remains unchanged. This closes a reserved-slot API isolation gap; no new kernel subsystem is claimed, and estimated migration progress remains approximately 58%.

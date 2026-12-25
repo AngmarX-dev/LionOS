@@ -809,6 +809,13 @@ fn physical_copy_self_test() -> bool {
     } && mapped_kernel_page(PHYSICAL_COPY_VIRTUAL).is_none()
         && crate::memory::allocated_frame_mapping_refs_match(scratch_probe as u64, 0);
     let internal_map = unsafe { map_physical_copy_page(scratch_probe as u64) };
+    let public_permissions_rejected = internal_map
+        && !unsafe { set_kernel_page_writable(PHYSICAL_COPY_VIRTUAL, true) }
+        && !unsafe {
+            set_kernel_range_writable(PHYSICAL_COPY_VIRTUAL - 1, 2, true)
+        }
+        && mapped_kernel_page(PHYSICAL_COPY_VIRTUAL)
+            == Some((scratch_probe as u64, 0));
     let public_unmap_rejected = internal_map
         && !unsafe { unmap_kernel_page(PHYSICAL_COPY_VIRTUAL) }
         && mapped_kernel_page(PHYSICAL_COPY_VIRTUAL).is_some();
@@ -822,8 +829,8 @@ fn physical_copy_self_test() -> bool {
     );
     let scratch_probe_released = scratch_probe_unpinned
         && crate::memory::free_frame(scratch_probe);
-    if !public_map_rejected || !public_unmap_rejected || !internal_unmap
-        || !scratch_probe_released
+    if !public_map_rejected || !public_permissions_rejected
+        || !public_unmap_rejected || !internal_unmap || !scratch_probe_released
     {
         return false;
     }
@@ -928,7 +935,11 @@ unsafe fn map_kernel_page_inner(virtual_address: u32, physical_address: u64, fla
 /// and ensure no other CPU can retain or use a cached translation; this API
 /// performs only a local TLB invalidation and is BSP/single-core only.
 pub unsafe fn set_kernel_page_writable(virtual_address: u32, writable: bool) -> bool {
-    if PAGING_STATE.load(Ordering::Acquire) != 2 { return false; }
+    // The physical-copy slot is private to copy_physical_range, including
+    // permission changes; callers must not alter its read-only policy.
+    if virtual_address == PHYSICAL_COPY_VIRTUAL
+        || PAGING_STATE.load(Ordering::Acquire) != 2
+    { return false; }
     let Some((table_index, pt_index)) = mmio_page_indices(virtual_address) else { return false; };
     let _mapping_guard = MMIO_MAPPING_LOCK.lock();
     if PAGING_STATE.load(Ordering::Acquire) != 2 { return false; }
@@ -986,6 +997,11 @@ pub unsafe fn set_kernel_range_writable(
     };
     let page_count = rounded / PAGE_SIZE as u64;
     let last_page = (last_virtual as u32) & !(PAGE_SIZE - 1);
+    // Reject any range that touches the private physical-copy scratch page,
+    // including ranges that begin on a preceding page and cross into it.
+    if first_page <= PHYSICAL_COPY_VIRTUAL && PHYSICAL_COPY_VIRTUAL <= last_page {
+        return false;
+    }
     if page_count == 0 || page_count > (MMIO_PT_COUNT * 512) as u64
         || mmio_page_indices(first_page).is_none()
         || mmio_page_indices(last_page).is_none()
