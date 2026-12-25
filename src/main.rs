@@ -2341,7 +2341,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         // synthetic batch is enqueued and consumed. This prevents a live
         // IRQ1 byte from racing between enqueue and the batch drain.
         if arch::keyboard::pending_scancodes() != 0 {
-            serial_write("[FAIL] Keyboard batch lock-LED fixture started with pending input\\n");
+            serial_write("[FAIL] Keyboard batch lock-LED fixture started with pending input\n");
             halt_forever();
         }
         let batch_irq_flags = unsafe { arch::pic::irq_save_disable() };
@@ -2359,20 +2359,55 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         };
         unsafe { arch::pic::irq_restore(batch_irq_flags); }
         if !batch_enqueued {
-            serial_write("[FAIL] Keyboard batch lock-LED fixture enqueue failed\\n");
+            serial_write("[FAIL] Keyboard batch lock-LED fixture enqueue failed\n");
             halt_forever();
         }
         let batch_led_sync =
             arch::keyboard::sync_keyboard_leds_at_safe_point(&batch_led_decoder);
-        if batch_written != 3
-            || batch_led_events[0].scancode != 0x3A || !batch_led_events[0].pressed
+        if batch_written != 3 {
+            serial_write("[FAIL] Keyboard batch LED fixture decoded an unexpected event count\n");
+            halt_forever();
+        }
+        if batch_led_events[0].scancode != 0x3A || !batch_led_events[0].pressed
             || batch_led_events[1].scancode != 0x3A || batch_led_events[1].pressed
             || batch_led_events[2].scancode != 0x3A || !batch_led_events[2].pressed
-            || batch_led_events[3] != untouched_led_event
-            || batch_led_sync != Ok(true)
-            || batch_led_decoder.lock_led_mask() != 4
         {
-            serial_write("[FAIL] Keyboard synthetic batch fixture did not synchronize the final Caps Lock LED state\\n");
+            serial_write("[FAIL] Keyboard batch LED fixture decoded unexpected Caps Lock transitions\n");
+            halt_forever();
+        }
+        if batch_led_events[3] != untouched_led_event {
+            serial_write("[FAIL] Keyboard batch LED fixture overwrote the output tail\n");
+            halt_forever();
+        }
+        match batch_led_sync {
+            Ok(true) => {}
+            Ok(false) => {
+                serial_write("[FAIL] Keyboard batch LED fixture skipped a required hardware update\n");
+                halt_forever();
+            }
+            Err(arch::keyboard::KeyboardLedError::NotInitialized) => {
+                serial_write("[FAIL] Keyboard batch LED fixture found an uninitialized device\n");
+                halt_forever();
+            }
+            Err(arch::keyboard::KeyboardLedError::IrqNotMasked) => {
+                serial_write("[FAIL] Keyboard batch LED fixture found IRQ1 unmasked\n");
+                halt_forever();
+            }
+            Err(arch::keyboard::KeyboardLedError::Command(_)) => {
+                serial_write("[FAIL] Keyboard batch LED command byte was not acknowledged\n");
+                halt_forever();
+            }
+            Err(arch::keyboard::KeyboardLedError::Mask(_)) => {
+                serial_write("[FAIL] Keyboard batch LED mask byte was not acknowledged\n");
+                halt_forever();
+            }
+            Err(arch::keyboard::KeyboardLedError::IrqMaskTransitionFailed) => {
+                serial_write("[FAIL] Keyboard batch LED fixture could not manage IRQ1 masking\n");
+                halt_forever();
+            }
+        }
+        if batch_led_decoder.lock_led_mask() != 4 {
+            serial_write("[FAIL] Keyboard batch LED decoder did not retain Caps Lock state\n");
             halt_forever();
         }
         if !arch::keyboard::enqueue_scancode(0xBA) {
