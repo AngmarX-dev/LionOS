@@ -13,23 +13,23 @@ pub unsafe extern "C" fn memcpy(
 ) -> *mut c_void {
     if len != 0 {
         asm!(
+            // Preserve the ABI's callee-saved string registers. Stage generic
+            // inputs on the stack before loading the implicit instruction regs.
             "push esi",
             "push edi",
-            "push ecx",
-            // Bind the string-instruction registers explicitly. Generic
-            // register operands could alias one another, so a preceding MOV
-            // could overwrite a later input before it is consumed.
-            "cld",
-            "rep movsb",
-            "cld",
-            "rep movsb",
+            "push {src:e}",
+            "push {dest:e}",
+            "push {len:e}",
             "pop ecx",
             "pop edi",
             "pop esi",
-            in("esi") src as usize,
-            in("edi") dest as usize,
-            in("ecx") len,
-            // ESI, EDI and ECX are restored before the asm block exits.
+            "cld",
+            "rep movsb",
+            "pop edi",
+            "pop esi",
+            src = inout(reg) src as usize => _,
+            dest = inout(reg) dest as usize => _,
+            len = inout(reg) len => _,
         );
     }
     dest
@@ -44,19 +44,20 @@ pub unsafe extern "C" fn memset(
 ) -> *mut c_void {
     if len != 0 {
         asm!(
+            // EDI is callee-saved. Stage generic inputs before loading EAX/EDI/ECX.
             "push edi",
-            "push ecx",
-            // Fixed registers prevent overlapping generic input assignments.
-            "cld",
-            "rep stosb",
-            "cld",
-            "rep stosb",
+            "push {dest:e}",
+            "push {value:e}",
+            "push {len:e}",
             "pop ecx",
+            "pop eax",
             "pop edi",
-            in("edi") dest as usize,
-            in("eax") value as u32,
-            in("ecx") len,
-            // EDI and ECX are restored; STOSB reads the low byte of EAX.
+            "cld",
+            "rep stosb",
+            "pop edi",
+            dest = inout(reg) dest as usize => _,
+            value = inout(reg) value as u32 => _,
+            len = inout(reg) len => _,
         );
     }
     dest
@@ -79,11 +80,16 @@ pub unsafe extern "C" fn memmove(
         let src_address = src as usize;
         if dest_address > src_address && dest_address - src_address < len {
             asm!(
+                // Preserve callee-saved ESI/EDI; stack-staged generic operands
+                // avoid LLVM's reserved-register restriction on explicit ESI.
                 "push esi",
                 "push edi",
-                "push ecx",
-                // The three implicit string registers are fixed inputs and
-                // restored before returning to Rust.
+                "push {src:e}",
+                "push {dest:e}",
+                "push {len:e}",
+                "pop ecx",
+                "pop edi",
+                "pop esi",
                 "add esi, ecx",
                 "add edi, ecx",
                 "dec esi",
@@ -91,28 +97,29 @@ pub unsafe extern "C" fn memmove(
                 "std",
                 "rep movsb",
                 "cld",
-                "pop ecx",
                 "pop edi",
                 "pop esi",
-                in("esi") src_address,
-                in("edi") dest_address,
-                in("ecx") len,
+                src = inout(reg) src_address => _,
+                dest = inout(reg) dest_address => _,
+                len = inout(reg) len => _,
             );
         } else {
             asm!(
                 "push esi",
                 "push edi",
-                "push ecx",
-                // The three implicit string registers are fixed inputs and
-                // restored before returning to Rust.
-                "cld",
-                "rep movsb",
+                "push {src:e}",
+                "push {dest:e}",
+                "push {len:e}",
                 "pop ecx",
                 "pop edi",
                 "pop esi",
-                in("esi") src_address,
-                in("edi") dest_address,
-                in("ecx") len,
+                "cld",
+                "rep movsb",
+                "pop edi",
+                "pop esi",
+                src = inout(reg) src_address => _,
+                dest = inout(reg) dest_address => _,
+                len = inout(reg) len => _,
             );
         }
     }
