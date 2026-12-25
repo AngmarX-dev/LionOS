@@ -1019,3 +1019,7 @@ QEMU identified that the runtime handoff self-test attempted to plan idle fallba
 #### Runtime sleep API CI assertion
 
 The QEMU kernel self-test reports the current diagnostic `Runtime sleep APIs reject zero/overflowing durations and absolute deadlines without a Running task, preserving scheduler state`. The CI serial-log assertion now matches that exact emitted line; the earlier assertion referred to a retired diagnostic and caused a false-negative workflow failure after the scheduler tests had passed. No scheduler behavior changed. Estimated migration progress remains approximately 58%.
+
+#### QEMU serial diagnostic escaping
+
+The workflow's Rust-source audit correctly rejected six idle-handoff failure diagnostics that used a double-escaped newline (`\\n`) and would therefore print a literal backslash sequence. Those diagnostics now use the normal Rust newline escape (`\n`), preserving readable one-line serial output and satisfying the existing audit. The scheduler behavior and estimated migration progress are unchanged (approximately 58%).
