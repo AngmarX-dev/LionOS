@@ -504,7 +504,7 @@ pub fn capacity_recovery_self_test() -> bool {
         return false;
     }
 
-    let mut allocations = [None; STACK_CAPACITY];
+    let mut allocations: [Option<StackBounds>; STACK_CAPACITY] = [None; STACK_CAPACITY];
     for index in 0..STACK_CAPACITY {
         let Some(bounds) = pool.allocate() else {
             for allocation in allocations.iter().flatten() {

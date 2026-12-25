@@ -950,3 +950,8 @@ PIC remapping now retries the all-masked configuration if the initial interrupt-
 #### Task-stack capacity recovery regression
 
 The task-stack pool boot self-test now fills all slots, verifies a failed allocation leaves the generation counter, every live handle, every stack range and pool invariants unchanged, then releases one slot and allocates it again. The replacement must reuse the exact range with a fresh generation, while the retired handle must remain unable to release the replacement. The test reclaims every allocation and restores the pool before normal task creation. This strengthens allocator lifecycle validation only; estimated kernel migration progress remains approximately 58%.
+
+
+#### Capacity recovery compile correction
+
+The capacity-recovery self-test now explicitly types its fixed-size allocation ledger as `[Option<StackBounds>; STACK_CAPACITY]`. This resolves Rust's E0282 inference failure in the early-cleanup branch, where the compiler could not infer the array element type before the first successful allocation. No migration scope or progress estimate changed (approximately 58%).
