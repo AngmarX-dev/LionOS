@@ -133,7 +133,7 @@ unsafe fn wait_for_update_end() -> bool {
 ///
 /// Keeping this decision pure makes the torn-snapshot rejection rule
 /// independently testable without touching CMOS ports.
-const fn stable_snapshot(first: Option<RawTime>, second: Option<RawTime>) -> Option<RawTime> {
+fn stable_snapshot(first: Option<RawTime>, second: Option<RawTime>) -> Option<RawTime> {
     match (first, second) {
         (Some(left), Some(right)) if left == right => Some(right),
         _ => None,
@@ -292,6 +292,12 @@ pub(crate) fn self_test() -> bool {
         status_b: HOUR_24_MODE,
         status_d: RTC_VALID_RAM,
     };
+    let binary_24 = RawTime {
+        second: 58, minute: 59, hour: 23,
+        day: 29, month: 2, year: 0, century: 20,
+        status_b: BINARY_MODE | HOUR_24_MODE,
+        status_d: RTC_VALID_RAM,
+    };
     // Snapshot acceptance requires two present, field-identical samples.
     if stable_snapshot(None, None).is_some()
         || stable_snapshot(Some(bcd_24), None).is_some()
@@ -301,12 +307,6 @@ pub(crate) fn self_test() -> bool {
     {
         return false;
     }
-    let binary_24 = RawTime {
-        second: 58, minute: 59, hour: 23,
-        day: 29, month: 2, year: 0, century: 20,
-        status_b: BINARY_MODE | HOUR_24_MODE,
-        status_d: RTC_VALID_RAM,
-    };
     let bcd_12_am = RawTime { hour: 0x12, status_b: 0, ..bcd_24 };
     let bcd_12_pm = RawTime { hour: 0x92, status_b: 0, ..bcd_24 };
     let binary_12_am = RawTime { hour: 12, status_b: BINARY_MODE, ..binary_24 };
