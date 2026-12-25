@@ -143,6 +143,9 @@ struct TaskSlot {
     stack_bottom: u32,
     stack_top: u32,
     stack_handle: Option<crate::task_stack::StackHandle>,
+    /// Redundant ownership tag detects accidental loss of a pool handle.
+    /// Caller-owned stacks keep this false; pool-backed tasks require Some(handle).
+    stack_pool_owned: bool,
     /// Optional wrapping PIT deadline for a timed Blocked task.
     wake_deadline: Option<u32>,
 }
@@ -155,6 +158,7 @@ impl TaskSlot {
         stack_bottom: 0,
         stack_top: 0,
         stack_handle: None,
+        stack_pool_owned: false,
         wake_deadline: None,
     };
 }
@@ -456,6 +460,7 @@ impl Scheduler {
             stack_bottom,
             stack_top,
             stack_handle: None,
+            stack_pool_owned: false,
             wake_deadline: None,
         };
         Ok(id)
@@ -513,6 +518,7 @@ impl Scheduler {
                         stack_bottom: allocation.bottom,
                         stack_top: allocation.top,
                         stack_handle: Some(allocation.handle),
+                        stack_pool_owned: true,
                         wake_deadline: None,
                     };
                     return Err(SchedulerError::StackReleaseFailed);
@@ -523,6 +529,7 @@ impl Scheduler {
 
         let index = id.slot as usize;
         self.slots[index].stack_handle = Some(allocation.handle);
+        self.slots[index].stack_pool_owned = true;
         if let Err(error) = self.prepare_initial_context(id) {
             if crate::task_stack::release_reaped_task_stack(allocation.handle) {
                 self.slots[index] = TaskSlot::EMPTY;
@@ -1385,6 +1392,7 @@ impl Scheduler {
                     || slot.stack_bottom != 0
                     || slot.stack_top != 0
                     || slot.stack_handle.is_some()
+                    || slot.stack_pool_owned
                     || slot.wake_deadline.is_some()
                 {
                     return false;
@@ -1403,6 +1411,7 @@ impl Scheduler {
             }
 
             if !kernel_stack_bounds_valid(slot.stack_bottom, slot.stack_top)
+                || slot.stack_pool_owned != slot.stack_handle.is_some()
                 || !task_context_eflags_valid(slot.context.eflags)
                 || (slot.wake_deadline.is_some() && slot.state != TaskState::Blocked)
             {
@@ -2240,6 +2249,60 @@ impl Scheduler {
                     && scheduler.context(*id).is_none()
                     && scheduler.stack_bounds(*id).is_none()
             })
+            && scheduler.invariants_hold()
+    }
+
+    /// A lost pool handle must be detected before batch reaping can leak its stack.
+    /// The ownership tag is independent of the handle so a corrupted None cannot
+    /// make a pool allocation look like a caller-owned stack.
+    pub fn reap_all_exited_pool_handle_preflight_self_test() -> bool {
+        if crate::task_stack::in_use_count() != 0
+            || !crate::task_stack::invariants_hold()
+        {
+            return false;
+        }
+        let mut scheduler = Self::new();
+        let first = match unsafe { scheduler.create_task_with_pool_stack(0x1000) } {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        let second = match unsafe { scheduler.create_task_with_pool_stack(0x1100) } {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        if crate::task_stack::in_use_count() != 2
+            || scheduler.select_next_runnable() != Ok(first)
+            || !scheduler.exit_current()
+            || scheduler.select_next_runnable() != Ok(second)
+            || !scheduler.exit_current()
+            || !scheduler.invariants_hold()
+        {
+            return false;
+        }
+
+        let first_index = first.slot as usize;
+        let original_handle = scheduler.slots[first_index].stack_handle;
+        if original_handle.is_none() || !scheduler.slots[first_index].stack_pool_owned {
+            return false;
+        }
+        scheduler.slots[first_index].stack_handle = None;
+        let missing_handle_rejected_atomically = !scheduler.invariants_hold()
+            && unsafe { scheduler.reap_all_exited() }
+                == Err(SchedulerError::InvalidTransition)
+            && scheduler.state(first) == Some(TaskState::Exited)
+            && scheduler.state(second) == Some(TaskState::Exited)
+            && scheduler.slots[first_index].stack_pool_owned
+            && crate::task_stack::in_use_count() == 2
+            && crate::task_stack::invariants_hold();
+        scheduler.slots[first_index].stack_handle = original_handle;
+
+        missing_handle_rejected_atomically
+            && scheduler.invariants_hold()
+            && unsafe { scheduler.reap_all_exited() } == Ok(2)
+            && scheduler.state(first).is_none()
+            && scheduler.state(second).is_none()
+            && crate::task_stack::in_use_count() == 0
+            && crate::task_stack::invariants_hold()
             && scheduler.invariants_hold()
     }
 
