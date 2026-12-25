@@ -293,4 +293,5 @@
   <metadata>README follow-up: document the checksum-correct malformed-XSDT stride and null-entry regressions. Validation coverage only; estimated kernel migration progress remains approximately 58%.</metadata>
   <metadata>ACPI firmware authorization now revalidates the live Multiboot2 header size and reserved word before trusting the memory-map tag stream. Defensive validation and regression coverage only; estimated progress remains approximately 58%.</metadata>
   <metadata>Documentation cleanup: normalized accidental literal newline escape sequences between metadata entries. No kernel behavior or migration milestone changed; estimated progress remains approximately 58%.</metadata>
+  <metadata>Frame allocator boot-header validation now rechecks the live Multiboot2 total-size and reserved fields against the caller snapshot before allocator mutation. Compile-time regression coverage added; defensive validation only, estimated migration progress remains approximately 58%.</metadata>
 </svg>

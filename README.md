@@ -1102,3 +1102,7 @@ The ACPI physical-range authorization gate now rechecks the live Multiboot2 tota
 #### Documentation line-break normalization
 
 Repaired literal backslash-n sequences that had been inserted between documentation paragraphs and SVG metadata entries. README headings and paragraphs now render as separate lines, and the progress SVG metadata remains validly separated. No kernel behavior or migration milestone changed; estimated kernel migration progress remains approximately 58%.
+
+#### Frame allocator live boot-header revalidation
+
+The allocator's independent Multiboot2 preflight now compares the live `total_size` header field with the caller-supplied size snapshot and rechecks that the reserved header word is zero. A stale size argument or a changed reserved field is rejected as `InvalidBootInfo` before allocator state is mutated. Compile-time regression fixtures cover matching, mismatched-size, and nonzero-reserved cases. This is defensive validation only; estimated kernel migration progress remains approximately 58%.

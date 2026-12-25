@@ -1079,6 +1079,16 @@ unsafe fn reserve_range(base: u64, length: u64) -> bool {
     true
 }
 
+/// Compare the live Multiboot2 header against the size snapshot supplied by the caller.
+/// The reserved word is required to remain zero by the Multiboot2 information format.
+const fn boot_info_header_matches(live_size: u32, reserved: u32, expected_size: u32) -> bool {
+    live_size == expected_size && reserved == 0
+}
+
+const _: [(); 1] = [(); boot_info_header_matches(56, 0, 56) as usize];
+const _: [(); 0] = [(); boot_info_header_matches(48, 0, 56) as usize];
+const _: [(); 0] = [(); boot_info_header_matches(56, 1, 56) as usize];
+
 /// Validate the complete Multiboot2 block before changing allocator state.
 /// The end tag must be present, exactly eight bytes, and terminate total_size;
 /// this prevents accepting a truncated tag stream or partially initializing
@@ -1089,7 +1099,11 @@ unsafe fn validate_boot_info(boot_info: u32, total_size: u32) -> Result<(), Memo
     }
 
     let base = boot_info as *const u8;
-    if read_unaligned(base.add(4).cast::<u32>()) != 0 {
+    // Re-read both live header fields at this allocator boundary: the caller's
+    // size argument may be stale if boot metadata changed after initial parsing.
+    let live_size = read_unaligned(base.cast::<u32>());
+    let reserved = read_unaligned(base.add(4).cast::<u32>());
+    if !boot_info_header_matches(live_size, reserved, total_size) {
         return Err(MemoryError::InvalidBootInfo);
     }
     let limit = total_size as usize;
