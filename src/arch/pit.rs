@@ -158,6 +158,21 @@ const fn frequency_domain_chunk_is_monotonic(start: u32, end: u32) -> bool {
         if frequency > previous {
             return false;
         }
+
+        // Verify nearest-millihertz rounding against the exact rational value:
+        // |rounded * divisor - input_clock * 1000| must not exceed half a
+        // divisor. Integer cross-multiplication avoids floating-point tests.
+        let exact_scaled = PIT_INPUT_HZ as u64 * 1_000;
+        let rounded_scaled = frequency as u64 * divisor as u64;
+        let rounding_error = if rounded_scaled >= exact_scaled {
+            rounded_scaled - exact_scaled
+        } else {
+            exact_scaled - rounded_scaled
+        };
+        if rounding_error * 2 > divisor as u64 {
+            return false;
+        }
+
         previous = frequency;
         divisor += 1;
     }
