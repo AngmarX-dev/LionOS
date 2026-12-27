@@ -1479,3 +1479,7 @@ The first exhaustive frequency monotonicity check evaluated all 65,535 reload di
 #### PIT millihertz rounding-error domain validation
 
 Extended the exhaustive 16-bit reload-divisor compile-time sweep to verify the numerical accuracy of `frequency_millihz`, not only its monotonicity. For every nonzero divisor, the rounded millihertz result must be within one-half millihertz of the exact rational frequency derived from the nominal PIT input clock. The check uses integer cross-multiplication, so it introduces no floating-point behavior and remains bounded within each existing 256-divisor const-evaluation chunk. This is validation hardening only; no timer behavior or kernel subsystem completion is claimed, and the overall capability estimate remains 18%.
+
+#### PIT frequency-domain validator boundary contracts
+
+Renamed the exhaustive chunk predicate to reflect its complete contract: each bounded chunk validates frequency monotonicity and nearest-millihertz rounding accuracy. Added compile-time negative cases for a zero starting divisor, reversed bounds, and an endpoint beyond the 16-bit reload domain. These checks ensure malformed chunk descriptors fail closed before entering the exhaustive loop. The valid 1..=65,535 divisor sweep remains unchanged; no runtime timer behavior or new kernel subsystem is claimed, so the capability estimate remains 18%.
