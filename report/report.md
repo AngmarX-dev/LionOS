@@ -1468,3 +1468,6 @@ The relative-tick and absolute-deadline task sleep APIs now require a successful
 
 Repaired the remaining QEMU workflow assertion that still expected the pre-readiness-guard scheduler diagnostic. The runtime log already emitted the new message requiring a configured PIT channel 0; this stale check caused CI to fail after successful freestanding compilation, ISO packaging, QEMU boot, and the live relative-tick sleep handoff. Updated the assertion to match the emitted diagnostic. This is a CI contract repair only; kernel behavior is unchanged and estimated migration progress remains approximately 18%.
 
+#### Exhaustive PIT frequency-divisor monotonicity
+
+Added a compile-time sweep over every nonzero 16-bit PIT reload divisor. The check requires each divisor to produce a valid rounded millihertz frequency and verifies that the reported frequency never increases as the reload divisor grows; equal adjacent rounded values remain valid. The zero-divisor rejection is also pinned by the same invariant. This covers the complete input domain of the public frequency conversion without hardware I/O or runtime behavior changes. The overall kernel capability estimate remains 18% because this is validation hardening, not a new kernel subsystem.
