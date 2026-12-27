@@ -133,6 +133,30 @@ const _: [(); 1] = [(); matches!(frequency_millihz(11_932), Some(99_998)) as usi
 const _: [(); 1] = [(); matches!(frequency_millihz(1_193), Some(1_000_153)) as usize];
 const _: [(); 1] = [(); matches!(frequency_millihz(u16::MAX), Some(18_207)) as usize];
 
+// Verify the complete 16-bit reload-divisor domain remains valid and monotonic.
+// Rounded millihertz values may repeat for adjacent divisors, but must never
+// increase as the reload interval grows. This also exercises the maximum
+// intermediate used by the public frequency conversion for every legal input.
+const fn frequency_domain_is_monotonic() -> bool {
+    let mut divisor = 1u32;
+    let mut previous = u32::MAX;
+    while divisor <= u16::MAX as u32 {
+        let frequency = match frequency_millihz(divisor as u16) {
+            Some(value) => value,
+            None => return false,
+        };
+        if frequency > previous {
+            return false;
+        }
+        previous = frequency;
+        divisor += 1;
+    }
+    frequency_millihz(0).is_none()
+}
+
+const _: [(); 1] = [(); frequency_domain_is_monotonic() as usize];
+
+
 /// Return the reload divisor from the most recent successful PIT setup.
 /// A value of None means the kernel has not configured channel 0 yet.
 pub fn configured_divisor() -> Option<u16> {
