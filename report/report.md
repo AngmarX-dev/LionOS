@@ -1471,3 +1471,7 @@ Repaired the remaining QEMU workflow assertion that still expected the pre-readi
 #### Exhaustive PIT frequency-divisor monotonicity
 
 Added a compile-time sweep over every nonzero 16-bit PIT reload divisor. The check requires each divisor to produce a valid rounded millihertz frequency and verifies that the reported frequency never increases as the reload divisor grows; equal adjacent rounded values remain valid. The zero-divisor rejection is also pinned by the same invariant. This covers the complete input domain of the public frequency conversion without hardware I/O or runtime behavior changes. The overall kernel capability estimate remains 18% because this is validation hardening, not a new kernel subsystem.
+
+#### PIT frequency-domain const-evaluation budget repair
+
+The first exhaustive frequency monotonicity check evaluated all 65,535 reload divisors inside one compile-time expression. That can exceed rustc's per-expression const-evaluation operation budget even though the arithmetic and invariant are correct. Split the domain into 256 independently evaluated chunks of at most 256 divisors each. Every chunk checks its incoming boundary against the preceding divisor, so the complete 1..=65,535 domain remains covered without losing cross-chunk monotonicity. The zero-divisor rejection remains covered by the existing dedicated assertion. Updated the progress graphic note and README cache reference; the kernel capability estimate remains 18% because this is a compile-time validation repair, not a new subsystem.
