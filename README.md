@@ -1,11 +1,11 @@
-# LionOS — Rust Native Kernel
+# LionOS — Rust-Native Kernel
 
 <p align="center">
-  <strong>مهاجرت کرنل LionOS از C به Rust</strong>
+  <strong>Migration of the LionOS kernel from C to Rust</strong>
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=374" alt="LionOS kernel capability progress" width="600" height="38">
+  <img src="assets/kernel-progress-clean.svg?v=375" alt="LionOS kernel capability progress" width="600" height="38">
 </p>
 <p align="center"><strong>LionOS progress — 18%</strong></p>
 
@@ -17,52 +17,52 @@
   <img src="https://img.shields.io/badge/environment-no__std-orange" alt="no_std">
 </p>
 
-## وضعیت پیشرفت
+## Current Progress
 
-**برآورد فعلی قابلیت‌های کرنل: ۱۸٪**
+**Overall kernel capability estimate: 18%.**
 
-این درصد، برآوردی تقریبی از میزان قابلیت‌های پیاده‌سازی‌شده برای رسیدن به یک کرنل عمومی و مستقل است؛ نه درصد تبدیل کد C به Rust و نه نسبت تعداد خطوط کد. مبنا، قابلیت‌های واقعی موجود، یکپارچگی آن‌ها و زیرسامانه‌های مهمی است که هنوز پیاده‌سازی نشده‌اند.
+This is an approximate estimate of the implemented capabilities required for a general-purpose, independently usable kernel. It is not the percentage of C-to-Rust code conversion or the proportion of source lines migrated. The estimate reflects implemented functionality, its integration, and the major subsystems that remain incomplete.
 
-نوار بالا و این عدد یک معیار واحد را نشان می‌دهند. رابط گرافیکی خارج از محدودهٔ این مهاجرت است.
+The progress bar and this value use the same capability-based metric. Graphical interface work is outside the scope of this migration.
 
-## محدودهٔ پروژه
+## Project Scope
 
-- انتقال و توسعهٔ **کرنل** به Rust.
-- حفظ هدف freestanding و محیط `no_std` برای هدف `i686-unknown-none`.
-- انجام تمام تغییرات این مسیر روی شاخهٔ `migration/rust-native-kernel`.
-- عدم انجام کار روی رابط گرافیکی در این مرحله.
+- Migrate and develop the **kernel** in Rust.
+- Maintain a freestanding, `no_std` environment targeting `i686-unknown-none`.
+- Make all migration changes on the `migration/rust-native-kernel` branch.
+- Keep graphical interface development out of scope for this phase.
 
-## قابلیت‌های پیاده‌سازی‌شده
+## Implemented Foundations
 
-- زیرساخت بوت و اعتبارسنجی اطلاعات Multiboot2.
-- راه‌اندازی معماری x86، شناسایی قابلیت‌های CPU، GDT، TSS و IDT.
-- مدیریت فریم‌های حافظهٔ فیزیکی و زیرساخت صفحه‌بندی PAE.
-- مدیریت وقفه‌های استثنا و کنترل‌کنندهٔ وقفهٔ legacy 8259 PIC.
-- پایه‌های درایورهای PIT، RTC، صفحه‌کلید PS/2 و خروجی سریال.
-- زمان‌بندی تعاونی وظایف، مدیریت زمینه و مسیرهای sleep مبتنی بر tick.
-- آزمون‌های زمان بوت و اعتبارسنجی QEMU برای قراردادهای مهم کرنل.
+- Boot infrastructure and Multiboot2 information validation.
+- x86 architecture initialization, CPU feature discovery, GDT, TSS, and IDT.
+- Physical frame allocation and PAE paging foundations.
+- CPU exception handling and the legacy 8259 PIC interrupt controller.
+- Foundational PIT, RTC, PS/2 keyboard, and serial-output drivers.
+- Cooperative task scheduling, context management, and tick-based sleep paths.
+- Boot-time self-tests and QEMU validation for important kernel contracts.
 
-این موارد به معنی تکمیل زیرسامانه‌های متناظر در سطح یک سیستم‌عامل عمومی نیستند؛ هر قابلیت فقط در محدوده‌ای که واقعاً پیاده‌سازی و اعتبارسنجی شده است محسوب می‌شود.
+These foundations do not imply that the corresponding subsystems are complete at the level of a general-purpose operating system. Only functionality that is implemented and validated is counted.
 
-## شکاف‌های اصلی تا یک کرنل عمومی
+## Major Remaining Areas
 
-- اجرای user mode و رابط system call.
-- فرایندها، فضای آدرس مستقل و جداسازی کامل حافظه.
-- زمان‌بندی preemptive و handoff امن از مسیر وقفه به scheduler.
-- مدیریت حافظهٔ مجازی کامل و TLB shootdown بین پردازنده‌ها.
-- VFS و فایل‌سیستم‌ها، ذخیره‌سازی بلوکی و درایورهای گسترده.
-- پشتهٔ شبکه، سوکت‌ها و پروتکل‌های اصلی.
-- پشتیبانی کامل SMP، APIC/x2APIC و مدیریت چندپردازنده‌ای.
-- مدل درایور توسعه‌پذیر، ماژول‌های کرنل و قابلیت‌های امنیتی پیشرفته.
+- User mode and a system-call interface.
+- Processes, isolated address spaces, and complete memory protection.
+- Preemptive scheduling and a safe interrupt-to-scheduler handoff.
+- Complete virtual memory management and cross-CPU TLB shootdowns.
+- VFS and filesystems, block storage, and a broader driver ecosystem.
+- Networking protocols and socket interfaces.
+- Full SMP support, APIC/x2APIC, and multiprocessor management.
+- An extensible driver model, kernel modules, and advanced security facilities.
 
-## نقشهٔ راه
+## Engineering Reports and Roadmap
 
-نقشهٔ راه اجرایی و جزئیات milestoneها در تاریخچهٔ مهندسی نگهداری می‌شود. گزارش تغییرات، اصلاحات CI، آزمون‌های رگرسیون و تصمیم‌های فنی از README جدا شده‌اند تا صفحهٔ اصلی کوتاه و قابل‌مرور بماند.
+Detailed milestone notes, implementation reports, regression coverage, CI fixes, and engineering decisions are maintained separately to keep this overview concise.
 
-**[مشاهدهٔ گزارش‌ها و تاریخچهٔ مهندسی کرنل](report/report.md)**
+**[Read the kernel engineering report and development history](report/report.md)**
 
-## ساخت و اعتبارسنجی
+## Build and Validation
 
-گردش‌کار [Rust Kernel CI](https://github.com/AngmarX-dev/LionOS/actions/workflows/rust-kernel-ci.yml?query=branch%3Amigration%2Frust-native-kernel) کرنل را می‌سازد، ELF مربوط به Multiboot2 را بررسی می‌کند، ISO مبتنی بر GRUB تولید می‌کند، QEMU را اجرا می‌کند و نشانگرهای آزمون سریال را بررسی می‌کند.
+The [Rust Kernel CI workflow](https://github.com/AngmarX-dev/LionOS/actions/workflows/rust-kernel-ci.yml?query=branch%3Amigration%2Frust-native-kernel) builds the kernel, validates its Multiboot2 ELF, packages a GRUB ISO, boots QEMU, and checks serial self-test markers.
 
-موفقیت QEMU جایگزین آزمون روی سخت‌افزار واقعی نیست.
+A successful QEMU run does not replace validation on physical hardware.

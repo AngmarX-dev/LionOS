@@ -1,20 +1,20 @@
-# LionOS — گزارش‌ها و تاریخچهٔ مهندسی کرنل
+# LionOS — Kernel Engineering Reports and Development History
 
-> **وضعیت فعلی پروژه: ۱۸٪**
+> **Current overall kernel capability estimate: 18%.**
 >
-> این مقدار، برآورد قابلیت‌های پیاده‌سازی‌شده برای یک کرنل عمومی و مستقل است؛ نه درصد تبدیل کد C به Rust. درصدهای دیگری که در یادداشت‌های قدیمی‌تر دیده می‌شوند، صرفاً برآوردهای تاریخی در زمان ثبت همان گزارش‌ها هستند و وضعیت فعلی را نشان نمی‌دهند.
+> This is an approximate capability-based estimate of progress toward a general-purpose, independently usable kernel. It is not a measure of C-to-Rust code conversion. Other percentages found in older entries are historical estimates recorded at the time and do not represent the current project status.
 >
-> این سند برای نگهداری تاریخچهٔ فنی و گزارش‌های ثبت‌شده در README ساخته شده است. متن‌های زیر از README پیشین منتقل شده‌اند تا جزئیات تغییرات، اصلاحات، آزمون‌ها و تصمیم‌های مهندسی از بین نروند.
+> This document preserves the technical reports and engineering history previously stored in the README. Implementation notes, fixes, validation results, and engineering decisions are retained below.
 
-## راهنمای مطالعه
+## Reading This Report
 
-- گزارش‌ها و یادداشت‌ها به همان ترتیب و با همان جزئیات نسخهٔ پیشین نگهداری شده‌اند.
-- عنوان‌ها و ساختارهای Markdown قبلی برای جست‌وجو و ارجاع حفظ شده‌اند.
-- برای وضعیت فعلی، دامنهٔ پروژه و نقشهٔ راه به [README اصلی](../README.md) مراجعه کنید.
+- Historical reports and notes remain in their original order and retain their technical detail.
+- Existing headings and Markdown structure are preserved for searchability and reference.
+- For the current project scope, implementation overview, and remaining work, see the [main README](../README.md).
 
 ---
 
-## آرشیو گزارش‌ها و مستندات پیشین
+## Archived README Content
 
 # LionOS kernel progress
 
