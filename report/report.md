@@ -2428,3 +2428,12 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Correction:** Recompute the MADT checksum immediately after the fixture mutations and assert the complete table byte sum is zero before invoking topology validation. The test continues to require acceptance of the same legacy Processor ID with distinct numeric UIDs and distinct (SAPIC ID, EID) pairs.
 - **Validation:** The exact-SHA workflow exposed the failure after successful compilation and packaging. This correction requires a new exact-SHA QEMU run; no successful boot is claimed yet.
 - **Scope and progress:** Regression-fixture integrity only; production parser behavior is unchanged. No GUI changes. Kernel capability estimate remains 19%.
+
+
+## 2026-12-30 — Exhaust Local SAPIC UID-string validation domain
+
+- **Audit finding:** Local SAPIC UID-string validation rejected embedded NULs, non-ASCII bytes and missing final terminators, but its boot regression sampled only a few malformed examples. The parser accepts variable-length records up to the MADT's one-byte record-length limit, so those examples did not exhaust the input domain.
+- **Correction:** Extracted the string predicate into a dedicated helper and reused it from the Type-7 record validator. The accepted format remains unchanged: a possibly empty ASCII byte sequence after the 16-byte fixed prefix, followed by one final NUL byte.
+- **Regression coverage:** Added a boot-time domain test over all 256 possible values for a UID-string byte, and every record length from 17 through 255. For every possible interior position it injects both an embedded NUL and a non-ASCII byte; it also checks empty strings, truncated prefixes and missing final terminators. The new check runs as part of the existing Multiboot2/ACPI boot-info self-test.
+- **Validation:** The immediately preceding commit `ca90004e6c6783800d2fbe106dec08a1a68cde15` passed its exact-SHA GitHub Actions workflow, including freestanding compilation, Multiboot2 validation, ISO packaging and QEMU boot. This new regression requires its own exact-SHA workflow after push; no result is claimed yet.
+- **Scope and progress:** ACPI MADT input validation only; no APIC activation, interrupt routing or GUI changes. Kernel capability estimate remains 19%.

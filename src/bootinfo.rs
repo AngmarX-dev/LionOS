@@ -1566,10 +1566,7 @@ fn acpi_madt_record_flags_valid(entry_type: u8, record: &[u8]) -> bool {
         // bytes 8..12 use the Local APIC Enabled/Online Capable encoding.
         if record.len() < 17
             || record[5..8].iter().any(|byte| *byte != 0)
-            || record.last() != Some(&0)
-            || record[16..record.len() - 1]
-                .iter()
-                .any(|byte| *byte == 0 || !byte.is_ascii())
+            || !acpi_madt_sapic_uid_string_valid(record)
         {
             return false;
         }
@@ -1625,6 +1622,71 @@ fn acpi_madt_record_flags_valid(entry_type: u8, record: &[u8]) -> bool {
     }
     let flags = u16::from_le_bytes([record[low], record[high]]);
     acpi_madt_interrupt_flags_valid(flags)
+}
+
+/// Validate the variable-length, NUL-terminated ASCII UID string in a
+/// Local SAPIC record. The fixed 16-byte prefix is followed by the string;
+/// the final record byte must be its terminator.
+fn acpi_madt_sapic_uid_string_valid(record: &[u8]) -> bool {
+    record.len() >= 17
+        && record.last() == Some(&0)
+        && record[16..record.len() - 1]
+            .iter()
+            .all(|byte| *byte != 0 && byte.is_ascii())
+}
+
+/// Exhaust the complete byte domain and every possible one-byte record
+/// length. Empty strings remain accepted; embedded NULs, non-ASCII bytes,
+/// missing terminators, and truncated fixed prefixes are rejected.
+fn acpi_madt_sapic_uid_string_domain_is_exact() -> bool {
+    let mut record = [0u8; u8::MAX as usize];
+    record[0] = 7;
+    record[1] = 18;
+    record[17] = 0;
+
+    let mut byte = 0u16;
+    while byte <= u8::MAX as u16 {
+        record[16] = byte as u8;
+        let expected = byte != 0 && byte <= 0x7F;
+        if acpi_madt_sapic_uid_string_valid(&record[..18]) != expected {
+            return false;
+        }
+        byte += 1;
+    }
+
+    if acpi_madt_sapic_uid_string_valid(&record[..16]) {
+        return false;
+    }
+
+    let mut length = 17usize;
+    while length <= u8::MAX as usize {
+        record[16..length - 1].fill(b'A');
+        record[length - 1] = 0;
+        if !acpi_madt_sapic_uid_string_valid(&record[..length]) {
+            return false;
+        }
+
+        let mut position = 16usize;
+        while position < length - 1 {
+            record[position] = 0;
+            if acpi_madt_sapic_uid_string_valid(&record[..length]) {
+                return false;
+            }
+            record[position] = 0x80;
+            if acpi_madt_sapic_uid_string_valid(&record[..length]) {
+                return false;
+            }
+            record[position] = b'A';
+            position += 1;
+        }
+
+        record[length - 1] = b'X';
+        if acpi_madt_sapic_uid_string_valid(&record[..length]) {
+            return false;
+        }
+        length += 1;
+    }
+    true
 }
 
 /// Return the number of bytes the streaming MADT reader must copy for a
@@ -1951,6 +2013,7 @@ pub enum BootInfoError {
 /// The fixtures live on the current kernel stack, so this also exercises the
 /// same 32-bit pointer conversion and unaligned field reads used at boot.
 pub fn self_test_failure_code() -> u32 {
+    if !acpi_madt_sapic_uid_string_domain_is_exact() { return 122; }
     if !acpi_madt_physical_prefix_domain_is_exhaustive() { return 119; }
     if !memory_map_layout_domain_is_exhaustive() { return 99; }
     if !acpi_rsdp_revision_domain_is_exhaustive() { return 114; }
