@@ -1907,7 +1907,67 @@ fn mmio_batch_mapping_self_test() -> bool {
         && run_freed
         && crate::memory::free_frame_count() == baseline
         && crate::memory::invariants_hold()
+        && mmio_batch_mapping_limit_self_test()
 }
+/// Exercise the maximum supported MMIO batch across a 2 MiB page-table boundary.
+/// Every PTE and allocator pin is checked before the contiguous backing run is reclaimed.
+fn mmio_batch_mapping_limit_self_test() -> bool {
+    const VIRTUAL: u32 = MMIO_BASE + 0x001F_F000;
+    const PAGE_COUNT: usize = MAX_MMIO_BATCH_PAGES;
+    let baseline = crate::memory::free_frame_count();
+    let Some(run_start) = crate::memory::allocate_contiguous_frames(PAGE_COUNT, 1) else {
+        return false;
+    };
+
+    let mapped = unsafe {
+        map_kernel_pages(VIRTUAL, run_start as u64, PAGE_COUNT, WRITABLE as u32)
+    };
+    if !mapped {
+        // A failed batch must not be used as evidence that no PTE or pin was
+        // published. Reclaim only after both independent states are pristine.
+        let slots_empty = mmio_page_slots_empty(VIRTUAL, PAGE_COUNT);
+        let pins_clear = (0..PAGE_COUNT).all(|index| {
+            crate::memory::allocated_frame_mapping_refs_match(
+                run_start as u64 + index as u64 * PAGE_SIZE as u64,
+                0,
+            )
+        });
+        if slots_empty && pins_clear {
+            let _ = crate::memory::free_contiguous_frames(run_start, PAGE_COUNT);
+        }
+        return false;
+    }
+
+    let every_mapping_matches = (0..PAGE_COUNT).all(|index| {
+        let virtual_page = VIRTUAL + index as u32 * PAGE_SIZE;
+        let physical_page = run_start as u64 + index as u64 * PAGE_SIZE as u64;
+        mapped_kernel_page(virtual_page) == Some((physical_page, WRITABLE as u32))
+            && crate::memory::allocated_frame_mapping_refs_match(physical_page, 1)
+    });
+
+    // Teardown is attempted even when a diagnostic comparison fails. A failed
+    // unmap retains the allocation because a live or uncertain PTE may remain.
+    let unmapped = unsafe { unmap_kernel_pages(VIRTUAL, PAGE_COUNT) };
+    let every_slot_empty = unmapped && mmio_page_slots_empty(VIRTUAL, PAGE_COUNT);
+    let every_pin_dropped = unmapped && (0..PAGE_COUNT).all(|index| {
+        crate::memory::allocated_frame_mapping_refs_match(
+            run_start as u64 + index as u64 * PAGE_SIZE as u64,
+            0,
+        )
+    });
+    let released = every_slot_empty
+        && every_pin_dropped
+        && crate::memory::free_contiguous_frames(run_start, PAGE_COUNT);
+
+    every_mapping_matches
+        && unmapped
+        && every_slot_empty
+        && every_pin_dropped
+        && released
+        && crate::memory::free_frame_count() == baseline
+        && crate::memory::invariants_hold()
+}
+
 fn mmio_range_permission_self_test() -> bool {
     const VIRTUAL: u32 = MMIO_BASE + 0x0040_0000;
     let baseline = crate::memory::free_frame_count();

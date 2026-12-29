@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=473" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=474" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -151,3 +151,6 @@ The MMIO batch-collision regression now passes its native `usize` page count dir
 The MMIO batch-unmap QEMU regression now injects a reserved-bit corruption into the middle PTE and verifies the entire batch is rejected before any neighboring mapping is retired. It checks that the malformed entry remains untouched, both outer translations remain live, and all three allocator pins remain held; the original PTE is restored and invalidated before the existing hole and successful-teardown cases continue. Overall kernel capability remains 19%.
 
 The MMIO batch-unmap regression now also substitutes a separately allocated and pinned physical frame into the middle PTE. Although that PTE is individually valid, the resulting physical run is not contiguous; the batch operation must reject it without clearing any PTE or changing any allocator pin. The fixture restores the original PTE, invalidates the local translation, and releases the probe pin and frame. Overall kernel capability remains 19%.
+
+
+The MMIO batch paging self-test now also exercises the maximum supported 16-page map/unmap transaction across a 2 MiB page-table boundary. It validates every translation and mapping pin, requires exact-empty PTEs and zero pins before reclaiming the backing run, and verifies allocator accounting returns to baseline. This strengthens regression coverage without changing the overall kernel capability estimate, which remains 19%.
