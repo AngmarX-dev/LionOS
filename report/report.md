@@ -2500,3 +2500,11 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Regression coverage:** Extended the existing exhaustive type/length prefix oracle to cover every Type-0 length and verify the 8-byte copy boundary. Existing physical parser boot validation exercises the updated selector.
 - **Validation:** Exact-SHA CI is required to verify the freestanding build, Multiboot2 validation, ISO packaging, and QEMU boot. No result is claimed before the workflow completes.
 - **Scope and progress:** ACPI physical MADT validation only; no APIC activation, interrupt routing changes, or GUI changes. Kernel capability estimate remains 19%.
+
+
+## 2026-12-30 — Clarify Type-0 physical MADT validation coverage
+
+- **Audit correction:** A follow-up call-path review found that `read_physical_acpi_madt` invokes `physical_madt_processor_identities_unique` before its main record-stream pass. That identity pass visits every Type-0 processor record, decodes it through `AcpiMadtEntry::processor_info`, and rejects invalid processor flags. Therefore the prior report wording that Type-0 flags could bypass all physical-path validation was too strong; malformed Type-0 flags were already rejected by the identity pass.
+- **Accurate characterization:** The Type-0 prefix selector addition in the preceding commit is defense in depth. It also ensures the physical reader's general record-semantic pass validates the complete fixed 8-byte Type-0 record, matching the in-memory parser's shared semantic validation path.
+- **Validation:** The exact-SHA workflow for `acb5a30442e214faa8a0a704e37eb7e3f00fd4cd` completed successfully, including freestanding Rust compilation, Multiboot2 validation, ISO packaging, and QEMU boot. This documentation correction changes no kernel runtime behavior.
+- **Scope and progress:** ACPI validation documentation only; no GUI changes. Kernel capability estimate remains 19%.
