@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=530" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=531" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -261,3 +261,5 @@ The ACPI RSDP revision regression now asserts the precise `InvalidAcpiRsdp` pars
 
 
 The frame allocator's mapping-reference metrics documentation now precisely distinguishes mapped frames from alias references and describes the conditions that produce an unavailable snapshot. This is a documentation correction only; allocator behavior and the 19% capability estimate are unchanged.
+
+The CPU bootstrap self-test now exhausts all 4,096 combinations of the low 12 IA32_APIC_BASE bits with x2APIC capability both absent and present. It verifies reserved-bit rejection, the dependency of x2APIC enablement on both global APIC enable and CPUID support, and exact decoding of the BSP, enable, mode and physical-base fields. This is validation hardening only; no APIC mode or interrupt-routing state is changed, and the kernel capability estimate remains 19%.

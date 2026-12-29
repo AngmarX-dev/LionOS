@@ -2340,3 +2340,10 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Correction:** Replaced the stale fragmentation text with the exact mapping-reference contract: mapped-frame count, aggregate alias-reference count, maximum per-frame references, exclusion of reserved boot frames, and `None` conditions including checked-accounting overflow. Runtime code and allocator state transitions are unchanged.
 - **Validation:** Verified the edited documentation against the implementation's lock scope, full metadata preflight, and checked counter accumulation. The exact-SHA CI run will validate that the source remains accepted by the pinned freestanding toolchain and that the boot pipeline remains unaffected.
 - **Scope and progress:** Kernel allocator API documentation only; no GUI changes and no capability increase. The estimate remains 19%.
+
+## 2026-12-30 — Exhaust IA32_APIC_BASE control-field combinations
+
+- **Audit finding:** The CPU self-test rejected each reserved IA32_APIC_BASE bit independently and covered representative xAPIC/x2APIC states, but did not exhaust combinations of the low 12-bit control field. Independent-bit tests do not prove interactions among reserved bits, BSP, global enable, and x2APIC enable.
+- **Change:** Added a complete 4,096-value sweep with x2APIC capability both absent and present (8,192 decoder evaluations). The oracle checks reserved-bit rejection, requires x2APIC enable to imply global APIC enable and CPUID capability, and verifies the decoded physical base and all defined control flags for every accepted combination. The test runs as part of the CPU boot self-test.
+- **Validation:** The exact-SHA GitHub Actions build and QEMU boot self-test are required to validate this change. No APIC MSR writes, APIC activation, or interrupt-routing changes were introduced.
+- **Scope and progress:** CPU firmware-state validation only; no GUI changes. Kernel capability estimate remains 19%.

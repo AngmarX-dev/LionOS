@@ -85,6 +85,48 @@ pub const fn decode_apic_base(
     })
 }
 
+
+/// Exhaust all low 12-bit IA32_APIC_BASE control combinations with both
+/// x2APIC capability states. Only BSP, global-enable and x2APIC-enable bits
+/// are defined in this field; x2APIC additionally requires global enable and
+/// CPUID capability.
+fn apic_base_control_field_domain_is_exact() -> bool {
+    let mut low_fields = 0u32;
+    while low_fields < 1 << 12 {
+        let reserved_clear = low_fields & 0x2FF == 0;
+        let bsp = low_fields & (1 << 8) != 0;
+        let enabled = low_fields & (1 << 11) != 0;
+        let x2apic = low_fields & (1 << 10) != 0;
+        let mut capability_case = 0u8;
+        while capability_case < 2 {
+            let x2apic_supported = capability_case == 1;
+            let expected_valid = reserved_clear
+                && (!x2apic || enabled)
+                && (!x2apic || x2apic_supported);
+            let decoded = decode_apic_base(
+                0xFEE0_0000 | low_fields as u64,
+                36,
+                x2apic_supported,
+            );
+            if decoded.is_some() != expected_valid {
+                return false;
+            }
+            if let Some(state) = decoded {
+                if state.physical_base != 0xFEE0_0000
+                    || state.is_bsp != bsp
+                    || state.enabled != enabled
+                    || state.x2apic_enabled != x2apic
+                {
+                    return false;
+                }
+            }
+            capability_case += 1;
+        }
+        low_fields += 1;
+    }
+    true
+}
+
 /// Read IA32_APIC_BASE only when CPUID advertises both APIC and MSR support.
 /// This routine is observational: it never writes the MSR or changes APIC mode.
 #[cfg(target_arch = "x86")]
@@ -1008,7 +1050,8 @@ pub fn features() -> CpuFeatures {
 
 /// Validate feature decoding, topology enumeration and fallback behavior.
 pub fn self_test() -> bool {
-    if !topology_level_count_domain_is_exact()
+    if !apic_base_control_field_domain_is_exact()
+        || !topology_level_count_domain_is_exact()
         || !topology_reserved_bits_domain_is_exact()
         || !topology_reserved_bits_rejected_by_enumerator()
         || !topology_apic_id_mismatch_rejected_by_enumerator()
