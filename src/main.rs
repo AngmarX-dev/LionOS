@@ -744,6 +744,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[ OK ] Kernel task stack generation exhaustion rejects wraparound without mutating pool state\n");
+    if !task_stack::stack_guard_corruption_self_test() {
+        serial_write("[FAIL] Kernel task stack guard corruption was not detected\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Kernel task stack guard rejects every corrupted sentinel word before ownership or release\n");
     if !task_stack::metadata_corruption_self_test() {
         serial_write("[FAIL] Kernel task stack generation metadata corruption checks failed\n");
         halt_forever();
@@ -775,7 +780,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         if allocation.bottom == 0
             || allocation.bottom & 0xF != 0
             || allocation.top & 0xF != 0
-            || allocation.top - allocation.bottom != task_stack::STACK_SIZE as u32
+            || allocation.top - allocation.bottom != task_stack::STACK_USABLE_SIZE as u32
             || stack_allocations[..index].iter().flatten().any(|prior: &task_stack::StackBounds| {
                 allocation.bottom < prior.top && prior.bottom < allocation.top
             })
@@ -875,7 +880,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     let first_stack = stack_allocations[0].unwrap();
     unsafe {
         let bytes = first_stack.bottom as *mut u8;
-        for offset in 0..task_stack::STACK_SIZE {
+        for offset in 0..task_stack::STACK_USABLE_SIZE {
             bytes.add(offset).write_volatile((offset as u8).wrapping_add(1));
         }
     }
@@ -891,7 +896,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     let released_stack_is_zeroed = unsafe {
         let bytes = first_stack.bottom as *const u8;
-        (0..task_stack::STACK_SIZE).all(|offset| {
+        (0..task_stack::STACK_USABLE_SIZE).all(|offset| {
             bytes.add(offset).read_volatile() == 0
         })
     };
@@ -949,7 +954,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     };
     let pool_task_bounds = pool_scheduler.stack_bounds(pool_task);
     if pool_task_bounds.map_or(true, |(bottom, top)| {
-            bottom == 0 || bottom & 0xF != 0 || top - bottom != task_stack::STACK_SIZE as u32
+            bottom == 0 || bottom & 0xF != 0 || top - bottom != task_stack::STACK_USABLE_SIZE as u32
         })
         || task_stack::in_use_count() != 1
         || !task_stack::invariants_hold()
@@ -5198,14 +5203,14 @@ fn task_stack_handle_ownership_self_test() -> bool {
         core::ptr::write_bytes(
             first.bottom as *mut u8,
             0xA5,
-            task_stack::STACK_SIZE,
+            task_stack::STACK_USABLE_SIZE,
         );
     }
     let first_released = unsafe {
         task_stack::release_reaped_task_stack(first.handle)
     };
     let mut released_stack_is_zeroed = first_released;
-    for offset in 0..task_stack::STACK_SIZE {
+    for offset in 0..task_stack::STACK_USABLE_SIZE {
         let byte = unsafe {
             core::ptr::read_volatile((first.bottom as *const u8).add(offset))
         };
@@ -5225,7 +5230,7 @@ fn task_stack_handle_ownership_self_test() -> bool {
         core::ptr::write_bytes(
             first.bottom as *mut u8,
             0x5A,
-            task_stack::STACK_SIZE,
+            task_stack::STACK_USABLE_SIZE,
         );
     }
     let second = match task_stack::allocate_task_stack() {
@@ -5233,7 +5238,7 @@ fn task_stack_handle_ownership_self_test() -> bool {
         None => return false,
     };
     let mut reallocated_stack_is_zeroed = true;
-    for offset in 0..task_stack::STACK_SIZE {
+    for offset in 0..task_stack::STACK_USABLE_SIZE {
         let byte = unsafe {
             core::ptr::read_volatile((second.bottom as *const u8).add(offset))
         };

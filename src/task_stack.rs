@@ -7,13 +7,19 @@
 use crate::sync::IrqSpinLock;
 
 pub const STACK_SIZE: usize = 4096;
+/// Red zone below the usable stack; a damaged guard invalidates the owner.
+pub const STACK_GUARD_BYTES: usize = 16;
+pub const STACK_USABLE_SIZE: usize = STACK_SIZE - STACK_GUARD_BYTES;
 pub const STACK_CAPACITY: usize = 16;
+const STACK_GUARD_WORDS: [u32; 4] = [0x4C49_4F4E, 0xB3B6_B0B1, 0xA55A_3CC3, 0x5AA5_C33C];
 
 // StackHandle stores its slot index in u8; keep the pool capacity within
 // that representable range and preserve the alignment/size assumptions used
 // by scheduler stack validation and the i686 context-switch ABI.
 const _: [(); 1] = [(); (STACK_CAPACITY > 0 && STACK_CAPACITY <= (u8::MAX as usize + 1)) as usize];
 const _: [(); 1] = [(); (STACK_SIZE >= 256 && STACK_SIZE % 16 == 0) as usize];
+const _: [(); 1] = [(); (STACK_GUARD_BYTES >= 16 && STACK_GUARD_BYTES % 16 == 0 && STACK_GUARD_BYTES < STACK_SIZE) as usize];
+const _: [(); 1] = [(); (STACK_USABLE_SIZE >= 256 && STACK_USABLE_SIZE % 16 == 0) as usize];
 
 #[derive(Clone, Copy)]
 #[repr(align(16))]
@@ -26,6 +32,25 @@ struct Slot {
     // Preserve whether this slot has ever issued a handle, even after release.
     // This detects corruption that erases a retired generation to the zero sentinel.
     generation_issued: bool,
+}
+
+fn write_stack_guard(storage: &mut [u8; STACK_SIZE]) {
+    for (index, word) in STACK_GUARD_WORDS.iter().copied().enumerate() {
+        unsafe {
+            storage.as_mut_ptr().add(index * core::mem::size_of::<u32>())
+                .cast::<u32>().write_volatile(word);
+        }
+    }
+}
+
+fn stack_guard_is_valid(storage: &[u8; STACK_SIZE]) -> bool {
+    STACK_GUARD_WORDS.iter().copied().enumerate().all(|(index, expected)| {
+        let actual = unsafe {
+            storage.as_ptr().add(index * core::mem::size_of::<u32>())
+                .cast::<u32>().read_volatile()
+        };
+        actual == expected
+    })
 }
 
 impl Slot {
@@ -43,7 +68,7 @@ pub struct StackHandle {
     generation: u64,
 }
 
-/// Address range returned to the scheduler when a task stack is allocated.
+/// Usable address range returned to the scheduler; the red zone is excluded.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct StackBounds {
     pub bottom: u32,
@@ -87,10 +112,12 @@ impl StackPool {
         // Do not consume a generation until all fallible validation succeeds.
         // Never expose stale data from a previous task using this slot.
         unsafe { core::ptr::write_bytes(storage.as_mut_ptr(), 0, STACK_SIZE); }
+        write_stack_guard(storage);
+        let usable_bottom = bottom.checked_add(STACK_GUARD_BYTES)?;
         self.slots[index] = Slot { in_use: true, generation, generation_issued: true };
         self.next_generation = next_generation;
         Some(StackBounds {
-            bottom: bottom as u32,
+            bottom: usable_bottom as u32,
             top: top as u32,
             handle: StackHandle { index: index as u8, generation },
         })
@@ -115,7 +142,9 @@ impl StackPool {
             return false;
         }
         let slot = &mut self.slots[index];
-        if !slot.in_use || slot.generation != handle.generation {
+        if !slot.in_use || slot.generation != handle.generation
+            || !stack_guard_is_valid(&self.storage[index].0)
+        {
             return false;
         }
 
@@ -175,6 +204,7 @@ impl StackPool {
                 || (slot.generation_issued && slot.generation == 0)
                 || (!slot.generation_issued && slot.generation != 0)
                 || (slot.in_use && !slot.generation_issued)
+                || (slot.in_use && !stack_guard_is_valid(&self.storage[index].0))
             {
                 return false;
             }
@@ -215,12 +245,16 @@ impl StackPool {
             return false;
         }
         let storage_bottom = self.storage[index].0.as_ptr() as usize;
+        let Some(usable_bottom) = storage_bottom.checked_add(STACK_GUARD_BYTES) else {
+            return false;
+        };
         let Some(storage_top) = storage_bottom.checked_add(STACK_SIZE) else {
             return false;
         };
         storage_bottom <= u32::MAX as usize
+            && usable_bottom <= u32::MAX as usize
             && storage_top <= u32::MAX as usize
-            && bottom as usize == storage_bottom
+            && bottom as usize == usable_bottom
             && top as usize == storage_top
     }
 }
@@ -420,6 +454,46 @@ pub fn metadata_corruption_self_test() -> bool {
         && restored
 }
 
+/// Detect corruption of each guard word and reject ownership/release while the
+/// red zone is damaged. Restore the pristine empty pool before returning.
+pub fn stack_guard_corruption_self_test() -> bool {
+    let mut pool = TASK_STACK_POOL.lock();
+    if pool.in_use_count() != 0 || !pool.invariants_hold()
+        || pool.slots.iter().any(|slot| slot.generation != 0)
+    {
+        return false;
+    }
+    let original_generation = pool.next_generation;
+    let Some(bounds) = pool.allocate() else { return false; };
+    let index = bounds.handle.index as usize;
+    let valid_initial_guard = stack_guard_is_valid(&pool.storage[index].0)
+        && bounds.top - bounds.bottom == STACK_USABLE_SIZE as u32
+        && pool.owns(bounds.handle, bounds.bottom, bounds.top);
+    let mut all_corruptions_detected = true;
+    for word_index in 0..STACK_GUARD_WORDS.len() {
+        let offset = word_index * core::mem::size_of::<u32>();
+        let slot = unsafe { pool.storage[index].0.as_mut_ptr().add(offset).cast::<u32>() };
+        let original = unsafe { slot.read_volatile() };
+        unsafe { slot.write_volatile(original ^ 1); }
+        let corruption_detected = !pool.invariants_hold()
+            && !pool.owns(bounds.handle, bounds.bottom, bounds.top)
+            && unsafe { !pool.release_reaped(bounds.handle) }
+            && unsafe { slot.read_volatile() == (original ^ 1) };
+        unsafe { slot.write_volatile(original); }
+        if !corruption_detected || !pool.invariants_hold() {
+            all_corruptions_detected = false;
+            break;
+        }
+    }
+    let released = unsafe { pool.release_reaped(bounds.handle) };
+    let scrubbed = pool.storage[index].0.iter().all(|byte| *byte == 0);
+    // This isolated boot self-test must not consume a production generation.
+    pool.slots[index] = Slot::EMPTY;
+    pool.next_generation = original_generation;
+    valid_initial_guard && all_corruptions_detected && released && scrubbed
+        && pool.in_use_count() == 0 && pool.invariants_hold()
+}
+
 /// Prove a stale handle cannot release a stack slot after it is reused.
 ///
 /// The test runs while the global pool is empty and restores it before return.
@@ -434,11 +508,11 @@ pub fn stale_handle_reuse_self_test() -> bool {
 
     let Some(first) = pool.allocate() else { return false; };
     let index = first.handle.index as usize;
-    let probe_offsets = [0, STACK_SIZE / 2, STACK_SIZE - 1];
+    let probe_offsets = [STACK_GUARD_BYTES, STACK_SIZE / 2, STACK_SIZE - 1];
 
     // Dirty every byte before release, not only boundary samples. This proves
     // that the full stack allocation is scrubbed before the slot is reusable.
-    pool.storage[index].0.fill(0xA5);
+    pool.storage[index].0[STACK_GUARD_BYTES..].fill(0xA5);
     let first_release_scrubbed = unsafe { pool.release_reaped(first.handle) }
         && pool.storage[index].0.iter().all(|byte| *byte == 0);
     if !first_release_scrubbed {
@@ -463,7 +537,8 @@ pub fn stale_handle_reuse_self_test() -> bool {
     let Some(replacement) = pool.allocate() else { return false; };
     let replacement_was_zeroed = first.handle.index == replacement.handle.index
         && first.handle.generation != replacement.handle.generation
-        && pool.storage[index].0.iter().all(|byte| *byte == 0)
+        && stack_guard_is_valid(&pool.storage[index].0)
+        && pool.storage[index].0[STACK_GUARD_BYTES..].iter().all(|byte| *byte == 0)
         && pool.owns(replacement.handle, replacement.bottom, replacement.top);
 
     // The slot deliberately reuses the exact same address range. Bounds alone
@@ -520,10 +595,11 @@ pub fn capacity_recovery_self_test() -> bool {
     // can verify the same guarantee across the complete fixed-capacity pool.
     let initial_allocations_zeroed = allocations.iter().flatten().all(|bounds| {
         let index = bounds.handle.index as usize;
-        pool.storage[index].0.iter().all(|byte| *byte == 0)
+        stack_guard_is_valid(&pool.storage[index].0)
+            && pool.storage[index].0[STACK_GUARD_BYTES..].iter().all(|byte| *byte == 0)
     });
     for bounds in allocations.iter().flatten() {
-        pool.storage[bounds.handle.index as usize].0.fill(0xA5);
+        pool.storage[bounds.handle.index as usize].0[STACK_GUARD_BYTES..].fill(0xA5);
     }
 
     let generation_at_capacity = pool.next_generation;
