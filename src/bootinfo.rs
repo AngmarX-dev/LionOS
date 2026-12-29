@@ -971,8 +971,7 @@ unsafe fn read_physical_acpi_madt(memory: &AcpiPhysicalMemory, address: u64) -> 
     let flags = u32::from_le_bytes([
         fixed[4], fixed[5], fixed[6], fixed[7],
     ]);
-    if !acpi_madt_fixed_flags_valid(flags)
-        || !apic_mmio_address_valid(local_apic_address) {
+    if !acpi_madt_fixed_flags_valid(flags) {
         return None;
     }
 
@@ -1049,7 +1048,9 @@ unsafe fn read_physical_acpi_madt(memory: &AcpiPhysicalMemory, address: u64) -> 
         entry_count = entry_count.checked_add(1)?;
         offset = offset.checked_add(record_length)?;
     }
-    if unsafe { physical_madt_routing_unique(memory, address, length) } != Some(true) {
+    if unsafe { physical_madt_routing_unique(memory, address, length) } != Some(true)
+        || !apic_mmio_address_valid(local_apic_address)
+    {
         return None;
     }
     Some(AcpiMadtInfo { local_apic_address, flags, entry_count })
@@ -1782,8 +1783,7 @@ pub fn parse_acpi_madt(bytes: &[u8]) -> Option<AcpiMadtInfo> {
         bytes[36], bytes[37], bytes[38], bytes[39],
     ]) as u64;
     let flags = u32::from_le_bytes([bytes[40], bytes[41], bytes[42], bytes[43]]);
-    if !acpi_madt_fixed_flags_valid(flags)
-        || !apic_mmio_address_valid(local_apic_address) {
+    if !acpi_madt_fixed_flags_valid(flags) {
         return None;
     }
     let mut entry_count = 0u32;
@@ -1804,6 +1804,9 @@ pub fn parse_acpi_madt(bytes: &[u8]) -> Option<AcpiMadtInfo> {
             }
             local_apic_address = address;
         }
+    }
+    if !apic_mmio_address_valid(local_apic_address) {
+        return None;
     }
     Some(AcpiMadtInfo { local_apic_address, flags, entry_count })
 }
@@ -2583,6 +2586,31 @@ pub fn self_test_failure_code() -> u32 {
     overridden_madt[44..56].copy_from_slice(&[5, 12, 0, 0, 0, 0, 0, 0xFE, 0, 0, 0, 0]);
     overridden_madt[9] = 0u8.wrapping_sub(overridden_madt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
     if !matches!(parse_acpi_madt(&overridden_madt), Some(info) if info.local_apic_address == 0xFE00_0000 && info.entry_count == 1) { return 52; }
+    // A type-5 override supersedes the fixed 32-bit header address. The
+    // obsolete header value must not invalidate an otherwise valid override.
+    let mut overridden_zero_header = overridden_madt;
+    overridden_zero_header[36..40].fill(0);
+    overridden_zero_header[9] = 0;
+    overridden_zero_header[9] = 0u8.wrapping_sub(
+        overridden_zero_header.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)),
+    );
+    if !matches!(
+        parse_acpi_madt(&overridden_zero_header),
+        Some(info) if info.local_apic_address == 0xFE00_0000 && info.entry_count == 1
+    ) {
+        return 117;
+    }
+    // Without an override, the fixed header remains authoritative and must
+    // still identify a valid, page-aligned Local APIC MMIO address.
+    let mut zero_header_without_override = [0u8; 44];
+    zero_header_without_override[..4].copy_from_slice(b"APIC");
+    zero_header_without_override[4..8].copy_from_slice(&44u32.to_le_bytes());
+    zero_header_without_override[9] = 0u8.wrapping_sub(
+        zero_header_without_override.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)),
+    );
+    if parse_acpi_madt(&zero_header_without_override).is_some() {
+        return 118;
+    }
     let mut unaligned_override_madt = overridden_madt;
     unaligned_override_madt[48] = 1;
     unaligned_override_madt[9] = 0;

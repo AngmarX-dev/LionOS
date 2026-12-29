@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=534" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=535" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -47,6 +47,7 @@ This inventory confirms that no C translation units remain in the current branch
 ## Implemented Foundations
 
 - The 32-bit boot entry probes EFLAGS.ID before executing CPUID, verifies that basic leaf 1 exists, and requires both PAE and SSE2 before enabling the corresponding CR4 features.
+- ACPI MADT Local APIC Address Override records take precedence over the fixed 32-bit header address; both in-memory and physical-table readers validate the effective address after processing the override. Invalid header addresses still fail when no override is present.
 
 - Boot infrastructure and Multiboot2 information validation.
 - A fixed-capacity task-stack pool with a checked 16-byte red zone below each usable stack; IRQ stack-owner validation, scheduler dispatch preflight, and safe reaping reject corrupted guard words. Each red-zone pattern is derived from its slot and allocation generation, so reusing a stack rotates its guard values; QEMU checks both cross-slot uniqueness and guard rotation on reuse. A scheduler integration regression proves corruption blocks dispatch planning and runnable selection. The final architecture handoff rejects IF-enabled or active-handler callers before taking the stack-pool lock, then revalidates the destination's exact generation-bearing pool handle and bounds immediately before loading its saved context. The pool does not yet provide unmapped guard pages or automatic stack growth.
