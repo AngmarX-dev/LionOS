@@ -2814,17 +2814,15 @@ pub fn allocator_metrics() -> Option<AllocatorMetrics> {
     }
 }
 
-/// Return a consistent fragmentation snapshot of the initialized frame allocator.
-///
-/// The allocator lock is held for the complete scan, so concurrent allocations
-/// cannot split or merge runs halfway through the snapshot. None means the
-/// allocator is uninitialized or its ownership/accounting metadata is invalid.
 /// Audit mapping references across every allocator-managed runtime frame.
 ///
-/// The allocator lock covers validation and the complete scan, so the returned
-/// totals describe one consistent allocator state. Reserved boot frames are
-/// excluded from the counts. None indicates uninitialized or inconsistent
-/// allocator metadata. This O(MAX_FRAMES) diagnostic is not an allocation fast path.
+/// The allocator lock covers metadata validation and the complete scan, so the
+/// returned totals describe one consistent allocator state. Reserved boot
+/// frames are excluded. `mapped_frames` counts allocated frames with at least
+/// one live mapping; `total_references` includes aliases, and
+/// `maximum_references` reports the largest per-frame alias count. `None`
+/// indicates an uninitialized allocator, inconsistent metadata, or checked
+/// accounting overflow. This O(MAX_FRAMES) diagnostic is not an allocation fast path.
 pub fn mapping_reference_metrics() -> Option<MappingReferenceMetrics> {
     let _allocator_guard = ALLOCATOR_LOCK.lock();
     unsafe {

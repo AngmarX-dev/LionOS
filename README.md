@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=529" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=530" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -258,3 +258,6 @@ The QEMU parser self-test exposed and fixed an ACPI signature predicate regressi
 
 
 The ACPI RSDP revision regression now asserts the precise `InvalidAcpiRsdp` parser error for a checksum-correct reserved Revision 1 fixture, and the parser documentation explicitly distinguishes Revision 0 from the reserved value. Kernel capability remains 19%; no GUI files changed.
+
+
+The frame allocator's mapping-reference metrics documentation now precisely distinguishes mapped frames from alias references and describes the conditions that produce an unavailable snapshot. This is a documentation correction only; allocator behavior and the 19% capability estimate are unchanged.

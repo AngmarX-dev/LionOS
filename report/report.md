@@ -2332,3 +2332,11 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Correction:** Updated the RSDP parser documentation to state that only Revision 0 uses the legacy 20-byte ACPI 1.0 layout and Revision 1 is reserved. The previous comment still grouped Revision 1 with Revision 0 after the parser had begun rejecting it.
 - **Regression precision:** The checksum-correct Revision 1 fixture now asserts the exact `InvalidAcpiRsdp` error rather than only checking the public `Option` wrapper returns `None`. This distinguishes the reserved-revision rejection from unrelated parse failures.
 - **Validation:** The exact-SHA workflow for the parent revision is still running at the time of this update; the new assertion requires its own CI run. Capability estimate remains 19%; no GUI files changed.
+
+
+## 2026-12-30 — Clarify frame mapping-reference metrics contract
+
+- **Audit finding:** The documentation immediately preceding `mapping_reference_metrics` incorrectly described a fragmentation snapshot before switching to mapping-reference details. This conflated two distinct allocator diagnostics and obscured what each returned counter represents.
+- **Correction:** Replaced the stale fragmentation text with the exact mapping-reference contract: mapped-frame count, aggregate alias-reference count, maximum per-frame references, exclusion of reserved boot frames, and `None` conditions including checked-accounting overflow. Runtime code and allocator state transitions are unchanged.
+- **Validation:** Verified the edited documentation against the implementation's lock scope, full metadata preflight, and checked counter accumulation. The exact-SHA CI run will validate that the source remains accepted by the pinned freestanding toolchain and that the boot pipeline remains unaffected.
+- **Scope and progress:** Kernel allocator API documentation only; no GUI changes and no capability increase. The estimate remains 19%.
