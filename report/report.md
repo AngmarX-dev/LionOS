@@ -2325,3 +2325,10 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Change:** Added a shared revision predicate that rejects exactly Revision 1 while retaining Revision 0 and the extended Revision 2+ path. The boot self-test exhausts all 256 revision-byte values, rejects a checksum-correct Revision 1 fixture, and confirms that a Revision 3 extended-layout fixture remains accepted.
 - **Validation:** The new domain test and parser fixtures are wired into `bootinfo::self_test_failure_code` (failure codes 114–116). Exact-SHA CI must complete the freestanding build, Multiboot2 validation, ISO packaging and QEMU boot before success is claimed.
 - **Scope and progress:** RSDP input validation only; no APIC activation, interrupt-routing change, or GUI modification. Capability estimate remains 19%, because this closes a firmware-input validation gap rather than adding a kernel subsystem.
+
+
+## 2026-12-30 — Tighten RSDP revision regression diagnostics
+
+- **Correction:** Updated the RSDP parser documentation to state that only Revision 0 uses the legacy 20-byte ACPI 1.0 layout and Revision 1 is reserved. The previous comment still grouped Revision 1 with Revision 0 after the parser had begun rejecting it.
+- **Regression precision:** The checksum-correct Revision 1 fixture now asserts the exact `InvalidAcpiRsdp` error rather than only checking the public `Option` wrapper returns `None`. This distinguishes the reserved-revision rejection from unrelated parse failures.
+- **Validation:** The exact-SHA workflow for the parent revision is still running at the time of this update; the new assertion requires its own CI run. Capability estimate remains 19%; no GUI files changed.

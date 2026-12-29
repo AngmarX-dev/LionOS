@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=528" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=529" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -255,3 +255,6 @@ ACPI root-pointer signature validation now uses const-compatible byte comparison
 
 
 The QEMU parser self-test exposed and fixed an ACPI signature predicate regression: the const-compatible comparison now recognizes both exact RSDT and XSDT expected signatures, rather than accidentally requiring the first byte to be `R`. The exhaustive 4×4 expected/actual signature matrix now has the intended two valid diagonal cases. Capability estimate remains 19%.
+
+
+The ACPI RSDP revision regression now asserts the precise `InvalidAcpiRsdp` parser error for a checksum-correct reserved Revision 1 fixture, and the parser documentation explicitly distinguishes Revision 0 from the reserved value. Kernel capability remains 19%; no GUI files changed.

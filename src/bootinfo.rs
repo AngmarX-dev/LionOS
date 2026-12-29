@@ -386,8 +386,8 @@ fn acpi_rsdp_revision_domain_is_exhaustive() -> bool {
 }
 
 /// Validate an ACPI Root System Description Pointer supplied by the bootloader.
-/// Revision 0/1 uses the 20-byte ACPI 1.0 checksum; revision 2+ also validates
-/// the declared extended length, XSDT address and full extended checksum.
+/// Revision 0 uses the 20-byte ACPI 1.0 checksum; Revision 1 is reserved.
+/// Revision 2+ also validates the declared extended length, XSDT address and full checksum.
 fn parse_acpi_rsdp_checked(bytes: &[u8]) -> Result<AcpiRsdpInfo, BootInfoError> {
     if bytes.len() < 20 {
         return Err(BootInfoError::InvalidAcpiRsdpLength);
@@ -1940,7 +1940,7 @@ pub fn self_test_failure_code() -> u32 {
     reserved_revision_rsdp[15] = 1;
     reserved_revision_rsdp[8] = 0;
     reserved_revision_rsdp[8] = 0u8.wrapping_sub(reserved_revision_rsdp.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
-    if parse_acpi_rsdp(&reserved_revision_rsdp).is_some() { return 115; }
+    if !matches!(parse_acpi_rsdp_checked(&reserved_revision_rsdp), Err(BootInfoError::InvalidAcpiRsdp)) { return 115; }
     let mut extended_rsdp = [0u8; 36];
     extended_rsdp[..8].copy_from_slice(b"RSD PTR ");
     extended_rsdp[15] = 2;
