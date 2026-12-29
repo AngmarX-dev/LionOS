@@ -1010,10 +1010,10 @@ unsafe fn read_physical_acpi_madt(memory: &AcpiPhysicalMemory, address: u64) -> 
             } || !acpi_madt_record_flags_valid(prefix[0], &record[..record_length]) {
                 return None;
             }
-        } else if matches!(prefix[0], 1 | 2 | 3 | 4 | 5 | 6 | 8 | 10) {
+        } else if matches!(prefix[0], 1 | 2 | 3 | 4 | 5 | 6 | 8 | 9 | 10) {
             // I/O SAPIC and Platform Interrupt Source records both require
             // their complete 16-byte fixed prefixes.
-            let prefix_length = if prefix[0] == 6 || prefix[0] == 8 {
+            let prefix_length = if matches!(prefix[0], 6 | 8 | 9) {
                 16
             } else {
                 core::cmp::min(record_length, 12)
@@ -2417,6 +2417,7 @@ pub fn self_test_failure_code() -> u32 {
         );
         if AcpiMadtEntries::new(&invalid_reserved_x2).is_some()
             || parse_acpi_madt(&invalid_reserved_x2).is_some()
+            || acpi_madt_record_flags_valid(9, &invalid_reserved_x2[44..60])
         {
             return 110;
         }

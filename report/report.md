@@ -2379,3 +2379,12 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Regression coverage:** Added a checksum-correct MADT fixture with a zero fixed-header address and a valid Type-5 override, which must parse to the override address. Added a companion fixture with a zero fixed-header address and no override, which must still be rejected.
 - **Validation:** Exact-SHA GitHub Actions validation is required for the updated Rust parser, Multiboot2 packaging, ISO generation, and QEMU boot. The physical reader follows the same deferred-validation rule; the new focused fixtures directly exercise the in-memory parser.
 - **Scope and progress:** ACPI MADT correctness only; no APIC activation, interrupt routing changes, or GUI changes. Kernel capability estimate remains 19%.
+
+
+## 2026-12-30 — Align physical MADT x2APIC reserved-field validation
+
+- **Audit finding:** The in-memory MADT parser validates Type-9 Processor Local x2APIC bytes 2–3 as reserved-zero fields. The streaming physical-memory parser validated processor flags and identities through its topology pass, but its generic record-validation dispatch omitted Type 9. Consequently, malformed firmware could pass nonzero reserved bytes through physical discovery even though the in-memory parser rejected the same record.
+- **Correction:** Added Type 9 to the physical reader's common record-validation path and copy its complete 16-byte fixed record before validation. The existing shared validator now checks both reserved bytes and processor flags consistently across both parsing paths.
+- **Regression coverage:** Extended the existing checksum-correct Type-9 fixture so each reserved byte is independently rejected by the common validator as well as by the in-memory table parser.
+- **Validation:** The preceding commit's exact-SHA workflow completed successfully, including freestanding build, Multiboot2 validation, ISO packaging, and QEMU boot. This change is pushed separately and requires its own exact-SHA CI run; no success is claimed before that run completes.
+- **Scope and progress:** ACPI MADT input validation only; no APIC activation, interrupt routing, or GUI changes. Kernel capability estimate remains 19%.
