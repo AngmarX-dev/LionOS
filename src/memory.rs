@@ -1815,16 +1815,39 @@ pub fn allocate_zeroed_contiguous_frames_below_with_boundary(
     Some(address)
 }
 
-/// Return a previously allocated frame to the allocator.
+/// Return a previously allocated frame to the allocator without scrubbing it.
 ///
-/// The result must be checked: `false` means the address was not a live frame
-/// owned by this allocator and no allocator state was changed.
+/// Use `free_zeroed_frame` when the previous contents must not be observable by
+/// a later allocation. The result must be checked: `false` means the address
+/// was not a releasable frame owned by this allocator and no state was changed.
 #[must_use = "check whether the physical frame was actually released"]
 pub fn free_frame(address: u32) -> bool {
+    release_frame(address, false)
+}
+
+/// Clear a complete allocator-owned frame before making it available for reuse.
+///
+/// Scrubbing and the ownership transition occur under the allocator IRQ lock.
+/// The frame must have no live mapping references, paging must be active, and
+/// its complete 4 KiB identity-mapped range must be writable. A mapped frame,
+/// malformed address, or inconsistent allocator state is rejected without
+/// clearing memory or changing allocator metadata.
+#[must_use = "check whether the zeroed physical frame was actually released"]
+pub fn free_zeroed_frame(address: u32) -> bool {
+    release_frame(address, true)
+}
+
+/// Shared frame-release transaction. When requested, scrub only after every
+/// ownership, mapping-pin and accounting precondition has been validated, but
+/// before publishing the frame as free. The allocator lock prevents a mapper
+/// from acquiring a new pin between that validation and publication.
+fn release_frame(address: u32, zero_contents: bool) -> bool {
     let _allocator_guard = ALLOCATOR_LOCK.lock();
     let initialized =
         unsafe { core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATOR_INITIALIZED)) };
-    if !initialized {
+    if !initialized || (zero_contents
+        && (!crate::paging::paging_is_active() || !zeroed_frame_address_valid(address)))
+    {
         return false;
     }
     let first_runtime_frame =
@@ -1840,6 +1863,7 @@ pub fn free_frame(address: u32) -> bool {
     {
         return false;
     }
+
     unsafe {
         // A set free/reserved bit alone does not prove allocation ownership:
         // only frames handed out by allocate_frame may be returned.
@@ -1848,7 +1872,7 @@ pub fn free_frame(address: u32) -> bool {
         let allocated_word =
             core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[word_index]));
         // Compute all replacement metadata as one pure transition. If any
-        // ownership or accounting precondition fails, no allocator word changes.
+        // ownership, pin or accounting precondition fails, no state changes.
         let Some((next_bitmap_word, next_allocated_word, next_free_frames)) =
             frame_release_transition(
                 bitmap_word,
@@ -1861,8 +1885,18 @@ pub fn free_frame(address: u32) -> bool {
         else {
             return false;
         };
-        // The lock keeps this fully validated transition indivisible with
-        // respect to every other allocator operation.
+
+        if zero_contents {
+            // Volatile byte stores make the scrub observable; the compiler
+            // cannot elide it before the ownership handoff.
+            let bytes = address as *mut u8;
+            for offset in 0..PAGE_SIZE as usize {
+                bytes.add(offset).write_volatile(0);
+            }
+        }
+
+        // No fallible operation remains. Publish ownership and accounting only
+        // after the optional scrub has completed under the same lock.
         core::ptr::write_volatile(
             core::ptr::addr_of_mut!(ALLOCATED_BITMAP[word_index]),
             next_allocated_word,
@@ -1877,6 +1911,51 @@ pub fn free_frame(address: u32) -> bool {
         );
     }
     true
+}
+
+/// Boot-time regression for zero-before-release and mapping-pin exclusion.
+///
+/// The BSP-only test poisons one frame, proves a live mapping pin prevents both
+/// scrubbing and release, then unpins it and verifies the recycled frame is
+/// completely zero before returning it to the allocator.
+pub fn zeroed_release_self_test() -> bool {
+    if !crate::paging::paging_is_active() || !invariants_hold() {
+        return false;
+    }
+    let free_before = free_frame_count();
+    let Some(address) = allocate_frame() else { return false; };
+    if !zeroed_frame_address_valid(address) {
+        let _ = free_frame(address);
+        return false;
+    }
+
+    unsafe { core::ptr::write_bytes(address as *mut u8, 0xA5, PAGE_SIZE as usize); }
+    if pin_frame_mapping(address as u64).is_none() {
+        let _ = free_frame(address);
+        return false;
+    }
+
+    let pinned_release_rejected = !free_zeroed_frame(address)
+        && allocated_frame_mapping_refs_match(address as u64, 1)
+        && (0..PAGE_SIZE as usize).all(|offset| unsafe {
+            core::ptr::read_volatile((address as *const u8).add(offset)) == 0xA5
+        });
+    let unpinned = unpin_frame_mapping(address as u64).is_some();
+    let released = unpinned && free_zeroed_frame(address);
+    let recycled = if released { allocate_frame() } else { None };
+    let same_frame_reused = recycled == Some(address);
+    let contents_are_zero = same_frame_reused && (0..PAGE_SIZE as usize).all(|offset| unsafe {
+        core::ptr::read_volatile((address as *const u8).add(offset)) == 0
+    });
+    let recycled_frame_released = recycled.map_or(false, free_frame);
+    pinned_release_rejected
+        && unpinned
+        && released
+        && same_frame_reused
+        && contents_are_zero
+        && recycled_frame_released
+        && free_frame_count() == free_before
+        && invariants_hold()
 }
 
 

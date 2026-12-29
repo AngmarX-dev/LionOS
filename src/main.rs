@@ -2705,6 +2705,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             serial_write("[ OK ] PAE paging enabled; 256 MiB identity map and MMIO window installed\n");
             serial_write("[ OK ] PAE activation readback verified CR4.PAE, CR3 root, CR0.PG and CR0.WP\n");
             serial_write(if paging::nx_enabled() { "[ OK ] EFER.NXE enabled; NX paging mode is available\n" } else { "[INFO] EFER.NXE unavailable; legacy executable-page policy retained\n" });
+            if !memory::zeroed_release_self_test() {
+                serial_write("[FAIL] Physical frame zero-before-release or mapping-pin exclusion self-test failed\n");
+                halt_forever();
+            }
+            serial_write("[ OK ] Physical frame release scrubs all bytes under allocator lock and rejects live mapping pins without mutation\n");
             if !test_zeroed_contiguous_frame_allocation() {
                 serial_write("[FAIL] Zeroed contiguous frame allocation failed alignment, full-range clearing or ownership checks\n");
                 halt_forever();

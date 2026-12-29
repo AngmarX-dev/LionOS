@@ -1531,3 +1531,8 @@ Unified the scheduler's deadline-only and saved-stack timed-blocking APIs behind
 #### Timed-block API documentation and saved-ESP regression
 
 Removed an orphaned scheduler doc comment left by the timed-blocking refactor and added an explicit regression for the metadata-only deadline API. The test verifies that blocking and waking a task through `block_current_until` leaves its previously prepared ESP unchanged; the live ESP is recorded later by the architecture switch path. It also checks the task remains Blocked before its deadline, becomes Ready at expiry, and publishes the deferred reschedule request. Kernel capability remains 18%; this clarifies and validates the existing cooperative handoff contract.
+
+
+#### Zero-before-release physical-frame API
+
+Added `free_zeroed_frame` as an explicit confidentiality-oriented release path. It shares the normal allocator release transaction, validates initialization, the complete writable identity-mapped page, allocator ownership, mapping-reference count, and free-count capacity before touching memory. The complete 4 KiB frame is scrubbed with volatile stores while the allocator IRQ lock remains held; only after the scrub completes are ownership bitmaps and free-frame accounting published. A live mapping pin rejects the operation without clearing bytes or changing metadata. The BSP boot regression poisons a frame, pins it, verifies rejection and byte preservation, unpins it, releases it through the zeroed path, reacquires the same first-fit frame, checks every byte is zero, and restores the original allocator count and invariants. The capability estimate remains 18%: this adds a safer frame-reclamation primitive but does not add a new memory-management subsystem or complete virtual memory.

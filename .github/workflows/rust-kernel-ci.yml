@@ -279,6 +279,7 @@ jobs:
           grep -F "[ OK ] Contiguous release rejects a pinned member without freeing neighboring frames" build/rust-serial.log
           grep -F "[ OK ] Contiguous release remains atomic across physical-frame bitmap word boundaries" build/rust-serial.log
           grep -F "[ OK ] Zeroed contiguous frame allocation clears every byte across aligned recycled frames and restores allocator accounting" build/rust-serial.log
+          grep -F "[ OK ] Physical frame release scrubs all bytes under allocator lock and rejects live mapping pins without mutation" build/rust-serial.log
           grep -F "[ OK ] PAE paging enabled; 256 MiB identity map and MMIO window installed" build/rust-serial.log
           grep -F "[ OK ] PAE activation readback verified CR4.PAE, CR3 root, CR0.PG and CR0.WP" build/rust-serial.log
           grep -F "[ OK ] PAE map/write/read/unmap self-test passed" build/rust-serial.log
