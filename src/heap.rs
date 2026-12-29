@@ -235,31 +235,39 @@ fn header_corruption_self_test(pointer: *mut u8, layout: Layout) -> bool {
     let original = unsafe { ptr::read_unaligned(header_ptr) };
     let mut valid = true;
 
+    // Exercise every single-bit mutation in every header word. This catches
+    // checksum or validation drift that a low-bit-only fixture could miss.
     for field in 0..6 {
-        let mut corrupted = original;
-        match field {
-            0 => corrupted.checksum ^= 1,
-            1 => corrupted.start ^= 1,
-            2 => corrupted.slots ^= 1,
-            3 => corrupted.offset ^= 1,
-            4 => corrupted.size ^= 1,
-            5 => corrupted.alignment ^= 1,
-            _ => return false,
-        }
-        unsafe { ptr::write_unaligned(header_ptr, corrupted); }
-        let rejected_without_bitmap_mutation = {
-            let mut state = STATE.lock();
-            let mut before = [0u32; WORDS];
-            for index in 0..WORDS {
-                let value = unsafe { ptr::read_volatile(state.bitmap.as_ptr().add(index)) };
-                unsafe { ptr::write_volatile(before.as_mut_ptr().add(index), value); }
+        for bit in 0..u32::BITS {
+            let mask = 1u32 << bit;
+            let mut corrupted = original;
+            match field {
+                0 => corrupted.checksum ^= mask,
+                1 => corrupted.start ^= mask,
+                2 => corrupted.slots ^= mask,
+                3 => corrupted.offset ^= mask,
+                4 => corrupted.size ^= mask,
+                5 => corrupted.alignment ^= mask,
+                _ => return false,
             }
-            let accepted = state.deallocate(base(), pointer, layout);
-            !accepted && bitmap_matches_snapshot(&state, &before)
-        };
-        unsafe { ptr::write_unaligned(header_ptr, original); }
-        if !rejected_without_bitmap_mutation {
-            valid = false;
+            unsafe { ptr::write_unaligned(header_ptr, corrupted); }
+            let rejected_without_bitmap_mutation = {
+                let mut state = STATE.lock();
+                let mut before = [0u32; WORDS];
+                for index in 0..WORDS {
+                    let value = unsafe { ptr::read_volatile(state.bitmap.as_ptr().add(index)) };
+                    unsafe { ptr::write_volatile(before.as_mut_ptr().add(index), value); }
+                }
+                let accepted = state.deallocate(base(), pointer, layout);
+                !accepted && bitmap_matches_snapshot(&state, &before)
+            };
+            unsafe { ptr::write_unaligned(header_ptr, original); }
+            if !rejected_without_bitmap_mutation {
+                valid = false;
+                break;
+            }
+        }
+        if !valid {
             break;
         }
     }
