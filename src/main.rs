@@ -540,12 +540,41 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                             && memory::allocate_contiguous_frames_below(3, 4, memory::PAGE_SIZE).is_none()
                             && memory::free_frame_count() == before
                             && memory::invariants_hold();
+                    // DMA-style allocations must stay inside one power-of-two
+                    // physical boundary. Invalid constraints must not reserve frames.
+                    let invalid_dma_boundary_preserves_allocator =
+                        memory::allocate_contiguous_frames_with_boundary(3, 1, 0).is_none()
+                            && memory::allocate_contiguous_frames_with_boundary(3, 1, 3).is_none()
+                            && memory::allocate_contiguous_frames_with_boundary(3, 1, 2).is_none()
+                            && memory::allocate_contiguous_frames_with_boundary(3, 3, 16).is_none()
+                            && memory::free_frame_count() == before
+                            && memory::invariants_hold();
+                    const DMA_BOUNDARY_FRAMES: usize = 16;
+                    let dma_boundary_run = memory::allocate_contiguous_frames_with_boundary(
+                        DMA_BOUNDARY_FRAMES, 1, DMA_BOUNDARY_FRAMES,
+                    );
+                    let dma_boundary_run_valid = dma_boundary_run.map_or(false, |start| {
+                        let first_frame = start / memory::PAGE_SIZE;
+                        let last_frame = first_frame + DMA_BOUNDARY_FRAMES as u32 - 1;
+                        let aligned_to_boundary = first_frame % DMA_BOUNDARY_FRAMES as u32 == 0;
+                        let contained_in_one_window = first_frame / DMA_BOUNDARY_FRAMES as u32
+                            == last_frame / DMA_BOUNDARY_FRAMES as u32;
+                        let accounting_valid = memory::free_frame_count()
+                            == before - DMA_BOUNDARY_FRAMES as u32
+                            && memory::invariants_hold();
+                        let released = memory::free_contiguous_frames(start, DMA_BOUNDARY_FRAMES);
+                        aligned_to_boundary && contained_in_one_window && accounting_valid
+                            && released
+                            && memory::free_frame_count() == before
+                            && memory::invariants_hold()
+                    });
                     if !invalid_contiguous_requests_rejected || !contiguous_allocated
                         || !malformed_contiguous_release_rejected || !partial_release
                         || !partial_run_rejected || !partial_remainder_released
                         || !atomic_run_released || !pinned_run_rejected_atomically
                         || !multiword_release_atomic
                         || !bounded_run_valid || !invalid_bound_preserves_allocator
+                        || !invalid_dma_boundary_preserves_allocator || !dma_boundary_run_valid
                     {
                         serial_write("[FAIL] Contiguous frame allocation/release atomicity or ownership invariant failed\n");
                         halt_forever();
@@ -553,6 +582,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                     serial_write("[ OK ] Physical allocator allocates aligned contiguous runs and atomically releases only complete unpinned owned runs\n");
                     serial_write("[ OK ] Contiguous release rejects a pinned member without freeing neighboring frames\n");
                     serial_write("[ OK ] Contiguous release remains atomic across physical-frame bitmap word boundaries\n");
+                    serial_write("[ OK ] DMA-style contiguous allocations honor power-of-two physical boundaries without allocator leaks\n");
 
                     serial_write("[ OK ] Contiguous frame allocation honors exclusive physical-address ceilings and preserves allocator accounting\n");
                     match memory::allocate_frame() {
