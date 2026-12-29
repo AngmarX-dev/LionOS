@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=412" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=413" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -75,4 +75,4 @@ The [Rust Kernel CI workflow](https://github.com/AngmarX-dev/LionOS/actions/work
 
 The QEMU serial-log checks verify real line terminators and one authoritative scheduler sleep self-test diagnostic. EFLAGS snapshots and explicit CLI/STI/HLT wait boundaries retain accurate compiler memory effects, preventing ordinary memory accesses from being reordered across asynchronous interrupt-state transitions. The assertion matches the current kernel message and is quoted as a single shell argument.
 
-A successful QEMU run does not replace validation on physical hardware.
+The fixed-capacity kernel heap is initialized after PAE activation, and its allocator self-test is required by CI. The test validates aligned allocation, non-overlap, payload integrity, checked release/reuse, and bounded exhaustion. A successful QEMU run does not replace validation on physical hardware.
