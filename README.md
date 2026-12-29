@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=517" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=518" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -220,3 +220,8 @@ The CPU topology self-test now sweeps every value in the 16-bit CPUID EBX logica
 ### Exhaustively validate CPUID topology reserved-bit masks
 
 The CPU topology self-test now toggles every bit independently across the EAX, EBX, and ECX register images used by CPUID leaves 0xB and 0x1F. It accepts exactly EAX[4:0], EBX[15:0], and ECX[15:0], and rejects every reserved bit in all three fields. This complements the exhaustive EBX logical-processor count sweep and guards the shared reserved-bit validator against field-mask regressions. Runtime topology discovery policy is unchanged; kernel capability remains 19%, and no GUI files changed.
+
+
+### Exercise CPUID topology reserved bits through the full enumerator
+
+The topology boot self-test now injects every reserved bit in EAX, EBX, and ECX independently into an otherwise valid CPUID 0x1F hierarchy. All 59 malformed register images must invalidate the complete leaf and preserve the original leaf-1 APIC identity fallback. This complements the isolated 96-position field-mask test by verifying fail-closed behavior at the parser boundary. No runtime discovery policy or APIC state is changed; capability remains 19%.

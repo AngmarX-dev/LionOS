@@ -490,6 +490,45 @@ const _: [(); 0] = [(); topology_reserved_bits_valid(0x20, 1, 0x0100) as usize];
 const _: [(); 0] = [(); topology_reserved_bits_valid(0, 0x0001_0000, 0x0100) as usize];
 const _: [(); 0] = [(); topology_reserved_bits_valid(0, 1, 0x0001_0100) as usize];
 
+/// Feed every reserved topology-register bit through the complete leaf parser.
+fn topology_reserved_bits_rejected_by_enumerator() -> bool {
+    let baseline = decode_features(1, 0x0C00_0000, 0, 0);
+    let mut field = 0u32;
+    while field < 3 {
+        let first_reserved = if field == 0 { 5 } else { 16 };
+        let mut bit = first_reserved;
+        while bit < 32 {
+            let mask = 1u32 << bit;
+            let malformed = enumerate_topology_leaf_with(
+                baseline,
+                0x1F,
+                true,
+                |_, subleaf| match subleaf {
+                    0 => {
+                        let mut registers = TopologyRegisters {
+                            eax: 0, ebx: 2, ecx: 0x100, edx: 0x1234,
+                        };
+                        match field {
+                            0 => registers.eax |= mask,
+                            1 => registers.ebx |= mask,
+                            _ => registers.ecx |= mask,
+                        }
+                        registers
+                    }
+                    1 => TopologyRegisters { eax: 1, ebx: 2, ecx: 0x201, edx: 0x1234 },
+                    _ => TopologyRegisters { eax: 0, ebx: 0, ecx: 2, edx: 0x1234 },
+                },
+            );
+            if malformed.topology_leaf_supported || malformed.initial_apic_id != baseline.initial_apic_id {
+                return false;
+            }
+            bit += 1;
+        }
+        field += 1;
+    }
+    true
+}
+
 /** Exhaust every bit in the CPUID topology EAX, EBX and ECX register fields. */
 fn topology_reserved_bits_domain_is_exact() -> bool {
     let mut field = 0u32;
@@ -782,7 +821,10 @@ pub fn features() -> CpuFeatures {
 
 /// Validate feature decoding, topology enumeration and fallback behavior.
 pub fn self_test() -> bool {
-    if !topology_level_count_domain_is_exact() || !topology_reserved_bits_domain_is_exact() { return false; }
+    if !topology_level_count_domain_is_exact()
+        || !topology_reserved_bits_domain_is_exact()
+        || !topology_reserved_bits_rejected_by_enumerator()
+    { return false; }
     let edx = (1 << 3) | (1 << 5) | (1 << 6) | (1 << 9) | (1 << 25) | (1 << 26);
     let ecx = (1 << 0) | (1 << 9) | (1 << 19) | (1 << 20) | (1 << 21)
         | (1 << 26) | (1 << 27) | (1 << 28);

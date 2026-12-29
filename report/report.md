@@ -2227,3 +2227,11 @@ A specification audit of the ACPI 6.6 MADT tables found two missing structural c
 The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, and ECX register images used by CPUID leaves 0xB and 0x1F. For each register, the test independently verifies that the architecturally defined field bits are accepted (EAX[4:0], EBX[15:0], ECX[15:0]) and every reserved bit is rejected. This supplements the exhaustive 16-bit EBX logical-processor count test. The production validator is unchanged; this change strengthens regression coverage for its exact masks.
 
 **Validation:** CI is required to compile the freestanding kernel, validate the Multiboot2 image, package the ISO, and complete the QEMU boot self-tests for this exact commit. The previous commit's exact-SHA workflow completed successfully. Kernel capability remains 19%; this is a validation-coverage improvement, not a new kernel subsystem.
+
+
+## 2026-12-30 — Exercise topology reserved bits through the complete CPUID enumerator
+
+- **Audit finding:** The previous exhaustive test verified the reserved-bit predicate in isolation. It did not independently prove that every reserved bit causes the complete CPUID 0x1F enumeration to reject the hierarchy and preserve the leaf-1 fallback identity.
+- **Change:** Added 59 parser-level mutation cases: EAX[31:5], EBX[31:16], and ECX[31:16]. Each case starts from a valid first topology level, injects one reserved bit, and requires the enumerator to reject the entire topology leaf without publishing a partial APIC ID.
+- **Validation:** The cases execute through the existing CPU boot self-test and are therefore included in the exact-SHA QEMU CI path. CI for this new commit is pending; no runtime pass is claimed yet.
+- **Scope and progress:** CPU topology validation only; no APIC activation, interrupt routing, or GUI changes. Capability estimate remains 19%, as this is parser regression coverage rather than a new kernel subsystem.
