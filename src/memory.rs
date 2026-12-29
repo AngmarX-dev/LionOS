@@ -2066,6 +2066,57 @@ fn mapping_batch_reference_transaction_self_test() -> bool {
             && free_frame_count() == baseline
             && invariants_hold();
 
+    // Aliases must contribute independent mapping references. Two complete
+    // batch pins should produce a count of two per frame; each batch unpin
+    // drops exactly one reference, and a third unpin must fail atomically.
+    let Some(alias_start) = allocate_contiguous_frames(2, 1) else { return false; };
+    let alias_second = alias_start + PAGE_SIZE;
+    let alias_first_pin = pin_contiguous_frame_mappings(alias_start as u64, 2);
+    let alias_second_pin = alias_first_pin
+        && pin_contiguous_frame_mappings(alias_start as u64, 2);
+    let alias_double_pinned = alias_second_pin
+        && allocated_frame_mapping_refs_match(alias_start as u64, 2)
+        && allocated_frame_mapping_refs_match(alias_second as u64, 2);
+    let alias_first_unpin = alias_double_pinned
+        && unpin_contiguous_frame_mappings(alias_start as u64, 2);
+    let alias_single_pinned = alias_first_unpin
+        && allocated_frame_mapping_refs_match(alias_start as u64, 1)
+        && allocated_frame_mapping_refs_match(alias_second as u64, 1);
+    let alias_second_unpin = alias_single_pinned
+        && unpin_contiguous_frame_mappings(alias_start as u64, 2);
+    let alias_zero_pinned = alias_second_unpin
+        && allocated_frame_mapping_refs_match(alias_start as u64, 0)
+        && allocated_frame_mapping_refs_match(alias_second as u64, 0);
+    let alias_extra_unpin_rejected = alias_zero_pinned
+        && !unpin_contiguous_frame_mappings(alias_start as u64, 2)
+        && allocated_frame_mapping_refs_match(alias_start as u64, 0)
+        && allocated_frame_mapping_refs_match(alias_second as u64, 0);
+
+    // Recover any valid intermediate state before releasing the fixture. The
+    // batch API is expected to leave both frames at the same reference count.
+    let alias_recovered = if allocated_frame_mapping_refs_match(alias_start as u64, 0)
+        && allocated_frame_mapping_refs_match(alias_second as u64, 0)
+    {
+        true
+    } else if allocated_frame_mapping_refs_match(alias_start as u64, 1)
+        && allocated_frame_mapping_refs_match(alias_second as u64, 1)
+    {
+        unpin_contiguous_frame_mappings(alias_start as u64, 2)
+            && allocated_frame_mapping_refs_match(alias_start as u64, 0)
+            && allocated_frame_mapping_refs_match(alias_second as u64, 0)
+    } else if allocated_frame_mapping_refs_match(alias_start as u64, 2)
+        && allocated_frame_mapping_refs_match(alias_second as u64, 2)
+    {
+        unpin_contiguous_frame_mappings(alias_start as u64, 2)
+            && unpin_contiguous_frame_mappings(alias_start as u64, 2)
+            && allocated_frame_mapping_refs_match(alias_start as u64, 0)
+            && allocated_frame_mapping_refs_match(alias_second as u64, 0)
+    } else {
+        false
+    };
+    let alias_fixture_released = alias_recovered
+        && free_contiguous_frames(alias_start, 2);
+
     // A free tail frame must make the complete pin operation fail while the
     // preceding allocated frame remains completely unpinned.
     let Some(pin_start) = allocate_contiguous_frames(2, 1) else { return false; };
@@ -2118,6 +2169,11 @@ fn mapping_batch_reference_transaction_self_test() -> bool {
     invalid_inputs_rejected
         && pin_rejected
         && pin_unchanged
+        && alias_double_pinned
+        && alias_single_pinned
+        && alias_zero_pinned
+        && alias_extra_unpin_rejected
+        && alias_fixture_released
         && unpin_rejected
         && unpin_unchanged
         && unpin_fixture_released
