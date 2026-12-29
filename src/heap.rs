@@ -293,6 +293,15 @@ unsafe impl GlobalAlloc for KernelAllocator {
             let _ = STATE.lock().deallocate(base(), pointer, layout);
         }
     }
+
+    /// Use the kernel heap's checked resize path for standard allocator clients.
+    ///
+    /// # Safety
+    /// The pointer and layout must describe a live allocation from this allocator,
+    /// and no other reference may access it during the resize.
+    unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        unsafe { reallocate(pointer, layout, new_size) }
+    }
 }
 
 /// Compare a live allocator bitmap with a snapshot without lowering the
@@ -528,7 +537,8 @@ fn reallocation_self_test() -> bool {
         Ok(layout) => layout,
         Err(_) => { unsafe { ALLOCATOR.dealloc(original, old_layout); } return false; }
     };
-    let grown = unsafe { reallocate(original, old_layout, grown_layout.size()) };
+    // Exercise the standard GlobalAlloc entry point, not only the public helper.
+    let grown = unsafe { ALLOCATOR.realloc(original, old_layout, grown_layout.size()) };
     if grown.is_null() {
         unsafe { ALLOCATOR.dealloc(original, old_layout); }
         return false;
@@ -545,7 +555,7 @@ fn reallocation_self_test() -> bool {
         Ok(layout) => layout,
         Err(_) => { unsafe { ALLOCATOR.dealloc(grown, grown_layout); } return false; }
     };
-    let shrunk = unsafe { reallocate(grown, grown_layout, shrunk_layout.size()) };
+    let shrunk = unsafe { ALLOCATOR.realloc(grown, grown_layout, shrunk_layout.size()) };
     if shrunk.is_null() {
         unsafe { ALLOCATOR.dealloc(grown, grown_layout); }
         return false;
