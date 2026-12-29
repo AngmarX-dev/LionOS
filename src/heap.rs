@@ -211,6 +211,20 @@ unsafe impl GlobalAlloc for KernelAllocator {
     }
 }
 
+/// Compare a live allocator bitmap with a snapshot without lowering the
+/// operation to an external libc-style byte-comparison routine.
+#[inline(never)]
+fn bitmap_matches_snapshot(state: &State, snapshot: &[u32; WORDS]) -> bool {
+    let mut index = 0;
+    while index < WORDS {
+        let current = unsafe { ptr::read_volatile(state.bitmap.as_ptr().add(index)) };
+        let expected = unsafe { ptr::read_volatile(snapshot.as_ptr().add(index)) };
+        if current != expected { return false; }
+        index += 1;
+    }
+    true
+}
+
 /// Corrupt each in-band header word independently and prove that failed
 /// validation leaves the complete allocator bitmap unchanged.
 fn header_corruption_self_test(pointer: *mut u8, layout: Layout) -> bool {
@@ -235,11 +249,13 @@ fn header_corruption_self_test(pointer: *mut u8, layout: Layout) -> bool {
         unsafe { ptr::write_unaligned(header_ptr, corrupted); }
         let rejected_without_bitmap_mutation = {
             let mut state = STATE.lock();
-            let before = state.bitmap;
+            let mut before = [0u32; WORDS];
+            for index in 0..WORDS {
+                let value = unsafe { ptr::read_volatile(state.bitmap.as_ptr().add(index)) };
+                unsafe { ptr::write_volatile(before.as_mut_ptr().add(index), value); }
+            }
             let accepted = state.deallocate(base(), pointer, layout);
-            let unchanged = state.bitmap == before;
-            state.bitmap = before;
-            !accepted && unchanged
+            !accepted && bitmap_matches_snapshot(&state, &before)
         };
         unsafe { ptr::write_unaligned(header_ptr, original); }
         if !rejected_without_bitmap_mutation {
