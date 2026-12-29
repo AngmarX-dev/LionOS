@@ -2090,3 +2090,8 @@ Extended the MMIO paging boot regression beyond range translation: after injecti
 ### Validate the maximum bounded physical-copy transfer
 
 Extended the physical-range copy boot regression with an exact-limit transfer of 64 KiB across sixteen contiguous physical pages. The test uses allocator-backed identity-mapped destination storage rather than placing large buffers on the boot stack, checks every copied byte with a deterministic pattern spanning page and higher-order offset bits, and then submits a 64 KiB plus one-byte request backed by a real seventeenth destination page. The oversized request must be rejected before changing the extra destination byte or leaving a scratch mapping. Teardown verifies every source and destination frame has zero mapping references, the private scratch PTE is empty, both allocations are reclaimed, the free-frame count returns to baseline, and allocator invariants hold. This strengthens the existing bounded firmware/physical-memory copy path; it does not add a new subsystem or change the capability estimate (19%). README and SVG metadata were synchronized (README cache-buster v492). No GUI files changed.
+
+
+### Synchronize the progress SVG after the physical-copy boundary test
+
+Corrected the progress asset metadata so its accessible description includes the new 64 KiB physical-copy boundary regression. The previous code-and-report commit updated the README cache-buster but did not alter the SVG file; this follow-up makes the SVG description, README cache-buster, and report consistent. The capability estimate remains 19%, and no GUI files changed.
