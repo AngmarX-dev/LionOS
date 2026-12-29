@@ -1343,6 +1343,28 @@ const _: [(); 0] = [(); acpi_madt_processor_flags_valid(3) as usize];
 const _: [(); 0] = [(); acpi_madt_processor_flags_valid(4) as usize];
 const _: [(); 0] = [(); acpi_madt_processor_flags_valid(u32::MAX) as usize];
 
+/// Exhaustively check the processor-flag word: Enabled and Online Capable
+/// are independently legal, but their simultaneous setting and all other
+/// reserved bits must be rejected.
+fn acpi_madt_processor_flags_domain_is_exhaustive() -> bool {
+    let mut raw = 0u32;
+    while raw <= u16::MAX as u32 {
+        let expected = raw & !3 == 0 && raw & 3 != 3;
+        if acpi_madt_processor_flags_valid(raw) != expected {
+            return false;
+        }
+        raw += 1;
+    }
+    let mut bit = 16u32;
+    while bit < 32 {
+        if acpi_madt_processor_flags_valid(1u32 << bit) {
+            return false;
+        }
+        bit += 1;
+    }
+    true
+}
+
 fn acpi_madt_record_flags_valid(entry_type: u8, record: &[u8]) -> bool {
     if entry_type == 0 || entry_type == 9 {
         let (low, high) = if entry_type == 0 { (4, 7) } else { (8, 11) };
@@ -1722,6 +1744,7 @@ pub fn self_test_failure_code() -> u32 {
     if !framebuffer_tag_layout_domain_is_exhaustive() { return 101; }
     if !acpi_madt_record_length_domain_is_exhaustive() { return 102; }
     if !acpi_madt_fixed_flags_domain_is_exhaustive() { return 107; }
+    if !acpi_madt_processor_flags_domain_is_exhaustive() { return 108; }
     if !apic_mmio_alignment_domain_is_exhaustive() { return 106; }
     if !acpi_madt_interrupt_flags_domain_is_exhaustive() { return 103; }
     if !acpi_root_entry_target_contract_valid() { return 104; }
