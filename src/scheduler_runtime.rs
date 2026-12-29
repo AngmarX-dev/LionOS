@@ -1827,6 +1827,11 @@ extern "C" fn idle_runtime_task_entry() {
 /// runnable, the idle context remains active and returns to HLT.
 #[no_mangle]
 pub extern "C" fn lionos_idle_safe_point() {
+    // This entry point may switch away from the idle stack, so it is only
+    // valid after the interrupt return path has completed.
+    if !task_context_allowed() {
+        halt_forever();
+    }
     loop {
         let mut scheduler = SCHEDULER.lock();
         if scheduler.current().is_some()
