@@ -529,6 +529,58 @@ const _: [(); 0] = [(); kernel_pte_mapping_supported(
 const _: [(); 1] = [(); kernel_pte_mapping_supported(
     0x1000_0000, WRITABLE as u32 | (1 << 3) | (1 << 4)
 ) as usize];
+
+/// Exhaustively cross-check cache-policy acceptance at the identity-map edge.
+///
+/// The identity map has default write-back attributes, so PWT/PCD aliases are
+/// forbidden below its exclusive limit. Above that limit, all four caller
+/// combinations (WB, WT, CD, WT+CD) remain valid when the physical page is
+/// representable. Exercise the last identity page, the first two pages beyond
+/// it, and the final physical page for each supported PAE address width.
+const fn cache_policy_boundary_matrix_valid() -> bool {
+    let widths = [36u8, 40u8, 52u8];
+    let cache_flags = [0u32, 1 << 3, 1 << 4, (1 << 3) | (1 << 4)];
+    let mut width_index = 0usize;
+    while width_index < widths.len() {
+        let bits = widths[width_index];
+        let addresses = [
+            IDENTITY_MAP_LIMIT - PAGE_SIZE as u64,
+            IDENTITY_MAP_LIMIT,
+            IDENTITY_MAP_LIMIT + PAGE_SIZE as u64,
+            (1u64 << bits) - PAGE_SIZE as u64,
+        ];
+        let mut address_index = 0usize;
+        while address_index < addresses.len() {
+            let address = addresses[address_index];
+            let mut flags_index = 0usize;
+            while flags_index < cache_flags.len() {
+                let cache = cache_flags[flags_index];
+                let flags = WRITABLE as u32 | cache;
+                let expected = physical_page_address_valid_for_bits(address, bits)
+                    && (address >= IDENTITY_MAP_LIMIT || cache == 0);
+                if kernel_pte_mapping_supported_for_bits(address, flags, bits) != expected
+                    || kernel_pte_entry_valid_for_bits(address | PRESENT | flags as u64, bits)
+                        != expected
+                {
+                    return false;
+                }
+                // Global mappings are not enabled by this paging setup and
+                // must remain rejected on both sides of the cache-policy edge.
+                if kernel_pte_mapping_supported_for_bits(
+                    address, flags | (1 << 8), bits,
+                ) {
+                    return false;
+                }
+                flags_index += 1;
+            }
+            address_index += 1;
+        }
+        width_index += 1;
+    }
+    true
+}
+
+const _: [(); 1] = [(); cache_policy_boundary_matrix_valid() as usize];
 const _: [(); 0] = [(); kernel_pte_mapping_supported(
     0x0010_0000, WRITABLE as u32 | (1 << 8)
 ) as usize];

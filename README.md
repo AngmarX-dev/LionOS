@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=485" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=486" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -165,3 +165,6 @@ The MMIO permission self-test now exercises the full 16-page transaction limit u
 ### Fix QEMU paging regression: respect the identity-alias cache policy
 
 The CI run for `f55f91f` completed the freestanding build, Multiboot2 validation, and ISO packaging, but QEMU boot failed at the aggregate PAE mapping self-test. The new maximum-range permission fixture had requested PWT and PCD on allocator frames that reside inside the permanent 256 MiB identity map. LionOS intentionally rejects cache-policy flags for those physical pages because their identity aliases use the default write-back attributes; allowing the test mapping would create inconsistent cache attributes for aliases of the same frame. Corrected the fixture to use the supported writable-only mapping and verify that the range permission transition clears and restores only RW. The production cache-policy validation remains unchanged and strict. Capability remains 19%; README and SVG metadata updated together (cache-buster v485). No GUI files changed.
+
+
+The PAE cache-alias policy now has a compile-time boundary matrix covering all four PWT/PCD combinations at the last identity-mapped page, the first two pages beyond the identity-map limit, and the final page for 36-, 40-, and 52-bit physical-address widths. The matrix checks both mapping admission and live-PTE validation, and confirms global mappings remain rejected throughout. This is exhaustive validation of the existing cache-policy boundary, not a new kernel capability; progress remains 19%.
