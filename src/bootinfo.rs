@@ -605,6 +605,26 @@ fn apic_mmio_alignment_domain_is_exhaustive() -> bool {
 pub const fn acpi_madt_fixed_flags_valid(flags: u32) -> bool {
     flags & !1 == 0
 }
+
+/// Exhaustively check the 16-bit fixed-header flag domain and each reserved
+/// upper bit against the MADT rule that only PCAT_COMPAT (bit 0) is defined.
+fn acpi_madt_fixed_flags_domain_is_exhaustive() -> bool {
+    let mut raw = 0u32;
+    while raw <= u16::MAX as u32 {
+        if acpi_madt_fixed_flags_valid(raw) != (raw & !1 == 0) {
+            return false;
+        }
+        raw += 1;
+    }
+    let mut bit = 16u32;
+    while bit < 32 {
+        if acpi_madt_fixed_flags_valid(1u32 << bit) {
+            return false;
+        }
+        bit += 1;
+    }
+    true
+}
 const _: [(); 1] = [(); acpi_madt_fixed_flags_valid(0) as usize];
 const _: [(); 1] = [(); acpi_madt_fixed_flags_valid(1) as usize];
 const _: [(); 0] = [(); acpi_madt_fixed_flags_valid(2) as usize];
@@ -1701,6 +1721,7 @@ pub fn self_test_failure_code() -> u32 {
     if !memory_map_entry_domain_is_exhaustive() { return 100; }
     if !framebuffer_tag_layout_domain_is_exhaustive() { return 101; }
     if !acpi_madt_record_length_domain_is_exhaustive() { return 102; }
+    if !acpi_madt_fixed_flags_domain_is_exhaustive() { return 107; }
     if !apic_mmio_alignment_domain_is_exhaustive() { return 106; }
     if !acpi_madt_interrupt_flags_domain_is_exhaustive() { return 103; }
     if !acpi_root_entry_target_contract_valid() { return 104; }
