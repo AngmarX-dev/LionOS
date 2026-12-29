@@ -1988,6 +1988,24 @@ fn release_frame(address: u32, zero_contents: bool) -> bool {
 /// runs without partially changing any frame's reference count.
 fn mapping_batch_reference_transaction_self_test() -> bool {
     let baseline = free_frame_count();
+    let overflow_address = u64::MAX & !(PAGE_SIZE as u64 - 1);
+    let invalid_inputs_rejected =
+        !pin_contiguous_frame_mappings(PAGE_SIZE as u64, 0)
+            && !unpin_contiguous_frame_mappings(PAGE_SIZE as u64, 0)
+            && !pin_contiguous_frame_mappings(
+                PAGE_SIZE as u64,
+                MAX_MAPPING_BATCH_FRAMES + 1,
+            )
+            && !unpin_contiguous_frame_mappings(
+                PAGE_SIZE as u64,
+                MAX_MAPPING_BATCH_FRAMES + 1,
+            )
+            && !pin_contiguous_frame_mappings(PAGE_SIZE as u64 + 1, 1)
+            && !unpin_contiguous_frame_mappings(PAGE_SIZE as u64 + 1, 1)
+            && !pin_contiguous_frame_mappings(overflow_address, 2)
+            && !unpin_contiguous_frame_mappings(overflow_address, 2)
+            && free_frame_count() == baseline
+            && invariants_hold();
 
     // A free tail frame must make the complete pin operation fail while the
     // preceding allocated frame remains completely unpinned.
@@ -2010,6 +2028,9 @@ fn mapping_batch_reference_transaction_self_test() -> bool {
         false
     };
     let pin_fixture_released = pin_recovered && free_frame(pin_start);
+    if !pin_fixture_released {
+        return false;
+    }
 
     // An unpinned tail must make the complete unpin operation fail while the
     // preceding frame retains its original single mapping reference.
@@ -2020,19 +2041,24 @@ fn mapping_batch_reference_transaction_self_test() -> bool {
     let first_pinned = pin_frame_mapping(unpin_start as u64).is_some();
     let unpin_rejected = first_pinned
         && !unpin_contiguous_frame_mappings(unpin_start as u64, 2);
-    let unpin_unchanged = allocated_frame_mapping_refs_match(unpin_start as u64, 1)
+    let unpin_unchanged = first_pinned
+        && allocated_frame_mapping_refs_match(unpin_start as u64, 1)
         && allocated_frame_mapping_refs_match(unpin_tail as u64, 0);
-    let unpin_recovered = if allocated_frame_mapping_refs_match(unpin_start as u64, 1) {
+    // Accept either the expected still-pinned state or a fully-unpinned state
+    // when recovering from a regression that partially applied the batch.
+    let unpin_recovered = if !first_pinned {
+        true
+    } else if allocated_frame_mapping_refs_match(unpin_start as u64, 1) {
         unpin_frame_mapping(unpin_start as u64).is_some()
     } else {
-        false
+        allocated_frame_mapping_refs_match(unpin_start as u64, 0)
     };
     let unpin_fixture_released = unpin_recovered
         && free_contiguous_frames(unpin_start, 2);
 
-    pin_rejected
+    invalid_inputs_rejected
+        && pin_rejected
         && pin_unchanged
-        && pin_fixture_released
         && unpin_rejected
         && unpin_unchanged
         && unpin_fixture_released
