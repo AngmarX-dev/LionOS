@@ -62,9 +62,14 @@ pub const fn decode_apic_base(
         return None;
     }
     let physical_mask = (1u64 << physical_address_bits) - 1;
-    // Bits 0..7 and 9 are reserved. Bits at or above the negotiated physical
-    // address width must also be zero; bits 8, 10 and 11 are architectural flags.
-    if value & 0x2FF != 0 || value & !physical_mask != 0 {
+    // IA32_APIC_BASE allocates only bits 12..35 to the physical base address,
+    // even on CPUs whose general physical-address width is greater than 36.
+    // Bits 0..7 and 9 are reserved; bits 8, 10 and 11 are architectural flags.
+    const APIC_BASE_ADDRESS_MASK: u64 = 0x0000_000F_FFFF_F000;
+    if value & 0x2FF != 0
+        || value & !physical_mask != 0
+        || value & !(APIC_BASE_ADDRESS_MASK | 0xD00 | 0x2FF) != 0
+    {
         return None;
     }
     let enabled = value & (1 << 11) != 0;
@@ -73,7 +78,7 @@ pub const fn decode_apic_base(
         return None;
     }
     Some(ApicBaseState {
-        physical_base: value & physical_mask & !0xFFF,
+        physical_base: value & APIC_BASE_ADDRESS_MASK,
         is_bsp: value & (1 << 8) != 0,
         enabled,
         x2apic_enabled,
@@ -774,6 +779,10 @@ pub fn self_test() -> bool {
     let apic_x2_unsupported = decode_apic_base(0xFEE0_0000 | (1 << 10) | (1 << 11), 36, false);
     let apic_x2_without_enable = decode_apic_base(0xFEE0_0000 | (1 << 10), 36, true);
     let apic_bad_width = decode_apic_base(0xFEE0_0000 | (1 << 11), 31, true);
+    let apic_reserved_bit36 = decode_apic_base(0xFEE0_0000 | (1 << 36) | (1 << 11), 52, true);
+    let apic_reserved_bit51 = decode_apic_base(0xFEE0_0000 | (1 << 51) | (1 << 11), 52, true);
+    let apic_max_base = decode_apic_base(0x0000_000F_FFFF_F000 | (1 << 11), 52, true);
+    let apic_base_beyond_cpu_width = decode_apic_base((1u64 << 35) | (1 << 11), 35, true);
     let no_osxsave = decode_features(1, ebx, ecx & !(1 << 27), edx);
     let no_msr = decode_features(1, ebx, ecx, edx & !(1 << 5));
     let no_xsave = decode_features(1, ebx, ecx & !(1 << 26), edx);
@@ -906,6 +915,10 @@ pub fn self_test() -> bool {
         && apic_x2_unsupported.is_none()
         && apic_x2_without_enable.is_none()
         && apic_bad_width.is_none()
+        && apic_reserved_bit36.is_none()
+        && apic_reserved_bit51.is_none()
+        && apic_max_base.map(|state| state.physical_base) == Some(0x0000_000F_FFFF_F000)
+        && apic_base_beyond_cpu_width.is_none()
         &&     decode_vendor(1970169159, 1231384169, 1818588270) == CpuVendor::Intel
         && decode_vendor(1752462657, 1769238117, 1145913699) == CpuVendor::Amd
         && decode_vendor(1869052232, 1852131182, 1701734773) == CpuVendor::Hygon
