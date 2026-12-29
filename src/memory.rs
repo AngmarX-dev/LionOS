@@ -2059,6 +2059,8 @@ fn mapping_batch_reference_transaction_self_test() -> bool {
             )
             && !pin_contiguous_frame_mappings(PAGE_SIZE as u64 + 1, 1)
             && !unpin_contiguous_frame_mappings(PAGE_SIZE as u64 + 1, 1)
+            && !pin_contiguous_frame_mappings(overflow_address, 1)
+            && !unpin_contiguous_frame_mappings(overflow_address, 1)
             && !pin_contiguous_frame_mappings(overflow_address, 2)
             && !unpin_contiguous_frame_mappings(overflow_address, 2)
             && free_frame_count() == baseline
@@ -2485,10 +2487,13 @@ fn adjust_contiguous_frame_mappings(address: u64, count: usize, pin: bool) -> bo
     {
         return false;
     }
-    let Some(span) = (count as u64 - 1).checked_mul(PAGE_SIZE as u64) else {
+    // Validate the exclusive end of the complete byte range, not only
+    // the start address of its final page. A final page at the top of the
+    // u64 address space has no representable exclusive end and must be rejected.
+    let Some(byte_length) = (count as u64).checked_mul(PAGE_SIZE as u64) else {
         return false;
     };
-    if address.checked_add(span).is_none() {
+    if address.checked_add(byte_length).is_none() {
         return false;
     }
 
