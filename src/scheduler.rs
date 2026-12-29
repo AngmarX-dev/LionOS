@@ -3043,6 +3043,11 @@ impl Scheduler {
             (self.slots[index].stack_bottom, self.slots[index].stack_top)
         })
     }
+
+    /// Return the generation-bearing pool handle for a live pool-backed task.
+    pub fn stack_handle(&self, id: TaskId) -> Option<crate::task_stack::StackHandle> {
+        self.index_of(id).ok().and_then(|index| self.slots[index].stack_handle)
+    }
 }
 
 /// IRQ-safe serialization wrapper for the scheduler's shared state.

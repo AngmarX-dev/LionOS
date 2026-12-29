@@ -1902,8 +1902,9 @@ pub extern "C" fn lionos_idle_safe_point() {
         // away from idle. A returning task resumes this loop on the idle stack.
         let next_id = plan.task();
         let (next_bottom, next_top) = scheduler.stack_bounds(next_id).unwrap_or_else(|| halt_forever());
+        let next_handle = scheduler.stack_handle(next_id).unwrap_or_else(|| halt_forever());
         let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
-        unsafe { context::switch_stack(&mut *idle_saved_esp, next_saved_esp, next_bottom, next_top, flags); }
+        unsafe { context::switch_task_stack(&mut *idle_saved_esp, next_saved_esp, next_bottom, next_top, next_handle, flags); }
     }
 }
 
@@ -2218,9 +2219,10 @@ fn sleep_current_until_tick_locked(
             }
             let next = plan.task();
             let (bottom, top) = scheduler.stack_bounds(next).unwrap_or_else(|| halt_forever());
+            let next_handle = scheduler.stack_handle(next).unwrap_or_else(|| halt_forever());
             let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
             unsafe {
-                context::switch_stack(&mut *blocked_saved_esp, next_saved_esp, bottom, top, flags);
+                context::switch_task_stack(&mut *blocked_saved_esp, next_saved_esp, bottom, top, next_handle, flags);
             }
             true
         }
@@ -2293,8 +2295,9 @@ pub fn yield_current_and_schedule() -> bool {
         return false;
     }
     let (next_bottom, next_top) = scheduler.stack_bounds(next).unwrap_or_else(|| halt_forever());
+    let next_handle = scheduler.stack_handle(next).unwrap_or_else(|| halt_forever());
     let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
-    unsafe { context::switch_stack(&mut *current_saved_esp, next_saved_esp, next_bottom, next_top, flags); }
+    unsafe { context::switch_task_stack(&mut *current_saved_esp, next_saved_esp, next_bottom, next_top, next_handle, flags); }
     true
 }
 
@@ -2329,8 +2332,9 @@ pub fn block_current_and_schedule() -> bool {
             }
             let next_id = plan.task();
             let (next_bottom, next_top) = scheduler.stack_bounds(next_id).unwrap_or_else(|| halt_forever());
+            let next_handle = scheduler.stack_handle(next_id).unwrap_or_else(|| halt_forever());
             let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
-            unsafe { context::switch_stack(&mut *blocked_saved_esp, next_saved_esp, next_bottom, next_top, flags); }
+            unsafe { context::switch_task_stack(&mut *blocked_saved_esp, next_saved_esp, next_bottom, next_top, next_handle, flags); }
             true
         }
         Err(crate::scheduler::SchedulerError::NoRunnableTask) => {
@@ -2413,8 +2417,9 @@ pub fn reschedule_if_requested() -> bool {
         return false;
     }
     let (next_bottom, next_top) = scheduler.stack_bounds(next).unwrap_or_else(|| halt_forever());
+    let next_handle = scheduler.stack_handle(next).unwrap_or_else(|| halt_forever());
     let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
-    unsafe { context::switch_stack(&mut *current_saved_esp, next_saved_esp, next_bottom, next_top, flags); }
+    unsafe { context::switch_task_stack(&mut *current_saved_esp, next_saved_esp, next_bottom, next_top, next_handle, flags); }
     true
 }
 
@@ -2449,8 +2454,9 @@ fn dispatch_task(
         return false;
     }
     let (next_bottom, next_top) = scheduler.stack_bounds(expected).unwrap_or_else(|| halt_forever());
+    let next_handle = scheduler.stack_handle(expected).unwrap_or_else(|| halt_forever());
     let flags = unsafe { scheduler.unlock_keep_irqs_disabled() };
-    unsafe { context::switch_stack(current_saved_esp, next_saved_esp, next_bottom, next_top, flags); }
+    unsafe { context::switch_task_stack(current_saved_esp, next_saved_esp, next_bottom, next_top, next_handle, flags); }
     true
 }
 

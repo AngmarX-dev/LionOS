@@ -531,6 +531,31 @@ pub(crate) unsafe fn switch_stack(
     lionos_context_switch(current_saved_esp as *mut u32, next_saved_esp, current_eflags);
 }
 
+/// Switch to a pool-backed task only while its exact generation and bounds
+/// still identify a live allocation.
+///
+/// This check runs after releasing the scheduler lock, preserving the
+/// established scheduler -> pool lock order.
+///
+/// # Safety
+/// All requirements of `switch_stack` apply. The handle must belong to the
+/// destination task, which must already be committed as Running.
+pub(crate) unsafe fn switch_task_stack(
+    current_saved_esp: &mut u32,
+    next_saved_esp: u32,
+    next_stack_bottom: u32,
+    next_stack_top: u32,
+    next_stack_handle: crate::task_stack::StackHandle,
+    current_eflags: u32,
+) {
+    if !crate::task_stack::owns_task_stack(next_stack_handle, next_stack_bottom, next_stack_top) {
+        crate::halt_forever();
+    }
+    unsafe {
+        switch_stack(current_saved_esp, next_saved_esp, next_stack_bottom, next_stack_top, current_eflags);
+    }
+}
+
 /// Force the linker to resolve the assembly entry without executing it.
 pub(crate) fn abi_is_linked() -> bool {
     lionos_context_switch as usize != 0
