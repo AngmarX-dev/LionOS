@@ -1789,9 +1789,82 @@ fn mmio_batch_mapping_self_test() -> bool {
         false
     };
 
+    // A valid but non-contiguous middle physical frame must also reject the
+    // batch before any PTE is retired. Give the probe frame a real allocator
+    // mapping pin so the preflight reaches the physical-contiguity check.
+    let noncontiguous_pte_rejected_atomically = if malformed_pte_rejected_atomically {
+        if let Some(probe_physical) = crate::memory::allocate_frame() {
+            let probe_pinned =
+                crate::memory::pin_frame_mapping(probe_physical as u64).is_some();
+            if probe_pinned {
+                let (table_index, page_index) =
+                    mmio_page_indices(VIRTUAL + PAGE_SIZE)
+                        .expect("batch middle page must be in MMIO window");
+                let table = unsafe {
+                    core::ptr::addr_of_mut!(MMIO_PT)
+                        .cast::<PageTable>()
+                        .add(table_index)
+                };
+                let middle_pte = unsafe { table_ptr(table).add(page_index) };
+                let original_entry = unsafe { middle_pte.read_volatile() };
+                let address_mask = physical_address_mask(physical_bits);
+                let replacement_entry =
+                    (original_entry & !address_mask) | (probe_physical as u64 & address_mask);
+                unsafe {
+                    middle_pte.write_volatile(replacement_entry);
+                    asm!(
+                        "invlpg [{0:e}]",
+                        in(reg) VIRTUAL + PAGE_SIZE,
+                        options(nostack, preserves_flags)
+                    );
+                }
+                let rejected = !unsafe { unmap_kernel_pages(VIRTUAL, PAGE_COUNT) }
+                    && mapped_kernel_page(VIRTUAL)
+                        == Some((run_start as u64, WRITABLE as u32))
+                    && mapped_kernel_page(VIRTUAL + PAGE_SIZE)
+                        == Some((probe_physical as u64, WRITABLE as u32))
+                    && mapped_kernel_page(VIRTUAL + 2 * PAGE_SIZE)
+                        == Some(((run_start + 2 * PAGE_SIZE) as u64, WRITABLE as u32))
+                    && (0..PAGE_COUNT).all(|index| {
+                        crate::memory::allocated_frame_mapping_refs_match(
+                            run_start as u64 + index as u64 * PAGE_SIZE as u64,
+                            1,
+                        )
+                    })
+                    && crate::memory::allocated_frame_mapping_refs_match(
+                        probe_physical as u64,
+                        1,
+                    );
+                unsafe {
+                    middle_pte.write_volatile(original_entry);
+                    asm!(
+                        "invlpg [{0:e}]",
+                        in(reg) VIRTUAL + PAGE_SIZE,
+                        options(nostack, preserves_flags)
+                    );
+                }
+                let probe_unpinned =
+                    crate::memory::unpin_frame_mapping(probe_physical as u64).is_some();
+                let probe_released = probe_unpinned
+                    && crate::memory::free_frame(probe_physical);
+                rejected
+                    && probe_released
+                    && mapped_kernel_page(VIRTUAL + PAGE_SIZE)
+                        == Some(((run_start + PAGE_SIZE) as u64, WRITABLE as u32))
+            } else {
+                let _ = crate::memory::free_frame(probe_physical);
+                false
+            }
+        } else {
+            false
+        }
+    } else {
+        false
+    };
+
     // A hole in the middle must reject the entire unmap while preserving both
     // remaining PTEs and their allocator pins.
-    let middle_removed = malformed_pte_rejected_atomically
+    let middle_removed = noncontiguous_pte_rejected_atomically
         && unsafe { unmap_kernel_page(VIRTUAL + PAGE_SIZE) };
     let hole_rejected_atomically = middle_removed
         && !unsafe { unmap_kernel_pages(VIRTUAL, PAGE_COUNT) }
@@ -1826,6 +1899,7 @@ fn mmio_batch_mapping_self_test() -> bool {
         && invalid_physical_requests_rejected
         && every_page_pinned
         && malformed_pte_rejected_atomically
+        && noncontiguous_pte_rejected_atomically
         && hole_rejected_atomically
         && middle_restored
         && all_unmapped

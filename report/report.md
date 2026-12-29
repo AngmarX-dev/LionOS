@@ -1988,3 +1988,8 @@ The exact-SHA CI run for `88fdc2eb1e736ff8558a5b47a9928efe94d94524` successfully
 ### MMIO batch-unmap malformed-entry atomicity regression
 
 Extended `mmio_batch_mapping_self_test` with a reserved-bit corruption case in the middle PTE of a three-page contiguous mapping. The regression invokes the public batch-unmap API and requires it to reject the range before retiring either valid outer mapping. It verifies the malformed PTE remains byte-for-byte unchanged, both outer translations remain queryable, and every allocator mapping pin remains at one. The fixture then restores the exact original middle PTE and invalidates its local translation before continuing with the existing missing-page rejection and successful batch teardown checks. This is regression coverage for the existing fail-closed transaction contract; no runtime API behavior or subsystem scope changed. Kernel capability remains 19%.
+
+
+### MMIO batch-unmap physical-contiguity rejection regression
+
+Extended `mmio_batch_mapping_self_test` with a second full-range preflight case. The fixture allocates and pins an independent probe frame, temporarily replaces the middle PTE's physical address while preserving its valid flags, and invokes the public batch-unmap API. It requires rejection because the physical run is no longer contiguous, while all three original mappings and allocator pins remain intact and the middle translation points to the pinned probe frame. The original PTE is restored and locally invalidated before the probe pin and allocation are released. This covers the valid-entry/non-contiguous-range branch separately from malformed-entry and missing-page rejection. No runtime API or GUI changes; capability remains 19%.
