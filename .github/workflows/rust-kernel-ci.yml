@@ -44,8 +44,9 @@ jobs:
           # and accidental rejection of Rust/assembly/build inputs.
           for fixture in \
             kernel.c kernel.h kernel.cc kernel.hh kernel.cpp kernel.hpp \
-            kernel.cxx kernel.hxx kernel.c++ kernel.h++ KERNEL.C KERNEL.H \
-            KERNEL.CPP KERNEL.HXX KERNEL.C++ KERNEL.H++; do
+            kernel.cxx kernel.hxx kernel.c++ kernel.h++ \
+            KERNEL.C KERNEL.H KERNEL.CC KERNEL.HH KERNEL.CPP KERNEL.HPP \
+            KERNEL.CXX KERNEL.HXX KERNEL.C++ KERNEL.H++; do
             if ! is_c_family_source "$fixture"; then
               echo "C/C++ source guard missed fixture: $fixture"
               exit 1

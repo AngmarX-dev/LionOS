@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=436" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=437" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -38,7 +38,7 @@ CI now enforces this source-migration invariant on every push: the tracked repos
 
 
 
-The source-guard policy is itself covered by CI fixtures: every supported C/C++ suffix is checked in lowercase and uppercase, while Rust, assembly, Cargo metadata, README, and suffix-like non-source filenames are required not to match. This catches future edits that accidentally weaken the extension matcher or broaden it into false positives.
+The source-guard policy is itself covered by CI fixtures: every supported C/C++ suffix is checked in both lowercase and uppercase, while Rust, assembly, Cargo metadata, README, and suffix-like non-source filenames are required not to match. This catches future edits that accidentally weaken the extension matcher or broaden it into false positives.
 
 The current branch contains 20 Rust kernel source files under `src/` plus the Rust build script `build.rs`. A recursive repository-tree audit found no tracked C source (`.c`) or C header (`.h`) files. The only assembly source is `boot/boot.asm`, which provides the low-level boot entry; linker and Cargo files remain build configuration.
 
