@@ -2508,3 +2508,11 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Accurate characterization:** The Type-0 prefix selector addition in the preceding commit is defense in depth. It also ensures the physical reader's general record-semantic pass validates the complete fixed 8-byte Type-0 record, matching the in-memory parser's shared semantic validation path.
 - **Validation:** The exact-SHA workflow for `acb5a30442e214faa8a0a704e37eb7e3f00fd4cd` completed successfully, including freestanding Rust compilation, Multiboot2 validation, ISO packaging, and QEMU boot. This documentation correction changes no kernel runtime behavior.
 - **Scope and progress:** ACPI validation documentation only; no GUI changes. Kernel capability estimate remains 19%.
+
+
+## 2026-12-30 — Exhaust CPUID physical-address-width decoding
+
+- **Audit finding:** CPU discovery accepted physical-address widths only in the architectural 32–52-bit interval, but its boot self-test sampled only a few boundary and representative values. The decoder also has a distinct legacy fallback: PAE implies a 36-bit minimum only when CPUID leaf 0x80000008 is unavailable.
+- **Implementation:** Added a bounded boot self-test that exhausts all 256 values of CPUID 0x80000008 EAX[7:0]. For each value it independently checks the accepted interval, the decoded result with both PAE states, and that unrelated upper EAX bits do not affect the physical-width result. It separately verifies both PAE fallback outcomes when the extended leaf is absent and confirms that a present extended leaf remains authoritative.
+- **Validation:** The exact-SHA workflow for this source-bearing commit must complete the Rust-native source-tree guard, freestanding Rust build, Multiboot2 validation, ISO packaging, and QEMU boot before success is claimed.
+- **Scope and progress:** CPU capability decoding and boot self-test only; no APIC mode changes, interrupt routing changes, or GUI changes. Kernel capability estimate remains 19%.

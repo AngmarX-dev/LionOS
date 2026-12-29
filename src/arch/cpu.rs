@@ -344,6 +344,27 @@ const fn decode_physical_address_bits(
     if physical_address_width_valid(bits) { bits } else { 0 }
 }
 
+/// Exhaust every CPUID 0x80000008 physical-address-width byte. The extended
+/// leaf is authoritative when present; the legacy PAE 36-bit floor applies
+/// only when that leaf is unavailable.
+fn physical_address_width_domain_is_exhaustive() -> bool {
+    for value in 0u16..=u8::MAX as u16 {
+        let bits = value as u8;
+        let expected = if bits >= 32 && bits <= 52 { bits } else { 0 };
+        let encoded = 0xA5A5_0000 | value as u32;
+        if physical_address_width_valid(bits) != (expected != 0)
+            || decode_physical_address_bits(0x8000_0008, encoded, true) != expected
+            || decode_physical_address_bits(0x8000_0008, encoded, false) != expected
+        {
+            return false;
+        }
+    }
+
+    decode_physical_address_bits(0x8000_0007, 0xFFFF_FFFF, true) == 36
+        && decode_physical_address_bits(0x8000_0007, 0xFFFF_FFFF, false) == 0
+        && decode_physical_address_bits(0x8000_0008, 36, true) == 36
+}
+
 /// Apply one valid CPUID 0xB topology level.
 ///
 /// Callers should validate the complete mandatory SMT/core hierarchy before
@@ -1050,7 +1071,8 @@ pub fn features() -> CpuFeatures {
 
 /// Validate feature decoding, topology enumeration and fallback behavior.
 pub fn self_test() -> bool {
-    if !apic_base_control_field_domain_is_exact()
+    if !physical_address_width_domain_is_exhaustive()
+        || !apic_base_control_field_domain_is_exact()
         || !topology_level_count_domain_is_exact()
         || !topology_reserved_bits_domain_is_exact()
         || !topology_reserved_bits_rejected_by_enumerator()
