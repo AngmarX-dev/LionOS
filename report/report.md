@@ -2218,3 +2218,12 @@ A specification audit of the ACPI 6.6 MADT tables found two missing structural c
 - **Change:** Added a bounded CPU self-test sweep over all 65,536 low-word values, requiring acceptance exactly when the reported logical-processor count is nonzero. A second loop sets each of EBX[31:16] independently alongside a valid low-word count and requires rejection. The new check runs as part of the existing CPU feature/topology self-test.
 - **Validation:** The logic is covered by the same boot-time CPU self-test path used by the QEMU CI job. The exact-SHA workflow for this commit must complete before recording runtime success.
 - **Scope and progress:** CPU topology validation only; no APIC activation, interrupt-routing change, or GUI modification. Capability estimate remains 19% because this is validation hardening rather than a new kernel subsystem.
+
+
+### Exhaustively validate CPUID topology reserved-bit masks
+
+**Scope:** CPU topology validation only; no GUI changes.
+
+The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, and ECX register images used by CPUID leaves 0xB and 0x1F. For each register, the test independently verifies that the architecturally defined field bits are accepted (EAX[4:0], EBX[15:0], ECX[15:0]) and every reserved bit is rejected. This supplements the exhaustive 16-bit EBX logical-processor count test. The production validator is unchanged; this change strengthens regression coverage for its exact masks.
+
+**Validation:** CI is required to compile the freestanding kernel, validate the Multiboot2 image, package the ISO, and complete the QEMU boot self-tests for this exact commit. The previous commit's exact-SHA workflow completed successfully. Kernel capability remains 19%; this is a validation-coverage improvement, not a new kernel subsystem.

@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=516" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=517" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -215,3 +215,8 @@ The QEMU boot self-test exposed a malformed Type-9 x2APIC fixture in the duplica
 ### Exhaustively validate CPUID topology processor counts
 
 The CPU topology self-test now sweeps every value in the 16-bit CPUID EBX logical-processor count field, accepting exactly the nonzero values. It then independently sets each reserved upper EBX bit alongside a valid count and verifies rejection. This closes the boundary-coverage gap in the topology enumerator's count-field contract; it does not change CPU discovery policy or enable APIC mode. Kernel capability remains 19%; no GUI files changed.
+
+
+### Exhaustively validate CPUID topology reserved-bit masks
+
+The CPU topology self-test now toggles every bit independently across the EAX, EBX, and ECX register images used by CPUID leaves 0xB and 0x1F. It accepts exactly EAX[4:0], EBX[15:0], and ECX[15:0], and rejects every reserved bit in all three fields. This complements the exhaustive EBX logical-processor count sweep and guards the shared reserved-bit validator against field-mask regressions. Runtime topology discovery policy is unchanged; kernel capability remains 19%, and no GUI files changed.

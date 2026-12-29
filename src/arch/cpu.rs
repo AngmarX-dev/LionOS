@@ -490,6 +490,28 @@ const _: [(); 0] = [(); topology_reserved_bits_valid(0x20, 1, 0x0100) as usize];
 const _: [(); 0] = [(); topology_reserved_bits_valid(0, 0x0001_0000, 0x0100) as usize];
 const _: [(); 0] = [(); topology_reserved_bits_valid(0, 1, 0x0001_0100) as usize];
 
+/** Exhaust every bit in the CPUID topology EAX, EBX and ECX register fields. */
+fn topology_reserved_bits_domain_is_exact() -> bool {
+    let mut field = 0u32;
+    while field < 3 {
+        let mut bit = 0u32;
+        while bit < 32 {
+            let mask = 1u32 << bit;
+            let (eax, ebx, ecx, allowed) = match field {
+                0 => (mask, 0, 0, 0x0000_001F),
+                1 => (0, mask, 0, 0x0000_FFFF),
+                _ => (0, 0, mask, 0x0000_FFFF),
+            };
+            if topology_reserved_bits_valid(eax, ebx, ecx) != (mask & allowed != 0) {
+                return false;
+            }
+            bit += 1;
+        }
+        field += 1;
+    }
+    true
+}
+
 /// All subleaves of CPUID 0xB/0x1F describe the same executing logical processor;
 /// the x2APIC ID must therefore remain identical across accepted levels.
 const fn topology_apic_id_consistent(first_id: u32, current_id: u32) -> bool {
@@ -760,7 +782,7 @@ pub fn features() -> CpuFeatures {
 
 /// Validate feature decoding, topology enumeration and fallback behavior.
 pub fn self_test() -> bool {
-    if !topology_level_count_domain_is_exact() { return false; }
+    if !topology_level_count_domain_is_exact() || !topology_reserved_bits_domain_is_exact() { return false; }
     let edx = (1 << 3) | (1 << 5) | (1 << 6) | (1 << 9) | (1 << 25) | (1 << 26);
     let ecx = (1 << 0) | (1 << 9) | (1 << 19) | (1 << 20) | (1 << 21)
         | (1 << 26) | (1 << 27) | (1 << 28);
