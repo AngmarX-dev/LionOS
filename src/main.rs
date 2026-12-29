@@ -604,7 +604,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                     serial_write("[ OK ] Physical allocator allocates aligned contiguous runs and atomically releases only complete unpinned owned runs\n");
                     serial_write("[ OK ] Contiguous release rejects a pinned member without freeing neighboring frames\n");
                     serial_write("[ OK ] Contiguous release remains atomic across physical-frame bitmap word boundaries\n");
-                    serial_write("[ OK ] DMA-style contiguous allocations honor power-of-two physical boundaries, skip occupied windows, and restore allocator accounting\\n");
+                    serial_write("[ OK ] DMA-style contiguous allocations honor power-of-two physical boundaries, skip occupied windows, and restore allocator accounting\n");
 
                     serial_write("[ OK ] Contiguous frame allocation honors exclusive physical-address ceilings and preserves allocator accounting\n");
                     match memory::allocate_frame() {
