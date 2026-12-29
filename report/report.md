@@ -1836,3 +1836,8 @@ The preceding commit `0dd68fc1c49fe83bafdff52a89014a746090a0b6` passed CI run #5
 ## Bound MMIO range scans under the IRQ-safe page-table lock
 
 A review of the range permission and translation APIs found that each held the global IRQ-safe MMIO mapping lock while walking every page in the caller's range, but their accepted span extended to the full 256 MiB MMIO window. A single request could therefore keep local maskable interrupts disabled across tens of thousands of PTE validations and TLB updates. Added a shared 16-page bound for both range permission changes and contiguous-range translation queries. The bound is checked before acquiring the mapping lock, and compile-time boundary checks cover zero, the exact maximum, and one page beyond it. Existing two-page mapping, translation, permission-transition, mixed-attribute rejection, and scratch-page exclusion regressions remain within the supported range. Callers needing larger operations must split them into bounded chunks. This is a latency and lock-hold-time hardening change, not a new kernel subsystem; overall capability remains 19%. The preceding commit `e016e19295b3e66830182cd7114edb0f9d6df956` passed CI run #52516191222 on its exact SHA, including the Rust-native source-tree guard, freestanding build, Multiboot2 validation, ISO packaging, QEMU boot, and diagnostic upload. No GUI files were changed. The new commit requires its own CI validation.
+
+
+## Correct README paragraph separation for the MMIO range bound
+
+Corrected the paragraph separator in the README addition from escaped backslash-n text to actual Markdown line breaks, and refreshed the SVG description and README cache-buster. The kernel implementation and 19% capability estimate are unchanged. No GUI files were changed.
