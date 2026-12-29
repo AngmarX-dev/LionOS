@@ -415,11 +415,12 @@ pub(crate) unsafe fn set_irq_mask(irq: u8, masked: bool) -> bool {
             // once more before returning failure to the caller.
             let (mut closed_master, mut closed_slave) = force_all_masked();
             if !masks_fully_closed(closed_master, closed_slave) {
-                crate::serial_write("[WARN] PIC: fail-closed mask readback mismatch; retrying once\n");
+                // Keep the PIC transaction silent: IRQ callers must complete EOI
+                // before performing potentially slow serial diagnostics.
+                // Foreground callers report the returned failure at their boundary.
                 (closed_master, closed_slave) = force_all_masked();
             }
             if !masks_fully_closed(closed_master, closed_slave) {
-                crate::serial_write("[FATAL] PIC: unable to verify all IRQs masked\n");
             }
             false
         } else {
