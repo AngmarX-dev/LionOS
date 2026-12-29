@@ -1671,8 +1671,14 @@ fn mmio_batch_mapping_self_test() -> bool {
         map_kernel_page(VIRTUAL + (PAGE_COUNT as u32 - 1) * PAGE_SIZE, probe_frame as u64, WRITABLE as u32)
     };
     if !probe_mapped {
-        let _ = crate::memory::free_frame(probe_frame);
-        let _ = crate::memory::free_contiguous_frames(run_start, PAGE_COUNT);
+        // A failed map is not proof that the destination PTE stayed empty.
+        // Reclaim either allocation only after the raw slot is exactly zero;
+        // otherwise retain both runs because a faulty publication could have
+        // installed an unexpected reference to either backing allocation.
+        if mmio_page_slots_empty(VIRTUAL + (PAGE_COUNT as u32 - 1) * PAGE_SIZE, 1) {
+            let _ = crate::memory::free_frame(probe_frame);
+            let _ = crate::memory::free_contiguous_frames(run_start, PAGE_COUNT);
+        }
         return false;
     }
 
@@ -1886,15 +1892,26 @@ fn mmio_range_permission_self_test() -> bool {
         map_kernel_page(VIRTUAL + PAGE_SIZE, probe_frame as u64, WRITABLE as u32)
     };
     if !probe_mapped {
-        let _original_restored = unsafe {
+        let original_restored = unsafe {
             map_kernel_page(
                 VIRTUAL + PAGE_SIZE,
                 (run_start + PAGE_SIZE) as u64,
                 WRITABLE as u32,
             )
         };
-        let _probe_frame_freed = release_self_test_frame(probe_frame);
-        let _probe_run_freed = release_self_test_frame(probe_run);
+        // The destination may contain an unexpected entry despite the failed
+        // map result. It is safe to reclaim the probe run only if the slot is
+        // exactly empty or the original mapping was restored and validates as
+        // the expected original frame; malformed or unexpected entries retain
+        // both probe frames conservatively.
+        let probe_cleanup_safe = mmio_page_slots_empty(VIRTUAL + PAGE_SIZE, 1)
+            || (original_restored
+                && mapped_kernel_page(VIRTUAL + PAGE_SIZE)
+                    == Some(((run_start + PAGE_SIZE) as u64, WRITABLE as u32)));
+        if probe_cleanup_safe {
+            let _probe_frame_freed = release_self_test_frame(probe_frame);
+            let _probe_run_freed = release_self_test_frame(probe_run);
+        }
         return false;
     }
     let noncontiguous_range_rejected =
