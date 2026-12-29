@@ -574,6 +574,46 @@ pub fn free_run_word_scan_self_test() -> bool {
         }
         left += 1;
     }
+
+    // Exercise every possible byte value in each byte lane with every
+    // possible incoming suffix length. The reference starts with the same
+    // already-open run, then visits each bit individually.
+    let mut pattern = 0u32;
+    while pattern < 256 {
+        let mut lane = 0usize;
+        while lane < 4 {
+            let word = pattern << (lane * 8);
+            let mut carry = 0u32;
+            while carry <= 32 {
+                let mut expected = empty_free_run_scan();
+                let mut actual = empty_free_run_scan();
+                let mut seeded = 0u32;
+                while seeded < carry {
+                    expected = free_run_scan_step(expected, true);
+                    actual = free_run_scan_step(actual, true);
+                    seeded += 1;
+                }
+
+                let mut bit = 0u32;
+                while bit < 32 {
+                    expected = free_run_scan_step(expected, word & (1u32 << bit) != 0);
+                    bit += 1;
+                }
+                actual = free_run_scan_word(actual, word);
+                let reference = finish_free_run_scan(expected);
+                let optimized = finish_free_run_word_scan(actual);
+                if optimized.free_frames != reference.free_frames
+                    || optimized.largest_contiguous_run != reference.largest_contiguous_run
+                    || optimized.free_run_count != reference.free_run_count
+                {
+                    return false;
+                }
+                carry += 1;
+            }
+            lane += 1;
+        }
+        pattern += 1;
+    }
     true
 }
 
