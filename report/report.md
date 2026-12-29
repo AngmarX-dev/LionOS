@@ -1586,3 +1586,8 @@ Expanded the allocator's transactional mapping-reference regression to cover mal
 #### Transactional timed-wake publication
 
 Hardened `Scheduler::wake_expired` so waking a set of expired tasks is a fully transactional state transition. The method retains each due task's original deadline, preflights all due saved stacks before mutation, and restores every affected task to its original Blocked/deadline state if the post-transition scheduler invariant audit fails. The deferred reschedule signal is now published only after the complete Ready-state batch passes that audit, preventing a failed transition from leaving partially awakened tasks or a stale scheduling request. Normal deadline, wraparound, multi-sleeper, and manual-wake behavior is unchanged; the capability estimate remains 18% because this is scheduler correctness hardening, not preemptive scheduling.
+
+
+#### Remove unconditional serial output from the IRQ hot path
+
+Removed the unconditional `[TRACE] IRQ: Rust IRQ handler entered` serial write from `lionos_irq_handler`. The PIT can interrupt repeatedly, so routing every IRQ through polled serial output adds avoidable latency and device-I/O work to the interrupt critical path. IRQ validation, device routing, PIC completion/EOI, error diagnostics, and per-line counters are unchanged. The CI workflow contains no assertion for the removed trace; its existing QEMU runtime checks continue to validate PIT delivery, deferred reschedule publication, and IRQ-stub return behavior. Overall kernel capability remains 18% because this is interrupt-path latency/correctness hardening, not a new interrupt or scheduling subsystem.
