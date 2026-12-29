@@ -1508,3 +1508,6 @@ The QEMU boot completed the absolute-deadline and relative PIT-tick sleep probes
 #### Synchronize the scheduler sleep CI assertion
 
 The newline correction passed its dedicated source scan and the freestanding kernel build, but QEMU CI still failed because a later workflow `grep -F` expected an obsolete scheduler sleep self-test sentence. The kernel now emits the more explicit current message including rejection of unavailable timer sources; the workflow assertion had not been updated with that message. Updated the assertion to match the exact `serial_write` diagnostic in `src/scheduler_runtime.rs`. This is a CI expectation synchronization; scheduler behavior is unchanged. The capability estimate remains 18%.
+
+
+Follow-up verification: removed the Rust source escape suffix from the workflow's literal `grep -F` expected text; the assertion now compares only the emitted diagnostic content, while the newline remains a runtime line terminator. This keeps the shell assertion byte-for-byte aligned with the serial log rather than the Rust source representation.
