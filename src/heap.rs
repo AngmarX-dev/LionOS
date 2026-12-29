@@ -568,7 +568,8 @@ fn reallocation_self_test() -> bool {
         }
     }
 
-    let failed = unsafe { reallocate(shrunk, shrunk_layout, HEAP_BYTES) };
+    // Exercise the trait entry point's failure-atomic contract as well.
+    let failed = unsafe { ALLOCATOR.realloc(shrunk, shrunk_layout, HEAP_BYTES) };
     let failure_preserved = failed.is_null()
         && unsafe { ptr::read_volatile(shrunk) } == 0xA7
         && unsafe { ptr::read_volatile(shrunk.add(23)) } == ((23u8).wrapping_mul(3) ^ 0xA7);
@@ -601,11 +602,19 @@ fn reallocation_self_test() -> bool {
             return false;
         }
     };
-    let moved = unsafe { reallocate(moving, move_layout, expanded_layout.size()) };
+    // Exercise the standard trait's moving fallback while the adjacent
+    // allocation prevents an in-place extension.
+    let moved = unsafe { ALLOCATOR.realloc(moving, move_layout, expanded_layout.size()) };
     let moved_valid = !moved.is_null() && moved != moving
+        && (moved as usize) % expanded_layout.align() == 0
         && (0..move_layout.size()).all(|i| unsafe { ptr::read_volatile(moved.add(i)) == 0x6D })
         && (0..blocker_layout.size()).all(|i| unsafe { ptr::read_volatile(blocker.add(i)) == 0xB4 });
-    if !moved.is_null() { unsafe { ALLOCATOR.dealloc(moved, expanded_layout); } }
+    if !moved.is_null() {
+        unsafe { ALLOCATOR.dealloc(moved, expanded_layout); }
+    } else {
+        // A failed resize must leave the original allocation owned and valid.
+        unsafe { ALLOCATOR.dealloc(moving, move_layout); }
+    }
     unsafe { ALLOCATOR.dealloc(blocker, blocker_layout); }
     failure_preserved && valid && moved_valid
 }
