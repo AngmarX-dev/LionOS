@@ -234,6 +234,55 @@ const fn physical_page_address_valid(address: u64) -> bool {
     physical_page_address_valid_for_bits(address, 36)
 }
 
+
+/// Validate the complete half-open physical span of a contiguous PAE page run.
+/// The final byte may equal the negotiated physical-address limit minus one;
+/// the exclusive end itself may equal the limit but must never exceed it.
+const fn physical_page_run_valid_for_bits(
+    address: u64,
+    page_count: usize,
+    bits: u8,
+) -> bool {
+    if page_count == 0
+        || page_count > MAX_MMIO_BATCH_PAGES
+        || !physical_page_address_valid_for_bits(address, bits)
+    {
+        return false;
+    }
+    let Some(byte_length) = (page_count as u64).checked_mul(PAGE_SIZE as u64) else {
+        return false;
+    };
+    match address.checked_add(byte_length) {
+        Some(end) => end > address && end <= (1u64 << bits),
+        None => false,
+    }
+}
+
+const _: [(); 1] = [(); physical_page_run_valid_for_bits(
+    0x000F_FFFF_FFFF_F000, 1, 52,
+) as usize];
+const _: [(); 0] = [(); physical_page_run_valid_for_bits(
+    0x000F_FFFF_FFFF_F000, 2, 52,
+) as usize];
+const _: [(); 1] = [(); physical_page_run_valid_for_bits(
+    0x0000_00FF_FFFF_E000, 2, 40,
+) as usize];
+const _: [(); 0] = [(); physical_page_run_valid_for_bits(
+    0x0000_00FF_FFFF_E000, 3, 40,
+) as usize];
+const _: [(); 0] = [(); physical_page_run_valid_for_bits(
+    0x0000_00FF_FFFF_F000, 0, 40,
+) as usize];
+const _: [(); 0] = [(); physical_page_run_valid_for_bits(
+    0x0000_00FF_FFFF_F000, MAX_MMIO_BATCH_PAGES + 1, 40,
+) as usize];
+const _: [(); 0] = [(); physical_page_run_valid_for_bits(
+    0x0000_00FF_FFFF_F001, 1, 40,
+) as usize];
+const _: [(); 0] = [(); physical_page_run_valid_for_bits(
+    0x0000_00FF_FFFF_F000, 1, 35,
+) as usize];
+
 const _: [(); 0] = [(); physical_page_address_valid(0) as usize];
 const _: [(); 1] = [(); physical_page_address_valid(0x0000_000F_FFFF_F000) as usize];
 const _: [(); 0] = [(); physical_page_address_valid(1) as usize];
@@ -1048,18 +1097,14 @@ pub unsafe fn map_kernel_pages(
     {
         return false;
     }
-    let Some(span) = (page_count as u64 - 1).checked_mul(PAGE_SIZE as u64) else {
-        return false;
-    };
-    if physical_address.checked_add(span).is_none() {
-        return false;
-    }
-
     let _mapping_guard = MMIO_MAPPING_LOCK.lock();
     if PAGING_STATE.load(Ordering::Acquire) != 2 {
         return false;
     }
     let bits = PHYSICAL_ADDRESS_BITS.load(Ordering::Acquire);
+    if !physical_page_run_valid_for_bits(physical_address, page_count, bits) {
+        return false;
+    }
     let tables = unsafe { core::ptr::addr_of_mut!(MMIO_PT).cast::<PageTable>() };
     let execute_disable = if NX_ENABLED.load(Ordering::Acquire) == 1 { PTE_NX } else { 0 };
 
