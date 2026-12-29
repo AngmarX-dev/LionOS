@@ -2060,3 +2060,8 @@ The CI run for `f55f91f` completed the freestanding build, Multiboot2 validation
 ### Exhaustively validate the PAE cache-policy boundary
 
 Added a compile-time boundary matrix for the PAE mapping cache policy. For 36-, 40-, and 52-bit physical-address widths, it checks the last page inside the permanent 256 MiB identity map, the first two pages beyond that map, and the final representable physical page. Each address is tested with all four PWT/PCD combinations. Both the caller-facing mapping validator and the live-PTE validator must agree: cache overrides are rejected for identity-mapped pages, accepted beyond that range when the address is representable, and global mappings remain rejected everywhere. The test is compile-time only and does not change paging runtime behavior or add a kernel subsystem. Capability remains 19%; README and SVG metadata updated together (cache-buster v486). No GUI files changed.
+
+
+### Validate MMIO virtual ranges at the 32-bit address ceiling
+
+Extended the compile-time tests for mmio_virtual_range_bounds to cover the uppermost representable virtual byte and page. The new cases verify that a one-byte request at u32::MAX resolves to the final page with offset 4095, a complete final-page request is accepted, and a request extending one byte beyond the address space is rejected. Additional cases validate ranges ending at u32::MAX both within the final page and across the last two pages, including exact first/last page, offset, and page-count results. This is boundary validation for the existing checked range API; no runtime behavior or subsystem scope changed. Capability remains 19%; README and SVG metadata updated together (cache-buster v487). No GUI files changed.

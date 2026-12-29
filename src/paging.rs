@@ -758,6 +758,40 @@ const _: [(); 0] = [(); match mmio_virtual_range_bounds(
 } as usize];
 const _: [(); 0] = [(); mmio_virtual_range_bounds(u32::MAX - 3, 8).is_some() as usize];
 
+const _: [(); 1] = [(); match mmio_virtual_range_bounds(u32::MAX, 1) {
+    Some((first, last, offset, count)) =>
+        first == 0xFFFF_F000 && last == 0xFFFF_F000
+            && offset == PAGE_SIZE as u64 - 1 && count == 1,
+    None => false,
+} as usize];
+const _: [(); 1] = [(); match mmio_virtual_range_bounds(
+    0xFFFF_F000, PAGE_SIZE as u64,
+) {
+    Some((first, last, offset, count)) =>
+        first == 0xFFFF_F000 && last == 0xFFFF_F000
+            && offset == 0 && count == 1,
+    None => false,
+} as usize];
+const _: [(); 0] = [(); mmio_virtual_range_bounds(
+    0xFFFF_F000, PAGE_SIZE as u64 + 1,
+).is_some() as usize];
+const _: [(); 1] = [(); match mmio_virtual_range_bounds(
+    0xFFFF_EFFF, 2,
+) {
+    Some((first, last, offset, count)) =>
+        first == 0xFFFF_E000 && last == 0xFFFF_E000
+            && offset == PAGE_SIZE as u64 - 1 && count == 1,
+    None => false,
+} as usize];
+const _: [(); 1] = [(); match mmio_virtual_range_bounds(
+    0xFFFF_EFFF, 4097,
+) {
+    Some((first, last, offset, count)) =>
+        first == 0xFFFF_E000 && last == 0xFFFF_F000
+            && offset == PAGE_SIZE as u64 - 1 && count == 2,
+    None => false,
+} as usize];
+
 
 #[inline] unsafe fn table_ptr(table: *mut PageTable) -> *mut u64 { core::ptr::addr_of_mut!((*table).0).cast::<u64>() }
 #[inline] unsafe fn write_entry(table: *mut u64, index: usize, value: u64) { table.add(index).write_volatile(value); }

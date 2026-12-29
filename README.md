@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=486" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=487" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -168,3 +168,6 @@ The CI run for `f55f91f` completed the freestanding build, Multiboot2 validation
 
 
 The PAE cache-alias policy now has a compile-time boundary matrix covering all four PWT/PCD combinations at the last identity-mapped page, the first two pages beyond the identity-map limit, and the final page for 36-, 40-, and 52-bit physical-address widths. The matrix checks both mapping admission and live-PTE validation, and confirms global mappings remain rejected throughout. This is exhaustive validation of the existing cache-policy boundary, not a new kernel capability; progress remains 19%.
+
+
+The MMIO virtual-range geometry now has compile-time upper-address-boundary cases: a one-byte range at u32::MAX, an exact final-page range, rejection of a range that crosses beyond the 32-bit address space, and ranges ending at the last byte both within one page and across the final two pages. This validates exclusive-end arithmetic at the top of the virtual address space without changing runtime behavior; kernel capability remains 19%.
