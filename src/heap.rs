@@ -422,6 +422,13 @@ pub(crate) fn self_test() -> bool {
     };
     let null_pointer_rejected =
         deallocation_rejected_without_bitmap_mutation(ptr::null_mut(), a_layout);
+    // This address is aligned for the request but lies too close to the
+    // arena base to contain the complete in-band header. It must be rejected
+    // before the allocator attempts any metadata read.
+    let lower_arena_boundary_rejected = {
+        let below_header = (base() + 16) as *mut u8;
+        deallocation_rejected_without_bitmap_mutation(below_header, a_layout)
+    };
     let outside_arena_rejected = {
         let outside = (base() + HEAP_BYTES) as *mut u8;
         deallocation_rejected_without_bitmap_mutation(outside, a_layout)
@@ -430,6 +437,7 @@ pub(crate) fn self_test() -> bool {
         && alignment_mismatch_rejected
         && interior_pointer_rejected
         && null_pointer_rejected
+        && lower_arena_boundary_rejected
         && outside_arena_rejected
         && allocated_bytes() == before_mismatch;
 
