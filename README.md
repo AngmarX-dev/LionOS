@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=512" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=513" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -203,3 +203,5 @@ Extended the pure APIC-base decoder boot self-test to sweep every reserved low b
 The boot-info self-test now checks all 4,096 possible low-page offsets for an otherwise valid Local APIC MMIO base. Only offset zero may pass the page-alignment validator. It also checks nonzero aligned addresses at both the 32-bit and 64-bit upper address boundaries and preserves rejection of address zero. This strengthens the firmware parser's admission boundary before any future APIC MMIO mapping; it does not map or access the APIC page, enable APIC mode, or change interrupt routing. Kernel capability remains 19%; no GUI files changed.
 
 - ACPI MADT Interrupt Source Overrides are restricted to the specification-defined ISA bus (0) and IRQ range (0–15), with exhaustive bus/source-domain coverage and parser regressions. Kernel capability remains 19%; no APIC activation or GUI work was introduced.
+
+- ACPI MADT Processor Local x2APIC and Local x2APIC NMI records now reject nonzero reserved bytes, as required by ACPI 6.6 Tables 5.34–5.35. Independent per-byte parser regressions cover both record types. Kernel capability remains 19%; no APIC activation or GUI work was introduced.

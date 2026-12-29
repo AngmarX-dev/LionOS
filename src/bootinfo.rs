@@ -1393,6 +1393,10 @@ fn acpi_madt_processor_flags_domain_is_exhaustive() -> bool {
 
 fn acpi_madt_record_flags_valid(entry_type: u8, record: &[u8]) -> bool {
     if entry_type == 0 || entry_type == 9 {
+        // Processor Local x2APIC reserves bytes 2..4; ACPI requires zero.
+        if entry_type == 9 && (record.len() < 16 || record[2] != 0 || record[3] != 0) {
+            return false;
+        }
         let (low, high) = if entry_type == 0 { (4, 7) } else { (8, 11) };
         if record.len() <= high { return false; }
         let flags = u32::from_le_bytes([
@@ -1479,6 +1483,11 @@ fn acpi_madt_record_flags_valid(entry_type: u8, record: &[u8]) -> bool {
     }
     // Local APIC NMI records may target only LINT0 or LINT1.
     // Other values are reserved by the MADT format.
+    if (entry_type == 10
+        && (record.len() < 12 || record[9..12].iter().any(|byte| *byte != 0))
+    {
+        return false;
+    }
     if (entry_type == 4 && record[5] > 1)
         || (entry_type == 10 && record[8] > 1)
     {
@@ -2231,6 +2240,21 @@ pub fn self_test_failure_code() -> u32 {
     x2_madt[36..40].copy_from_slice(&0xFEE0_0000u32.to_le_bytes());
     x2_madt[44..60].copy_from_slice(&[9, 16, 0, 0, 0x34, 0x12, 0, 0, 2, 0, 0, 0, 0x42, 0, 0, 0]);
     x2_madt[9] = 0u8.wrapping_sub(x2_madt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
+    // ACPI Table 5.34 requires both reserved bytes in a Processor Local
+    // x2APIC record to be zero; test each byte independently.
+    for reserved_offset in [46usize, 47] {
+        let mut invalid_reserved_x2 = x2_madt;
+        invalid_reserved_x2[reserved_offset] = 1;
+        invalid_reserved_x2[9] = 0;
+        invalid_reserved_x2[9] = 0u8.wrapping_sub(
+            invalid_reserved_x2.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)),
+        );
+        if AcpiMadtEntries::new(&invalid_reserved_x2).is_some()
+            || parse_acpi_madt(&invalid_reserved_x2).is_some()
+        {
+            return 110;
+        }
+    }
     let mut reserved_x2_cpu_flags = x2_madt;
     reserved_x2_cpu_flags[52..56].copy_from_slice(&4u32.to_le_bytes());
     reserved_x2_cpu_flags[9] = 0;
@@ -2282,6 +2306,21 @@ pub fn self_test_failure_code() -> u32 {
     routing_madt[68..80].copy_from_slice(&[10, 12, 0x03, 0x00, 0x44, 0x33, 0x22, 0x11, 0, 0, 0, 0]);
     routing_madt[9] = 0u8.wrapping_sub(routing_madt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
     if acpi_madt_routing_unique(&routing_madt) != Some(true) { return 80; }
+    // ACPI Table 5.35 requires all three trailing Local x2APIC NMI
+    // reserved bytes to be zero; reject each independently.
+    for reserved_offset in [77usize, 78, 79] {
+        let mut invalid_reserved_x2_nmi = routing_madt;
+        invalid_reserved_x2_nmi[reserved_offset] = 1;
+        invalid_reserved_x2_nmi[9] = 0;
+        invalid_reserved_x2_nmi[9] = 0u8.wrapping_sub(
+            invalid_reserved_x2_nmi[..80].iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)),
+        );
+        if AcpiMadtEntries::new(&invalid_reserved_x2_nmi).is_some()
+            || parse_acpi_madt(&invalid_reserved_x2_nmi).is_some()
+        {
+            return 111;
+        }
+    }
     // A bus/source pair may be overridden only once.
     let mut duplicate_override = [0u8; 90];
     duplicate_override[..80].copy_from_slice(&routing_madt[..80]);
