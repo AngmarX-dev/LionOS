@@ -244,6 +244,37 @@ const _: [(); 0] = [(); acpi_memory_ranges_overlap(0x1000, 0x1000, 0x2000, 0x100
 const _: [(); 0] = [(); acpi_memory_ranges_overlap(0x1000, 0, 0x1000, 1) as usize];
 const _: [(); 1] = [(); acpi_memory_ranges_overlap(u64::MAX - 1, 4, 0, 1) as usize];
 
+/// Exercise half-open ACPI memory-range overlap boundaries, including overflow.
+/// Overflowing non-empty ranges conservatively overlap; empty ranges never do.
+fn acpi_memory_range_overlap_domain_is_exhaustive() -> bool {
+    let cases = [
+        (0x1000, 0x1000, 0x1800, 0x1000, true),  // partial overlap
+        (0x1000, 0x1000, 0x1000, 0x1000, true),  // identical
+        (0x1000, 0x1000, 0x1100, 0x0100, true),  // contained
+        (0x1000, 0x1000, 0x2000, 0x1000, false), // adjacent
+        (0x1000, 0x1000, 0x0800, 0x0800, false), // adjacent from below
+        (u64::MAX - 1, 4, 0x1000, 1, true),      // first end overflows
+        (0x1000, 1, u64::MAX - 1, 4, true),      // second end overflows
+        (u64::MAX - 1, 4, u64::MAX - 2, 8, true),// both ends overflow
+        (u64::MAX, 0, u64::MAX - 1, 4, false),   // empty first range
+        (u64::MAX - 1, 4, u64::MAX, 0, false),   // empty second range
+        (0, 0, 0, 0, false),                     // both empty
+        (0, 1, 1, 1, false),                     // zero-width contact
+    ];
+    let mut index = 0usize;
+    while index < cases.len() {
+        let (first_base, first_length, second_base, second_length, expected) = cases[index];
+        if acpi_memory_ranges_overlap(
+            first_base, first_length, second_base, second_length,
+        ) != expected {
+            return false;
+        }
+        index += 1;
+    }
+    true
+}
+
+
 
 pub(crate) const fn module_command_line_terminated(command_line: &[u8]) -> bool {
     let mut index = 0usize;
@@ -1783,6 +1814,7 @@ pub enum BootInfoError {
 /// same 32-bit pointer conversion and unaligned field reads used at boot.
 pub fn self_test_failure_code() -> u32 {
     if !memory_map_layout_domain_is_exhaustive() { return 99; }
+    if !acpi_memory_range_overlap_domain_is_exhaustive() { return 110; }
     if !memory_map_entry_domain_is_exhaustive() { return 100; }
     if !framebuffer_tag_layout_domain_is_exhaustive() { return 101; }
     if !acpi_madt_record_length_domain_is_exhaustive() { return 102; }

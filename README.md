@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=520" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=521" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -234,3 +234,6 @@ The CPU topology boot self-test now exercises all 256 possible CPUID 0x1F level-
 
 
 A follow-up correction aligns the exhaustive CPUID 0x1F test oracle with the existing parser contract: later hierarchy levels accept any architecturally defined level type 1 through 6, while type zero is reserved for the terminator and values 7 through 255 are rejected. This avoids incorrectly classifying repeated defined domain identifiers as reserved without changing the parser's runtime policy.
+
+
+The ACPI firmware-memory authorization path now has a boot self-test for half-open range overlap boundaries, including adjacency, containment, empty ranges, and checked-end overflow in either operand. Overflowing non-empty ranges remain conservatively treated as overlapping.

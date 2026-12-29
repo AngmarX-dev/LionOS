@@ -2259,3 +2259,11 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Correction:** Updated the exhaustive 256-value test oracle and its comments. Type zero remains the valid terminator; types 1 through 6 are valid domain identifiers; values 7 through 255 must reject the topology and preserve the leaf-1 fallback identity. No runtime parser policy was changed.
 - **Validation:** This correction is included in the CPU boot self-test. Exact-SHA CI for this commit is pending; the preceding commit's workflow is still running and its final result will be reported separately.
 - **Scope and progress:** Test-oracle correction only; no GUI changes. Capability estimate remains 19%.
+
+
+## 2026-12-30 — Cover ACPI firmware-range overlap boundaries
+
+- **Audit finding:** The ACPI physical-memory authorization gate relies on half-open range overlap checks and checked end-address arithmetic. Existing compile-time examples covered ordinary overlap, adjacency, an empty range, and overflow in the first operand, but did not exercise the second-operand overflow path or a broader boundary matrix through the boot self-test.
+- **Change:** Added `acpi_memory_range_overlap_domain_is_exhaustive` and connected it to `self_test_failure_code`. The test covers partial and identical overlap, containment, adjacency from either side, zero-width contact, empty ranges, and overflow in the first, second, or both non-empty ranges. The expected contract is conservative: an overflowing non-empty range is treated as overlapping; an empty range never overlaps.
+- **Validation:** The regression runs in the existing boot-info self-test path, which is exercised by the QEMU CI boot workflow. Exact-SHA CI for this commit is pending.
+- **Scope and progress:** ACPI firmware-memory range validation only. No firmware access policy, APIC activation, or GUI behavior was changed. Capability estimate remains 19%.
