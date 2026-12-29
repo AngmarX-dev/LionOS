@@ -45,6 +45,42 @@ const _: [(); 1] = [(); (bitmap_range_mask(2, 64, 96) == u32::MAX) as usize];
 const _: [(); 1] = [(); (bitmap_range_mask(2, 96, 96) == 0) as usize];
 const _: [(); 1] = [(); (bitmap_range_mask(2, 0, 32) == 0) as usize];
 
+/// Compare the masked range operation with a per-bit reference over every
+/// half-open range spanning two adjacent bitmap words.
+const fn bitmap_range_mask_domain_valid(start_begin: usize, start_end: usize) -> bool {
+    let mut start = start_begin;
+    while start < start_end {
+        let mut end = start;
+        while end <= 64 {
+            let mut word = 0usize;
+            while word < 2 {
+                let actual = bitmap_range_mask(word, start, end);
+                let mut expected = 0u32;
+                let mut bit = 0usize;
+                while bit < 32 {
+                    let frame = word * 32 + bit;
+                    if frame >= start && frame < end {
+                        expected |= 1u32 << bit;
+                    }
+                    bit += 1;
+                }
+                if actual != expected {
+                    return false;
+                }
+                word += 1;
+            }
+            end += 1;
+        }
+        start += 1;
+    }
+    true
+}
+
+// Split the exhaustive domain to keep each rustc const-evaluation bounded.
+const _: [(); 1] = [(); bitmap_range_mask_domain_valid(0, 32) as usize];
+const _: [(); 1] = [(); bitmap_range_mask_domain_valid(32, 65) as usize];
+
+
 const MAX_FRAMES: usize = 65_536; // 256 MiB identity-mapped physical window / 4 KiB
 const IDENTITY_MAP_LIMIT: u64 = 0x1000_0000;
 /// Bound page-table mapping batches so allocator IRQ-lock work stays predictable.
