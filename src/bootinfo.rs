@@ -462,6 +462,33 @@ pub struct AcpiRootTableInfo {
     pub entry_width: u8,
 }
 
+/// ACPI 6.5 defines Revision 1 for both RSDT and XSDT root tables.
+/// Keep this stricter root-table rule separate from generic SDT revisions.
+const fn acpi_root_table_revision_valid(signature: [u8; 4], revision: u8) -> bool {
+    let is_rsdt = signature[0] == b'R' && signature[1] == b'S'
+        && signature[2] == b'D' && signature[3] == b'T';
+    let is_xsdt = signature[0] == b'X' && signature[1] == b'S'
+        && signature[2] == b'D' && signature[3] == b'T';
+    revision == 1 && (is_rsdt || is_xsdt)
+}
+
+/// Check every revision byte for both root signatures against the ACPI rule.
+fn acpi_root_table_revision_domain_is_exact() -> bool {
+    let mut revision = 0u16;
+    while revision <= u8::MAX as u16 {
+        let expected = revision == 1;
+        let value = revision as u8;
+        if acpi_root_table_revision_valid(*b"RSDT", value) != expected
+            || acpi_root_table_revision_valid(*b"XSDT", value) != expected
+        {
+            return false;
+        }
+        revision += 1;
+    }
+    !acpi_root_table_revision_valid(*b"FACP", 1)
+        && !acpi_root_table_revision_valid(*b"APIC", 1)
+}
+
 /// Decode one ACPI root-table entry, accepting only the specified 32- or 64-bit widths.
 /// Zero is never a usable SDT physical address.
 fn acpi_root_entry_target(bytes: &[u8]) -> Option<u64> {
@@ -533,6 +560,9 @@ pub fn parse_acpi_root_table(bytes: &[u8]) -> Option<AcpiRootTableInfo> {
         b"XSDT" => 8usize,
         _ => return None,
     };
+    if !acpi_root_table_revision_valid(header.signature, header.revision) {
+        return None;
+    }
     let length_usize = header.length as usize;
     let entries_length = length_usize.checked_sub(36)?;
     if entries_length % entry_width != 0 {
@@ -797,6 +827,9 @@ unsafe fn read_physical_acpi_root(
         b"XSDT" => 8usize,
         _ => return None,
     };
+    if !acpi_root_table_revision_valid(signature, header[8]) {
+        return None;
+    }
     let entries_length = length.checked_sub(36)?;
     if entries_length % entry_width != 0
         || !unsafe { physical_acpi_checksum(memory, address, length)? }
@@ -1814,6 +1847,7 @@ pub enum BootInfoError {
 /// same 32-bit pointer conversion and unaligned field reads used at boot.
 pub fn self_test_failure_code() -> u32 {
     if !memory_map_layout_domain_is_exhaustive() { return 99; }
+    if !acpi_root_table_revision_domain_is_exact() { return 112; }
     if !acpi_memory_range_overlap_domain_is_exhaustive() { return 110; }
     if !memory_map_entry_domain_is_exhaustive() { return 100; }
     if !framebuffer_tag_layout_domain_is_exhaustive() { return 101; }
@@ -1909,15 +1943,30 @@ pub fn self_test_failure_code() -> u32 {
     let mut xsdt = [0u8; 52];
     xsdt[..4].copy_from_slice(b"XSDT");
     xsdt[4..8].copy_from_slice(&52u32.to_le_bytes());
-    xsdt[8] = 2;
+    xsdt[8] = 1;
     xsdt[36..44].copy_from_slice(&0x1_0000_1000u64.to_le_bytes());
     xsdt[44..52].copy_from_slice(&0x2001u64.to_le_bytes());
     xsdt[9] = 0u8.wrapping_sub(xsdt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
-    if !matches!(parse_acpi_root_table(&xsdt), Some(info) if info.signature == *b"XSDT" && info.revision == 2 && info.entry_count == 2 && info.entry_width == 8) { return 33; }
+    if !matches!(parse_acpi_root_table(&xsdt), Some(info) if info.signature == *b"XSDT" && info.revision == 1 && info.entry_count == 2 && info.entry_width == 8) { return 33; }
     if acpi_root_table_entry(&xsdt, 0) != Some(0x1_0000_1000)
         || acpi_root_table_entry(&xsdt, 1) != Some(0x2001)
         || acpi_root_table_entry(&xsdt, u32::MAX).is_some()
     { return 34; }
+
+    // Root-table revision is fixed at 1 for both RSDT and XSDT; recompute
+    // checksums so these cases reach the revision validator itself.
+    let mut bad_rsdt_revision = rsdt;
+    bad_rsdt_revision[8] = 2;
+    bad_rsdt_revision[9] = 0;
+    bad_rsdt_revision[9] = 0u8.wrapping_sub(bad_rsdt_revision.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
+    if parse_acpi_root_table(&bad_rsdt_revision).is_some()
+        || acpi_root_table_entry(&bad_rsdt_revision, 0).is_some() { return 93; }
+    let mut bad_xsdt_revision = xsdt;
+    bad_xsdt_revision[8] = 2;
+    bad_xsdt_revision[9] = 0;
+    bad_xsdt_revision[9] = 0u8.wrapping_sub(bad_xsdt_revision.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
+    if parse_acpi_root_table(&bad_xsdt_revision).is_some()
+        || acpi_root_table_entry(&bad_xsdt_revision, 0).is_some() { return 94; }
 
     // XSDT entries use an eight-byte stride; reject a checksum-correct
     // table whose payload ends with a partial physical-address field.

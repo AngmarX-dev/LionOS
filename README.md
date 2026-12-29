@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=523" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=524" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -243,3 +243,6 @@ The CPU topology boot self-test now checks all 1,024 ordered pairs of 5-bit CPUI
 
 
 CPUID topology validation now also enforces nondecreasing logical-processor counts across successive hierarchy levels. The complete 0x1F enumerator rejects a malformed outer level that reports fewer processors than the preceding inner level. The CPU boot self-test exercises all 65,025 nonzero 8-bit SMT/Core count pairs end to end and checks the maximum 16-bit count. Kernel capability estimate remains 19%.
+
+
+ACPI root-table validation now enforces the specification-defined Revision 1 for both RSDT and XSDT in the bounded-slice parser and the physical-firmware reader. The XSDT fixture now uses the correct revision, and checksum-correct malformed-revision fixtures are rejected. The boot self-test exhausts all 256 revision-byte values for both root signatures. Kernel capability estimate remains 19%.
