@@ -1863,9 +1863,21 @@ fn allocate_zeroed_contiguous_frames_inner(
         max_frame_exclusive,
         boundary_frames,
     )?;
-    let end = (address as u64).checked_add(byte_len as u64)?;
+    let end = match (address as u64).checked_add(byte_len as u64) {
+        Some(end) => end,
+        None => {
+            let _ = free_contiguous_frames(address, count);
+            return None;
+        }
+    };
     let first_frame = (address / PAGE_SIZE) as usize;
-    let last_frame_exclusive = first_frame.checked_add(count)?;
+    let last_frame_exclusive = match first_frame.checked_add(count) {
+        Some(end) => end,
+        None => {
+            let _ = free_contiguous_frames(address, count);
+            return None;
+        }
+    };
     let boundary_valid = boundary_frames.map_or(true, |boundary| {
         boundary != 0
             && boundary.is_power_of_two()
