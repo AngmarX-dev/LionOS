@@ -31,7 +31,7 @@ jobs:
           c_family_sources=()
           for path in "${tracked_paths[@]}"; do
             case "${path,,}" in
-              *.c|*.h|*.cc|*.hh|*.cpp|*.hpp|*.cxx|*.hxx)
+              *.c|*.h|*.cc|*.hh|*.cpp|*.hpp|*.cxx|*.hxx|*.c++|*.h++)
                 c_family_sources+=("$path")
                 ;;
             esac
