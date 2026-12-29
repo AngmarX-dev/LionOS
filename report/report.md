@@ -2473,3 +2473,12 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Safety:** The single constructor still validates the ACPI SDT signature, length, checksum, record boundaries, and known-record semantics. Standalone public APIs retain their full validation. No raw firmware address is dereferenced by this in-memory parser.
 - **Validation:** The exact-SHA workflow for this source-bearing commit must complete freestanding compilation, Multiboot2 validation, ISO packaging and QEMU boot before success can be claimed.
 - **Scope and progress:** Rust ACPI MADT parsing only; no GUI changes. Kernel capability estimate remains 19%.
+
+
+## 2026-12-30 — Apply the shared validated MADT iterator in source
+
+- **Correction to prior documentation commits:** Post-push source verification showed that the previous two commits recorded the parser-state reuse plan in documentation but did not include the intended source refactor. Their history is retained unchanged; this commit contains the actual implementation.
+- **Implementation:** `AcpiMadtEntries` now derives `Copy`. Public topology and routing validators remain validating wrappers and delegate to private helpers accepting a previously validated iterator. `parse_acpi_madt` constructs the iterator once and reuses copies for both uniqueness checks before consuming it for metadata extraction.
+- **Safety:** The single constructor still validates the ACPI SDT signature, length, checksum, record boundaries, and known-record semantics before helper execution. Standalone public validators retain complete validation of their supplied byte slices.
+- **Validation:** Exact-SHA CI is required for this source-bearing commit; no build or QEMU result is claimed until its workflow finishes.
+- **Scope and progress:** In-memory ACPI MADT parser only; no GUI changes. Kernel capability estimate remains 19%.

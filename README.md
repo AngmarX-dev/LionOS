@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=545" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=546" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -279,3 +279,5 @@ The ACPI MADT routing-identity validator now reuses the fully validated table bo
 The in-memory MADT parser now validates the SDT checksum and complete record stream once, then shares the validated iterator bounds across processor-identity checks, routing-identity checks, and final metadata extraction. The public standalone validators retain their validating entry points. This removes redundant whole-table validation passes without weakening parser checks; kernel capability estimate remains 19%.
 
 The parser-state reuse refactor is now implemented in the Rust source: one validated MADT iterator is copied into the private topology and routing checks, then consumed for metadata extraction. The public standalone validators still validate their own byte slices. The prior documentation-only commit was followed by this source implementation after post-push verification caught the missing source blob; capability estimate remains 19%.
+
+The shared validated-iterator refactor is now present in src/bootinfo.rs: the top-level MADT parser validates the SDT and record stream once, then reuses copied iterator bounds for both identity checks and metadata extraction. Public standalone validators still validate their own inputs. Kernel capability estimate remains 19%.

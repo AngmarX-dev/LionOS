@@ -1440,6 +1440,7 @@ pub struct AcpiMadtLocalNmiInfo {
 }
 
 /// Iterator over the already-validated variable-length MADT record area.
+#[derive(Clone, Copy)]
 pub struct AcpiMadtEntries<'a> {
     bytes: &'a [u8],
     offset: usize,
@@ -1866,15 +1867,13 @@ pub struct AcpiMadtInfo {
 /// Validate a MADT and account for its local-APIC address override, if present.
 /// No APIC register or firmware physical address is dereferenced here.
 pub fn parse_acpi_madt(bytes: &[u8]) -> Option<AcpiMadtInfo> {
-    let header = parse_acpi_sdt(bytes)?;
-    if header.signature != *b"APIC" || header.length < 44 {
-        return None;
-    }
-    // Reject duplicate processor UIDs/APIC IDs in the production MADT parse path.
-    if acpi_madt_processor_topology_valid(bytes) != Some(true) {
-        return None;
-    }
-    if acpi_madt_routing_unique(bytes) != Some(true) {
+    // Validate the SDT checksum and complete record stream once. The iterator
+    // is Copy so the identity checks and final metadata pass share these
+    // immutable, already-validated bounds without repeating whole-table scans.
+    let entries = AcpiMadtEntries::new(bytes)?;
+    if acpi_madt_processor_topology_validated(entries)? != true
+        || acpi_madt_routing_unique_validated(entries)? != true
+    {
         return None;
     }
     let mut local_apic_address = u32::from_le_bytes([
@@ -1886,7 +1885,7 @@ pub fn parse_acpi_madt(bytes: &[u8]) -> Option<AcpiMadtInfo> {
     }
     let mut entry_count = 0u32;
     let mut address_override_seen = false;
-    for entry in AcpiMadtEntries::new(bytes)? {
+    for entry in entries {
         entry_count = entry_count.checked_add(1)?;
         if entry.entry_type == 5 {
             if address_override_seen {
@@ -1915,10 +1914,14 @@ pub fn parse_acpi_madt(bytes: &[u8]) -> Option<AcpiMadtInfo> {
 /// unique. An interrupt-source override is keyed by its bus/source pair, so
 /// duplicate keys would make interrupt routing dependent on record order.
 pub fn acpi_madt_routing_unique(bytes: &[u8]) -> Option<bool> {
-    let entries = AcpiMadtEntries::new(bytes)?;
-    // The iterator has validated the complete immutable table. Start each
-    // comparison at the following record instead of validating and rescanning
-    // the table prefix for every I/O APIC or interrupt-source override.
+    acpi_madt_routing_unique_validated(AcpiMadtEntries::new(bytes)?)
+}
+
+/// Compare routing identities using a previously validated MADT stream.
+fn acpi_madt_routing_unique_validated(entries: AcpiMadtEntries<'_>) -> Option<bool> {
+    // The complete table is validated once by AcpiMadtEntries::new. Start each
+    // comparison after the current record without revalidating the table.
+    let bytes = entries.bytes;
     let end = entries.end;
     for first in entries {
         let first_io = first.io_apic_info();
@@ -1964,10 +1967,14 @@ const fn acpi_madt_processor_identities_conflict(
 /// not something to resolve later based on the current enabled state.
 /// Returns None for a malformed MADT and Some(false) for duplicate identities.
 pub fn acpi_madt_processor_topology_valid(bytes: &[u8]) -> Option<bool> {
-    let entries = AcpiMadtEntries::new(bytes)?;
-    // The complete table is validated once above. Rewind each inner scan
-    // directly to the byte after the current record instead of constructing
-    // a fresh iterator that repeats validation of the entire MADT.
+    acpi_madt_processor_topology_validated(AcpiMadtEntries::new(bytes)?)
+}
+
+/// Compare processor identities using a previously validated MADT stream.
+fn acpi_madt_processor_topology_validated(entries: AcpiMadtEntries<'_>) -> Option<bool> {
+    // The complete table is validated once by AcpiMadtEntries::new. Rewind
+    // each inner scan directly after the current record without revalidation.
+    let bytes = entries.bytes;
     let end = entries.end;
     for first in entries {
         let first_cpu = match first.processor_info() {
