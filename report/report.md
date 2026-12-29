@@ -1511,3 +1511,8 @@ The newline correction passed its dedicated source scan and the freestanding ker
 
 
 Follow-up verification: removed the Rust source escape suffix from the workflow's literal `grep -F` expected text; the assertion now compares only the emitted diagnostic content, while the newline remains a runtime line terminator. This keeps the shell assertion byte-for-byte aligned with the serial log rather than the Rust source representation.
+
+
+#### QEMU CI shell-quoting correction
+
+The run for `c62c4933c75f6371626d2a7497dee3eaa4613fbe` successfully built the freestanding kernel, validated the Multiboot2 image, packaged the ISO, and booted QEMU. Runtime serial output reached the scheduler timed-block checks, but the shell exited with `syntax error near unexpected token '('` before completing the remaining assertions. Inspection identified an extra trailing double quote in the `grep -F` assertion for the scheduler sleep diagnostic. Removed the unmatched quote so the full diagnostic remains one shell argument. Updated the README and SVG description to record the corrected CI assertion contract. The 18% capability estimate is unchanged; this is a workflow syntax fix, not a kernel capability addition. The corrected workflow requires a fresh CI run for verification.

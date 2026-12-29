@@ -65,6 +65,6 @@ Detailed milestone notes, implementation reports, regression coverage, CI fixes,
 
 The [Rust Kernel CI workflow](https://github.com/AngmarX-dev/LionOS/actions/workflows/rust-kernel-ci.yml?query=branch%3Amigration%2Frust-native-kernel) builds the kernel, validates its Multiboot2 ELF, packages a GRUB ISO, boots QEMU, and checks serial self-test markers.
 
-The QEMU serial-log checks verify both real line terminators and the current scheduler sleep self-test diagnostic, keeping workflow assertions synchronized with the emitted kernel message.
+The QEMU serial-log checks verify real line terminators and the current scheduler sleep self-test diagnostic. The workflow assertion is quoted as a single shell argument, preventing punctuation in the diagnostic from being parsed as shell syntax.
 
 A successful QEMU run does not replace validation on physical hardware.
