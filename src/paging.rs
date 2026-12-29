@@ -2148,6 +2148,56 @@ fn mmio_range_hardware_flags_self_test(virtual_address: u32, physical_address: u
         RANGE_LENGTH,
     ) == Some((physical_address + 13, WRITABLE as u32));
 
+    // Toggle the complete range read-only and writable again. The processor
+    // owns Accessed/Dirty, so permission publication must preserve both bits.
+    let readonly_transition = translation_matches
+        && unsafe {
+            set_kernel_range_writable(virtual_address + 13, RANGE_LENGTH, false)
+        };
+    let readonly_entry = if readonly_transition {
+        let _mapping_guard = MMIO_MAPPING_LOCK.lock();
+        if PAGING_STATE.load(Ordering::Acquire) == 2 {
+            let table = unsafe {
+                core::ptr::addr_of_mut!(MMIO_PT).cast::<PageTable>().add(table_index)
+            };
+            let entry = unsafe { table_ptr(table).add(pt_index) };
+            Some(unsafe { entry.read_volatile() })
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let readonly_preserves_hardware_flags = readonly_entry.is_some_and(|entry| {
+        entry & WRITABLE == 0
+            && entry & PTE_HARDWARE_FLAGS == PTE_HARDWARE_FLAGS
+    });
+
+    // Always attempt to restore the original writable permission, including
+    // when an earlier assertion fails, so later boot diagnostics see a clean map.
+    let writable_transition = unsafe {
+        set_kernel_range_writable(virtual_address + 13, RANGE_LENGTH, true)
+    };
+    let writable_entry = if writable_transition {
+        let _mapping_guard = MMIO_MAPPING_LOCK.lock();
+        if PAGING_STATE.load(Ordering::Acquire) == 2 {
+            let table = unsafe {
+                core::ptr::addr_of_mut!(MMIO_PT).cast::<PageTable>().add(table_index)
+            };
+            let entry = unsafe { table_ptr(table).add(pt_index) };
+            Some(unsafe { entry.read_volatile() })
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let writable_preserves_hardware_flags = writable_entry.is_some_and(|entry| {
+        entry & WRITABLE != 0
+            && entry & PTE_HARDWARE_FLAGS == PTE_HARDWARE_FLAGS
+            && entry & !PTE_HARDWARE_FLAGS == original_entry & !PTE_HARDWARE_FLAGS
+    });
+
     // Restore the original software-controlled entry while retaining any
     // Accessed/Dirty bits the processor may have set during the query.
     let restored = {
@@ -2173,7 +2223,12 @@ fn mmio_range_hardware_flags_self_test(virtual_address: u32, physical_address: u
         }
     };
 
-    translation_matches && restored
+    translation_matches
+        && readonly_transition
+        && readonly_preserves_hardware_flags
+        && writable_transition
+        && writable_preserves_hardware_flags
+        && restored
 }
 
 fn mmio_range_permission_self_test() -> bool {
