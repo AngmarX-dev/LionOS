@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=525" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=526" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -249,3 +249,6 @@ ACPI root-table validation now enforces the specification-defined Revision 1 for
 
 
 ACPI discovery now binds each RSDP root-pointer field to its required table signature: XsdtAddress accepts only XSDT and RsdtAddress only RSDT. A malformed cross-wired pointer is rejected while the independent RSDT fallback remains available. The boot self-test exhausts expected/actual combinations for RSDT, XSDT, FACP and APIC signatures. Capability estimate remains 19%.
+
+
+ACPI root-pointer signature validation now uses const-compatible byte comparisons instead of array `PartialEq` in a `const fn`. This fixes the Rust compiler E0658 failure while preserving exact RSDT/XSDT matching and the existing exhaustive signature-domain self-test. Capability estimate remains 19%.

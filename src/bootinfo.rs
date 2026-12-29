@@ -818,7 +818,14 @@ unsafe fn physical_acpi_checksum(
 
 /// An RSDP pointer field must resolve to the root-table format it names.
 const fn acpi_root_pointer_signature_valid(expected: [u8; 4], actual: [u8; 4]) -> bool {
-    expected == actual && (expected == *b"RSDT" || expected == *b"XSDT")
+    expected[0] == actual[0]
+        && expected[1] == actual[1]
+        && expected[2] == actual[2]
+        && expected[3] == actual[3]
+        && expected[0] == b'R'
+        && expected[1] == b'S'
+        && ((expected[2] == b'D' && expected[3] == b'T')
+            || (expected[2] == b'X' && expected[3] == b'S'))
 }
 
 /// Exhaust the expected/actual RSDT/XSDT pairing and reject unrelated signatures.

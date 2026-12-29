@@ -2300,3 +2300,11 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Change:** The physical root reader now receives an expected signature. Discovery pairs XsdtAddress exclusively with `XSDT` and RsdtAddress exclusively with `RSDT`; the reader rejects a mismatch before parsing entry width or scanning entries. The fallback order remains unchanged: an invalid XSDT does not prevent an independently valid RSDT from being tried. Added a self-test over all 16 expected/actual combinations of RSDT, XSDT, FACP and APIC signatures; only the two exact root-signature matches are accepted.
 - **Validation:** The exact-signature predicate is shared by the live physical discovery path and the exhaustive boot self-test. The existing CI boot pipeline will verify freestanding compilation, Multiboot2 validation, ISO packaging and QEMU boot for this commit.
 - **Scope and progress:** ACPI root-pointer integrity only; no APIC activation, interrupt-routing change, or GUI modification. Capability estimate remains 19%, because this closes a firmware-input validation gap rather than adding a new kernel subsystem.
+
+
+## 2026-12-30 — Fix const ACPI root-signature validation build error
+
+- **Failure:** Exact-SHA CI for `f8c0b1b95a6ce3e6d8d89795b0bf9a3a02c74f20` failed in the freestanding Rust build with E0658. The `const fn` compared `[u8; 4]` arrays using `PartialEq`, which is not yet a stable const trait on the pinned toolchain.
+- **Correction:** Replaced array equality with explicit byte-by-byte comparisons and explicit RSDT/XSDT signature-byte checks. This retains the exact-signature contract without relying on conditionally-const `PartialEq`.
+- **Validation:** Source-level correction is committed; the new exact-SHA workflow must complete compilation, Multiboot2 validation, ISO packaging and QEMU boot before success is claimed.
+- **Scope and progress:** ACPI root-signature predicate compile repair only; no GUI changes or kernel capability increase. Overall capability estimate remains 19%.
