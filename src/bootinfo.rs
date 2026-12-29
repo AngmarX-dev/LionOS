@@ -1952,16 +1952,27 @@ const fn acpi_madt_processor_identities_conflict(
 /// Returns None for a malformed MADT and Some(false) for duplicate identities.
 pub fn acpi_madt_processor_topology_valid(bytes: &[u8]) -> Option<bool> {
     let entries = AcpiMadtEntries::new(bytes)?;
+    // The complete table is validated once above. Rewind each inner scan
+    // directly to the byte after the current record instead of constructing
+    // a fresh iterator that repeats validation of the entire MADT.
+    let end = entries.end;
     for first in entries {
         let first_cpu = match first.processor_info() {
             Some(cpu) => cpu,
             None => continue,
         };
-        let first_address = first.record.as_ptr() as usize;
-        for second in AcpiMadtEntries::new(bytes)? {
-            if second.record.as_ptr() as usize <= first_address {
-                continue;
-            }
+        let first_offset = (first.record.as_ptr() as usize)
+            .checked_sub(bytes.as_ptr() as usize)?;
+        let second_offset = first_offset.checked_add(first.record.len())?;
+        if second_offset > end {
+            return None;
+        }
+        let second_entries = AcpiMadtEntries {
+            bytes,
+            offset: second_offset,
+            end,
+        };
+        for second in second_entries {
             if let Some(second_cpu) = second.processor_info() {
                 if acpi_madt_processor_identities_conflict(first_cpu, second_cpu) {
                     return Some(false);

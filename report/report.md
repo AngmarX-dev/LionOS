@@ -2437,3 +2437,12 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Regression coverage:** Added a boot-time domain test over all 256 possible values for a UID-string byte, and every record length from 17 through 255. For every possible interior position it injects both an embedded NUL and a non-ASCII byte; it also checks empty strings, truncated prefixes and missing final terminators. The new check runs as part of the existing Multiboot2/ACPI boot-info self-test.
 - **Validation:** The immediately preceding commit `ca90004e6c6783800d2fbe106dec08a1a68cde15` passed its exact-SHA GitHub Actions workflow, including freestanding compilation, Multiboot2 validation, ISO packaging and QEMU boot. This new regression requires its own exact-SHA workflow after push; no result is claimed yet.
 - **Scope and progress:** ACPI MADT input validation only; no APIC activation, interrupt routing or GUI changes. Kernel capability estimate remains 19%.
+
+
+## 2026-12-30 — Avoid repeated MADT validation during processor identity comparison
+
+- **Audit finding:** The in-memory processor-topology validator constructed a fresh `AcpiMadtEntries` iterator for every processor record. Each iterator constructor revalidated the complete MADT stream, even though the outer iterator had already validated the same immutable byte slice.
+- **Correction:** Retained the validated table end and initialized each inner iterator directly at the byte immediately following the current processor record. Checked pointer-offset subtraction, checked record-end addition, and an explicit end-bound check keep the restart position constrained to the validated slice.
+- **Behavior:** Duplicate UID and hardware-identity rules are unchanged. Each pair is still compared exactly once; records before the current processor are no longer reparsed, and full-table validation still occurs before any topology result is returned.
+- **Validation:** The preceding exact-SHA workflow for `3bbb41a6ff11d715dcbf77844939924fac733845` passed source-tree verification, freestanding Rust compilation, Multiboot2 validation, ISO packaging and QEMU boot. The optimized implementation requires its own exact-SHA workflow; no result is claimed yet.
+- **Scope and progress:** Allocation-free ACPI MADT topology validation only. No GUI changes or new hardware activation. Kernel capability estimate remains 19%.
