@@ -2177,22 +2177,28 @@ fn release_contiguous_frames(address: u32, count: usize, zero_contents: bool) ->
         return false;
     }
 
-    // Preflight every frame before touching memory or changing a bitmap word.
-    // This rejects partial ownership, duplicate frees and mapping pins as one
-    // transaction rather than leaving a partially released run.
-    for frame in first_frame..end_frame {
-        let word_index = frame / 32;
-        let mask = 1u32 << (frame % 32);
+    // Preflight ownership once per intersecting bitmap word, then inspect
+    // mapping pins per frame. This preserves all-or-nothing release while
+    // avoiding repeated volatile bitmap loads for every frame in the run.
+    let first_word = first_frame / 32;
+    let last_word = (end_frame - 1) / 32;
+    for word_index in first_word..=last_word {
+        let mask = bitmap_range_mask(word_index, first_frame, end_frame);
         let bitmap = unsafe {
             core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[word_index]))
         };
         let allocated = unsafe {
             core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[word_index]))
         };
+        if bitmap & mask != mask || allocated & mask != mask {
+            return false;
+        }
+    }
+    for frame in first_frame..end_frame {
         let refs = unsafe {
             core::ptr::read_volatile(core::ptr::addr_of!(FRAME_MAPPING_REFS[frame]))
         };
-        if bitmap & mask == 0 || allocated & mask == 0 || refs != 0 {
+        if refs != 0 {
             return false;
         }
     }
