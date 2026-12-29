@@ -413,7 +413,7 @@ jobs:
           grep -F "[ OK ] Scheduler plans and commits idle fallback, then transitions to a newly runnable task" build/rust-serial.log
           grep -F "[ OK ] Scheduler rejects stale idle plan when a prepared task becomes runnable before commit" build/rust-serial.log
           grep -F "[ OK ] Scheduler runtime exercised voluntary yield without IRQ requests, explicit task exit, idle-to-task handoff, round-robin dispatch/resume, and safe task-stack reaping" build/rust-serial.log
-          grep -F "[ OK ] Architecture task handoff revalidated exact pool-backed stack generation and bounds before switching" build/rust-serial.log
+          grep -F "[ OK ] Architecture task handoff rejected invalid IF/handler state before pool locking and revalidated exact stack generation and bounds" build/rust-serial.log
           grep -F "[ OK ] SchedulerLock serializes state and restores local IRQ state" build/rust-serial.log
           grep -F "[ OK ] Scheduler lock handoff releases lock while keeping local IRQs disabled" build/rust-serial.log
           grep -F "[ OK ] Scheduler preserves validated ESP across block/wake and resume" build/rust-serial.log

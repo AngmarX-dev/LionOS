@@ -3538,7 +3538,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[ OK ] Scheduler runtime exercised voluntary yield without IRQ requests, explicit task exit, idle-to-task handoff, round-robin dispatch/resume, and safe task-stack reaping\n");
-    serial_write("[ OK ] Architecture task handoff revalidated exact pool-backed stack generation and bounds before switching\n");
+    serial_write("[ OK ] Architecture task handoff rejected invalid IF/handler state before pool locking and revalidated exact stack generation and bounds\n");
 
     // Production boot prepares the dedicated idle context after the runtime
     // self-tests return all temporary stacks. This registers the idle stack

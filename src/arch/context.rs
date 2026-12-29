@@ -117,12 +117,27 @@ pub(crate) const fn cooperative_switch_state_valid(
     cooperative_eflags_valid(saved_eflags) && live_eflags & (1 << 9) == 0
 }
 
+/// Validate the complete preflight required before touching the task-stack pool.
+///
+/// The interrupt-handler and live IF checks happen before the pool lock is
+/// acquired, so an invalid caller cannot enter the ownership-validation path.
+pub(crate) const fn task_stack_handoff_preflight_valid(
+    saved_eflags: u32,
+    live_eflags: u32,
+    interrupt_handler_active: bool,
+) -> bool {
+    !interrupt_handler_active && cooperative_switch_state_valid(saved_eflags, live_eflags)
+}
+
 // Compile-time fixtures distinguish the saved task policy from the live
 // critical-section state at the exact architecture handoff boundary.
 const _: [(); 1] = [(); cooperative_switch_state_valid(0x202, 0x2) as usize];
 const _: [(); 1] = [(); cooperative_switch_state_valid(0x2, 0x2) as usize];
 const _: [(); 0] = [(); cooperative_switch_state_valid(0x202, 0x202) as usize];
 const _: [(); 0] = [(); cooperative_switch_state_valid(0x402, 0x2) as usize];
+const _: [(); 1] = [(); task_stack_handoff_preflight_valid(0x202, 0x2, false) as usize];
+const _: [(); 0] = [(); task_stack_handoff_preflight_valid(0x202, 0x202, false) as usize];
+const _: [(); 0] = [(); task_stack_handoff_preflight_valid(0x202, 0x2, true) as usize];
 
 fn saved_frame_contents_valid(frame: &InitialStackFrame) -> bool {
     frame.return_address != 0 && cooperative_eflags_valid(frame.eflags)
@@ -326,6 +341,9 @@ pub(crate) fn saved_frame_validation_self_test() -> bool {
         && cooperative_switch_state_valid(0x2, 0x2)
         && !cooperative_switch_state_valid(0x202, 0x202)
         && !cooperative_switch_state_valid(0x402, 0x2)
+        && task_stack_handoff_preflight_valid(0x202, 0x2, false)
+        && !task_stack_handoff_preflight_valid(0x202, 0x202, false)
+        && !task_stack_handoff_preflight_valid(0x202, 0x2, true)
 }
 
 /// Byte size of the saved i686 context frame used by the switch assembly.
@@ -522,9 +540,11 @@ pub(crate) unsafe fn switch_stack(
     // IRQ/exception handler. Keep this runtime gate even though current IRQ
     // dispatch only publishes deferred work and returns through IRETD.
     let live_eflags = capture_eflags();
-    if InterruptHandlerGuard::is_active()
-        || !cooperative_switch_state_valid(current_eflags, live_eflags)
-        || !unsafe { saved_frame_pointer_valid(next_saved_esp, next_stack_bottom, next_stack_top) }
+    if !task_stack_handoff_preflight_valid(
+        current_eflags,
+        live_eflags,
+        InterruptHandlerGuard::is_active(),
+    ) || !unsafe { saved_frame_pointer_valid(next_saved_esp, next_stack_bottom, next_stack_top) }
     {
         crate::halt_forever();
     }
@@ -535,11 +555,14 @@ pub(crate) unsafe fn switch_stack(
 /// still identify a live allocation.
 ///
 /// This check runs after releasing the scheduler lock, preserving the
-/// established scheduler -> pool lock order.
+/// established scheduler -> pool lock order. The live IF and interrupt-handler
+/// preflight is checked before acquiring the stack-pool lock, and is checked
+/// again by `switch_stack` immediately before the assembly transition.
 ///
 /// # Safety
-/// All requirements of `switch_stack` apply. The handle must belong to the
-/// destination task, which must already be committed as Running.
+/// All requirements of `switch_stack` apply. Local maskable interrupts must
+/// already be disabled, no Rust interrupt handler may be active, the handle
+/// must belong to the destination task, and that task must already be Running.
 pub(crate) unsafe fn switch_task_stack(
     current_saved_esp: &mut u32,
     next_saved_esp: u32,
@@ -548,6 +571,14 @@ pub(crate) unsafe fn switch_task_stack(
     next_stack_handle: crate::task_stack::StackHandle,
     current_eflags: u32,
 ) {
+    let live_eflags = capture_eflags();
+    if !task_stack_handoff_preflight_valid(
+        current_eflags,
+        live_eflags,
+        InterruptHandlerGuard::is_active(),
+    ) {
+        crate::halt_forever();
+    }
     if !crate::task_stack::owns_task_stack(next_stack_handle, next_stack_bottom, next_stack_top) {
         crate::halt_forever();
     }
