@@ -1229,36 +1229,65 @@ pub unsafe fn set_kernel_range_writable(
         return false;
     }
     let bits = PHYSICAL_ADDRESS_BITS.load(Ordering::Acquire);
-    let (first_physical, flags) = match mapped_kernel_page_locked(first_page, bits) {
-        Some(value) => value,
-        None => return false,
-    };
-    let mut page_index = 1u64;
-    while page_index < page_count {
-        let virtual_offset = match page_index.checked_mul(PAGE_SIZE as u64) {
+
+    // Stage exact PTE pointers, virtual addresses, and permission updates while
+    // validating the complete range. The fixed-size arrays are bounded by the
+    // 16-page MMIO transaction limit, so publication needs no second lookup.
+    let mut entry_pointers = [core::ptr::null_mut::<u64>(); MAX_MMIO_BATCH_PAGES];
+    let mut page_virtuals = [0u32; MAX_MMIO_BATCH_PAGES];
+    let mut original_entries = [0u64; MAX_MMIO_BATCH_PAGES];
+    let mut updated_entries = [0u64; MAX_MMIO_BATCH_PAGES];
+    let mut first_physical = 0u64;
+    let mut flags = 0u32;
+
+    for index in 0..page_count as usize {
+        let virtual_offset = match (index as u64).checked_mul(PAGE_SIZE as u64) {
             Some(value) => value,
             None => return false,
         };
         let page_virtual = match (first_page as u64).checked_add(virtual_offset) {
-            Some(value) if value <= last_page as u64 => value,
+            Some(value) if value <= last_page as u64 && value <= u32::MAX as u64 => value as u32,
             _ => return false,
         };
-        if page_virtual > u32::MAX as u64 {
-            return false;
-        }
-        let (physical, page_flags) = match mapped_kernel_page_locked(page_virtual as u32, bits) {
+        let (table_index, pt_index) = match mmio_page_indices(page_virtual) {
             Some(value) => value,
             None => return false,
         };
-        let expected_physical = match first_physical.checked_add(virtual_offset) {
+        let table = unsafe {
+            core::ptr::addr_of_mut!(MMIO_PT).cast::<PageTable>().add(table_index)
+        };
+        let entry = unsafe { table_ptr(table).add(pt_index) };
+        let current = unsafe { entry.read_volatile() };
+        let (physical, page_flags) = match mapped_kernel_page_locked(page_virtual, bits) {
             Some(value) => value,
             None => return false,
         };
-        if page_flags != flags || physical != expected_physical {
+        if current & physical_address_mask(bits) != physical {
             return false;
         }
-        page_index += 1;
+        if index == 0 {
+            first_physical = physical;
+            flags = page_flags;
+        } else {
+            let expected_physical = match first_physical.checked_add(virtual_offset) {
+                Some(value) => value,
+                None => return false,
+            };
+            if page_flags != flags || physical != expected_physical {
+                return false;
+            }
+        }
+
+        entry_pointers[index] = entry;
+        page_virtuals[index] = page_virtual;
+        original_entries[index] = current;
+        updated_entries[index] = if writable {
+            current | WRITABLE
+        } else {
+            current & !WRITABLE
+        };
     }
+
     let physical_start = match first_physical.checked_add(offset) {
         Some(value) => value,
         None => return false,
@@ -1267,26 +1296,19 @@ pub unsafe fn set_kernel_range_writable(
         return false;
     }
 
-    // The full range has passed preflight. With the mapping lock held, the
-    // second walk cannot observe a mapping replacement between validation and
-    // publication, so each PTE update is infallible and preserves other bits.
-    page_index = 0;
-    while page_index < page_count {
-        let virtual_offset = page_index * PAGE_SIZE as u64;
-        let page_virtual = first_page as u64 + virtual_offset;
-        let (table_index, pt_index) = match mmio_page_indices(page_virtual as u32) {
-            Some(value) => value,
-            None => return false, // unreachable after complete preflight
-        };
-        let table = core::ptr::addr_of_mut!(MMIO_PT).cast::<PageTable>().add(table_index);
-        let entry = table_ptr(table).add(pt_index);
-        let current = entry.read_volatile();
-        let updated = if writable { current | WRITABLE } else { current & !WRITABLE };
-        if updated != current {
-            entry.write_volatile(updated);
-            asm!("invlpg [{0:e}]", in(reg) page_virtual as u32, options(nostack, preserves_flags));
+    // Every fallible check is complete. Publish only the staged PTE values;
+    // no range arithmetic, page-table lookup, or validation can fail midway.
+    for index in 0..page_count as usize {
+        if updated_entries[index] != original_entries[index] {
+            unsafe {
+                entry_pointers[index].write_volatile(updated_entries[index]);
+                asm!(
+                    "invlpg [{0:e}]",
+                    in(reg) page_virtuals[index],
+                    options(nostack, preserves_flags)
+                );
+            }
         }
-        page_index += 1;
     }
     true
 }
