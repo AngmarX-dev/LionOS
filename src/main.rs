@@ -9,6 +9,7 @@ mod arch;
 mod bootinfo;
 mod memory;
 mod paging;
+mod heap;
 mod sync;
 mod scheduler;
 mod memops;
@@ -2705,6 +2706,15 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             serial_write("[ OK ] PAE paging enabled; 256 MiB identity map and MMIO window installed\n");
             serial_write("[ OK ] PAE activation readback verified CR4.PAE, CR3 root, CR0.PG and CR0.WP\n");
             serial_write(if paging::nx_enabled() { "[ OK ] EFER.NXE enabled; NX paging mode is available\n" } else { "[INFO] EFER.NXE unavailable; legacy executable-page policy retained\n" });
+            if !heap::initialize() {
+                serial_write("[FAIL] Kernel heap initialization was rejected or repeated\n");
+                halt_forever();
+            }
+            if !heap::self_test() {
+                serial_write("[FAIL] Kernel heap allocation, alignment, reuse or accounting self-test failed\n");
+                halt_forever();
+            }
+            serial_write("[ OK ] Fixed 256 KiB kernel heap validates aligned allocation, non-overlap, bounded exhaustion, layout checks and reuse\n");
             if !memory::zeroed_release_self_test() {
                 serial_write("[FAIL] Physical frame zero-before-release or mapping-pin exclusion self-test failed\n");
                 halt_forever();

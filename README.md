@@ -5,9 +5,9 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=410" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=411" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
-<p align="center"><strong>LionOS progress — 18%</strong></p>
+<p align="center"><strong>LionOS progress — 19%</strong></p>
 
 <p align="center">
   <a href="https://github.com/AngmarX-dev/LionOS/actions/workflows/rust-kernel-ci.yml?query=branch%3Amigration%2Frust-native-kernel">
@@ -19,7 +19,7 @@
 
 ## Current Progress
 
-**Overall kernel capability estimate: 18%.**
+**Overall kernel capability estimate: 19%.**
 
 This is an approximate estimate of the implemented capabilities required for a general-purpose, independently usable kernel. It is not the percentage of C-to-Rust code conversion or the proportion of source lines migrated. The estimate reflects implemented functionality, its integration, and the major subsystems that remain incomplete.
 
@@ -35,6 +35,7 @@ The progress bar and this value use the same capability-based metric. Graphical 
 ## Implemented Foundations
 
 - Boot infrastructure and Multiboot2 information validation.
+- A fixed-capacity 256 KiB kernel heap exposed through Rust's `GlobalAlloc`, with an IRQ-safe bitmap allocator, checked in-band allocation metadata, alignment support, first-fit reuse, and bounded failure. The arena is static BSS storage and does not yet grow by mapping additional physical frames.
 - x86 architecture initialization, CPU feature discovery, GDT, TSS, and IDT.
 - Physical frame allocation and PAE paging foundations. The frame allocator supports zero-before-release for individual frames and bounded contiguous runs, with mapping-pin exclusion; contiguous mapping-reference batch updates preflight the complete run and reject mixed-validity pin/unpin requests without partial counter changes. Their allocator-level regression also rejects zero/oversized counts, unaligned bases, and overflowing physical spans before metadata changes. Contiguous-release bitmap publication is batched per 32-frame word after full-run preflight, with an exhaustive compile-time differential check of all two-word range masks.
 - CPU exception handling and the legacy 8259 PIC interrupt controller. The exhaustive ring-0 `IRETD` EFLAGS regression now uses a separate architectural reference mask and explicitly fails if the production forbidden-bit mask drifts.

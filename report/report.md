@@ -1,6 +1,6 @@
 # LionOS — Kernel Engineering Reports and Development History
 
-> **Current overall kernel capability estimate: 18%.**
+> **Current overall kernel capability estimate: 19%.**
 >
 > This is an approximate capability-based estimate of progress toward a general-purpose, independently usable kernel. It is not a measure of C-to-Rust code conversion. Other percentages found in older entries are historical estimates recorded at the time and do not represent the current project status.
 >
@@ -18,7 +18,7 @@
 
 # LionOS kernel progress
 
-**Current overall kernel capability estimate: 18%.** This is a capability-based estimate of how much of a general-purpose, independently usable kernel is implemented, not a measure of Rust code conversion or code volume. The estimate accounts for the current foundations in boot, CPU architecture, memory, interrupts, basic hardware drivers, and cooperative task scheduling, while recognizing that major subsystems such as user mode/system calls, full process isolation, preemptive scheduling, complete virtual memory, VFS/filesystems, block storage, networking, broad device drivers, and advanced security are not yet implemented. GUI work is excluded.
+**Current overall kernel capability estimate: 19%.** This is a capability-based estimate of how much of a general-purpose, independently usable kernel is implemented, not a measure of Rust code conversion or code volume. The estimate accounts for the current foundations in boot, CPU architecture, memory, interrupts, basic hardware drivers, and cooperative task scheduling, while recognizing that major subsystems such as user mode/system calls, full process isolation, preemptive scheduling, complete virtual memory, VFS/filesystems, block storage, networking, broad device drivers, and advanced security are not yet implemented. GUI work is excluded.
 
 The progress graphic in `assets/kernel-progress-clean.svg` uses the same 18% overall capability estimate. Historical engineering notes below retain their original scope and describe individual changes; they should not be interpreted as a separate current progress metric.
 
@@ -1666,3 +1666,8 @@ Removed the inaccurate `nomem` option from Rust inline-assembly sites that execu
 #### Cross-check the NASM and Rust interrupt-frame ABI in CI
 
 Added a CI-side static ABI parity check for the normalized 52-byte ring-0 interrupt frame. The check evaluates the NASM frame-offset expressions and compares all thirteen field offsets (PUSHAD registers, vector/error metadata, and the CPU return image) against the corresponding Rust `InterruptContextFrame` constants. It also verifies the NASM POPAD/metadata/IRETD restore geometry and confirms that Rust compile-time assertions pin the struct size and restore offset to the same contract. This closes a cross-language drift gap: independent Rust layout assertions and NASM-local arithmetic checks could each pass while their values disagreed. No interrupt instructions, runtime dispatch, scheduler policy, or preemption behavior changed. The capability estimate remains 18%.
+
+
+#### Introduce a bounded Rust kernel heap
+
+Added a 256 KiB page-aligned BSS arena and exposed it through Rust's `GlobalAlloc` interface. The allocator tracks 16-byte units in a fixed bitmap, computes checked aligned payload addresses, and stores an in-band header containing the allocation's exact layout and occupied range. Deallocation validates the pointer, header, layout, range and bitmap ownership before releasing any slot. An IRQ-safe lock serializes allocator state; allocations before explicit initialization fail with null, and initialization occurs only after PAE paging is active. The QEMU boot self-test covers 16-/64-byte alignment, non-overlap, payload preservation, mismatched-layout rejection through the internal validator, first-fit reuse, zero-sized layouts, bounded exhaustion and final accounting. This is a fixed-capacity heap only: it does not yet expand through physical-frame mapping, and no user-mode or process capability is claimed. The capability estimate is adjusted from 18% to 19% to account for the new allocator foundation.
