@@ -69,6 +69,22 @@ impl State {
         self.bitmap[slot / 32] & (1 << (slot % 32)) != 0
     }
 
+    /// Find the first occupied slot in a half-open range using word-sized reads.
+    fn first_occupied_in_range(&self, mut first: usize, end: usize) -> Option<usize> {
+        while first < end {
+            let word_index = first / 32;
+            let bit_offset = first % 32;
+            let word_end = core::cmp::min(end, (word_index + 1) * 32);
+            let mask = bitmap_range_mask(bit_offset, word_end - first);
+            let occupied = self.bitmap[word_index] & mask;
+            if occupied != 0 {
+                return Some(word_index * 32 + occupied.trailing_zeros() as usize);
+            }
+            first = word_end;
+        }
+        None
+    }
+
     /// Update a half-open slot range a bitmap word at a time.
     /// Callers hold STATE's lock and provide a range within the fixed arena.
     fn set_range(&mut self, mut first: usize, end: usize, value: bool) {
@@ -111,13 +127,7 @@ impl State {
             let Some(limit) = start.checked_add(slots) else { return ptr::null_mut(); };
             if slots == 0 || limit > UNITS { return ptr::null_mut(); }
 
-            let mut collision = None;
-            let mut slot = start;
-            while slot < limit {
-                if self.used(slot) { collision = Some(slot); break; }
-                slot += 1;
-            }
-            if let Some(occupied) = collision {
+            if let Some(occupied) = self.first_occupied_in_range(start, limit) {
                 start = occupied + 1;
                 continue;
             }
@@ -654,6 +664,15 @@ fn bitmap_range_self_test() -> bool {
                 let mask = 1u32 << (bit % 32);
                 expected_set[bit / 32] |= mask;
                 expected_clear[bit / 32] &= !mask;
+            }
+
+            let expected_first_occupied = (first..end)
+                .find(|bit| INITIAL[bit / 32] & (1u32 << (bit % 32)) != 0);
+            let mut scan_state = State::new();
+            scan_state.bitmap[0] = INITIAL[0];
+            scan_state.bitmap[1] = INITIAL[1];
+            if scan_state.first_occupied_in_range(first, end) != expected_first_occupied {
+                return false;
             }
 
             let mut state = State::new();

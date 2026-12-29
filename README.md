@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=447" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=448" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -97,3 +97,6 @@ The fixed-capacity kernel heap is initialized after PAE activation, and its allo
 
 
 The heap bitmap range regression now differentially checks every half-open interval across two adjacent 32-bit words for both reservation and release. It compares the word-mask implementation against an independent per-bit oracle and verifies that bits outside each interval remain unchanged. The exhaustive 2-word range test runs as part of the allocator boot self-test.
+
+
+Heap allocation now locates the first occupied slot in a candidate span with masked 32-bit bitmap reads and `trailing_zeros`, rather than testing each slot individually. The exhaustive two-word bitmap regression also compares this search helper against an independent per-bit first-match oracle for every half-open interval, including empty and word-crossing ranges.
