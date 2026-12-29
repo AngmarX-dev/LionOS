@@ -1977,8 +1977,10 @@ fn mmio_batch_mapping_limit_self_test() -> bool {
         return false;
     };
 
+    const CACHE_FLAGS: u32 = (1 << 3) | (1 << 4);
+    const MAPPING_FLAGS: u32 = WRITABLE as u32 | CACHE_FLAGS;
     let mapped = unsafe {
-        map_kernel_pages(VIRTUAL, run_start as u64, PAGE_COUNT, WRITABLE as u32)
+        map_kernel_pages(VIRTUAL, run_start as u64, PAGE_COUNT, MAPPING_FLAGS)
     };
     if !mapped {
         // A failed batch must not be used as evidence that no PTE or pin was
@@ -2245,7 +2247,7 @@ fn mmio_permission_max_range_self_test() -> bool {
     };
     let all_read_only = exact_limit_read_only && (0..PAGE_COUNT).all(|index| {
         mapped_kernel_page(VIRTUAL + index as u32 * PAGE_SIZE)
-            == Some((run_start as u64 + index as u64 * PAGE_SIZE as u64, 0))
+            == Some((run_start as u64 + index as u64 * PAGE_SIZE as u64, CACHE_FLAGS))
     });
 
     // One additional byte crosses into page seventeen. Rejection must leave
@@ -2254,7 +2256,7 @@ fn mmio_permission_max_range_self_test() -> bool {
         set_kernel_range_writable(VIRTUAL, PAGE_COUNT * PAGE_SIZE as usize + 1, true)
     } && all_read_only && (0..PAGE_COUNT).all(|index| {
         mapped_kernel_page(VIRTUAL + index as u32 * PAGE_SIZE)
-            == Some((run_start as u64 + index as u64 * PAGE_SIZE as u64, 0))
+            == Some((run_start as u64 + index as u64 * PAGE_SIZE as u64, CACHE_FLAGS))
     });
 
     let exact_limit_writable = unsafe {
@@ -2262,7 +2264,7 @@ fn mmio_permission_max_range_self_test() -> bool {
     };
     let all_writable = exact_limit_writable && (0..PAGE_COUNT).all(|index| {
         mapped_kernel_page(VIRTUAL + index as u32 * PAGE_SIZE)
-            == Some((run_start as u64 + index as u64 * PAGE_SIZE as u64, WRITABLE as u32))
+            == Some((run_start as u64 + index as u64 * PAGE_SIZE as u64, MAPPING_FLAGS))
     });
 
     let unmapped = unsafe { unmap_kernel_pages(VIRTUAL, PAGE_COUNT) };

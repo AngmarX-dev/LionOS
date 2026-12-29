@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=482" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=483" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -160,3 +160,8 @@ The mapping-reference alias regression now checks the aggregate diagnostic at th
 
 
 The MMIO permission self-test now exercises the full 16-page transaction limit using an unaligned byte-range start whose coverage is exactly sixteen pages. It verifies read-only and writable transitions across every PTE, then attempts a range one byte longer that would touch page seventeen and confirms rejection leaves all mappings and permissions unchanged. The fixture also verifies complete unmap, zero mapping references, restored allocator accounting, and allocator invariants. This adds boundary coverage for the existing bounded permission API; overall kernel capability remains 19%.
+
+
+### Preserve MMIO cache attributes during range permission changes
+
+Extended `mmio_permission_max_range_self_test` to map the full sixteen-page fixture with both write-through (PWT) and cache-disable (PCD) attributes in addition to writable access. The read-only transition must now preserve both cache-control bits on every page, and the writable restoration must recover the exact original combined flag set. This verifies the range API's documented contract that only the writable bit changes, across its maximum transaction size and unaligned byte-range coverage. The existing seventeenth-page rejection, translation, unmap, pin-release, and allocator-accounting checks remain in place. This is additional regression coverage, not a new kernel subsystem; capability remains 19%. README and SVG metadata updated together (cache-buster v483). No GUI files changed.
