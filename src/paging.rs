@@ -2215,8 +2215,6 @@ fn mmio_range_permission_self_test() -> bool {
 fn mmio_permission_max_range_self_test() -> bool {
     const VIRTUAL: u32 = MMIO_BASE + 0x0200_0000;
     const PAGE_COUNT: usize = MAX_MMIO_BATCH_PAGES;
-    const CACHE_FLAGS: u32 = (1 << 3) | (1 << 4);
-    const MAPPING_FLAGS: u32 = WRITABLE as u32 | CACHE_FLAGS;
     const RANGE_OFFSET: u32 = 11;
     const RANGE_LENGTH: usize = PAGE_COUNT * PAGE_SIZE as usize - RANGE_OFFSET as usize;
     let baseline = crate::memory::free_frame_count();
@@ -2225,7 +2223,7 @@ fn mmio_permission_max_range_self_test() -> bool {
     };
 
     let mapped = unsafe {
-        map_kernel_pages(VIRTUAL, run_start as u64, PAGE_COUNT, MAPPING_FLAGS)
+        map_kernel_pages(VIRTUAL, run_start as u64, PAGE_COUNT, WRITABLE as u32)
     };
     if !mapped {
         let empty = mmio_page_slots_empty(VIRTUAL, PAGE_COUNT);
@@ -2247,7 +2245,7 @@ fn mmio_permission_max_range_self_test() -> bool {
     };
     let all_read_only = exact_limit_read_only && (0..PAGE_COUNT).all(|index| {
         mapped_kernel_page(VIRTUAL + index as u32 * PAGE_SIZE)
-            == Some((run_start as u64 + index as u64 * PAGE_SIZE as u64, CACHE_FLAGS))
+            == Some((run_start as u64 + index as u64 * PAGE_SIZE as u64, 0))
     });
 
     // One additional byte crosses into page seventeen. Rejection must leave
@@ -2256,7 +2254,7 @@ fn mmio_permission_max_range_self_test() -> bool {
         set_kernel_range_writable(VIRTUAL, PAGE_COUNT * PAGE_SIZE as usize + 1, true)
     } && all_read_only && (0..PAGE_COUNT).all(|index| {
         mapped_kernel_page(VIRTUAL + index as u32 * PAGE_SIZE)
-            == Some((run_start as u64 + index as u64 * PAGE_SIZE as u64, CACHE_FLAGS))
+            == Some((run_start as u64 + index as u64 * PAGE_SIZE as u64, 0))
     });
 
     let exact_limit_writable = unsafe {
@@ -2264,7 +2262,7 @@ fn mmio_permission_max_range_self_test() -> bool {
     };
     let all_writable = exact_limit_writable && (0..PAGE_COUNT).all(|index| {
         mapped_kernel_page(VIRTUAL + index as u32 * PAGE_SIZE)
-            == Some((run_start as u64 + index as u64 * PAGE_SIZE as u64, MAPPING_FLAGS))
+            == Some((run_start as u64 + index as u64 * PAGE_SIZE as u64, WRITABLE as u32))
     });
 
     let unmapped = unsafe { unmap_kernel_pages(VIRTUAL, PAGE_COUNT) };

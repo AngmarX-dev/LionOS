@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=484" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=485" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -159,14 +159,9 @@ The MMIO batch paging self-test now also exercises the maximum supported 16-page
 The mapping-reference alias regression now checks the aggregate diagnostic at the intermediate one-reference-per-frame state as well as after the initial double pin and final cleanup. After one batch unpin, the two frames must still count as mapped while the aggregate reference total decreases by exactly two; the final snapshot must still match its original baseline. This verifies both sides of the alias lifecycle rather than only its endpoints. Kernel capability remains 19%.
 
 
-The MMIO permission self-test now exercises the full 16-page transaction limit using an unaligned byte-range start whose coverage is exactly sixteen pages. It verifies read-only and writable transitions across every PTE, then attempts a range one byte longer that would touch page seventeen and confirms rejection leaves all mappings and permissions unchanged. The fixture also verifies complete unmap, zero mapping references, restored allocator accounting, and allocator invariants. This adds boundary coverage for the existing bounded permission API; overall kernel capability remains 19%.
+The MMIO permission self-test now exercises the full 16-page transaction limit using an unaligned byte-range start whose coverage is exactly sixteen pages. It verifies read-only and writable transitions across every PTE, then attempts a range one byte longer that would touch page seventeen and confirms rejection leaves all mappings and permissions unchanged. The fixture also verifies complete unmap, zero mapping references, restored allocator accounting, and allocator invariants. This adds boundary coverage for the existing bounded permission API; overall kernel capability remains 19%. The fixture uses writable-only mappings so its physical frames remain compatible with the permanent identity-map cache policy.
 
 
-### Preserve MMIO cache attributes during range permission changes
+### Fix QEMU paging regression: respect the identity-alias cache policy
 
-Extended `mmio_permission_max_range_self_test` to map the full sixteen-page fixture with both write-through (PWT) and cache-disable (PCD) attributes in addition to writable access. The read-only transition must now preserve both cache-control bits on every page, and the writable restoration must recover the exact original combined flag set. This verifies the range API's documented contract that only the writable bit changes, across its maximum transaction size and unaligned byte-range coverage. The existing seventeenth-page rejection, translation, unmap, pin-release, and allocator-accounting checks remain in place. This is additional regression coverage, not a new kernel subsystem; capability remains 19%. README and SVG metadata updated together (cache-buster v483). No GUI files changed.
-
-
-### Correct the cache-attribute regression fixture scope
-
-Corrected the cache-attribute regression fixture so its `CACHE_FLAGS` and `MAPPING_FLAGS` constants are declared inside `mmio_permission_max_range_self_test`, where the read-only and writable assertions consume them. The initial edit placed the constants in the neighboring MMIO batch-limit fixture while updating assertions in the permission fixture; this follow-up moves the declarations and applies the combined flags to the intended sixteen-page mapping. No production paging behavior changed. The prior CI run is being used to confirm the compile failure and the corrected commit will receive its own exact-SHA validation. Capability remains 19%; README and SVG metadata updated together (cache-buster v484). No GUI files changed.
+The CI run for `f55f91f` completed the freestanding build, Multiboot2 validation, and ISO packaging, but QEMU boot failed at the aggregate PAE mapping self-test. The new maximum-range permission fixture had requested PWT and PCD on allocator frames that reside inside the permanent 256 MiB identity map. LionOS intentionally rejects cache-policy flags for those physical pages because their identity aliases use the default write-back attributes; allowing the test mapping would create inconsistent cache attributes for aliases of the same frame. Corrected the fixture to use the supported writable-only mapping and verify that the range permission transition clears and restores only RW. The production cache-policy validation remains unchanged and strict. Capability remains 19%; README and SVG metadata updated together (cache-buster v485). No GUI files changed.
