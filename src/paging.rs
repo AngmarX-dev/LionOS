@@ -609,6 +609,55 @@ const _: [(); 1] = [(); mmio_permission_page_count_valid(MAX_MMIO_PERMISSION_RAN
 const _: [(); 0] = [(); mmio_permission_page_count_valid(0) as usize];
 const _: [(); 0] = [(); mmio_permission_page_count_valid(MAX_MMIO_PERMISSION_RANGE_PAGES + 1) as usize];
 
+/// Calculate the exact page coverage for a non-empty 32-bit virtual byte range.
+/// Returns (first page, last page, byte offset, page count) with checked arithmetic.
+const fn mmio_virtual_range_bounds(
+    virtual_address: u32,
+    length: u64,
+) -> Option<(u32, u32, u64, u64)> {
+    if length == 0 {
+        return None;
+    }
+    let last_virtual = match (virtual_address as u64).checked_add(length - 1) {
+        Some(value) if value <= u32::MAX as u64 => value,
+        _ => return None,
+    };
+    let first_page = virtual_address & !(PAGE_SIZE - 1);
+    let last_page = (last_virtual as u32) & !(PAGE_SIZE - 1);
+    let offset = (virtual_address & (PAGE_SIZE - 1)) as u64;
+    let covered_bytes = match offset.checked_add(length) {
+        Some(value) => value,
+        None => return None,
+    };
+    let rounded = match covered_bytes.checked_add(PAGE_SIZE as u64 - 1) {
+        Some(value) => value,
+        None => return None,
+    };
+    Some((first_page, last_page, offset, rounded / PAGE_SIZE as u64))
+}
+
+const _: [(); 1] = [(); match mmio_virtual_range_bounds(MMIO_BASE, 16 * PAGE_SIZE as u64) {
+    Some((first, last, offset, count)) =>
+        first == MMIO_BASE && last == MMIO_BASE + 15 * PAGE_SIZE
+            && offset == 0 && mmio_permission_page_count_valid(count),
+    None => false,
+} as usize];
+const _: [(); 1] = [(); match mmio_virtual_range_bounds(
+    MMIO_BASE + 1, 16 * PAGE_SIZE as u64 - 1,
+) {
+    Some((_, _, offset, count)) =>
+        offset == 1 && mmio_permission_page_count_valid(count),
+    None => false,
+} as usize];
+const _: [(); 0] = [(); match mmio_virtual_range_bounds(
+    MMIO_BASE + 1, 16 * PAGE_SIZE as u64,
+) {
+    Some((_, _, _, count)) => mmio_permission_page_count_valid(count),
+    None => false,
+} as usize];
+const _: [(); 0] = [(); mmio_virtual_range_bounds(u32::MAX - 3, 8).is_some() as usize];
+
+
 #[inline] unsafe fn table_ptr(table: *mut PageTable) -> *mut u64 { core::ptr::addr_of_mut!((*table).0).cast::<u64>() }
 #[inline] unsafe fn write_entry(table: *mut u64, index: usize, value: u64) { table.add(index).write_volatile(value); }
 /// Enable EFER.NXE only after CPUID has confirmed both NX and MSR support.
@@ -1151,29 +1200,18 @@ pub unsafe fn set_kernel_range_writable(
     length: usize,
     writable: bool,
 ) -> bool {
-    if length == 0 || PAGING_STATE.load(Ordering::Acquire) != 2 {
+    if PAGING_STATE.load(Ordering::Acquire) != 2 {
         return false;
     }
     let length = match u64::try_from(length) {
         Ok(value) => value,
         Err(_) => return false,
     };
-    let last_virtual = match (virtual_address as u64).checked_add(length - 1) {
-        Some(value) if value <= u32::MAX as u64 => value,
-        _ => return false,
-    };
-    let first_page = virtual_address & !(PAGE_SIZE - 1);
-    let offset = (virtual_address & (PAGE_SIZE - 1)) as u64;
-    let covered_bytes = match offset.checked_add(length) {
-        Some(value) => value,
-        None => return false,
-    };
-    let rounded = match covered_bytes.checked_add(PAGE_SIZE as u64 - 1) {
-        Some(value) => value,
-        None => return false,
-    };
-    let page_count = rounded / PAGE_SIZE as u64;
-    let last_page = (last_virtual as u32) & !(PAGE_SIZE - 1);
+    let (first_page, last_page, offset, page_count) =
+        match mmio_virtual_range_bounds(virtual_address, length) {
+            Some(bounds) => bounds,
+            None => return false,
+        };
     // Reject any range that touches the private physical-copy scratch page,
     // including ranges that begin on a preceding page and cross into it.
     if first_page <= PHYSICAL_COPY_VIRTUAL && PHYSICAL_COPY_VIRTUAL <= last_page {
@@ -1262,19 +1300,12 @@ pub unsafe fn set_kernel_range_writable(
 /// includes the first byte's page offset. The scan is limited to 16 pages so
 /// the IRQ-safe mapping lock cannot be held for an unbounded walk.
 pub fn mapped_kernel_range(virtual_address: u32, length: usize) -> Option<(u64, u32)> {
-    if length == 0 || PAGING_STATE.load(Ordering::Acquire) != 2 {
+    if PAGING_STATE.load(Ordering::Acquire) != 2 {
         return None;
     }
     let length = u64::try_from(length).ok()?;
-    let last_virtual = (virtual_address as u64).checked_add(length - 1)?;
-    if last_virtual > u32::MAX as u64 {
-        return None;
-    }
-    let first_page = virtual_address & !(PAGE_SIZE - 1);
-    let offset = (virtual_address & (PAGE_SIZE - 1)) as u64;
-    let covered_bytes = offset.checked_add(length)?;
-    let rounded = covered_bytes.checked_add(PAGE_SIZE as u64 - 1)?;
-    let page_count = rounded / PAGE_SIZE as u64;
+    let (first_page, _last_page, offset, page_count) =
+        mmio_virtual_range_bounds(virtual_address, length)?;
     if !mmio_permission_page_count_valid(page_count) {
         return None;
     }

@@ -1841,3 +1841,8 @@ A review of the range permission and translation APIs found that each held the g
 ## Correct README paragraph separation for the MMIO range bound
 
 Corrected the paragraph separator in the README addition from escaped backslash-n text to actual Markdown line breaks, and refreshed the SVG description and README cache-buster. The kernel implementation and 19% capability estimate are unchanged. No GUI files were changed.
+
+
+## Unify checked MMIO virtual-range geometry
+
+After the 16-page MMIO scan bound passed CI, a follow-up audit found that `set_kernel_range_writable` and `mapped_kernel_range` independently implemented byte-range overflow checks, page alignment, offset handling, and round-up arithmetic. Duplicated range geometry could drift and produce inconsistent acceptance at page boundaries. Added one checked `mmio_virtual_range_bounds` helper and routed both APIs through it. Compile-time checks now cover an aligned 16-page span, an unaligned span that still covers exactly 16 pages, the immediately larger unaligned span that must be rejected by the common page-count policy, and 32-bit virtual-address overflow. The APIs retain their existing MMIO-window, scratch-page, mapping-contiguity, and permission checks. This is correctness hardening and does not add a new kernel capability; progress remains 19%. The preceding HEAD `56f04d60f2f00d127c506e084267af966c620e7a` passed CI run #52516948837 on its exact SHA, including the Rust-native source-tree guard, freestanding build, Multiboot2 validation, ISO packaging, QEMU boot, and diagnostic upload. No GUI files were changed. The new implementation requires fresh CI validation.
