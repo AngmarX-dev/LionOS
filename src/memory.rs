@@ -1984,6 +1984,62 @@ fn release_frame(address: u32, zero_contents: bool) -> bool {
 /// The BSP-only test poisons one frame, proves a live mapping pin prevents both
 /// scrubbing and release, then unpins it and verifies the recycled frame is
 /// completely zero before returning it to the allocator.
+/// Verify that contiguous mapping-reference updates reject mixed-validity
+/// runs without partially changing any frame's reference count.
+fn mapping_batch_reference_transaction_self_test() -> bool {
+    let baseline = free_frame_count();
+
+    // A free tail frame must make the complete pin operation fail while the
+    // preceding allocated frame remains completely unpinned.
+    let Some(pin_start) = allocate_contiguous_frames(2, 1) else { return false; };
+    let pin_tail = pin_start + PAGE_SIZE;
+    if !free_frame(pin_tail) {
+        let _ = free_contiguous_frames(pin_start, 2);
+        return false;
+    }
+    let pin_rejected = !pin_contiguous_frame_mappings(pin_start as u64, 2);
+    let pin_unchanged = allocated_frame_mapping_refs_match(pin_start as u64, 0)
+        && !mapping_reference_matches(pin_tail as u64);
+    // Recover a hypothetical partial pin so a failing regression does not
+    // strand the fixture's allocation while the boot self-test reports failure.
+    let pin_recovered = if allocated_frame_mapping_refs_match(pin_start as u64, 0) {
+        true
+    } else if allocated_frame_mapping_refs_match(pin_start as u64, 1) {
+        unpin_frame_mapping(pin_start as u64).is_some()
+    } else {
+        false
+    };
+    let pin_fixture_released = pin_recovered && free_frame(pin_start);
+
+    // An unpinned tail must make the complete unpin operation fail while the
+    // preceding frame retains its original single mapping reference.
+    let Some(unpin_start) = allocate_contiguous_frames(2, 1) else {
+        return false;
+    };
+    let unpin_tail = unpin_start + PAGE_SIZE;
+    let first_pinned = pin_frame_mapping(unpin_start as u64).is_some();
+    let unpin_rejected = first_pinned
+        && !unpin_contiguous_frame_mappings(unpin_start as u64, 2);
+    let unpin_unchanged = allocated_frame_mapping_refs_match(unpin_start as u64, 1)
+        && allocated_frame_mapping_refs_match(unpin_tail as u64, 0);
+    let unpin_recovered = if allocated_frame_mapping_refs_match(unpin_start as u64, 1) {
+        unpin_frame_mapping(unpin_start as u64).is_some()
+    } else {
+        false
+    };
+    let unpin_fixture_released = unpin_recovered
+        && free_contiguous_frames(unpin_start, 2);
+
+    pin_rejected
+        && pin_unchanged
+        && pin_fixture_released
+        && unpin_rejected
+        && unpin_unchanged
+        && unpin_fixture_released
+        && free_frame_count() == baseline
+        && invariants_hold()
+}
+
 pub fn zeroed_release_self_test() -> bool {
     if !crate::paging::paging_is_active() || !invariants_hold() {
         return false;
@@ -2014,12 +2070,14 @@ pub fn zeroed_release_self_test() -> bool {
         core::ptr::read_volatile((address as *const u8).add(offset)) == 0
     });
     let recycled_frame_released = recycled.map_or(false, free_frame);
+    let batch_reference_transactions_valid = mapping_batch_reference_transaction_self_test();
     pinned_release_rejected
         && unpinned
         && released
         && same_frame_reused
         && contents_are_zero
         && recycled_frame_released
+        && batch_reference_transactions_valid
         && free_frame_count() == free_before
         && invariants_hold()
 }
