@@ -2879,7 +2879,7 @@ pub fn self_test() -> bool {
         crate::serial_write("[ OK ] MMIO mapping audit counts live mappings and rejects malformed PTEs\n");
     }
     if passed && range_permissions_valid && batch_mapping_valid && physical_copy_valid {
-        crate::serial_write("[ OK ] MMIO page batches map and unmap contiguous runs atomically, preserve allocator pins on rejection, and restore every PTE on teardown\\n");
+        crate::serial_write("[ OK ] MMIO page batches map and unmap contiguous runs atomically, preserve allocator pins on rejection, and restore every PTE on teardownundefined");
     }
     passed && range_permissions_valid && batch_mapping_valid && physical_copy_valid
 }

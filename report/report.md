@@ -1551,3 +1551,8 @@ Added bounded `map_kernel_pages` and `unmap_kernel_pages` APIs for physically co
 #### MMIO batch upper-window boundary fixture correction
 
 The first CI build for transactional MMIO page batches stopped at a compile-time boundary assertion: the proposed 16-page upper-window fixture ended at `0xFFFF_F000`, so it correctly crossed the reserved physical-copy scratch page at `0xFFFF_E000` and was rejected by the new range validator. Corrected the positive fixture to end at `0xFFFF_D000`, immediately below the protected scratch page; the separate negative fixture continues to assert rejection of a range that crosses the scratch slot. No runtime paging behavior changed. The previous run did not reach QEMU because of this const-assertion mismatch; a fresh CI run is required. Capability estimate remains 18%.
+
+
+#### MMIO batch QEMU serial diagnostic newline repair
+
+After correcting the compile-time upper-window fixture, the next CI run compiled the kernel, validated Multiboot2, packaged the ISO, and executed the new batch-mapping regression successfully in QEMU. The run then failed the repository's serial-source hygiene check because the new success diagnostic encoded a literal backslash-n rather than a Rust newline escape. Corrected the diagnostic to emit a real line terminator; the new MMIO batch test itself had passed and no paging/allocator behavior changed. A fresh CI run is required for end-to-end confirmation. Capability estimate remains 18%.
