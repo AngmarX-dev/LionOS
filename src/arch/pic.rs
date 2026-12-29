@@ -132,7 +132,6 @@ pub(crate) fn access_lock_self_test() -> bool {
 pub(crate) unsafe fn init() -> bool {
     let access_guard = PIC_ACCESS_LOCK.lock();
 
-    crate::serial_write("[TRACE] PIC: begin remap\n");
     outb(MASTER_COMMAND, 0x11);
     io_wait();
     outb(SLAVE_COMMAND, 0x11);
@@ -152,38 +151,49 @@ pub(crate) unsafe fn init() -> bool {
     io_wait();
     outb(SLAVE_DATA, 0x01);
     io_wait();
-    crate::serial_write("[TRACE] PIC: ICWs complete\n");
 
     // Keep every legacy IRQ masked until the kernel explicitly enables a source.
     outb(MASTER_DATA, 0xFF);
     outb(SLAVE_DATA, 0xFF);
-    crate::serial_write("[TRACE] PIC: masks written\n");
 
     let master = inb(MASTER_DATA);
     let slave = inb(SLAVE_DATA);
+    let initially_closed = masks_fully_closed(master, slave);
+
+    // A failed readback must not leave a partially open interrupt controller.
+    // Close slave sources first, then the master cascade, and verify the
+    // fail-closed state once more before reporting initialization failure.
+    let retry_masks = if initially_closed {
+        None
+    } else {
+        Some(force_all_masked())
+    };
+
+    // Release the shared controller lock before potentially slow UART output.
+    // Keep local maskable interrupts disabled until the caller finishes setup.
+    let _ = unsafe { access_guard.unlock_keep_irqs_disabled() };
+
+    crate::serial_write("[TRACE] PIC: begin remap\n");
+    crate::serial_write("[TRACE] PIC: ICWs complete\n");
+    crate::serial_write("[TRACE] PIC: masks written\n");
     crate::serial_write("[TRACE] PIC: mask readback master=");
     crate::serial_hex(master as u32);
     crate::serial_write(" slave=");
     crate::serial_hex(slave as u32);
     crate::serial_write("\n");
 
-    if masks_fully_closed(master, slave) {
-        let _ = unsafe { access_guard.unlock_keep_irqs_disabled() };
-        return true;
+    match retry_masks {
+        None => true,
+        Some((retry_master, retry_slave)) => {
+            crate::serial_write("[WARN] PIC: mask readback mismatch; retrying fail-closed masks\n");
+            crate::serial_write("[TRACE] PIC: fail-closed readback master=");
+            crate::serial_hex(retry_master as u32);
+            crate::serial_write(" slave=");
+            crate::serial_hex(retry_slave as u32);
+            crate::serial_write("\n");
+            false
+        }
     }
-
-    // A failed readback must not leave a partially open interrupt controller.
-    // Close slave sources first, then the master cascade, and verify the
-    // fail-closed state once more before reporting initialization failure.
-    crate::serial_write("[WARN] PIC: mask readback mismatch; retrying fail-closed masks\n");
-    let (retry_master, retry_slave) = force_all_masked();
-    crate::serial_write("[TRACE] PIC: fail-closed readback master=");
-    crate::serial_hex(retry_master as u32);
-    crate::serial_write(" slave=");
-    crate::serial_hex(retry_slave as u32);
-    crate::serial_write("\n");
-    let _ = unsafe { access_guard.unlock_keep_irqs_disabled() };
-    false
 }
 
 /// Calculate a valid pair of PIC masks without performing hardware I/O.

@@ -1626,3 +1626,8 @@ Removed serial output from the shared PIC mask-transition routine. That routine 
 #### Keep the PIC fail-closed retry free of diagnostics
 
 Simplified the silent PIC mask-failure path so its optional second fail-closed write/readback attempt is explicit and has no empty conditional branch. The operation still returns failure after the initial mask readback mismatch, regardless of the retry result, allowing each caller to apply its own failure policy without logging under the shared PIC lock. This is a follow-up code-quality correction to the preceding IRQ-latency fix; capability remains 18%.
+
+
+#### Release the PIC access lock before initialization diagnostics
+
+Reworked `pic::init` to complete the remap, all-masked programming, initial readback, and any fail-closed retry while holding the global PIC access lock, then release that lock with local maskable interrupts still disabled before emitting UART diagnostics. The observed initial and retry mask bytes are retained as local values for reporting after unlock. This preserves the initialization contract (IRQ delivery remains disabled and initialization still fails on an initial mask-readback mismatch) while avoiding serial polling inside the shared controller critical section. No interrupt-routing policy or capability scope changed; estimated kernel capability remains 18%.
