@@ -363,6 +363,28 @@ fn checksum_is_zero(bytes: &[u8]) -> bool {
     bytes.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)) == 0
 }
 
+/// ACPI reserves RSDP revision 1; revision 0 is ACPI 1.0 and revision 2+ uses the extended layout.
+const fn acpi_rsdp_revision_valid(revision: u8) -> bool {
+    revision != 1
+}
+
+const _: [(); 1] = [(); acpi_rsdp_revision_valid(0) as usize];
+const _: [(); 0] = [(); acpi_rsdp_revision_valid(1) as usize];
+const _: [(); 1] = [(); acpi_rsdp_revision_valid(2) as usize];
+const _: [(); 1] = [(); acpi_rsdp_revision_valid(u8::MAX) as usize];
+
+fn acpi_rsdp_revision_domain_is_exhaustive() -> bool {
+    let mut revision = 0u16;
+    while revision <= u8::MAX as u16 {
+        let value = revision as u8;
+        if acpi_rsdp_revision_valid(value) != (value != 1) {
+            return false;
+        }
+        revision += 1;
+    }
+    true
+}
+
 /// Validate an ACPI Root System Description Pointer supplied by the bootloader.
 /// Revision 0/1 uses the 20-byte ACPI 1.0 checksum; revision 2+ also validates
 /// the declared extended length, XSDT address and full extended checksum.
@@ -377,6 +399,9 @@ fn parse_acpi_rsdp_checked(bytes: &[u8]) -> Result<AcpiRsdpInfo, BootInfoError> 
         return Err(BootInfoError::InvalidAcpiRsdpChecksum);
     }
     let revision = bytes[15];
+    if !acpi_rsdp_revision_valid(revision) {
+        return Err(BootInfoError::InvalidAcpiRsdp);
+    }
     let rsdt_address = u32::from_le_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
     if revision < 2 {
         // The RSDT field is a physical address, not an inline pointer that
@@ -1888,6 +1913,7 @@ pub enum BootInfoError {
 /// same 32-bit pointer conversion and unaligned field reads used at boot.
 pub fn self_test_failure_code() -> u32 {
     if !memory_map_layout_domain_is_exhaustive() { return 99; }
+    if !acpi_rsdp_revision_domain_is_exhaustive() { return 114; }
     if !acpi_root_table_revision_domain_is_exact() { return 112; }
     if !acpi_root_pointer_signature_domain_is_exact() { return 113; }
     if !acpi_memory_range_overlap_domain_is_exhaustive() { return 110; }
@@ -1909,6 +1935,12 @@ pub fn self_test_failure_code() -> u32 {
     legacy_rsdp[16..20].copy_from_slice(&0x1000u32.to_le_bytes());
     legacy_rsdp[8] = 0u8.wrapping_sub(legacy_rsdp.iter().fold(0u8, |s, b| s.wrapping_add(*b)));
     if !matches!(parse_acpi_rsdp(&legacy_rsdp), Some(info) if info.revision == 0 && info.rsdt_address == 0x1000 && info.xsdt_address.is_none() && info.length == 20) { return 23; }
+    // Revision 1 is reserved by ACPI and must not enter the legacy RSDP path.
+    let mut reserved_revision_rsdp = legacy_rsdp;
+    reserved_revision_rsdp[15] = 1;
+    reserved_revision_rsdp[8] = 0;
+    reserved_revision_rsdp[8] = 0u8.wrapping_sub(reserved_revision_rsdp.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
+    if parse_acpi_rsdp(&reserved_revision_rsdp).is_some() { return 115; }
     let mut extended_rsdp = [0u8; 36];
     extended_rsdp[..8].copy_from_slice(b"RSD PTR ");
     extended_rsdp[15] = 2;
@@ -1918,6 +1950,14 @@ pub fn self_test_failure_code() -> u32 {
     extended_rsdp[8] = 0u8.wrapping_sub(extended_rsdp[..20].iter().fold(0u8, |s, b| s.wrapping_add(*b)));
     extended_rsdp[32] = 0u8.wrapping_sub(extended_rsdp.iter().fold(0u8, |s, b| s.wrapping_add(*b)));
     if !matches!(parse_acpi_rsdp(&extended_rsdp), Some(info) if info.revision == 2 && info.rsdt_address == 0x1000 && info.xsdt_address == Some(0x2000) && info.length == 36) { return 24; }
+    // Future extended revisions retain the revision-2+ length/checksum layout.
+    let mut future_revision_rsdp = extended_rsdp;
+    future_revision_rsdp[15] = 3;
+    future_revision_rsdp[8] = 0;
+    future_revision_rsdp[8] = 0u8.wrapping_sub(future_revision_rsdp[..20].iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
+    future_revision_rsdp[32] = 0;
+    future_revision_rsdp[32] = 0u8.wrapping_sub(future_revision_rsdp.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
+    if !matches!(parse_acpi_rsdp(&future_revision_rsdp), Some(info) if info.revision == 3 && info.xsdt_address == Some(0x2000)) { return 116; }
     let mut bad_checksum = extended_rsdp;
     bad_checksum[32] ^= 1;
     if parse_acpi_rsdp(&bad_checksum).is_some() { return 25; }
