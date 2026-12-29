@@ -2155,6 +2155,20 @@ fn mmio_range_permission_self_test() -> bool {
         VIRTUAL + 13, PAGE_SIZE as usize * 2 - 26,
     ) == Some((run_start as u64 + 13, WRITABLE as u32));
 
+    // Translation queries must reject empty, over-limit, out-of-window, and
+    // top-of-address-space ranges before returning a partial physical result.
+    let invalid_translation_ranges_rejected =
+        mapped_kernel_range(VIRTUAL, 0).is_none()
+            && mapped_kernel_range(
+                VIRTUAL,
+                (MAX_MMIO_PERMISSION_RANGE_PAGES as usize + 1) * PAGE_SIZE as usize,
+            ).is_none()
+            && mapped_kernel_range(MMIO_BASE - 1, 1).is_none()
+            && mapped_kernel_range(
+                u32::MAX - PAGE_SIZE + 2,
+                PAGE_SIZE as usize,
+            ).is_none();
+
     let invalid_inputs_rejected = unsafe {
         !set_kernel_range_writable(VIRTUAL, 0, false)
             && !set_kernel_range_writable(MMIO_BASE - PAGE_SIZE, 1, false)
@@ -2286,6 +2300,7 @@ fn mmio_range_permission_self_test() -> bool {
     let first_freed = first_removed && release_self_test_frame(run_start);
     let second_freed = second_removed && release_self_test_frame(run_start + PAGE_SIZE);
     cross_page_range_matches && full_two_page_range_matches
+        && invalid_translation_ranges_rejected
         && invalid_inputs_rejected && unmapped_tail_rejected_atomically
         && range_read_only && mixed_range_rejected_atomically
         && mixed_permission_translation_rejected

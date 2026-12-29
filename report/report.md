@@ -2070,3 +2070,8 @@ Extended the compile-time tests for mmio_virtual_range_bounds to cover the upper
 ### Correct the final-page-crossing virtual-range fixture
 
 The exact-SHA CI run for `6b15e20` failed during the freestanding Rust build because the new compile-time fixture for the two-byte range beginning at `0xFFFF_EFFF` expected only one covered page. The range includes byte `0xFFFF_F000`, so it correctly spans the final two pages (`0xFFFF_E000` and `0xFFFF_F000`). Corrected the fixture to assert both page boundaries and a page count of two; the checked range implementation itself was already correct. This is a test expectation correction, with no runtime behavior or capability change. Progress remains 19%; README and SVG remain synchronized (cache-buster v488). No GUI files changed.
+
+
+### Reject invalid MMIO range-translation queries at runtime
+
+Extended the paging boot regression for `mapped_kernel_range` to reject four invalid request classes: an empty byte range, a request exceeding the 16-page scan bound, a start address outside the reserved MMIO window, and a range that crosses the 32-bit virtual-address ceiling. Existing positive coverage still verifies unaligned translation across a page boundary and a complete two-page contiguous mapping; existing negative coverage continues to reject mixed permissions and non-contiguous physical backing. These checks exercise the public read-only range-translation API and ensure it never reports a partial translation for an invalid span. No runtime implementation or subsystem capability changed; progress remains 19%. README and SVG metadata updated together (cache-buster v489). No GUI files changed.
