@@ -620,6 +620,34 @@ pub fn free_run_word_scan_self_test() -> bool {
         }
         pattern += 1;
     }
+    // Exercise every possible 16-bit mask in both half-word positions.
+    // This covers arbitrary adjacent-bit patterns beyond repeated-byte masks,
+    // while keeping the reference work bounded to four million frame steps.
+    let mut mask = 0u32;
+    while mask <= u16::MAX as u32 {
+        let mut half = 0usize;
+        while half < 2 {
+            let word = (mask as u16 as u32) << (half * 16);
+            let mut expected = empty_free_run_scan();
+            let mut bit = 0u32;
+            while bit < 32 {
+                expected = free_run_scan_step(expected, word & (1u32 << bit) != 0);
+                bit += 1;
+            }
+            let actual = finish_free_run_word_scan(
+                free_run_scan_word(empty_free_run_scan(), word),
+            );
+            let reference = finish_free_run_scan(expected);
+            if actual.free_frames != reference.free_frames
+                || actual.largest_contiguous_run != reference.largest_contiguous_run
+                || actual.free_run_count != reference.free_run_count
+            {
+                return false;
+            }
+            half += 1;
+        }
+        mask += 1;
+    }
     true
 }
 
