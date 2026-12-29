@@ -1061,13 +1061,28 @@ pub unsafe fn map_kernel_pages(
     }
     let bits = PHYSICAL_ADDRESS_BITS.load(Ordering::Acquire);
     let tables = unsafe { core::ptr::addr_of_mut!(MMIO_PT).cast::<PageTable>() };
+    let execute_disable = if NX_ENABLED.load(Ordering::Acquire) == 1 { PTE_NX } else { 0 };
 
-    // Preflight all destination entries and physical-page policies before
-    // acquiring any allocator pins or publishing any PTE.
+    // Stage exact PTE pointers, virtual addresses, and final entries before
+    // acquiring allocator pins. Publication must not repeat range arithmetic
+    // or page-table lookup after the first mapping becomes visible.
+    let mut entry_pointers = [core::ptr::null_mut::<u64>(); MAX_MMIO_BATCH_PAGES];
+    let mut page_virtuals = [0u32; MAX_MMIO_BATCH_PAGES];
+    let mut page_entries = [0u64; MAX_MMIO_BATCH_PAGES];
+
     for index in 0..page_count {
-        let offset = index as u64 * PAGE_SIZE as u64;
-        let page_virtual = virtual_address + offset as u32;
-        let page_physical = physical_address + offset;
+        let offset = match (index as u64).checked_mul(PAGE_SIZE as u64) {
+            Some(value) => value,
+            None => return false,
+        };
+        let page_virtual = match (virtual_address as u64).checked_add(offset) {
+            Some(value) if value <= u32::MAX as u64 => value as u32,
+            _ => return false,
+        };
+        let page_physical = match physical_address.checked_add(offset) {
+            Some(value) => value,
+            None => return false,
+        };
         if !kernel_pte_mapping_supported_for_bits(page_physical, flags, bits) {
             return false;
         }
@@ -1075,39 +1090,37 @@ pub unsafe fn map_kernel_pages(
             return false;
         };
         let table = unsafe { tables.add(table_index) };
-        if unsafe { table_ptr(table).add(pt_index).read_volatile() } != 0 {
+        let entry_pointer = unsafe { table_ptr(table).add(pt_index) };
+        if unsafe { entry_pointer.read_volatile() } != 0 {
             return false;
         }
+
+        entry_pointers[index] = entry_pointer;
+        page_virtuals[index] = page_virtual;
+        page_entries[index] = (page_physical & physical_address_mask(bits))
+            | ((flags as u64) & FLAGS_MASK)
+            | PRESENT
+            | execute_disable;
     }
 
     if !crate::memory::pin_contiguous_frame_mappings(physical_address, page_count) {
         return false;
     }
 
-    // Pinning and all validation are complete. No fallible operation remains:
-    // publish every PTE with the same permissions, then invalidate each VA.
-    let execute_disable = if NX_ENABLED.load(Ordering::Acquire) == 1 { PTE_NX } else { 0 };
+    // Pinning and all validation are complete. Commit only staged writes and
+    // local TLB invalidations; no lookup, unwrap, or checked arithmetic remains.
     for index in 0..page_count {
-        let offset = index as u64 * PAGE_SIZE as u64;
-        let page_virtual = virtual_address + offset as u32;
-        let page_physical = physical_address + offset;
-        let (table_index, pt_index) = mmio_page_indices(page_virtual).unwrap();
-        let table = unsafe { tables.add(table_index) };
         unsafe {
-            table_ptr(table).add(pt_index).write_volatile(
-                (page_physical & physical_address_mask(bits))
-                    | ((flags as u64) & FLAGS_MASK)
-                    | PRESENT
-                    | execute_disable,
+            entry_pointers[index].write_volatile(page_entries[index]);
+            asm!(
+                "invlpg [{0:e}]",
+                in(reg) page_virtuals[index],
+                options(nostack, preserves_flags)
             );
-        }
-        unsafe {
-            asm!("invlpg [{0:e}]", in(reg) page_virtual, options(nostack, preserves_flags));
         }
     }
     true
 }
-
 /// Internal mapping entry point for the physical-copy scratch page. The public
 /// MMIO API deliberately cannot claim this slot.
 unsafe fn map_physical_copy_page(physical_address: u64) -> bool {

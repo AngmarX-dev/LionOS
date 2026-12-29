@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=463" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=464" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -127,3 +127,6 @@ The exclusive-ceiling QEMU regression now cleans up its probe reservation on che
 
 
 Contiguous mapping-reference pin/unpin batches now stage every owned-frame index and its checked next counter during the preflight pass. The publication pass performs only prevalidated volatile writes, with no second metadata read or fallible transition after mutation begins. This tightens the documented all-or-nothing transaction guarantee; capability progress remains 19%.
+
+
+The bounded MMIO batch-mapping path now stages every destination PTE pointer, virtual address, and final entry value during preflight. After the complete contiguous frame run is pinned, publication performs only the staged volatile writes and local TLB invalidations; it no longer repeats address calculations or page-table lookups, and contains no `unwrap()` in the commit phase. Existing QEMU batch-mapping regressions continue to cover collisions, malformed physical ranges and flags, mapping-pin accounting, successful mapping, and teardown. Overall kernel capability remains 19%.
