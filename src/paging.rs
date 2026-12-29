@@ -590,7 +590,7 @@ const fn mmio_page_run_valid(virtual_address: u32, page_count: usize) -> bool {
 
 const _: [(); 1] = [(); mmio_page_run_valid(MMIO_BASE, 1) as usize];
 const _: [(); 1] = [(); mmio_page_run_valid(MMIO_BASE + 0x001F_F000, 2) as usize];
-const _: [(); 1] = [(); mmio_page_run_valid(0xFFFF_F000 - 15 * PAGE_SIZE, 16) as usize];
+const _: [(); 1] = [(); mmio_page_run_valid(0xFFFF_D000 - 15 * PAGE_SIZE, 16) as usize];
 const _: [(); 0] = [(); mmio_page_run_valid(MMIO_BASE, 0) as usize];
 const _: [(); 0] = [(); mmio_page_run_valid(MMIO_BASE, MAX_MMIO_BATCH_PAGES + 1) as usize];
 const _: [(); 0] = [(); mmio_page_run_valid(MMIO_BASE + 1, 1) as usize];
