@@ -1503,3 +1503,8 @@ The previous probe repair exposed a second test-harness lifecycle gap. The one-t
 #### QEMU serial sleep-diagnostic line terminators
 
 The QEMU boot completed the absolute-deadline and relative PIT-tick sleep probes, including successful wakeup and task reaping, but CI failed its final serial-log hygiene check: both success messages contained a doubled Rust escape (`\\n`), so the kernel emitted literal backslash-n text instead of line terminators. Replaced both with the single Rust newline escape (`\n`) and verified the source no longer contains either doubled-escape diagnostic. The scheduler, IRQ0 lifecycle, and sleep behavior are unchanged; this is a serial-output/CI validation correction only. The kernel capability estimate remains 18%.
+
+
+#### Synchronize the scheduler sleep CI assertion
+
+The newline correction passed its dedicated source scan and the freestanding kernel build, but QEMU CI still failed because a later workflow `grep -F` expected an obsolete scheduler sleep self-test sentence. The kernel now emits the more explicit current message including rejection of unavailable timer sources; the workflow assertion had not been updated with that message. Updated the assertion to match the exact `serial_write` diagnostic in `src/scheduler_runtime.rs`. This is a CI expectation synchronization; scheduler behavior is unchanged. The capability estimate remains 18%.
