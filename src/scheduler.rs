@@ -700,22 +700,65 @@ impl Scheduler {
         now: u32,
         deadline: u32,
     ) -> Result<TaskId, SchedulerError> {
-        // Validate the complete scheduler before changing task lifecycle state.
-        // A corrupt unrelated slot must not turn this request into a partial block.
+        self.block_current_until_inner(None, now, deadline)
+    }
+
+    /// Save the live stack pointer and atomically block the current task until
+    /// a wrapping PIT deadline. Invalid inputs leave both the saved context and
+    /// task lifecycle metadata unchanged.
+    pub fn block_current_until_with_stack(
+        &mut self,
+        saved_esp: u32,
+        now: u32,
+        deadline: u32,
+    ) -> Result<TaskId, SchedulerError> {
+        self.block_current_until_inner(Some(saved_esp), now, deadline)
+    }
+
+    /// Shared transactional implementation for timed blocking.
+    ///
+    /// The scheduler is preflighted before mutation, including the optional
+    /// saved frame. A snapshot of the affected slot and current-task pointer
+    /// permits rollback if the post-transition invariant check ever fails.
+    fn block_current_until_inner(
+        &mut self,
+        saved_esp: Option<u32>,
+        now: u32,
+        deadline: u32,
+    ) -> Result<TaskId, SchedulerError> {
         if !self.invariants_hold() {
             return Err(SchedulerError::InvalidTransition);
         }
+
         let delay = deadline.wrapping_sub(now);
         if delay == 0 || delay > i32::MAX as u32 {
             return Err(SchedulerError::InvalidTransition);
         }
+
         let id = self.current.ok_or(SchedulerError::InvalidTransition)?;
-        if !self.transition_current(TaskState::Blocked) {
+        let index = self.index_of(id)?;
+        let slot = &self.slots[index];
+        if slot.state != TaskState::Running {
             return Err(SchedulerError::InvalidTransition);
         }
-        let index = self.index_of(id)?;
+        if let Some(esp) = saved_esp {
+            if !Self::stack_frame_is_valid(slot, esp) {
+                return Err(SchedulerError::InvalidStack);
+            }
+        }
+
+        let previous_slot = self.slots[index];
+        let previous_current = self.current;
+        if let Some(esp) = saved_esp {
+            self.slots[index].context.esp = esp;
+        }
+        self.slots[index].state = TaskState::Blocked;
         self.slots[index].wake_deadline = Some(deadline);
+        self.current = None;
+
         if !self.invariants_hold() {
+            self.slots[index] = previous_slot;
+            self.current = previous_current;
             return Err(SchedulerError::InvalidTransition);
         }
         Ok(id)
@@ -725,24 +768,7 @@ impl Scheduler {
     ///
     /// The deadline must be strictly in the future and no more than i32::MAX
     /// ticks ahead of the supplied snapshot, keeping expiry unambiguous.
-    pub fn block_current_until_with_stack(
-        &mut self,
-        saved_esp: u32,
-        now: u32,
-        deadline: u32,
-    ) -> Result<TaskId, SchedulerError> {
-        let delay = deadline.wrapping_sub(now);
-        if delay == 0 || delay > i32::MAX as u32 {
-            return Err(SchedulerError::InvalidTransition);
-        }
-        let id = self.block_current_with_stack(saved_esp)?;
-        let index = self.index_of(id)?;
-        self.slots[index].wake_deadline = Some(deadline);
-        if !self.invariants_hold() {
-            return Err(SchedulerError::InvalidTransition);
-        }
-        Ok(id)
-    }
+
 
     /// Wake all timed Blocked tasks whose deadlines have been reached.
     ///

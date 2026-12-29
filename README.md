@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=381" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=382" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 18%</strong></p>
 
@@ -40,6 +40,7 @@ The progress bar and this value use the same capability-based metric. Graphical 
 - CPU exception handling and the legacy 8259 PIC interrupt controller.
 - Foundational PIT, RTC, PS/2 keyboard, and serial-output drivers.
 - Cooperative task scheduling, context management, and PIT/IRQ0-gated tick-based sleep paths, including idle-side timer-source continuity during deadline polling.
+- Timed task blocking uses a shared transactional path: deadline and saved-stack validation precede mutation, and failed post-transition invariant checks restore the original task state.
 - Boot-time self-tests and QEMU validation for important kernel contracts.
 
 These foundations do not imply that the corresponding subsystems are complete at the level of a general-purpose operating system. Only functionality that is implemented and validated is counted.
