@@ -2385,6 +2385,14 @@ pub fn self_test_failure_code() -> u32 {
     let mut same_legacy_id_distinct_uid = duplicate_sapic_id;
     same_legacy_id_distinct_uid[67] = 1;
     same_legacy_id_distinct_uid[68] = 4;
+    // Keep the synthetic SDT valid after changing its record bytes.
+    same_legacy_id_distinct_uid[9] = 0;
+    same_legacy_id_distinct_uid[9] = 0u8.wrapping_sub(
+        same_legacy_id_distinct_uid.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)),
+    );
+    if same_legacy_id_distinct_uid.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)) != 0 {
+        return 121;
+    }
     if acpi_madt_processor_topology_valid(&same_legacy_id_distinct_uid) != Some(true)
         || parse_acpi_madt(&same_legacy_id_distinct_uid).is_none()
     {

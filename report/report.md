@@ -2419,3 +2419,12 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Specification basis:** ACPI 6.6, Table 5.31, explicitly assigns byte 2 to ACPI Processor ID and bytes 12–15 to ACPI Processor UID Value. The UID string begins at byte 16. The parser's existing string and reserved-byte checks remain unchanged.
 - **Validation:** Static fixture and call-path review completed. The exact-SHA GitHub Actions build and QEMU run are required after push; no compile or boot success is claimed yet.
 - **Scope and progress:** ACPI MADT identity correctness only; no APIC activation, interrupt routing, or GUI changes. Kernel capability estimate remains 19%.
+
+
+## 2026-12-30 — Repair checksum in the Local SAPIC identity regression fixture
+
+- **Failure evidence:** Exact-SHA CI for `4f82c974faf3630c5aad55836e626a0faa65d7e4` completed the freestanding Rust build, Multiboot2 validation and ISO packaging, then QEMU stopped in the boot-info self-test with failure code `0x78` (decimal 120), the new same-legacy-ID/distinct-UID Local SAPIC case.
+- **Root cause:** The regression deliberately changed the second Type-7 record's legacy Processor ID and SAPIC ID, but did not recompute the enclosing MADT SDT checksum. The topology iterator correctly rejected the malformed table before reaching the intended identity comparison. This was a test-fixture defect, not a production UID-decoding failure.
+- **Correction:** Recompute the MADT checksum immediately after the fixture mutations and assert the complete table byte sum is zero before invoking topology validation. The test continues to require acceptance of the same legacy Processor ID with distinct numeric UIDs and distinct (SAPIC ID, EID) pairs.
+- **Validation:** The exact-SHA workflow exposed the failure after successful compilation and packaging. This correction requires a new exact-SHA QEMU run; no successful boot is claimed yet.
+- **Scope and progress:** Regression-fixture integrity only; production parser behavior is unchanged. No GUI changes. Kernel capability estimate remains 19%.
