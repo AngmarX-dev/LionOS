@@ -1760,9 +1760,15 @@ fn mmio_batch_mapping_self_test() -> bool {
     let physical_bits = PHYSICAL_ADDRESS_BITS.load(Ordering::Acquire);
     let beyond_physical_limit = 1u64 << physical_bits;
     let overflowing_physical_base = u64::MAX & !(PAGE_SIZE as u64 - 1);
+    // This base is itself a valid final physical page, but the two-page
+    // transaction crosses the negotiated limit and must fail before pinning.
+    let crossing_physical_limit = beyond_physical_limit - PAGE_SIZE as u64;
     let invalid_physical_requests_rejected = !unsafe {
         map_kernel_pages(VIRTUAL, beyond_physical_limit, PAGE_COUNT, WRITABLE as u32)
     }
+        && !unsafe {
+            map_kernel_pages(VIRTUAL, crossing_physical_limit, 2, WRITABLE as u32)
+        }
         && !unsafe {
             map_kernel_pages(VIRTUAL, overflowing_physical_base, PAGE_COUNT, WRITABLE as u32)
         }
