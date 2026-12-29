@@ -1623,6 +1623,13 @@ pub unsafe fn unmap_kernel_pages(virtual_address: u32, page_count: usize) -> boo
         entries[index] = entry;
     }
 
+    // Validate the complete half-open physical run before retiring any PTE.
+    // The allocator's batch-unpin requires a representable exclusive byte end;
+    // reject such a range here instead of relying on the later rollback path.
+    if !physical_page_run_valid_for_bits(first_physical, page_count, bits) {
+        return false;
+    }
+
     // Retire the complete virtual range before dropping its allocator pins.
     // All pointers and addresses were staged during the successful preflight.
     for index in 0..page_count {
