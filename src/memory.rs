@@ -2045,6 +2045,9 @@ fn release_frame(address: u32, zero_contents: bool) -> bool {
 /// runs without partially changing any frame's reference count.
 fn mapping_batch_reference_transaction_self_test() -> bool {
     let baseline = free_frame_count();
+    let Some(reference_metrics_baseline) = mapping_reference_metrics() else {
+        return false;
+    };
     let overflow_address = u64::MAX & !(PAGE_SIZE as u64 - 1);
     let invalid_inputs_rejected =
         !pin_contiguous_frame_mappings(PAGE_SIZE as u64, 0)
@@ -2077,6 +2080,18 @@ fn mapping_batch_reference_transaction_self_test() -> bool {
     let alias_double_pinned = alias_second_pin
         && allocated_frame_mapping_refs_match(alias_start as u64, 2)
         && allocated_frame_mapping_refs_match(alias_second as u64, 2);
+    // The aggregate diagnostic counts mapped frames separately from aliases:
+    // these two frames add two mapped frames and four total references.
+    let alias_metrics_match = match mapping_reference_metrics() {
+        Some(metrics) => {
+            metrics.mapped_frames
+                == reference_metrics_baseline.mapped_frames.checked_add(2).unwrap_or(u32::MAX)
+                && metrics.total_references
+                    == reference_metrics_baseline.total_references.checked_add(4).unwrap_or(u32::MAX)
+                && metrics.maximum_references >= 2
+        }
+        None => false,
+    };
     let alias_first_unpin = alias_double_pinned
         && unpin_contiguous_frame_mappings(alias_start as u64, 2);
     let alias_single_pinned = alias_first_unpin
@@ -2170,6 +2185,7 @@ fn mapping_batch_reference_transaction_self_test() -> bool {
         && pin_rejected
         && pin_unchanged
         && alias_double_pinned
+        && alias_metrics_match
         && alias_single_pinned
         && alias_zero_pinned
         && alias_extra_unpin_rejected
@@ -2178,6 +2194,7 @@ fn mapping_batch_reference_transaction_self_test() -> bool {
         && unpin_unchanged
         && unpin_fixture_released
         && free_frame_count() == baseline
+        && mapping_reference_metrics() == Some(reference_metrics_baseline)
         && invariants_hold()
 }
 
