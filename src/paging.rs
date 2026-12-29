@@ -1567,6 +1567,28 @@ fn mmio_batch_mapping_self_test() -> bool {
             map_kernel_pages(PHYSICAL_COPY_VIRTUAL - PAGE_SIZE, run_start as u64, 2, WRITABLE as u32)
         };
 
+    // Invalid physical ranges and caller flags must fail during preflight,
+    // before acquiring mapping pins or publishing any destination PTE.
+    let physical_bits = PHYSICAL_ADDRESS_BITS.load(Ordering::Acquire);
+    let beyond_physical_limit = 1u64 << physical_bits;
+    let overflowing_physical_base = u64::MAX & !(PAGE_SIZE as u64 - 1);
+    let invalid_physical_requests_rejected = !unsafe {
+        map_kernel_pages(VIRTUAL, beyond_physical_limit, PAGE_COUNT, WRITABLE as u32)
+    }
+        && !unsafe {
+            map_kernel_pages(VIRTUAL, overflowing_physical_base, PAGE_COUNT, WRITABLE as u32)
+        }
+        && !unsafe {
+            map_kernel_pages(VIRTUAL, run_start as u64, PAGE_COUNT, 1 << 2)
+        }
+        && (0..PAGE_COUNT).all(|index| {
+            mapped_kernel_page(VIRTUAL + index as u32 * PAGE_SIZE).is_none()
+                && crate::memory::allocated_frame_mapping_refs_match(
+                    run_start as u64 + index as u64 * PAGE_SIZE as u64,
+                    0,
+                )
+        });
+
     let mapped = probe_freed && unsafe {
         map_kernel_pages(VIRTUAL, run_start as u64, PAGE_COUNT, WRITABLE as u32)
     };
@@ -1610,6 +1632,7 @@ fn mmio_batch_mapping_self_test() -> bool {
         && probe_removed
         && probe_freed
         && invalid_ranges_rejected
+        && invalid_physical_requests_rejected
         && every_page_pinned
         && hole_rejected_atomically
         && middle_restored
