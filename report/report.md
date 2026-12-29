@@ -1498,3 +1498,8 @@ The new scheduler readiness guard correctly rejects timed sleeps whenever PIT ch
 #### Keep IRQ0 available across idle deadline polling
 
 The previous probe repair exposed a second test-harness lifecycle gap. The one-tick delivery helper intentionally remasks IRQ0 on return, but the idle-side timed-sleeper polling loop called that helper repeatedly. A task performing its second live sleep could therefore be left Blocked while the idle loop repeatedly closed the timer source between polls. The idle polling loop now explicitly verifies and unmasks IRQ0 after each bounded one-tick probe and before running the idle safe point. The probe still masks IRQ0 within its own bounded observation window, and task-side sleep transitions retain explicit mask/readback checks. The change preserves fail-closed behavior and makes the timer source available across the full deadline-polling interval. Capability progress remains 18%; this is a runtime-test integration correction, not completion of preemptive scheduling.
+
+
+#### QEMU serial sleep-diagnostic line terminators
+
+The QEMU boot completed the absolute-deadline and relative PIT-tick sleep probes, including successful wakeup and task reaping, but CI failed its final serial-log hygiene check: both success messages contained a doubled Rust escape (`\\n`), so the kernel emitted literal backslash-n text instead of line terminators. Replaced both with the single Rust newline escape (`\n`) and verified the source no longer contains either doubled-escape diagnostic. The scheduler, IRQ0 lifecycle, and sleep behavior are unchanged; this is a serial-output/CI validation correction only. The kernel capability estimate remains 18%.

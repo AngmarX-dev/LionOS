@@ -65,4 +65,6 @@ Detailed milestone notes, implementation reports, regression coverage, CI fixes,
 
 The [Rust Kernel CI workflow](https://github.com/AngmarX-dev/LionOS/actions/workflows/rust-kernel-ci.yml?query=branch%3Amigration%2Frust-native-kernel) builds the kernel, validates its Multiboot2 ELF, packages a GRUB ISO, boots QEMU, and checks serial self-test markers.
 
+The QEMU serial-log checks also verify that runtime sleep diagnostics use real line terminators, so adjacent boot messages cannot be merged into a single escaped-text record.
+
 A successful QEMU run does not replace validation on physical hardware.

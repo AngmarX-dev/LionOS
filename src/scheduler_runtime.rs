@@ -1784,7 +1784,7 @@ extern "C" fn idle_runtime_task_entry() {
     if !sleep_current_until_tick(deadline) || !set_runtime_pit_irq0_masked(true) {
         halt_forever();
     }
-    crate::serial_write("[ OK ] absolute-deadline sleep resumed through the already-active idle context\\n");
+    crate::serial_write("[ OK ] absolute-deadline sleep resumed through the already-active idle context\n");
 
     // Exercise the relative-tick API with the same explicit timer-source
     // lifecycle: IRQ0 is unmasked only for the blocking interval and remasked
@@ -1795,7 +1795,7 @@ extern "C" fn idle_runtime_task_entry() {
     {
         halt_forever();
     }
-    crate::serial_write("[ OK ] relative PIT-tick sleep resumed through the already-active idle context\\n");
+    crate::serial_write("[ OK ] relative PIT-tick sleep resumed through the already-active idle context\n");
 }
 
 /// Idle-context safe point invoked after HLT returns from an interrupt.
