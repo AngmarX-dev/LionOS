@@ -1192,11 +1192,15 @@ fn timer_reschedule_task_a_entry() {
     // Only IRQ0 is the PIT channel-0 timer source. Other legacy IRQ numbers
     // must not advance the tick counter or publish scheduler work.
     let ticks_before = crate::arch::pit::ticks();
-    crate::arch::pit::handle_irq(1);
-    if crate::arch::pit::ticks() != ticks_before
-        || crate::scheduler::reschedule_pending()
-    {
-        halt_forever();
+    // Exhaust the full IRQ argument domain except IRQ0. No other line may
+    // advance the PIT epoch or publish deferred scheduler work.
+    for irq in 1..=u8::MAX {
+        crate::arch::pit::handle_irq(irq);
+        if crate::arch::pit::ticks() != ticks_before
+            || crate::scheduler::reschedule_pending()
+        {
+            halt_forever();
+        }
     }
 
     crate::arch::pit::handle_irq(0);

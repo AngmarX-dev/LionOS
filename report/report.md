@@ -1631,3 +1631,8 @@ Simplified the silent PIC mask-failure path so its optional second fail-closed w
 #### Release the PIC access lock before initialization diagnostics
 
 Reworked `pic::init` to complete the remap, all-masked programming, initial readback, and any fail-closed retry while holding the global PIC access lock, then release that lock with local maskable interrupts still disabled before emitting UART diagnostics. The observed initial and retry mask bytes are retained as local values for reporting after unlock. This preserves the initialization contract (IRQ delivery remains disabled and initialization still fails on an initial mask-readback mismatch) while avoiding serial polling inside the shared controller critical section. No interrupt-routing policy or capability scope changed; estimated kernel capability remains 18%.
+
+
+#### Exhaustive PIT IRQ-source rejection regression
+
+Expanded the real scheduler/PIT QEMU runtime probe from checking only IRQ1 to sweeping every nonzero `u8` IRQ identifier (1 through 255). Each non-PIT input must leave both the monotonic tick snapshot and deferred-reschedule flag unchanged; the subsequent IRQ0 probe must still advance the tick exactly once and publish the deferred request. This pins the driver's complete input-domain contract at runtime without changing interrupt routing, enabling preemption, or claiming a new subsystem. The kernel capability estimate remains 18%.
