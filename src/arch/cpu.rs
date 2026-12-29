@@ -783,6 +783,19 @@ pub fn self_test() -> bool {
     let apic_reserved_bit51 = decode_apic_base(0xFEE0_0000 | (1 << 51) | (1 << 11), 52, true);
     let apic_max_base = decode_apic_base(0x0000_000F_FFFF_F000 | (1 << 11), 52, true);
     let apic_base_beyond_cpu_width = decode_apic_base((1u64 << 35) | (1 << 11), 35, true);
+    // Sweep every reserved low and upper IA32_APIC_BASE bit independently.
+    // Bits 0..7, 9 and 36..63 must never be accepted as address or flag data.
+    let mut apic_reserved_fields_rejected = true;
+    let mut reserved_bit = 0u32;
+    while reserved_bit < 64 {
+        if reserved_bit <= 7 || reserved_bit == 9 || reserved_bit >= 36 {
+            let candidate = 0xFEE0_0000 | (1 << 11) | (1u64 << reserved_bit);
+            if decode_apic_base(candidate, 52, true).is_some() {
+                apic_reserved_fields_rejected = false;
+            }
+        }
+        reserved_bit += 1;
+    }
     let no_osxsave = decode_features(1, ebx, ecx & !(1 << 27), edx);
     let no_msr = decode_features(1, ebx, ecx, edx & !(1 << 5));
     let no_xsave = decode_features(1, ebx, ecx & !(1 << 26), edx);
@@ -919,6 +932,7 @@ pub fn self_test() -> bool {
         && apic_reserved_bit51.is_none()
         && apic_max_base.map(|state| state.physical_base) == Some(0x0000_000F_FFFF_F000)
         && apic_base_beyond_cpu_width.is_none()
+        && apic_reserved_fields_rejected
         &&     decode_vendor(1970169159, 1231384169, 1818588270) == CpuVendor::Intel
         && decode_vendor(1752462657, 1769238117, 1145913699) == CpuVendor::Amd
         && decode_vendor(1869052232, 1852131182, 1701734773) == CpuVendor::Hygon

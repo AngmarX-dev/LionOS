@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=507" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=508" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -191,3 +191,8 @@ The heap reallocation boot regression now exercises the checked helper's zero-si
 
 
 The zero-size heap reallocation regression now snapshots and compares the complete allocator bitmap around the rejected request, in addition to checking occupied-byte accounting and payload preservation. This proves that the failure path leaves the exact ownership map unchanged, rather than relying only on an aggregate allocation count. Kernel capability remains 19%; no GUI files changed.
+
+
+### Exhaustively reject reserved IA32_APIC_BASE bits
+
+Extended the pure APIC-base decoder boot self-test to sweep every reserved low bit (0–7 and 9) and every upper bit (36–63), setting each independently alongside an otherwise valid enabled xAPIC value on a 52-bit physical-address CPU. Every candidate must be rejected. This complements the explicit boundary fixtures and protects the architectural 36-bit APIC base field against future mask regressions. The change adds validation coverage only; it does not enable APIC access, alter interrupt routing, or add an APIC driver. Kernel capability remains 19%; no GUI files changed.
