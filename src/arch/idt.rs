@@ -1069,6 +1069,41 @@ pub(crate) unsafe fn validate_exception_frame_ptr<'a>(
     }
     Some(frame_ref)
 }
+
+/// Validate an exception frame against the trusted half-open interval of the
+/// stack that owns it before reading any frame field.
+///
+/// This is the bounds-aware counterpart to `validate_exception_frame_ptr`.
+/// The latter validates frame shape only and relies on its caller's memory
+/// safety precondition; callers that have scheduler or boot-stack metadata
+/// should use this function to reject frames outside that owner interval.
+///
+/// # Safety
+/// The supplied interval must describe mapped kernel memory, and any frame
+/// fully contained by it must be initialized and readable for the returned
+/// borrow's lifetime. The caller must also prevent mutable aliasing.
+pub(crate) unsafe fn validate_exception_frame_ptr_in_bounds<'a>(
+    frame: *const InterruptContextFrame,
+    owner_stack_start: u32,
+    owner_stack_end: u32,
+) -> Option<&'a InterruptContextFrame> {
+    if frame.is_null() {
+        return None;
+    }
+    let address = frame as usize;
+    if address > u32::MAX as usize
+        || !interrupt_frame_address_is_within_stack(
+            address as u32,
+            owner_stack_start,
+            owner_stack_end,
+        )
+    {
+        return None;
+    }
+    // SAFETY: the owner interval and frame readability are caller guarantees;
+    // numeric containment is established before delegating to field checks.
+    unsafe { validate_exception_frame_ptr(frame) }
+}
 impl<'a> KernelIrqFrame<'a> {
     /// Create a validated borrowed view for the expected legacy IRQ line.
     ///
@@ -1641,16 +1676,33 @@ fn exception_frame_validation_self_test() -> bool {
     if unsafe { validate_exception_frame_ptr(frame_ptr) }.is_some() {
         return false;
     }
+    frame.saved_esp = expected_saved_esp;
 
     let misaligned = (frame_ptr as *const u8)
         .wrapping_add(1)
         .cast::<InterruptContextFrame>();
     let wrapping_span = 0xFFFF_FFD0u32 as usize as *const InterruptContextFrame;
+    let frame_bottom = frame_ptr as usize as u32;
+    let Some(frame_top) = frame_bottom.checked_add(INTERRUPT_CONTEXT_FRAME_BYTES as u32) else {
+        return false;
+    };
+    let valid_owner_bounds_accept = unsafe {
+        validate_exception_frame_ptr_in_bounds(frame_ptr, frame_bottom, frame_top).is_some()
+    };
+    let wrong_owner_start = frame_bottom.checked_add(4).unwrap_or(frame_bottom);
+    let short_owner_end = frame_top - 1;
+    let invalid_owner_bounds_reject = unsafe {
+        validate_exception_frame_ptr_in_bounds(frame_ptr, wrong_owner_start, frame_top).is_none()
+            && validate_exception_frame_ptr_in_bounds(frame_ptr, frame_bottom, short_owner_end).is_none()
+            && validate_exception_frame_ptr_in_bounds(frame_ptr, frame_bottom, frame_bottom).is_none()
+            && validate_exception_frame_ptr_in_bounds(frame_ptr, 0, frame_top).is_none()
+            && validate_exception_frame_ptr_in_bounds(wrapping_span, 0xFFFF_F000, 0xFFFF_FFFF).is_none()
+    };
     unsafe {
         validate_exception_frame_ptr(core::ptr::null()).is_none()
             && validate_exception_frame_ptr(misaligned).is_none()
             && validate_exception_frame_ptr(wrapping_span).is_none()
-    }
+    } && valid_owner_bounds_accept && invalid_owner_bounds_reject
 }
 
 #[repr(C, packed)]
@@ -1708,6 +1760,7 @@ pub(crate) unsafe fn init() {
         crate::halt_forever();
     }
     crate::serial_write("[ OK ] IDT exception-frame validation checks all vectors, error-code layouts, exhaustive 16-bit EFLAGS and CS selector domains, and malformed frames\n");
+    crate::serial_write("[ OK ] IDT exception-frame bounds validation rejects frames outside trusted owner intervals before dereference\n");
     crate::serial_write("[ OK ] IDT return-frame validation rejects null EIP targets for IRQ and exception frames\n");
     if !page_fault_error_code_self_test() {
         crate::serial_write("[FAIL] Page-fault error-code decoder self-test failed\n");
