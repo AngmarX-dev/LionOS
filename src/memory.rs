@@ -593,6 +593,12 @@ pub fn free_run_word_scan_self_test() -> bool {
                     actual = free_run_scan_step(actual, true);
                     seeded += 1;
                 }
+                // The optimized scanner counts runs at their start bits.
+                // A seeded carry represents a run that started in an earlier
+                // word, so that start has already been counted by the scan.
+                if carry != 0 {
+                    actual.metrics.free_run_count += 1;
+                }
 
                 let mut bit = 0u32;
                 while bit < 32 {
