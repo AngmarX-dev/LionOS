@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=414" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=415" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -31,6 +31,12 @@ The progress bar and this value use the same capability-based metric. Graphical 
 - Maintain a freestanding, `no_std` environment targeting `i686-unknown-none`.
 - Make all migration changes on the `migration/rust-native-kernel` branch.
 - Keep graphical interface development out of scope for this phase.
+
+## Source Migration Audit
+
+The current branch contains 20 Rust kernel source files under `src/` plus the Rust build script `build.rs`. A recursive repository-tree audit found no tracked C source (`.c`) or C header (`.h`) files. The only assembly source is `boot/boot.asm`, which provides the low-level boot entry; linker and Cargo files remain build configuration.
+
+This inventory confirms that no C translation units remain in the current branch tree. It does not by itself establish behavioral parity with every historical implementation or imply that the kernel is feature-complete. The 19% progress value remains a capability-based estimate, not a source-conversion percentage.
 
 ## Implemented Foundations
 

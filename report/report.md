@@ -20,7 +20,7 @@
 
 **Current overall kernel capability estimate: 19%.** This is a capability-based estimate of how much of a general-purpose, independently usable kernel is implemented, not a measure of Rust code conversion or code volume. The estimate accounts for the current foundations in boot, CPU architecture, memory, interrupts, basic hardware drivers, and cooperative task scheduling, while recognizing that major subsystems such as user mode/system calls, full process isolation, preemptive scheduling, complete virtual memory, VFS/filesystems, block storage, networking, broad device drivers, and advanced security are not yet implemented. GUI work is excluded.
 
-The progress graphic in `assets/kernel-progress-clean.svg` uses the same 18% overall capability estimate. Historical engineering notes below retain their original scope and describe individual changes; they should not be interpreted as a separate current progress metric.
+The archived progress graphic reference below records the historical 18% estimate at the time that section was written; it is not the current bar value. The current SVG and README both use the 19% overall capability estimate. Historical engineering notes below retain their original scope and describe individual changes; they should not be interpreted as a separate current progress metric.
 
 ---
 
@@ -1681,3 +1681,9 @@ The first CI build identified that taking the raw address of the mutable BSS are
 #### Validate first-fit reuse under heap fragmentation
 
 Expanded the fixed-capacity heap's QEMU boot self-test with eight simultaneously live allocations using varied sizes and 16-, 32-, and 64-byte alignments. The test verifies pairwise non-overlap and every payload byte, frees alternating allocations to create interleaved holes, then reallocates the exact same layouts and requires first-fit to return the corresponding original addresses. It rechecks every byte in both reused holes and allocations that remained live, then retires all allocations and requires arena accounting to return to zero. Cleanup runs for every successfully allocated pointer even when an intermediate assertion fails. This is validation of the existing allocator's fragmentation/reuse behavior; no new memory capability is claimed and the overall estimate remains 19%.
+
+## Audit the remaining source-language boundary
+
+A recursive inventory of the complete `migration/rust-native-kernel` tree at this revision found 20 Rust source files under `src/`, one Rust build script (`build.rs`), no tracked C source (`.c`) or C header (`.h`) files, and one assembly source file (`boot/boot.asm`) for the low-level boot entry. The remaining non-Rust implementation boundary is therefore the boot assembly and linker/build configuration, not a C kernel translation unit.
+
+This is a source-inventory result only: it does not prove semantic parity with every historical C implementation, physical-hardware compatibility, or completion of the general-purpose kernel. The capability estimate remains 19%; it measures implemented kernel capabilities rather than source-language conversion. GUI scope remains unchanged.
