@@ -2455,3 +2455,12 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Behavior:** Duplicate I/O APIC IDs, physical MMIO bases, global-system-interrupt bases, and interrupt-source override (bus, source) keys remain rejected. Each later record is compared once per relevant first record; earlier records are not reparsed, and full-table validation still precedes any result.
 - **Validation:** Existing MADT parser and boot self-tests exercise valid and duplicate routing records. The exact-SHA workflow for this change must still verify freestanding compilation, Multiboot2 validation, ISO packaging, and QEMU boot; no result is claimed before that run completes.
 - **Scope and progress:** Allocation-free ACPI MADT routing validation only. No APIC activation, interrupt routing changes, or GUI changes. Kernel capability estimate remains 19%.
+
+
+## 2026-12-30 — Reuse one validated MADT stream in the in-memory parser
+
+- **Audit finding:** `parse_acpi_madt` separately validated the SDT header/checksum, invoked two public uniqueness validators that each constructed and fully validated a new `AcpiMadtEntries` iterator, and then constructed another iterator for metadata extraction. The same immutable firmware bytes and record stream were therefore validated repeatedly in one parse operation.
+- **Correction:** Made the bounded iterator cheaply copyable and split each uniqueness validator into a public validating wrapper plus a private helper that consumes already-validated iterator bounds. The top-level parser now constructs one iterator, runs both uniqueness checks against copies of that validated iterator, and consumes the original for entry counting and address-override extraction.
+- **Safety invariants:** The single iterator constructor still validates the SDT signature, length, checksum, every record boundary, and known-record semantics before any helper runs. Standalone public validator APIs continue to validate their own inputs. The underlying byte slice is immutable for the duration of parsing.
+- **Validation:** The exact-SHA workflow must verify freestanding compilation, Multiboot2 validation, ISO packaging, and QEMU boot after this commit. No result is claimed before that workflow completes.
+- **Scope and progress:** In-memory ACPI MADT parser only. No firmware MMIO access, APIC activation, interrupt routing changes, or GUI changes. Kernel capability estimate remains 19%.
