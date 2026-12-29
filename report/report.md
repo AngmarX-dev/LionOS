@@ -2275,3 +2275,11 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Change:** Added `topology_shift_order_domain_is_exhaustive` to the CPU boot self-test. It drives all 1,024 ordered SMT/Core shift pairs (0–31 × 0–31) through the complete CPUID 0x1F parser. The independent oracle requires nondecreasing pairs to publish the topology and descending pairs to reject the whole leaf while preserving the original leaf-1 APIC ID fallback.
 - **Validation:** The new test is connected to the existing CPU boot self-test and will run in the QEMU CI path. Exact-SHA CI for this commit is required before claiming build or runtime success.
 - **Scope and progress:** CPU topology validation only; no APIC activation, interrupt-routing change, or GUI modification. Capability estimate remains 19%, because this closes a validation gap without adding a kernel subsystem.
+
+
+## 2026-12-30 — Enforce monotonic CPUID topology processor counts
+
+- **Audit finding:** The CPUID 0xB/0x1F enumerator validated that each level reported a nonzero 16-bit logical-processor count, but it did not validate the hierarchy relationship between successive levels. An outer domain (such as the core/package level) must not report fewer logical processors than the preceding inner domain (such as SMT). Without this check, inconsistent firmware/CPU topology data could be published as a valid hierarchy.
+- **Change:** Added a monotonic count predicate and made the production enumerator retain the previous level's EBX[15:0] count. A lower count at any later non-terminating level now invalidates the entire topology leaf and preserves the original leaf-1 APIC identity fallback. Added a full-parser boot self-test over all 65,025 nonzero 8-bit SMT/Core count pairs, covering accepted increasing/equal pairs and rejected descending pairs, plus the maximum 16-bit count boundary.
+- **Validation:** The new regression is connected to `cpu::self_test` and will run in the QEMU CI boot path. Exact-SHA CI is required before claiming build or runtime success.
+- **Scope and progress:** CPU topology validation only; no APIC activation, interrupt-routing change, or GUI modification. Capability estimate remains 19%, because this hardens existing discovery validation rather than adding a new kernel subsystem.

@@ -430,16 +430,25 @@ const _: [(); 1] = [(); topology_level_type_valid(2) as usize];
 const _: [(); 0] = [(); topology_level_type_valid(0) as usize];
 const _: [(); 0] = [(); topology_level_type_valid(3) as usize];
 
-/// A non-terminating topology level must report at least one logical processor.
-/// EBX[15:0] is not used to derive topology, but zero marks the subleaf invalid.
+/// A non-terminating topology level must report a nonzero 16-bit processor count.
 const fn topology_level_count_valid(ebx: u32) -> bool {
     (ebx & 0xFFFF) != 0 && ebx & 0xFFFF_0000 == 0
+}
+
+/// Each outer topology level contains at least as many logical processors as
+/// the preceding inner level (for example, package count >= SMT count).
+const fn topology_level_count_order_valid(previous: u16, current: u16) -> bool {
+    current >= previous
 }
 
 const _: [(); 1] = [(); topology_level_count_valid(1) as usize];
 const _: [(); 1] = [(); topology_level_count_valid(0xFFFF) as usize];
 const _: [(); 0] = [(); topology_level_count_valid(0) as usize];
 const _: [(); 0] = [(); topology_level_count_valid(0x0001_0001) as usize];
+const _: [(); 1] = [(); topology_level_count_order_valid(1, 1) as usize];
+const _: [(); 1] = [(); topology_level_count_order_valid(2, 8) as usize];
+const _: [(); 1] = [(); topology_level_count_order_valid(0xFFFF, 0xFFFF) as usize];
+const _: [(); 0] = [(); topology_level_count_order_valid(8, 2) as usize];
 
 /// Exhaust the complete 16-bit logical-processor count field and independently
 /// set every reserved upper EBX bit alongside a valid nonzero count.
@@ -598,6 +607,65 @@ fn topology_v2_level_types_exhaustively_validated() -> bool {
     true
 }
 
+/// Exercise all 65,025 nonzero 8-bit SMT/Core processor-count pairs through
+/// the full CPUID 0x1F parser, including equal and descending boundaries.
+fn topology_level_count_order_domain_is_exhaustive() -> bool {
+    let fallback = decode_features(1, 0x0C00_0000, 0, 0);
+    let mut previous = 1u32;
+    while previous <= 255 {
+        let mut current = 1u32;
+        while current <= 255 {
+            let parsed = enumerate_topology_leaf_with(
+                fallback,
+                0x1F,
+                true,
+                |_, subleaf| match subleaf {
+                    0 => TopologyRegisters {
+                        eax: 0,
+                        ebx: previous,
+                        ecx: 0x100,
+                        edx: 0x1234,
+                    },
+                    1 => TopologyRegisters {
+                        eax: 1,
+                        ebx: current,
+                        ecx: 0x201,
+                        edx: 0x1234,
+                    },
+                    _ => TopologyRegisters {
+                        eax: 0,
+                        ebx: 0,
+                        ecx: 2,
+                        edx: 0x1234,
+                    },
+                },
+            );
+            let expected_valid = current >= previous;
+            if parsed.topology_leaf_supported != expected_valid
+                || parsed.initial_apic_id
+                    != if expected_valid { 0x1234 } else { fallback.initial_apic_id }
+            {
+                return false;
+            }
+            current += 1;
+        }
+        previous += 1;
+    }
+
+    // Exercise the maximum representable count at both levels independently.
+    let maximum = enumerate_topology_leaf_with(
+        fallback,
+        0x1F,
+        true,
+        |_, subleaf| match subleaf {
+            0 => TopologyRegisters { eax: 0, ebx: 0xFFFF, ecx: 0x100, edx: 0x1234 },
+            1 => TopologyRegisters { eax: 1, ebx: 0xFFFF, ecx: 0x201, edx: 0x1234 },
+            _ => TopologyRegisters { eax: 0, ebx: 0, ecx: 2, edx: 0x1234 },
+        },
+    );
+    maximum.topology_leaf_supported && maximum.initial_apic_id == 0x1234
+}
+
 /// Exercise every ordered pair of CPUID topology shift values through the full leaf parser.
 /// The second hierarchy level must never report a narrower shift than the SMT level.
 fn topology_shift_order_domain_is_exhaustive() -> bool {
@@ -705,6 +773,7 @@ where
     let mut terminated = false;
     let mut previous_level_type = 0u8;
     let mut previous_shift = 0u8;
+    let mut previous_level_count = 0u16;
     let mut topology_apic_id = None;
 
     // Permit 32 reported levels followed by the type-zero terminator at subleaf 32.
@@ -752,6 +821,7 @@ where
 
         if !topology_reserved_bits_valid(topology.eax, topology.ebx, topology.ecx)
             || !topology_level_count_valid(topology.ebx)
+            || !topology_level_count_order_valid(previous_level_count, (topology.ebx & 0xFFFF) as u16)
             || !topology_level_number_valid(subleaf, reported_level_number)
             || !valid_order
             || !topology_shift_valid(shift)
@@ -766,6 +836,7 @@ where
 
         previous_level_type = level_type;
         previous_shift = shift;
+        previous_level_count = (topology.ebx & 0xFFFF) as u16;
         accepted_levels += 1;
         if topology_apic_id.is_none() {
             topology_apic_id = Some(topology.edx);
@@ -942,6 +1013,7 @@ pub fn self_test() -> bool {
         || !topology_reserved_bits_rejected_by_enumerator()
         || !topology_apic_id_mismatch_rejected_by_enumerator()
         || !topology_v2_level_types_exhaustively_validated()
+        || !topology_level_count_order_domain_is_exhaustive()
     { return false; }
     let edx = (1 << 3) | (1 << 5) | (1 << 6) | (1 << 9) | (1 << 25) | (1 << 26);
     let ecx = (1 << 0) | (1 << 9) | (1 << 19) | (1 << 20) | (1 << 21)
@@ -1258,6 +1330,8 @@ pub fn self_test() -> bool {
         && topology_reserved_bits_valid(0x1F, 0xFFFF, 0x0201)
         && topology_level_count_valid(1)
         && topology_level_count_valid(0xFFFF)
+        && topology_level_count_order_valid(2, 4)
+        && !topology_level_count_order_valid(4, 2)
         && !topology_level_count_valid(0)
         && !topology_level_count_valid(0x0001_0001)
         && !topology_reserved_bits_valid(0x20, 1, 0x0100)

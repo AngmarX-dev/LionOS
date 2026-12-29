@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=522" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=523" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -240,3 +240,6 @@ The ACPI firmware-memory authorization path now has a boot self-test for half-op
 
 
 The CPU topology boot self-test now checks all 1,024 ordered pairs of 5-bit CPUID 0x1F SMT/Core shift values through the complete enumerator. Nondecreasing shifts must publish the topology; descending pairs must reject the entire leaf and preserve the leaf-1 APIC identity fallback. Runtime discovery policy is unchanged and kernel capability remains 19%.
+
+
+CPUID topology validation now also enforces nondecreasing logical-processor counts across successive hierarchy levels. The complete 0x1F enumerator rejects a malformed outer level that reports fewer processors than the preceding inner level. The CPU boot self-test exercises all 65,025 nonzero 8-bit SMT/Core count pairs end to end and checks the maximum 16-bit count. Kernel capability estimate remains 19%.
