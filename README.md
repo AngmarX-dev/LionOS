@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=433" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=434" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -34,7 +34,7 @@ The progress bar and this value use the same capability-based metric. Graphical 
 
 ## Source Migration Audit
 
-CI now enforces this source-migration invariant on every push: the tracked repository must contain no `.c` or `.h` files. The check runs before toolchain installation and fails with the offending paths if C translation units or headers are reintroduced. The low-level boot assembly remains intentionally permitted.
+CI now enforces this source-migration invariant on every push: the tracked repository must contain no C/C++ source or header files with the common `.c`, `.h`, `.cc`, `.hh`, `.cpp`, `.hpp`, `.cxx`, or `.hxx` extensions, matched case-insensitively. The NUL-delimited tracked-path scan runs before toolchain installation and reports every offending path; the low-level boot assembly remains intentionally permitted.
 
 
 The current branch contains 20 Rust kernel source files under `src/` plus the Rust build script `build.rs`. A recursive repository-tree audit found no tracked C source (`.c`) or C header (`.h`) files. The only assembly source is `boot/boot.asm`, which provides the low-level boot entry; linker and Cargo files remain build configuration.

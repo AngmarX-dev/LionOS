@@ -27,13 +27,21 @@ jobs:
       - name: Verify Rust-native kernel source tree
         shell: bash
         run: |
-          c_sources="$(git ls-files -- '*.c' '*.h')"
-          if [[ -n "$c_sources" ]]; then
-            echo "Unexpected C source/header files remain in the Rust-native repository:"
-            printf '%s\n' "$c_sources"
+          mapfile -d '' tracked_paths < <(git ls-files -z)
+          c_family_sources=()
+          for path in "${tracked_paths[@]}"; do
+            case "${path,,}" in
+              *.c|*.h|*.cc|*.hh|*.cpp|*.hpp|*.cxx|*.hxx)
+                c_family_sources+=("$path")
+                ;;
+            esac
+          done
+          if (( ${#c_family_sources[@]} > 0 )); then
+            echo "Unexpected C/C++ source or header files remain in the Rust-native repository:"
+            printf '  %s\n' "${c_family_sources[@]}"
             exit 1
           fi
-          echo "No tracked C source or header files remain."
+          echo "No tracked C/C++ source or header files remain."
 
       - name: Refresh package indexes
         timeout-minutes: 5
