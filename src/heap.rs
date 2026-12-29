@@ -125,46 +125,66 @@ impl State {
         ptr::null_mut()
     }
 
-    fn deallocate(&mut self, base: usize, pointer: *mut u8, layout: Layout) -> bool {
+    /// Validate an allocation header and return its owned bitmap span.
+    fn allocation_span(&self, base: usize, pointer: *mut u8, layout: Layout) -> Option<(usize, usize)> {
         if pointer.is_null() || layout.size() == 0 || layout.size() > u32::MAX as usize
-            || layout.align() > u32::MAX as usize { return false; }
+            || layout.align() > u32::MAX as usize { return None; }
         let address = pointer as usize;
-        let Some(heap_end) = base.checked_add(HEAP_BYTES) else { return false; };
-        let Some(minimum) = base.checked_add(HEADER_BYTES) else { return false; };
+        let heap_end = base.checked_add(HEAP_BYTES)?;
+        let minimum = base.checked_add(HEADER_BYTES)?;
         if address < minimum || address >= heap_end || address % layout.align() != 0 {
-            return false;
+            return None;
         }
-        let Some(header_address) = address.checked_sub(HEADER_BYTES) else { return false; };
-        if header_address < base { return false; }
-        // The pointer range check above bounds the complete in-arena header read.
+        let header_address = address.checked_sub(HEADER_BYTES)?;
+        if header_address < base { return None; }
         let header = unsafe { ptr::read_unaligned(header_address as *const Header) };
         if header.checksum != allocation_header_checksum(
             address, header.start, header.slots, header.offset,
             header.size, header.alignment,
         ) || header.size != layout.size() as u32
-            || header.alignment != layout.align() as u32 { return false; }
+            || header.alignment != layout.align() as u32 { return None; }
 
         let start = header.start as usize;
         let slots = header.slots as usize;
         let offset = header.offset as usize;
-        let Some(limit) = start.checked_add(slots) else { return false; };
-        if slots == 0 || limit > UNITS || offset < HEADER_BYTES { return false; }
-        let Some(block_start) = start.checked_mul(UNIT).and_then(|v| base.checked_add(v)) else {
+        let limit = start.checked_add(slots)?;
+        if slots == 0 || limit > UNITS || offset < HEADER_BYTES { return None; }
+        let block_start = start.checked_mul(UNIT)?.checked_add(base)?;
+        if block_start.checked_add(offset) != Some(address) { return None; }
+        let block_end = slots.checked_mul(UNIT)?.checked_add(block_start)?;
+        let allocation_end = address.checked_add(layout.size())?;
+        let expected_slots = offset.checked_add(layout.size())?.checked_add(UNIT - 1)? / UNIT;
+        if allocation_end > block_end || expected_slots != slots { return None; }
+        for slot in start..limit { if !self.used(slot) { return None; } }
+        Some((start, slots))
+    }
+
+    fn deallocate(&mut self, base: usize, pointer: *mut u8, layout: Layout) -> bool {
+        let Some((start, slots)) = self.allocation_span(base, pointer, layout) else {
             return false;
         };
-        if block_start.checked_add(offset) != Some(address) { return false; }
-        let Some(block_end) = slots.checked_mul(UNIT).and_then(|v| block_start.checked_add(v)) else {
-            return false;
-        };
-        let size = layout.size();
-        let Some(allocation_end) = address.checked_add(size) else { return false; };
-        let Some(expected_slots) = offset.checked_add(size)
-            .and_then(|v| v.checked_add(UNIT - 1)).map(|v| v / UNIT) else { return false; };
-        if allocation_end > block_end || expected_slots != slots { return false; }
-        for slot in start..limit { if !self.used(slot) { return false; } }
+        let limit = start + slots;
         for slot in start..limit { self.mark(slot, false); }
+        let header_address = (pointer as usize) - HEADER_BYTES;
         unsafe { ptr::write_unaligned(header_address as *mut u32, 0); }
         true
+    }
+
+    /// Move an allocation while preserving its original contents.
+    fn reallocate(&mut self, base: usize, pointer: *mut u8, old_layout: Layout, new_layout: Layout) -> *mut u8 {
+        if self.allocation_span(base, pointer, old_layout).is_none() {
+            return ptr::null_mut();
+        }
+        let replacement = self.allocate(base, new_layout);
+        if replacement.is_null() { return ptr::null_mut(); }
+        unsafe {
+            ptr::copy_nonoverlapping(pointer, replacement, core::cmp::min(old_layout.size(), new_layout.size()));
+        }
+        if !self.deallocate(base, pointer, old_layout) {
+            let _ = self.deallocate(base, replacement, new_layout);
+            return ptr::null_mut();
+        }
+        replacement
     }
 }
 
@@ -196,6 +216,24 @@ pub fn is_initialized() -> bool { READY.load(Ordering::Acquire) }
 pub fn allocated_bytes() -> usize {
     if !is_initialized() { return 0; }
     STATE.lock().occupied_slots() * UNIT
+}
+
+/// Resize an existing heap allocation while preserving its contents.
+///
+/// On invalid input or allocation failure, null is returned and the original
+/// allocation remains valid and unchanged. A zero new size is rejected.
+///
+/// # Safety
+/// Pointer and old_layout must describe a live allocation from this allocator.
+/// No other reference may access the allocation during this call.
+pub unsafe fn reallocate(pointer: *mut u8, old_layout: Layout, new_size: usize) -> *mut u8 {
+    if !READY.load(Ordering::Acquire) || new_size == 0 {
+        return ptr::null_mut();
+    }
+    let Ok(new_layout) = Layout::from_size_align(new_size, old_layout.align()) else {
+        return ptr::null_mut();
+    };
+    STATE.lock().reallocate(base(), pointer, old_layout, new_layout)
 }
 
 unsafe impl GlobalAlloc for KernelAllocator {
@@ -428,6 +466,59 @@ fn fragmentation_self_test() -> bool {
     valid && allocated_bytes() == 0
 }
 
+/// Verify growth, shrink, data preservation, and failure atomicity.
+fn reallocation_self_test() -> bool {
+    let old_layout = match Layout::from_size_align(48, 16) {
+        Ok(layout) => layout,
+        Err(_) => return false,
+    };
+    let original = unsafe { ALLOCATOR.alloc(old_layout) };
+    if original.is_null() { return false; }
+    for index in 0..old_layout.size() {
+        unsafe { ptr::write_volatile(original.add(index), (index as u8).wrapping_mul(3) ^ 0xA7); }
+    }
+
+    let grown_layout = match Layout::from_size_align(112, 16) {
+        Ok(layout) => layout,
+        Err(_) => { unsafe { ALLOCATOR.dealloc(original, old_layout); } return false; }
+    };
+    let grown = unsafe { reallocate(original, old_layout, grown_layout.size()) };
+    if grown.is_null() {
+        unsafe { ALLOCATOR.dealloc(original, old_layout); }
+        return false;
+    }
+    let mut valid = true;
+    for index in 0..old_layout.size() {
+        if unsafe { ptr::read_volatile(grown.add(index)) } != ((index as u8).wrapping_mul(3) ^ 0xA7) {
+            valid = false;
+            break;
+        }
+    }
+
+    let shrunk_layout = match Layout::from_size_align(24, 16) {
+        Ok(layout) => layout,
+        Err(_) => { unsafe { ALLOCATOR.dealloc(grown, grown_layout); } return false; }
+    };
+    let shrunk = unsafe { reallocate(grown, grown_layout, shrunk_layout.size()) };
+    if shrunk.is_null() {
+        unsafe { ALLOCATOR.dealloc(grown, grown_layout); }
+        return false;
+    }
+    for index in 0..shrunk_layout.size() {
+        if unsafe { ptr::read_volatile(shrunk.add(index)) } != ((index as u8).wrapping_mul(3) ^ 0xA7) {
+            valid = false;
+            break;
+        }
+    }
+
+    let failed = unsafe { reallocate(shrunk, shrunk_layout, HEAP_BYTES) };
+    let failure_preserved = failed.is_null()
+        && unsafe { ptr::read_volatile(shrunk) } == 0xA7
+        && unsafe { ptr::read_volatile(shrunk.add(23)) } == ((23u8).wrapping_mul(3) ^ 0xA7);
+    unsafe { ALLOCATOR.dealloc(shrunk, shrunk_layout); }
+    valid && failure_preserved
+}
+
 /// Validate alignment, isolation, metadata checks, reuse and exhaustion.
 ///
 /// This test temporarily mutates live allocation headers and allocator state.
@@ -520,5 +611,5 @@ pub(crate) fn self_test() -> bool {
     let exhaustion = unsafe { ALLOCATOR.alloc(full).is_null() };
     aligned && separate && intact && header_integrity && header_structure_integrity
         && invalid_requests_rejected && released_a
-        && reused && double_free_rejected && fragmentation && exhaustion && allocated_bytes() == 0
+        && reused && double_free_rejected && reallocation_self_test() && fragmentation && exhaustion && allocated_bytes() == 0
 }
