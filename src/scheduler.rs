@@ -774,6 +774,7 @@ impl Scheduler {
             return Err(SchedulerError::InvalidTransition);
         }
         let mut due = [false; MAX_TASKS];
+        let mut previous_deadlines = [0u32; MAX_TASKS];
         let mut count = 0usize;
         for (index, slot) in self.slots.iter().enumerate() {
             if slot.state != TaskState::Blocked {
@@ -785,6 +786,7 @@ impl Scheduler {
                         return Err(SchedulerError::InvalidStack);
                     }
                     due[index] = true;
+                    previous_deadlines[index] = deadline;
                     count += 1;
                 }
             }
@@ -792,16 +794,29 @@ impl Scheduler {
         if count == 0 {
             return Ok(0);
         }
+
+        // Expiry is a batch transaction: retain each original deadline so an
+        // unexpected post-transition invariant failure cannot strand a task
+        // Ready without publishing a valid scheduler transition.
         for (index, expired) in due.iter().copied().enumerate() {
             if expired {
                 self.slots[index].state = TaskState::Ready;
                 self.slots[index].wake_deadline = None;
             }
         }
-        request_reschedule();
         if !self.invariants_hold() {
+            for (index, expired) in due.iter().copied().enumerate() {
+                if expired {
+                    self.slots[index].state = TaskState::Blocked;
+                    self.slots[index].wake_deadline = Some(previous_deadlines[index]);
+                }
+            }
             return Err(SchedulerError::InvalidTransition);
         }
+
+        // Publish the deferred request only after the complete state change
+        // has passed its invariant audit.
+        request_reschedule();
         Ok(count)
     }
 

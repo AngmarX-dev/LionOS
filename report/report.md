@@ -1581,3 +1581,8 @@ Extended the allocator's boot-time zero-before-release self-test with focused fa
 #### Mapping-reference batch input-boundary and cleanup hardening
 
 Expanded the allocator's transactional mapping-reference regression to cover malformed batch descriptors for both pin and unpin: zero count, count above the 16-frame limit, unaligned physical base, and a page-aligned base whose two-page span overflows u64. Each rejected input is followed by exact free-frame-count and allocator-invariant checks. Tightened the test fixture cleanup so the first pin fixture must be fully retired before the next allocation begins, and the unpin fixture can safely recover either the unchanged one-reference state or a fully-unpinned state if a regression partially applied the operation. This remains a validation-only change to the existing bounded batch API; production mapping behavior and overall kernel capability estimate remain 18%.
+
+
+#### Transactional timed-wake publication
+
+Hardened `Scheduler::wake_expired` so waking a set of expired tasks is a fully transactional state transition. The method retains each due task's original deadline, preflights all due saved stacks before mutation, and restores every affected task to its original Blocked/deadline state if the post-transition scheduler invariant audit fails. The deferred reschedule signal is now published only after the complete Ready-state batch passes that audit, preventing a failed transition from leaving partially awakened tasks or a stale scheduling request. Normal deadline, wraparound, multi-sleeper, and manual-wake behavior is unchanged; the capability estimate remains 18% because this is scheduler correctness hardening, not preemptive scheduling.
