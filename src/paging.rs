@@ -1408,6 +1408,43 @@ pub fn mapped_kernel_page(virtual_address: u32) -> Option<(u64, u32)> {
     mapped_kernel_page_locked(virtual_address, physical_address_bits)
 }
 
+/// Check that every raw PTE in a bounded MMIO run is exactly zero.
+/// Unlike mapped_kernel_page(), this deliberately distinguishes an absent
+/// entry from malformed/non-present garbage. Test cleanup must never release
+/// backing frames merely because a corrupt live PTE fails normal decoding.
+fn mmio_page_slots_empty(virtual_address: u32, page_count: usize) -> bool {
+    if !mmio_page_run_valid(virtual_address, page_count)
+        || PAGING_STATE.load(Ordering::Acquire) != 2
+    {
+        return false;
+    }
+    let _mapping_guard = MMIO_MAPPING_LOCK.lock();
+    if PAGING_STATE.load(Ordering::Acquire) != 2 {
+        return false;
+    }
+    let tables = unsafe { core::ptr::addr_of_mut!(MMIO_PT).cast::<PageTable>() };
+    for index in 0..page_count {
+        let Some(offset) = (index as u64).checked_mul(PAGE_SIZE as u64) else {
+            return false;
+        };
+        let Some(address) = (virtual_address as u64).checked_add(offset) else {
+            return false;
+        };
+        if address > u32::MAX as u64 {
+            return false;
+        }
+        let Some((table_index, page_index)) = mmio_page_indices(address as u32) else {
+            return false;
+        };
+        let table = unsafe { tables.add(table_index) };
+        let entry = unsafe { table_ptr(table).add(page_index).read_volatile() };
+        if entry != 0 {
+            return false;
+        }
+    }
+    true
+}
+
 /// Translate any byte address in the reserved MMIO virtual window.
 ///
 /// The returned physical address includes the original page offset; the flags
@@ -1642,8 +1679,7 @@ fn mmio_batch_mapping_self_test() -> bool {
     let collision_rejected_atomically = !unsafe {
         map_kernel_pages(VIRTUAL, run_start as u64, PAGE_COUNT, WRITABLE as u32)
     }
-        && mapped_kernel_page(VIRTUAL).is_none()
-        && mapped_kernel_page(VIRTUAL + PAGE_SIZE).is_none()
+        && mmio_page_slots_empty(VIRTUAL, 2)
         && mapped_kernel_page(VIRTUAL + 2 * PAGE_SIZE) == Some((probe_frame as u64, WRITABLE as u32))
         && (0..PAGE_COUNT).all(|index| {
             crate::memory::allocated_frame_mapping_refs_match(
@@ -1683,7 +1719,7 @@ fn mmio_batch_mapping_self_test() -> bool {
             map_kernel_pages(VIRTUAL, run_start as u64, PAGE_COUNT, 1 << 2)
         }
         && (0..PAGE_COUNT).all(|index| {
-            mapped_kernel_page(VIRTUAL + index as u32 * PAGE_SIZE).is_none()
+            mmio_page_slots_empty(VIRTUAL + index as u32 * PAGE_SIZE, 1)
                 && crate::memory::allocated_frame_mapping_refs_match(
                     run_start as u64 + index as u64 * PAGE_SIZE as u64,
                     0,
@@ -1706,7 +1742,7 @@ fn mmio_batch_mapping_self_test() -> bool {
     let hole_rejected_atomically = middle_removed
         && !unsafe { unmap_kernel_pages(VIRTUAL, PAGE_COUNT) }
         && mapped_kernel_page(VIRTUAL) == Some((run_start as u64, WRITABLE as u32))
-        && mapped_kernel_page(VIRTUAL + PAGE_SIZE).is_none()
+        && mmio_page_slots_empty(VIRTUAL + PAGE_SIZE, 1)
         && mapped_kernel_page(VIRTUAL + 2 * PAGE_SIZE)
             == Some(((run_start + 2 * PAGE_SIZE) as u64, WRITABLE as u32))
         && crate::memory::allocated_frame_mapping_refs_match(run_start as u64, 1)
@@ -1724,7 +1760,7 @@ fn mmio_batch_mapping_self_test() -> bool {
         crate::memory::allocated_frame_mapping_refs_match(
             run_start as u64 + index as u64 * PAGE_SIZE as u64,
             0,
-        ) && mapped_kernel_page(VIRTUAL + index as u32 * PAGE_SIZE).is_none()
+        ) && mmio_page_slots_empty(VIRTUAL + index as u32 * PAGE_SIZE, 1)
     });
     let run_freed = every_pin_dropped
         && crate::memory::free_contiguous_frames(run_start, PAGE_COUNT);
@@ -2017,9 +2053,7 @@ fn mmio_page_table_boundary_self_test() -> bool {
     if !batch_mapped {
         // A failed batch must publish no PTE. If a regression leaves either
         // page visible, retain the allocation rather than freeing live backing.
-        if mapped_kernel_page(LEFT_VIRTUAL).is_none()
-            && mapped_kernel_page(RIGHT_VIRTUAL).is_none()
-        {
+        if mmio_page_slots_empty(LEFT_VIRTUAL, 2) {
             let _ = crate::memory::free_contiguous_frames(batch_start, 2);
         }
         return false;
@@ -2042,8 +2076,7 @@ fn mmio_page_table_boundary_self_test() -> bool {
         // and their allocator pins have been retired.
         return false;
     }
-    let batch_teardown_matches = mapped_kernel_page(LEFT_VIRTUAL).is_none()
-        && mapped_kernel_page(RIGHT_VIRTUAL).is_none()
+    let batch_teardown_matches = mmio_page_slots_empty(LEFT_VIRTUAL, 2)
         && crate::memory::allocated_frame_mapping_refs_match(batch_start as u64, 0)
         && crate::memory::allocated_frame_mapping_refs_match(
             (batch_start + PAGE_SIZE) as u64, 0,

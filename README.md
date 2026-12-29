@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=465" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=466" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -133,3 +133,6 @@ The bounded MMIO batch-mapping path now stages every destination PTE pointer, vi
 
 
 The paging boundary regression now exercises the bounded MMIO batch mapper and unmapper across a 2 MiB page-table boundary: the first destination is the final PTE in one table and the second is the first PTE in the next. It validates both translations, contiguous range resolution, per-frame mapping pins, complete batch teardown, and safe frame reclamation; if mapping or unmapping fails, the fixture retains any potentially live backing frames rather than freeing them. Overall kernel capability remains 19%.
+
+
+MMIO paging regression cleanup now checks the raw PTE values under the mapping lock and requires exact-zero entries before releasing backing frames. This avoids treating malformed or non-present garbage entries as absent mappings; the same exact-empty check is used by batch collision, hole, teardown, and page-table-boundary assertions. Overall kernel capability remains 19%.
