@@ -45,6 +45,75 @@ pub enum CpuCoreType {
 /// together. It does not mean AVX state has been enabled in XCR0. Hybrid
 /// metadata describes only the logical processor on which CPUID was run.
 #[derive(Clone, Copy)]
+/// Read-only snapshot of the architectural IA32_APIC_BASE MSR.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ApicBaseState {
+    /// Page-aligned physical base of the local APIC register window.
+    pub physical_base: u64,
+    /// True on the bootstrap processor, as reported by IA32_APIC_BASE[8].
+    pub is_bsp: bool,
+    /// IA32_APIC_BASE[11]; this does not imply that interrupt routing is configured.
+    pub enabled: bool,
+    /// IA32_APIC_BASE[10]; valid only when CPUID advertises x2APIC support.
+    pub x2apic_enabled: bool,
+}
+
+/// Decode IA32_APIC_BASE without touching hardware or changing controller state.
+pub const fn decode_apic_base(
+    value: u64,
+    physical_address_bits: u8,
+    x2apic_supported: bool,
+) -> Option<ApicBaseState> {
+    if !physical_address_width_valid(physical_address_bits) {
+        return None;
+    }
+    let physical_mask = (1u64 << physical_address_bits) - 1;
+    // Bits 0..7 and 9 are reserved. Bits at or above the negotiated physical
+    // address width must also be zero; bits 8, 10 and 11 are architectural flags.
+    if value & 0x2FF != 0 || value & !physical_mask != 0 {
+        return None;
+    }
+    let enabled = value & (1 << 11) != 0;
+    let x2apic_enabled = value & (1 << 10) != 0;
+    if x2apic_enabled && (!enabled || !x2apic_supported) {
+        return None;
+    }
+    Some(ApicBaseState {
+        physical_base: value & physical_mask & !0xFFF,
+        is_bsp: value & (1 << 8) != 0,
+        enabled,
+        x2apic_enabled,
+    })
+}
+
+/// Read IA32_APIC_BASE only when CPUID advertises both APIC and MSR support.
+/// This routine is observational: it never writes the MSR or changes APIC mode.
+#[cfg(target_arch = "x86")]
+pub unsafe fn apic_base_state(features: CpuFeatures) -> Option<ApicBaseState> {
+    if !features.cpuid || !features.apic || !features.msr {
+        return None;
+    }
+    let low: u32;
+    let high: u32;
+    core::arch::asm!(
+        "rdmsr",
+        in("ecx") 0x1B_u32,
+        out("eax") low,
+        out("edx") high,
+        options(nostack, preserves_flags),
+    );
+    decode_apic_base(
+        ((high as u64) << 32) | low as u64,
+        features.physical_address_bits,
+        features.x2apic,
+    )
+}
+
+#[cfg(not(target_arch = "x86"))]
+pub unsafe fn apic_base_state(_features: CpuFeatures) -> Option<ApicBaseState> {
+    None
+}
+
 pub struct CpuFeatures {
     pub cpuid: bool,
     pub max_basic_leaf: u32,
@@ -696,6 +765,15 @@ pub fn self_test() -> bool {
         all, CpuVendor::Amd, 0x1A, 1 << 15, 0x4000_0000,
     );
 
+    let apic_xapic = decode_apic_base(0xFEE0_0000 | (1 << 8) | (1 << 11), 36, true);
+    let apic_x2 = decode_apic_base(0xFEE0_0000 | (1 << 8) | (1 << 10) | (1 << 11), 36, true);
+    let apic_disabled = decode_apic_base(0xFEE0_0000 | (1 << 8), 36, true);
+    let apic_reserved_low = decode_apic_base(0xFEE0_0001 | (1 << 11), 36, true);
+    let apic_reserved_bit9 = decode_apic_base(0xFEE0_0000 | (1 << 9) | (1 << 11), 36, true);
+    let apic_out_of_width = decode_apic_base((1u64 << 36) | 0xFEE0_0000 | (1 << 11), 36, true);
+    let apic_x2_unsupported = decode_apic_base(0xFEE0_0000 | (1 << 10) | (1 << 11), 36, false);
+    let apic_x2_without_enable = decode_apic_base(0xFEE0_0000 | (1 << 10), 36, true);
+    let apic_bad_width = decode_apic_base(0xFEE0_0000 | (1 << 11), 31, true);
     let no_osxsave = decode_features(1, ebx, ecx & !(1 << 27), edx);
     let no_msr = decode_features(1, ebx, ecx, edx & !(1 << 5));
     let no_xsave = decode_features(1, ebx, ecx & !(1 << 26), edx);
@@ -819,7 +897,16 @@ pub fn self_test() -> bool {
         }
     });
 
-    decode_vendor(1970169159, 1231384169, 1818588270) == CpuVendor::Intel
+    matches!(apic_xapic, Some(state) if state.physical_base == 0xFEE0_0000 && state.is_bsp && state.enabled && !state.x2apic_enabled)
+        && matches!(apic_x2, Some(state) if state.physical_base == 0xFEE0_0000 && state.is_bsp && state.enabled && state.x2apic_enabled)
+        && matches!(apic_disabled, Some(state) if !state.enabled && !state.x2apic_enabled)
+        && apic_reserved_low.is_none()
+        && apic_reserved_bit9.is_none()
+        && apic_out_of_width.is_none()
+        && apic_x2_unsupported.is_none()
+        && apic_x2_without_enable.is_none()
+        && apic_bad_width.is_none()
+        &&     decode_vendor(1970169159, 1231384169, 1818588270) == CpuVendor::Intel
         && decode_vendor(1752462657, 1769238117, 1145913699) == CpuVendor::Amd
         && decode_vendor(1869052232, 1852131182, 1701734773) == CpuVendor::Hygon
         && decode_vendor(1953391939, 1215460705, 1936487777) == CpuVendor::Via
