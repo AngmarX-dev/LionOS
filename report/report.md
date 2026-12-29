@@ -2308,3 +2308,12 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Correction:** Replaced array equality with explicit byte-by-byte comparisons and explicit RSDT/XSDT signature-byte checks. This retains the exact-signature contract without relying on conditionally-const `PartialEq`.
 - **Validation:** Source-level correction is committed; the new exact-SHA workflow must complete compilation, Multiboot2 validation, ISO packaging and QEMU boot before success is claimed.
 - **Scope and progress:** ACPI root-signature predicate compile repair only; no GUI changes or kernel capability increase. Overall capability estimate remains 19%.
+
+
+## 2026-12-30 — Fix ACPI root-pointer signature self-test regression
+
+- **Failure evidence:** Exact-SHA CI for `199a3c779867892cb3a566361aaebe2f17894a80` compiled the kernel, validated Multiboot2, and packaged the ISO, but QEMU stopped at the Multiboot2 parser self-test with failure code `0x71` (decimal 113), mapped to `acpi_root_pointer_signature_domain_is_exact`.
+- **Root cause:** The prior const-compatibility repair unintentionally required the expected signature's first byte to be `R` and second byte `S`. That made RSDT pass but caused the valid XSDT-to-XSDT case to fail, despite the final suffix check mentioning XSDT.
+- **Correction:** Rewrote the predicate as two explicit byte-wise alternatives: exact `RSDT` or exact `XSDT`, after matching expected and actual bytes. The existing exhaustive expected/actual matrix continues to require exactly the RSDT/RSDT and XSDT/XSDT pairs.
+- **Validation:** Correction is committed and pushed; exact-SHA QEMU CI must verify the parser self-test and complete the remaining boot assertions before success is claimed.
+- **Scope and progress:** ACPI root-pointer signature validation only. No GUI changes; capability estimate remains 19%.

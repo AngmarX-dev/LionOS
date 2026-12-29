@@ -822,10 +822,10 @@ const fn acpi_root_pointer_signature_valid(expected: [u8; 4], actual: [u8; 4]) -
         && expected[1] == actual[1]
         && expected[2] == actual[2]
         && expected[3] == actual[3]
-        && expected[0] == b'R'
-        && expected[1] == b'S'
-        && ((expected[2] == b'D' && expected[3] == b'T')
-            || (expected[2] == b'X' && expected[3] == b'S'))
+        && ((expected[0] == b'R' && expected[1] == b'S'
+            && expected[2] == b'D' && expected[3] == b'T')
+            || (expected[0] == b'X' && expected[1] == b'S'
+                && expected[2] == b'D' && expected[3] == b'T'))
 }
 
 /// Exhaust the expected/actual RSDT/XSDT pairing and reject unrelated signatures.
