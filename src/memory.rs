@@ -2501,15 +2501,15 @@ fn adjust_contiguous_frame_mappings(address: u64, count: usize, pin: bool) -> bo
         return false;
     }
 
-    // Preflight every frame before changing any reference counter. This makes
-    // both pin and unpin a single all-or-nothing allocator transaction.
+    // Stage every owned-frame update before publishing any counter. The
+    // bounded arrays also let the commit phase avoid fresh metadata reads or
+    // fallible transition calculations after the first write.
+    let mut frames_to_update = [usize::MAX; MAX_MAPPING_BATCH_FRAMES];
+    let mut next_references = [0u16; MAX_MAPPING_BATCH_FRAMES];
+
     for index in 0..count {
-        let Some(page_offset) = (index as u64).checked_mul(PAGE_SIZE as u64) else {
-            return false;
-        };
-        let Some(page_address) = address.checked_add(page_offset) else {
-            return false;
-        };
+        let page_offset = index as u64 * PAGE_SIZE as u64;
+        let page_address = address + page_offset;
         if page_address > u32::MAX as u64 {
             continue;
         }
@@ -2517,6 +2517,7 @@ fn adjust_contiguous_frame_mappings(address: u64, count: usize, pin: bool) -> bo
         if frame >= MAX_FRAMES {
             continue;
         }
+
         let mask = 1u32 << (frame % 32);
         let bitmap = unsafe {
             core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[frame / 32]))
@@ -2529,51 +2530,39 @@ fn adjust_contiguous_frame_mappings(address: u64, count: usize, pin: bool) -> bo
         };
         let reserved = bitmap & mask != 0;
         let owned = allocated & mask != 0;
+
         if frame < first {
             if !reserved_frame_mapping_state_valid(reserved, owned, refs) {
                 return false;
             }
+            continue;
+        }
+
+        let Some(next) = (if pin {
+            mapping_pin_transition(reserved, owned, refs)
         } else {
-            let next = if pin {
-                mapping_pin_transition(reserved, owned, refs)
-            } else {
-                mapping_unpin_transition(reserved, owned, refs)
-            };
-            if next.is_none() {
-                return false;
-            }
+            mapping_unpin_transition(reserved, owned, refs)
+        }) else {
+            return false;
+        };
+
+        if owned {
+            frames_to_update[index] = frame;
+            next_references[index] = next;
         }
     }
 
-    // The preflight succeeded and the allocator lock excludes competing
-    // reference updates. Recompute the checked transitions and publish them.
+    // No operation in this publication phase can fail: every frame index and
+    // reference transition was validated while ALLOCATOR_LOCK was held.
     for index in 0..count {
-        let page_address = address + index as u64 * PAGE_SIZE as u64;
-        if page_address > u32::MAX as u64 {
-            continue;
-        }
-        let frame = (page_address as u32 / PAGE_SIZE) as usize;
-        if frame < first || frame >= MAX_FRAMES {
-            continue;
-        }
-        let mask = 1u32 << (frame % 32);
-        unsafe {
-            let bitmap = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[frame / 32]));
-            let allocated = core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[frame / 32]));
-            if allocated & mask == 0 {
-                continue;
+        let frame = frames_to_update[index];
+        if frame != usize::MAX {
+            unsafe {
+                core::ptr::write_volatile(
+                    core::ptr::addr_of_mut!(FRAME_MAPPING_REFS[frame]),
+                    next_references[index],
+                );
             }
-            let refs = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_MAPPING_REFS[frame]));
-            let next = if pin {
-                mapping_pin_transition(bitmap & mask != 0, true, refs)
-            } else {
-                mapping_unpin_transition(bitmap & mask != 0, true, refs)
-            };
-            let Some(next) = next else { return false; };
-            core::ptr::write_volatile(
-                core::ptr::addr_of_mut!(FRAME_MAPPING_REFS[frame]),
-                next,
-            );
         }
     }
     true

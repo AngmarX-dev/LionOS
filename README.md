@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=460" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=461" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -124,3 +124,6 @@ The low-address zeroed contiguous-frame boot regression now probes the exclusive
 
 
 The exclusive-ceiling QEMU regression now cleans up its probe reservation on checked-arithmetic failure and releases any unexpectedly returned run when a one-byte-short ceiling is accepted. This keeps the boot self-test's failure path from leaking allocator-owned frames while it reports a contract violation. Overall kernel capability remains 19%.
+
+
+Contiguous mapping-reference pin/unpin batches now stage every owned-frame index and its checked next counter during the preflight pass. The publication pass performs only prevalidated volatile writes, with no second metadata read or fallible transition after mutation begins. This tightens the documented all-or-nothing transaction guarantee; capability progress remains 19%.
