@@ -1641,3 +1641,8 @@ Expanded the real scheduler/PIT QEMU runtime probe from checking only IRQ1 to sw
 #### Exhaustive PS/2 scancode-ring counter-domain validation
 
 Added a bounded compile-time differential validator for the PS/2 SPSC ring's wrapping `u8` producer and consumer counters. It enumerates all 65,536 head/tail pairs in four const-evaluation chunks and compares the production occupancy result with an independent wrapping-subtraction oracle. The same sweep verifies the conservative full-capacity fallback for invalid distances and that pop availability is true only for valid non-empty snapshots. This validates the ring's complete counter domain without changing queue operations, atomic ordering, or device behavior. The kernel capability estimate remains 18%.
+
+
+#### Independent ring-0 IRETD EFLAGS policy oracle
+
+Corrected the exhaustive interrupt-return EFLAGS regression so its expected result no longer reuses the production `EFLAGS_FORBIDDEN_KERNEL_RETURN` mask. The test now compares the production mask with a separately declared architectural reference value (`0xFFC2_F028`) and evaluates all low-word inputs plus the upper-word-set variants against that independent oracle. Previously, a mistaken edit to the production mask could have been mirrored by the test and escaped detection. Runtime return policy is unchanged; this strengthens validation of the ring-0 interrupt ABI. The kernel capability estimate remains 18%.

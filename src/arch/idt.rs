@@ -475,16 +475,26 @@ const _: [(); 0] = [(); kernel_return_eflags_valid(0x8000_0002) as usize];
 /// present. Each low-word value is checked both alone and with the upper
 /// 16 bits set, covering interactions between ordinary flags and reserved
 /// or privilege-sensitive high bits without const-evaluation cost.
+// Keep the test oracle independent from the production mask. If the
+// architectural forbidden-bit set changes accidentally, the exhaustive
+// domain check must fail instead of reproducing the same mistake.
+const KERNEL_RETURN_EFLAGS_FORBIDDEN_ORACLE: u32 = 0xFFC2_F028;
+
 fn kernel_return_eflags_domain_is_exhaustive() -> bool {
+    if EFLAGS_FORBIDDEN_KERNEL_RETURN != KERNEL_RETURN_EFLAGS_FORBIDDEN_ORACLE {
+        return false;
+    }
     let mut raw = 0u32;
     while raw <= u16::MAX as u32 {
-        let expected = raw & 0x2 != 0 && raw & EFLAGS_FORBIDDEN_KERNEL_RETURN == 0;
+        let expected =
+            raw & 0x2 != 0 && raw & KERNEL_RETURN_EFLAGS_FORBIDDEN_ORACLE == 0;
         if kernel_return_eflags_valid(raw) != expected {
             return false;
         }
         let with_high_word = raw | 0xFFFF_0000;
-        let high_expected = with_high_word & 0x2 != 0
-            && with_high_word & EFLAGS_FORBIDDEN_KERNEL_RETURN == 0;
+        let high_expected =
+            with_high_word & 0x2 != 0
+                && with_high_word & KERNEL_RETURN_EFLAGS_FORBIDDEN_ORACLE == 0;
         if kernel_return_eflags_valid(with_high_word) != high_expected {
             return false;
         }
