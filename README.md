@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=533" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=534" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -45,6 +45,8 @@ The current branch contains 20 Rust kernel source files under `src/` plus the Ru
 This inventory confirms that no C translation units remain in the current branch tree. It does not by itself establish behavioral parity with every historical implementation or imply that the kernel is feature-complete. The 19% progress value remains a capability-based estimate, not a source-conversion percentage.
 
 ## Implemented Foundations
+
+- The 32-bit boot entry probes EFLAGS.ID before executing CPUID, verifies that basic leaf 1 exists, and requires both PAE and SSE2 before enabling the corresponding CR4 features.
 
 - Boot infrastructure and Multiboot2 information validation.
 - A fixed-capacity task-stack pool with a checked 16-byte red zone below each usable stack; IRQ stack-owner validation, scheduler dispatch preflight, and safe reaping reject corrupted guard words. Each red-zone pattern is derived from its slot and allocation generation, so reusing a stack rotates its guard values; QEMU checks both cross-slot uniqueness and guard rotation on reuse. A scheduler integration regression proves corruption blocks dispatch planning and runnable selection. The final architecture handoff rejects IF-enabled or active-handler callers before taking the stack-pool lock, then revalidates the destination's exact generation-bearing pool handle and bounds immediately before loading its saved context. The pool does not yet provide unmapped guard pages or automatic stack growth.

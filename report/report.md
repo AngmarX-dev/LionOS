@@ -2362,3 +2362,11 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Correction:** Kept the complete 16-bit state-space oracle and split it into 256 independent const assertions, one for each master mask and all 256 slave masks. Each evaluation checks every IRQ and both mask directions (8,192 transitions). This preserves all 2,097,152 cases and the independent expected-mask calculation without suppressing the compiler diagnostic.
 - **Validation:** The correction is committed and pushed as a new append-only commit. Exact-SHA CI must complete the freestanding build, Multiboot2 validation, ISO packaging, and QEMU boot before success is claimed.
 - **Scope and progress:** PIC compile-time test partitioning only; no runtime controller behavior, port I/O, or GUI changes. Kernel capability estimate remains 19%.
+
+
+## 2026-12-30 — Validate CPU prerequisites before boot-time CPUID and PAE setup
+
+- **Audit finding:** The Rust CPU feature reader already checks whether CPUID exists, but the assembly entry point executed `CPUID(1)` unconditionally before Rust was reached. It also enabled CR4.PAE without explicitly checking CPUID.01H:EDX[6]. A processor without CPUID could fault before the Rust-side fallback, and a processor without PAE could fault when the paging setup touched CR4.
+- **Correction:** The boot entry now toggles and verifies EFLAGS.ID, restores the original EFLAGS, and halts through its existing fail-closed loop if CPUID is unavailable. It queries leaf 0 and requires maximum basic leaf 1 before querying leaf 1. It then verifies both PAE (EDX[6]) and SSE2 (EDX[26]) before enabling CR4.PAE, OSFXSR and OSXMMEXCPT.
+- **Validation:** The successful QEMU path exercises the CPUID/leaf-1/PAE/SSE2 checks on the supported CI CPU. The exact-SHA workflow will assemble the NASM entry, build the freestanding kernel, validate Multiboot2, package the ISO and boot it in QEMU. The unsupported-CPU halt branches are fail-closed and are not claimed as hardware-tested by the default QEMU job.
+- **Scope and progress:** Early CPU prerequisite validation in `boot/boot.asm` only; no GUI changes. The kernel capability estimate remains 19%, because this hardens platform admission rather than adding a general-purpose subsystem.

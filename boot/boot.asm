@@ -143,8 +143,33 @@ _start:
     push ebx
     push eax
 
+    ; CPUID is not guaranteed on every early 32-bit x86 processor.
+    ; Probe EFLAGS.ID first and restore the original flags before proceeding.
+    pushfd
+    pop eax
+    mov ecx, eax
+    xor eax, 0x00200000
+    push eax
+    popfd
+    pushfd
+    pop eax
+    push ecx
+    popfd
+    xor eax, ecx
+    test eax, (1 << 21)
+    jz .halt
+
+    ; Verify that the basic feature leaf exists before querying leaf 1.
+    xor eax, eax
+    cpuid
+    cmp eax, 1
+    jb .halt
+
+    ; The paging and SIMD setup below requires both PAE and SSE2.
     mov eax, 1
     cpuid
+    test edx, (1 << 6)
+    jz .halt
     test edx, (1 << 26)
     jz .halt
 
