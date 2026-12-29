@@ -1206,6 +1206,16 @@ fn timer_reschedule_task_a_entry() {
     {
         halt_forever();
     }
+
+    // Model an active Rust interrupt handler: the deferred safe point must
+    // leave both the request bit and scheduler ownership untouched.
+    let handler_guard = context::InterruptHandlerGuard::try_enter()
+        .unwrap_or_else(|| halt_forever());
+    if reschedule_if_requested() || !crate::scheduler::reschedule_pending() {
+        halt_forever();
+    }
+    drop(handler_guard);
+
     {
         let scheduler = SCHEDULER.lock();
         if scheduler.current() != unsafe { TIMER_TASK_A_ID }
@@ -2308,6 +2318,11 @@ pub fn block_current_and_schedule() -> bool {
 /// architecture switch saves this task's live ESP before loading the successor.
 /// No stack switch is ever attempted from an interrupt handler.
 pub fn reschedule_if_requested() -> bool {
+    // This is a post-interrupt safe point, never an IRQ-handler operation.
+    // Reject before taking the scheduler lock or consuming the coalesced request.
+    if context::InterruptHandlerGuard::is_active() {
+        return false;
+    }
     let mut scheduler = SCHEDULER.lock();
     // Expire timed blocks only at a scheduler-safe point, never from IRQ0.
     // The timer handler publishes ticks and a deferred request; this path

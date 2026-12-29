@@ -29,7 +29,7 @@ impl InterruptHandlerGuard {
 
     /// Whether a Rust interrupt/exception handler currently owns execution.
     #[inline]
-    fn is_active() -> bool {
+    pub(crate) fn is_active() -> bool {
         INTERRUPT_HANDLER_ACTIVE.load(Ordering::Acquire)
     }
 }
