@@ -2353,3 +2353,12 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Change:** Added a compile-time exhaustive oracle over all 65,536 mask pairs, all 16 IRQ lines, and both mask directions (2,097,152 cases). The oracle rejects any incoming state with a masked master cascade and an enabled slave line, rejects attempts to mask IRQ2 while any slave IRQ remains enabled, and independently calculates the exact expected master/slave masks for every accepted transition.
 - **Validation:** The test is evaluated by the Rust compiler as a const assertion and performs no PIC port I/O. The exact-SHA CI build and QEMU boot validation will be checked after push.
 - **Scope and progress:** Legacy PIC transition validation only; no GUI changes or hardware-routing behavior changes. Kernel capability estimate remains 19%.
+
+
+## 2026-12-30 — Split exhaustive PIC const validation into bounded evaluations
+
+- **Failure:** Exact-SHA CI for `c6e98f74c51fb1fd5a51168066bfa93695730011` passed the Rust-native source-tree guard and toolchain installation, but the freestanding kernel build failed with `long_running_const_eval` at the single compile-time sweep over all 65,536 PIC mask pairs. The compiler stopped compilation before Multiboot2 validation, ISO packaging, or QEMU boot.
+- **Root cause:** The exhaustive test performed 2,097,152 transition evaluations inside one const expression. The state-space coverage and oracle were valid, but one compile-time evaluation exceeded the compiler's per-expression evaluation budget.
+- **Correction:** Kept the complete 16-bit state-space oracle and split it into 256 independent const assertions, one for each master mask and all 256 slave masks. Each evaluation checks every IRQ and both mask directions (8,192 transitions). This preserves all 2,097,152 cases and the independent expected-mask calculation without suppressing the compiler diagnostic.
+- **Validation:** The correction is committed and pushed as a new append-only commit. Exact-SHA CI must complete the freestanding build, Multiboot2 validation, ISO packaging, and QEMU boot before success is claimed.
+- **Scope and progress:** PIC compile-time test partitioning only; no runtime controller behavior, port I/O, or GUI changes. Kernel capability estimate remains 19%.

@@ -370,14 +370,14 @@ const fn mask_transition_matrix_valid() -> bool {
 
 const _: [(); 1] = [(); mask_transition_matrix_valid() as usize];
 
-/// Exhaust every 16-bit pair of PIC masks, all IRQ lines, and both transition
-/// directions against an independent bit-level oracle. Invalid incoming
-/// cascade states and attempts to close a live slave cascade must fail closed.
-const fn mask_transition_full_state_domain_is_exact() -> bool {
-    let mut state = 0u32;
-    while state <= u16::MAX as u32 {
-        let master = (state >> 8) as u8;
-        let slave = state as u8;
+/// Check one complete master-mask slice against all slave masks, IRQs, and
+/// both transition directions. Separate const assertions keep each evaluation
+/// below the compiler's long-running-constant-evaluation threshold while
+/// preserving exhaustive coverage of the complete 16-bit controller state.
+const fn mask_transition_master_slice_is_exact(master: u8) -> bool {
+    let mut slave_value = 0u16;
+    while slave_value <= u8::MAX as u16 {
+        let slave = slave_value as u8;
         let incoming_valid = master & CASCADE_MASK == 0 || slave == 0xFF;
         let mut irq = 0u8;
         while irq < 16 {
@@ -418,12 +418,273 @@ const fn mask_transition_full_state_domain_is_exact() -> bool {
             }
             irq += 1;
         }
-        state += 1;
+        slave_value += 1;
     }
     true
 }
 
-const _: [(); 1] = [(); mask_transition_full_state_domain_is_exact() as usize];
+macro_rules! assert_pic_master_slice {
+    ($master:expr) => {
+        const _: [(); 1] = [(); mask_transition_master_slice_is_exact($master) as usize];
+    };
+}
+
+assert_pic_master_slice!(0);
+assert_pic_master_slice!(1);
+assert_pic_master_slice!(2);
+assert_pic_master_slice!(3);
+assert_pic_master_slice!(4);
+assert_pic_master_slice!(5);
+assert_pic_master_slice!(6);
+assert_pic_master_slice!(7);
+assert_pic_master_slice!(8);
+assert_pic_master_slice!(9);
+assert_pic_master_slice!(10);
+assert_pic_master_slice!(11);
+assert_pic_master_slice!(12);
+assert_pic_master_slice!(13);
+assert_pic_master_slice!(14);
+assert_pic_master_slice!(15);
+assert_pic_master_slice!(16);
+assert_pic_master_slice!(17);
+assert_pic_master_slice!(18);
+assert_pic_master_slice!(19);
+assert_pic_master_slice!(20);
+assert_pic_master_slice!(21);
+assert_pic_master_slice!(22);
+assert_pic_master_slice!(23);
+assert_pic_master_slice!(24);
+assert_pic_master_slice!(25);
+assert_pic_master_slice!(26);
+assert_pic_master_slice!(27);
+assert_pic_master_slice!(28);
+assert_pic_master_slice!(29);
+assert_pic_master_slice!(30);
+assert_pic_master_slice!(31);
+assert_pic_master_slice!(32);
+assert_pic_master_slice!(33);
+assert_pic_master_slice!(34);
+assert_pic_master_slice!(35);
+assert_pic_master_slice!(36);
+assert_pic_master_slice!(37);
+assert_pic_master_slice!(38);
+assert_pic_master_slice!(39);
+assert_pic_master_slice!(40);
+assert_pic_master_slice!(41);
+assert_pic_master_slice!(42);
+assert_pic_master_slice!(43);
+assert_pic_master_slice!(44);
+assert_pic_master_slice!(45);
+assert_pic_master_slice!(46);
+assert_pic_master_slice!(47);
+assert_pic_master_slice!(48);
+assert_pic_master_slice!(49);
+assert_pic_master_slice!(50);
+assert_pic_master_slice!(51);
+assert_pic_master_slice!(52);
+assert_pic_master_slice!(53);
+assert_pic_master_slice!(54);
+assert_pic_master_slice!(55);
+assert_pic_master_slice!(56);
+assert_pic_master_slice!(57);
+assert_pic_master_slice!(58);
+assert_pic_master_slice!(59);
+assert_pic_master_slice!(60);
+assert_pic_master_slice!(61);
+assert_pic_master_slice!(62);
+assert_pic_master_slice!(63);
+assert_pic_master_slice!(64);
+assert_pic_master_slice!(65);
+assert_pic_master_slice!(66);
+assert_pic_master_slice!(67);
+assert_pic_master_slice!(68);
+assert_pic_master_slice!(69);
+assert_pic_master_slice!(70);
+assert_pic_master_slice!(71);
+assert_pic_master_slice!(72);
+assert_pic_master_slice!(73);
+assert_pic_master_slice!(74);
+assert_pic_master_slice!(75);
+assert_pic_master_slice!(76);
+assert_pic_master_slice!(77);
+assert_pic_master_slice!(78);
+assert_pic_master_slice!(79);
+assert_pic_master_slice!(80);
+assert_pic_master_slice!(81);
+assert_pic_master_slice!(82);
+assert_pic_master_slice!(83);
+assert_pic_master_slice!(84);
+assert_pic_master_slice!(85);
+assert_pic_master_slice!(86);
+assert_pic_master_slice!(87);
+assert_pic_master_slice!(88);
+assert_pic_master_slice!(89);
+assert_pic_master_slice!(90);
+assert_pic_master_slice!(91);
+assert_pic_master_slice!(92);
+assert_pic_master_slice!(93);
+assert_pic_master_slice!(94);
+assert_pic_master_slice!(95);
+assert_pic_master_slice!(96);
+assert_pic_master_slice!(97);
+assert_pic_master_slice!(98);
+assert_pic_master_slice!(99);
+assert_pic_master_slice!(100);
+assert_pic_master_slice!(101);
+assert_pic_master_slice!(102);
+assert_pic_master_slice!(103);
+assert_pic_master_slice!(104);
+assert_pic_master_slice!(105);
+assert_pic_master_slice!(106);
+assert_pic_master_slice!(107);
+assert_pic_master_slice!(108);
+assert_pic_master_slice!(109);
+assert_pic_master_slice!(110);
+assert_pic_master_slice!(111);
+assert_pic_master_slice!(112);
+assert_pic_master_slice!(113);
+assert_pic_master_slice!(114);
+assert_pic_master_slice!(115);
+assert_pic_master_slice!(116);
+assert_pic_master_slice!(117);
+assert_pic_master_slice!(118);
+assert_pic_master_slice!(119);
+assert_pic_master_slice!(120);
+assert_pic_master_slice!(121);
+assert_pic_master_slice!(122);
+assert_pic_master_slice!(123);
+assert_pic_master_slice!(124);
+assert_pic_master_slice!(125);
+assert_pic_master_slice!(126);
+assert_pic_master_slice!(127);
+assert_pic_master_slice!(128);
+assert_pic_master_slice!(129);
+assert_pic_master_slice!(130);
+assert_pic_master_slice!(131);
+assert_pic_master_slice!(132);
+assert_pic_master_slice!(133);
+assert_pic_master_slice!(134);
+assert_pic_master_slice!(135);
+assert_pic_master_slice!(136);
+assert_pic_master_slice!(137);
+assert_pic_master_slice!(138);
+assert_pic_master_slice!(139);
+assert_pic_master_slice!(140);
+assert_pic_master_slice!(141);
+assert_pic_master_slice!(142);
+assert_pic_master_slice!(143);
+assert_pic_master_slice!(144);
+assert_pic_master_slice!(145);
+assert_pic_master_slice!(146);
+assert_pic_master_slice!(147);
+assert_pic_master_slice!(148);
+assert_pic_master_slice!(149);
+assert_pic_master_slice!(150);
+assert_pic_master_slice!(151);
+assert_pic_master_slice!(152);
+assert_pic_master_slice!(153);
+assert_pic_master_slice!(154);
+assert_pic_master_slice!(155);
+assert_pic_master_slice!(156);
+assert_pic_master_slice!(157);
+assert_pic_master_slice!(158);
+assert_pic_master_slice!(159);
+assert_pic_master_slice!(160);
+assert_pic_master_slice!(161);
+assert_pic_master_slice!(162);
+assert_pic_master_slice!(163);
+assert_pic_master_slice!(164);
+assert_pic_master_slice!(165);
+assert_pic_master_slice!(166);
+assert_pic_master_slice!(167);
+assert_pic_master_slice!(168);
+assert_pic_master_slice!(169);
+assert_pic_master_slice!(170);
+assert_pic_master_slice!(171);
+assert_pic_master_slice!(172);
+assert_pic_master_slice!(173);
+assert_pic_master_slice!(174);
+assert_pic_master_slice!(175);
+assert_pic_master_slice!(176);
+assert_pic_master_slice!(177);
+assert_pic_master_slice!(178);
+assert_pic_master_slice!(179);
+assert_pic_master_slice!(180);
+assert_pic_master_slice!(181);
+assert_pic_master_slice!(182);
+assert_pic_master_slice!(183);
+assert_pic_master_slice!(184);
+assert_pic_master_slice!(185);
+assert_pic_master_slice!(186);
+assert_pic_master_slice!(187);
+assert_pic_master_slice!(188);
+assert_pic_master_slice!(189);
+assert_pic_master_slice!(190);
+assert_pic_master_slice!(191);
+assert_pic_master_slice!(192);
+assert_pic_master_slice!(193);
+assert_pic_master_slice!(194);
+assert_pic_master_slice!(195);
+assert_pic_master_slice!(196);
+assert_pic_master_slice!(197);
+assert_pic_master_slice!(198);
+assert_pic_master_slice!(199);
+assert_pic_master_slice!(200);
+assert_pic_master_slice!(201);
+assert_pic_master_slice!(202);
+assert_pic_master_slice!(203);
+assert_pic_master_slice!(204);
+assert_pic_master_slice!(205);
+assert_pic_master_slice!(206);
+assert_pic_master_slice!(207);
+assert_pic_master_slice!(208);
+assert_pic_master_slice!(209);
+assert_pic_master_slice!(210);
+assert_pic_master_slice!(211);
+assert_pic_master_slice!(212);
+assert_pic_master_slice!(213);
+assert_pic_master_slice!(214);
+assert_pic_master_slice!(215);
+assert_pic_master_slice!(216);
+assert_pic_master_slice!(217);
+assert_pic_master_slice!(218);
+assert_pic_master_slice!(219);
+assert_pic_master_slice!(220);
+assert_pic_master_slice!(221);
+assert_pic_master_slice!(222);
+assert_pic_master_slice!(223);
+assert_pic_master_slice!(224);
+assert_pic_master_slice!(225);
+assert_pic_master_slice!(226);
+assert_pic_master_slice!(227);
+assert_pic_master_slice!(228);
+assert_pic_master_slice!(229);
+assert_pic_master_slice!(230);
+assert_pic_master_slice!(231);
+assert_pic_master_slice!(232);
+assert_pic_master_slice!(233);
+assert_pic_master_slice!(234);
+assert_pic_master_slice!(235);
+assert_pic_master_slice!(236);
+assert_pic_master_slice!(237);
+assert_pic_master_slice!(238);
+assert_pic_master_slice!(239);
+assert_pic_master_slice!(240);
+assert_pic_master_slice!(241);
+assert_pic_master_slice!(242);
+assert_pic_master_slice!(243);
+assert_pic_master_slice!(244);
+assert_pic_master_slice!(245);
+assert_pic_master_slice!(246);
+assert_pic_master_slice!(247);
+assert_pic_master_slice!(248);
+assert_pic_master_slice!(249);
+assert_pic_master_slice!(250);
+assert_pic_master_slice!(251);
+assert_pic_master_slice!(252);
+assert_pic_master_slice!(253);
+assert_pic_master_slice!(254);
+assert_pic_master_slice!(255);
 
 
 
