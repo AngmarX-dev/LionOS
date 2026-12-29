@@ -261,7 +261,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     // Establish the kernel entry invariant before any IRQ-safe lock can restore
     // the caller's IF bit. Multiboot entry must not be trusted to leave IRQs
     // disabled, and the IDT/PIC are not ready until later initialization.
-    unsafe { asm!("cli", options(nomem, nostack)); }
+    unsafe { asm!("cli", options(nostack)); }
     serial_init();
     // Validate the bounded UART transmitter at the earliest safe point. Keep
     // this CI-visible check independent of later PIT/IRQ diagnostic paths.
@@ -1284,7 +1284,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     let original_eflags: u32;
     unsafe {
         asm!("pushfd", "pop {0:e}", out(reg) original_eflags, options(preserves_flags));
-        asm!("cli", options(nomem, nostack));
+        asm!("cli", options(nostack));
     }
     let disabled_snapshot = unsafe { arch::pic::irq_save_disable() };
     let disabled_during: u32;
@@ -1302,7 +1302,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
 
-    unsafe { asm!("sti", options(nomem, nostack)); }
+    unsafe { asm!("sti", options(nostack)); }
     let enabled_snapshot = unsafe { arch::pic::irq_save_disable() };
     let enabled_during: u32;
     unsafe {
@@ -1319,7 +1319,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     if original_eflags & 0x200 == 0 {
-        unsafe { asm!("cli", options(nomem, nostack)); }
+        unsafe { asm!("cli", options(nostack)); }
     }
     serial_write("[ OK ] PIC critical section preserves disabled and enabled IF states\n");
 
@@ -2920,7 +2920,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
 
     // All PIC lines are still masked here. Exercise the important enabled-IF
     // case so guard Drop must restore IF=1 rather than merely leave CLI state.
-    unsafe { asm!("sti", options(nomem, nostack)); }
+    unsafe { asm!("sti", options(nostack)); }
     let enabled_flags_before: u32;
     unsafe { asm!("pushfd", "pop {0:e}", out(reg) enabled_flags_before, options(preserves_flags)); }
     {
@@ -2934,7 +2934,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     let enabled_flags_after: u32;
     unsafe { asm!("pushfd", "pop {0:e}", out(reg) enabled_flags_after, options(preserves_flags)); }
-    unsafe { asm!("cli", options(nomem, nostack)); }
+    unsafe { asm!("cli", options(nostack)); }
     if enabled_flags_before & (1 << 9) == 0 || enabled_flags_after & (1 << 9) == 0 {
         serial_write("[FAIL] IrqSpinLock did not restore previously enabled IF\n");
         halt_forever();
@@ -2946,7 +2946,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     // all legacy PIC lines are masked during this boot-time self-test.
     let failed_try_lock_if_restored = {
         let _owner = IRQ_LOCK_TEST.lock();
-        unsafe { asm!("sti", options(nomem, nostack)); }
+        unsafe { asm!("sti", options(nostack)); }
         let failed_as_expected = match IRQ_LOCK_TEST.try_lock() {
             None => true,
             Some(unexpected_guard) => {
@@ -2955,7 +2955,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             }
         };
         let flags_after_failure = arch::context::capture_eflags();
-        unsafe { asm!("cli", options(nomem, nostack)); }
+        unsafe { asm!("cli", options(nostack)); }
         failed_as_expected && flags_after_failure & (1 << 9) != 0
     };
     if !failed_try_lock_if_restored || IRQ_LOCK_TEST.is_locked() {
@@ -2968,7 +2968,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     // then restore the original enabled state only when the outer guard drops.
     static IRQ_LOCK_OUTER_TEST: sync::IrqSpinLock<u32> = sync::IrqSpinLock::new(0);
     static IRQ_LOCK_INNER_TEST: sync::IrqSpinLock<u32> = sync::IrqSpinLock::new(0);
-    unsafe { asm!("sti", options(nomem, nostack)); }
+    unsafe { asm!("sti", options(nostack)); }
     let nested_flags_before = arch::context::capture_eflags();
     let mut nested_lock_state_valid = true;
     {
@@ -2982,7 +2982,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             && arch::context::capture_eflags() & (1 << 9) == 0;
     }
     let nested_flags_after = arch::context::capture_eflags();
-    unsafe { asm!("cli", options(nomem, nostack)); }
+    unsafe { asm!("cli", options(nostack)); }
     if !nested_lock_state_valid
         || IRQ_LOCK_OUTER_TEST.is_locked()
         || IRQ_LOCK_INNER_TEST.is_locked()
@@ -2998,7 +2998,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     // delivery. Verify that the saved IF can be restored only after the
     // caller has completed its controlled context transition.
     static IRQ_LOCK_HANDOFF_TEST: sync::IrqSpinLock<u32> = sync::IrqSpinLock::new(0);
-    unsafe { asm!("sti", options(nomem, nostack)); }
+    unsafe { asm!("sti", options(nostack)); }
     let handoff_flags_before = arch::context::capture_eflags();
     let handoff_saved_flags = {
         let mut guard = IRQ_LOCK_HANDOFF_TEST.lock();
@@ -3017,9 +3017,9 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     // Restore only IF after validating that the guard released the lock while
     // keeping interrupts masked; the test then returns to the kernel's CLI state.
-    unsafe { asm!("sti", options(nomem, nostack)); }
+    unsafe { asm!("sti", options(nostack)); }
     let handoff_restored_if = arch::context::capture_eflags() & (1 << 9) != 0;
-    unsafe { asm!("cli", options(nomem, nostack)); }
+    unsafe { asm!("cli", options(nostack)); }
     if !handoff_restored_if {
         serial_write("[FAIL] IrqSpinLock handoff did not permit explicit IF restoration\n");
         halt_forever();
@@ -4902,13 +4902,13 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
 
     serial_write("[TRACE] PIT: IRQ0 unmasked; enabling CPU interrupts and waiting for first tick\n");
-    unsafe { asm!("sti", options(nomem, nostack)); }
+    unsafe { asm!("sti", options(nostack)); }
     serial_write("[TRACE] PIT: CPU IF enabled; entering interrupt wait\n");
     while arch::pit::ticks() == initial_ticks {
-        unsafe { asm!("hlt", options(nomem, nostack)); }
+        unsafe { asm!("hlt", options(nostack)); }
     }
     serial_write("[TRACE] PIT: interrupt wait returned; disabling CPU interrupts\n");
-    unsafe { asm!("cli", options(nomem, nostack)); }
+    unsafe { asm!("cli", options(nostack)); }
 
     let delivered_ticks = arch::pit::ticks_since(initial_ticks);
     let delivered_irq0_count = arch::idt::legacy_irq_count(0)
@@ -5021,7 +5021,7 @@ extern "C" fn idle_context_handoff_probe() -> ! {
         // Preserve the probe's IF=1 resume policy, but enter the cooperative
         // switch with live interrupts disabled as required by switch_stack.
         let task_flags = arch::context::capture_eflags();
-        core::arch::asm!("cli", options(nomem, nostack));
+        core::arch::asm!("cli", options(nostack));
         let saved_esp_slot = IDLE_SWITCH_ACTIVE_ESP_SLOT as *mut u32;
         if saved_esp_slot.is_null() {
             halt_forever();

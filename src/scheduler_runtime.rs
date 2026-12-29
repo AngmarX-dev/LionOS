@@ -1543,7 +1543,7 @@ fn wait_for_one_hardware_pit_tick() -> bool {
         return false;
     }
 
-    unsafe { core::arch::asm!("sti", options(nomem, nostack)); }
+    unsafe { core::arch::asm!("sti", options(nostack)); }
     let mut observed_tick = false;
     for _ in 0..100_000_000u32 {
         if crate::arch::pit::ticks() != ticks_before {
@@ -1552,7 +1552,7 @@ fn wait_for_one_hardware_pit_tick() -> bool {
         }
         unsafe { core::arch::asm!("pause", options(nomem, nostack, preserves_flags)); }
     }
-    unsafe { core::arch::asm!("cli", options(nomem, nostack)); }
+    unsafe { core::arch::asm!("cli", options(nostack)); }
 
     let ticks_after = crate::arch::pit::ticks();
     let elapsed_ticks = crate::arch::pit::ticks_since(ticks_before);
@@ -1748,7 +1748,7 @@ extern "C" fn idle_runtime_entry() -> ! {
 extern "C" fn idle_runtime_task_entry() {
     // The task's initial frame enables IF. Disable interrupts before changing
     // the PIC mask so the one-tick test has a deterministic observation window.
-    unsafe { core::arch::asm!("cli", options(nomem, nostack)); }
+    unsafe { core::arch::asm!("cli", options(nostack)); }
     let task = match unsafe { IDLE_RUNTIME_TASK_ID } {
         Some(id) => id,
         None => halt_forever(),

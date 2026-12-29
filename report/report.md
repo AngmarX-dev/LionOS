@@ -1656,3 +1656,8 @@ Strengthened the i686 cooperative context-frame validator with an independent ar
 #### Correct inline-assembly memory effects for EFLAGS snapshots
 
 Removed the `nomem` promise from the `pushfd`/`pop` EFLAGS snapshot assembly in the architecture context helper and the related boot-time lock/IRQ self-tests. These sequences access the active stack, so declaring them memory-free was an inaccurate compiler contract. The read-only snapshots now retain `preserves_flags` without suppressing memory effects; the test's `push`/`popfd` restoration sequence likewise no longer claims `nomem`. No scheduler, interrupt, or context-switch policy changed. CI/QEMU validation is pending for this commit; the kernel capability estimate remains 18%.
+
+
+#### Preserve compiler memory ordering at interrupt-state boundaries
+
+Removed the inaccurate `nomem` option from Rust inline-assembly sites that execute `CLI` or `STI` in interrupt-state transitions and from the PIT wait-loop `HLT`. These instructions delimit asynchronous interrupt delivery and shared-state observation; allowing the compiler to treat them as memory-free could permit ordinary memory operations to move across the boundary. The terminal `CLI; HLT` panic loop retains `nomem` because it performs no subsequent memory-dependent work. Hardware instruction behavior and scheduling policy are unchanged. The kernel capability estimate remains 18%.
