@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=389" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=390" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 18%</strong></p>
 
@@ -36,7 +36,7 @@ The progress bar and this value use the same capability-based metric. Graphical 
 
 - Boot infrastructure and Multiboot2 information validation.
 - x86 architecture initialization, CPU feature discovery, GDT, TSS, and IDT.
-- Physical frame allocation and PAE paging foundations. The frame allocator also supports zero-before-release for individual frames and bounded contiguous runs, with mapping-pin exclusion.
+- Physical frame allocation and PAE paging foundations. The frame allocator supports zero-before-release for individual frames and bounded contiguous runs, with mapping-pin exclusion; contiguous-release bitmap publication is batched per 32-frame word after full-run preflight.
 - CPU exception handling and the legacy 8259 PIC interrupt controller.
 - Foundational PIT, RTC, PS/2 keyboard, and serial-output drivers.
 - Cooperative task scheduling, context management, and PIT/IRQ0-gated tick-based sleep paths, including idle-side timer-source continuity during deadline polling.

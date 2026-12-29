@@ -1561,3 +1561,8 @@ After correcting the compile-time upper-window fixture, the next CI run compiled
 #### Final MMIO batch serial newline literal correction
 
 The follow-up CI run completed successfully, including the new QEMU mapping-batch regression, but inspection of the raw serial artifact showed the diagnostic suffix had become the literal text `undefined` after an incorrect source-edit replacement call. The CI substring assertion did not detect that suffix because it matched the diagnostic prefix. Replaced the suffix with the exact single Rust newline escape (`\\n`) and verified the source line ends with that escape rather than an extra token. The paging behavior and successful QEMU test remain unchanged; a fresh run is required to validate the corrected emitted line. Capability estimate remains 18%.
+
+
+#### Word-batched contiguous-frame release publication
+
+Optimized the final publication phase of `release_contiguous_frames`. The allocator still preflights every frame's reservation bit, allocation ownership and mapping-reference count under the IRQ-safe allocator lock, and zero-before-release still scrubs the complete validated range before ownership changes. Once preflight succeeds, publication now computes one mask per intersecting 32-frame bitmap word and clears the allocation/reservation bits with one read/modify/write pair per word, rather than repeating that pair for every frame. This reduces metadata traffic and lock-held publication work for large runs without weakening all-or-nothing semantics or changing the public API. Existing allocator/QEMU coverage includes multiword contiguous-run release and mapping-pin rejection. Capability estimate remains 18%; this is an allocator-path optimization, not a new memory-management subsystem.

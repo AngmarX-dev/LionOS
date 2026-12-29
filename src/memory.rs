@@ -2090,9 +2090,12 @@ fn release_contiguous_frames(address: u32, count: usize, zero_contents: bool) ->
 
         // All validation and optional scrubbing have completed while the lock
         // excludes concurrent allocation, release, and mapping-reference edits.
-        for frame in first_frame..end_frame {
-            let word_index = frame / 32;
-            let mask = 1u32 << (frame % 32);
+        // Publish each intersecting bitmap word once instead of performing a
+        // read/modify/write pair for every frame in a potentially large run.
+        let first_word = first_frame / 32;
+        let last_word = (end_frame - 1) / 32;
+        for word_index in first_word..=last_word {
+            let mask = bitmap_range_mask(word_index, first_frame, end_frame);
             let bitmap = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[word_index]));
             let allocated = core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[word_index]));
             core::ptr::write_volatile(
