@@ -1814,11 +1814,43 @@ pub fn allocate_zeroed_frame() -> Option<u32> {
 /// is covered by the writable bootstrap identity map. The caller owns the
 /// complete run and should release it atomically with free_contiguous_frames.
 pub fn allocate_zeroed_contiguous_frames(count: usize, alignment_frames: usize) -> Option<u32> {
+    allocate_zeroed_contiguous_frames_inner(count, alignment_frames, None)
+}
+
+/// Allocate a zero-filled contiguous run that stays within one power-of-two
+/// physical boundary. This is useful for device buffers whose descriptors
+/// must not span a DMA boundary window.
+///
+/// The run is zeroed before it is returned and can be released atomically with
+/// free_contiguous_frames. The caller remains responsible for any device
+/// address-width or cache-coherency requirements.
+pub fn allocate_zeroed_contiguous_frames_with_boundary(
+    count: usize,
+    alignment_frames: usize,
+    boundary_frames: usize,
+) -> Option<u32> {
+    allocate_zeroed_contiguous_frames_inner(
+        count,
+        alignment_frames,
+        Some(boundary_frames),
+    )
+}
+
+fn allocate_zeroed_contiguous_frames_inner(
+    count: usize,
+    alignment_frames: usize,
+    boundary_frames: Option<usize>,
+) -> Option<u32> {
     if !crate::paging::paging_is_active() || count == 0 || count > MAX_FRAMES {
         return None;
     }
     let byte_len = count.checked_mul(PAGE_SIZE as usize)?;
-    let address = allocate_contiguous_frames(count, alignment_frames)?;
+    let address = match boundary_frames {
+        Some(boundary) => {
+            allocate_contiguous_frames_with_boundary(count, alignment_frames, boundary)?
+        }
+        None => allocate_contiguous_frames(count, alignment_frames)?,
+    };
     let end = address as u64 + byte_len as u64;
     if address == 0 || end > IDENTITY_MAP_LIMIT {
         // The run was allocated as one ownership unit. Roll it back with the

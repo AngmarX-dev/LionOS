@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=452" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=453" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -100,3 +100,6 @@ The heap bitmap range regression now differentially checks every half-open inter
 
 
 Heap allocation now locates the first occupied slot in a candidate span with masked 32-bit bitmap reads and `trailing_zeros`, rather than testing each slot individually. The exhaustive two-word bitmap regression also compares this search helper against an independent per-bit first-match oracle for every half-open interval, including empty and word-crossing ranges.
+
+
+The physical-frame allocator now also provides a boundary-constrained zeroed contiguous allocation API for device-buffer use. It combines the existing power-of-two boundary and alignment rules with full-range zeroing before ownership is returned. The QEMU boot regression rejects malformed boundary/alignment requests without changing allocator accounting, then poisons and recycles a four-frame run and verifies alignment, single-window containment, complete zeroing, release, and restored allocator invariants. This API does not replace device-specific DMA address-width or cache-coherency handling. The overall kernel capability estimate remains 19%.

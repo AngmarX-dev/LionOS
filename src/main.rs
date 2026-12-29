@@ -84,10 +84,24 @@ unsafe fn inb(port: u16) -> u8 {
 fn test_zeroed_contiguous_frame_allocation() -> bool {
     const FRAME_COUNT: usize = 3;
     const ALIGNMENT_FRAMES: usize = 4;
+    const DMA_FRAME_COUNT: usize = 4;
+    const DMA_BOUNDARY_FRAMES: usize = 16;
     let before = memory::free_frame_count();
     let invalid_zeroed_requests_rejected =
         memory::allocate_zeroed_contiguous_frames(0, ALIGNMENT_FRAMES).is_none()
             && memory::allocate_zeroed_contiguous_frames(FRAME_COUNT, 3).is_none()
+            && memory::allocate_zeroed_contiguous_frames_with_boundary(
+                DMA_FRAME_COUNT, ALIGNMENT_FRAMES, 0,
+            ).is_none()
+            && memory::allocate_zeroed_contiguous_frames_with_boundary(
+                DMA_FRAME_COUNT, ALIGNMENT_FRAMES, 3,
+            ).is_none()
+            && memory::allocate_zeroed_contiguous_frames_with_boundary(
+                DMA_FRAME_COUNT, ALIGNMENT_FRAMES, 2,
+            ).is_none()
+            && memory::allocate_zeroed_contiguous_frames_with_boundary(
+                DMA_FRAME_COUNT, 3, DMA_BOUNDARY_FRAMES,
+            ).is_none()
             && memory::free_frame_count() == before
             && memory::invariants_hold();
     let poisoned = match memory::allocate_contiguous_frames(FRAME_COUNT, ALIGNMENT_FRAMES) {
@@ -116,7 +130,46 @@ fn test_zeroed_contiguous_frame_allocation() -> bool {
     }
     let released = memory::free_contiguous_frames(zeroed, FRAME_COUNT)
         && !memory::free_contiguous_frames(zeroed, FRAME_COUNT);
-    invalid_zeroed_requests_rejected && aligned && all_bytes_zero && released
+    if !invalid_zeroed_requests_rejected || !aligned || !all_bytes_zero || !released {
+        return false;
+    }
+
+    // Recycle a poisoned DMA-style run and require the boundary-constrained
+    // zeroed allocator to return the same aligned window with every byte clear.
+    let dma_poisoned = match memory::allocate_contiguous_frames_with_boundary(
+        DMA_FRAME_COUNT, ALIGNMENT_FRAMES, DMA_BOUNDARY_FRAMES,
+    ) {
+        Some(address) => address,
+        None => return false,
+    };
+    unsafe {
+        core::ptr::write_bytes(dma_poisoned as *mut u8, 0xA5,
+            DMA_FRAME_COUNT * memory::PAGE_SIZE as usize);
+    }
+    if !memory::free_contiguous_frames(dma_poisoned, DMA_FRAME_COUNT) {
+        return false;
+    }
+    let dma_zeroed = match memory::allocate_zeroed_contiguous_frames_with_boundary(
+        DMA_FRAME_COUNT, ALIGNMENT_FRAMES, DMA_BOUNDARY_FRAMES,
+    ) {
+        Some(address) => address,
+        None => return false,
+    };
+    let first_frame = dma_zeroed / memory::PAGE_SIZE;
+    let last_frame = first_frame + DMA_FRAME_COUNT as u32 - 1;
+    let dma_range_valid = dma_zeroed == dma_poisoned
+        && first_frame % ALIGNMENT_FRAMES as u32 == 0
+        && first_frame / DMA_BOUNDARY_FRAMES as u32
+            == last_frame / DMA_BOUNDARY_FRAMES as u32;
+    let mut dma_bytes_zero = true;
+    for offset in 0..DMA_FRAME_COUNT * memory::PAGE_SIZE as usize {
+        if unsafe { core::ptr::read_volatile((dma_zeroed as *const u8).add(offset)) } != 0 {
+            dma_bytes_zero = false;
+            break;
+        }
+    }
+    let dma_released = memory::free_contiguous_frames(dma_zeroed, DMA_FRAME_COUNT);
+    invalid_zeroed_requests_rejected && dma_range_valid && dma_bytes_zero && dma_released
         && memory::free_frame_count() == before && memory::invariants_hold()
 }
 
