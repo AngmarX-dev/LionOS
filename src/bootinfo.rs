@@ -1474,6 +1474,51 @@ const _: [(); 0] = [(); acpi_madt_interrupt_source_override_identity_valid(0, 16
 
 /// Exhaustively verify the complete bus/source byte pair against the
 /// independent ACPI rule: bus zero and ISA IRQs 0 through 15 only.
+/// Platform Interrupt Source records define three interrupt kinds and a
+/// one-bit CPEI override field; every other platform-flag bit is reserved.
+const fn acpi_madt_platform_interrupt_flags_valid(flags: u32) -> bool {
+    flags & !1 == 0
+}
+
+const fn acpi_madt_platform_interrupt_type_valid(interrupt_type: u8) -> bool {
+    interrupt_type >= 1 && interrupt_type <= 3
+}
+
+const _: [(); 1] = [(); acpi_madt_platform_interrupt_flags_valid(0) as usize];
+const _: [(); 1] = [(); acpi_madt_platform_interrupt_flags_valid(1) as usize];
+const _: [(); 0] = [(); acpi_madt_platform_interrupt_flags_valid(2) as usize];
+const _: [(); 1] = [(); acpi_madt_platform_interrupt_type_valid(1) as usize];
+const _: [(); 1] = [(); acpi_madt_platform_interrupt_type_valid(3) as usize];
+const _: [(); 0] = [(); acpi_madt_platform_interrupt_type_valid(0) as usize];
+const _: [(); 0] = [(); acpi_madt_platform_interrupt_type_valid(4) as usize];
+
+/// Exhaustively check all defined and reserved Platform Interrupt Source fields.
+fn acpi_madt_platform_interrupt_source_domain_is_exhaustive() -> bool {
+    let mut flags = 0u32;
+    while flags <= u16::MAX as u32 {
+        if acpi_madt_platform_interrupt_flags_valid(flags) != (flags & !1 == 0) {
+            return false;
+        }
+        flags += 1;
+    }
+    let mut bit = 16u32;
+    while bit < 32 {
+        if acpi_madt_platform_interrupt_flags_valid(1u32 << bit) {
+            return false;
+        }
+        bit += 1;
+    }
+    let mut interrupt_type = 0u16;
+    while interrupt_type <= u8::MAX as u16 {
+        let value = interrupt_type as u8;
+        if acpi_madt_platform_interrupt_type_valid(value) != (value >= 1 && value <= 3) {
+            return false;
+        }
+        interrupt_type += 1;
+    }
+    true
+}
+
 fn acpi_madt_interrupt_source_override_domain_is_exhaustive() -> bool {
     let mut raw = 0u32;
     while raw <= u16::MAX as u32 {
@@ -1588,8 +1633,8 @@ fn acpi_madt_record_flags_valid(entry_type: u8, record: &[u8]) -> bool {
             record[12], record[13], record[14], record[15],
         ]);
         return acpi_madt_interrupt_flags_valid(inti_flags)
-            && matches!(interrupt_type, 1..=3)
-            && platform_flags & !1 == 0;
+            && acpi_madt_platform_interrupt_type_valid(interrupt_type)
+            && acpi_madt_platform_interrupt_flags_valid(platform_flags);
     }
     if entry_type == 2 {
         if record.len() < 10
@@ -2059,6 +2104,7 @@ pub fn self_test_failure_code() -> u32 {
     if !apic_mmio_alignment_domain_is_exhaustive() { return 106; }
     if !acpi_madt_interrupt_flags_domain_is_exhaustive() { return 103; }
     if !acpi_madt_interrupt_source_override_domain_is_exhaustive() { return 109; }
+    if !acpi_madt_platform_interrupt_source_domain_is_exhaustive() { return 123; }
     if !acpi_root_entry_target_contract_valid() { return 104; }
     if !acpi_root_madt_signature_contract_valid() { return 105; }
     // ACPI 1.0 and 2.0+ RSDP fixtures validate both checksum domains and

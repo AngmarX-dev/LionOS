@@ -2482,3 +2482,12 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Safety:** The single constructor still validates the ACPI SDT signature, length, checksum, record boundaries, and known-record semantics before helper execution. Standalone public validators retain complete validation of their supplied byte slices.
 - **Validation:** Exact-SHA CI is required for this source-bearing commit; no build or QEMU result is claimed until its workflow finishes.
 - **Scope and progress:** In-memory ACPI MADT parser only; no GUI changes. Kernel capability estimate remains 19%.
+
+
+## 2026-12-30 — Exhaust Platform Interrupt Source field validation
+
+- **Audit finding:** MADT Type-8 Platform Interrupt Source records already rejected interrupt types outside 1–3 and CPEI override values with reserved bits set, but those two field contracts did not have independent exhaustive domain tests.
+- **Implementation:** Extracted the interrupt-type and CPEI flag rules into small predicates and reused them in the Type-8 record validator. Accepted values are unchanged.
+- **Regression coverage:** Added a boot-time exhaustive check for all 256 interrupt-type byte values, all 65,536 low 16-bit platform-flag values, and every reserved upper flag bit. Existing exhaustive interrupt polarity/trigger validation remains in place. The new self-test uses failure code 123.
+- **Validation:** Source and documentation changes are prepared for an exact-SHA CI run covering the Rust source-tree guard, freestanding build, Multiboot2 validation, ISO packaging, and QEMU boot. No result is claimed before that run completes.
+- **Scope and progress:** ACPI MADT Type-8 parser validation only; no APIC activation, interrupt routing changes, or GUI changes. Kernel capability estimate remains 19%.

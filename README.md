@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=546" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=547" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -281,3 +281,6 @@ The in-memory MADT parser now validates the SDT checksum and complete record str
 The parser-state reuse refactor is now implemented in the Rust source: one validated MADT iterator is copied into the private topology and routing checks, then consumed for metadata extraction. The public standalone validators still validate their own byte slices. The prior documentation-only commit was followed by this source implementation after post-push verification caught the missing source blob; capability estimate remains 19%.
 
 The shared validated-iterator refactor is now present in src/bootinfo.rs: the top-level MADT parser validates the SDT and record stream once, then reuses copied iterator bounds for both identity checks and metadata extraction. Public standalone validators still validate their own inputs. Kernel capability estimate remains 19%.
+
+
+The ACPI MADT Platform Interrupt Source validator now uses explicit predicates for its three defined interrupt kinds and one-bit CPEI override field. Boot self-tests exhaust all 256 interrupt-type values, all 65,536 low platform-flag combinations, and every upper reserved bit; the existing interrupt-flag validator remains independently exhaustive. Kernel capability estimate remains 19%.
