@@ -28,13 +28,41 @@ jobs:
         shell: bash
         run: |
           mapfile -d '' tracked_paths < <(git ls-files -z)
-          c_family_sources=()
-          for path in "${tracked_paths[@]}"; do
-            case "${path,,}" in
+          is_c_family_source() {
+            case "${1,,}" in
               *.c|*.h|*.cc|*.hh|*.cpp|*.hpp|*.cxx|*.hxx|*.c++|*.h++)
-                c_family_sources+=("$path")
+                return 0
+                ;;
+              *)
+                return 1
                 ;;
             esac
+          }
+
+          # Exercise the suffix policy independently of the current tracked tree.
+          # Include uppercase spellings and near-miss paths to prevent both gaps
+          # and accidental rejection of Rust/assembly/build inputs.
+          for fixture in \
+            kernel.c kernel.h kernel.cc kernel.hh kernel.cpp kernel.hpp \
+            kernel.cxx kernel.hxx kernel.c++ kernel.h++ KERNEL.C KERNEL.H \
+            KERNEL.CPP KERNEL.HXX KERNEL.C++ KERNEL.H++; do
+            if ! is_c_family_source "$fixture"; then
+              echo "C/C++ source guard missed fixture: $fixture"
+              exit 1
+            fi
+          done
+          for fixture in kernel.rs boot.asm Cargo.toml README.md source.cpp.txt; do
+            if is_c_family_source "$fixture"; then
+              echo "C/C++ source guard falsely matched fixture: $fixture"
+              exit 1
+            fi
+          done
+
+          c_family_sources=()
+          for path in "${tracked_paths[@]}"; do
+            if is_c_family_source "$path"; then
+              c_family_sources+=("$path")
+            fi
           done
           if (( ${#c_family_sources[@]} > 0 )); then
             echo "Unexpected C/C++ source or header files remain in the Rust-native repository:"
