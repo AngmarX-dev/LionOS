@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=409" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=410" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 18%</strong></p>
 
@@ -38,6 +38,7 @@ The progress bar and this value use the same capability-based metric. Graphical 
 - x86 architecture initialization, CPU feature discovery, GDT, TSS, and IDT.
 - Physical frame allocation and PAE paging foundations. The frame allocator supports zero-before-release for individual frames and bounded contiguous runs, with mapping-pin exclusion; contiguous mapping-reference batch updates preflight the complete run and reject mixed-validity pin/unpin requests without partial counter changes. Their allocator-level regression also rejects zero/oversized counts, unaligned bases, and overflowing physical spans before metadata changes. Contiguous-release bitmap publication is batched per 32-frame word after full-run preflight, with an exhaustive compile-time differential check of all two-word range masks.
 - CPU exception handling and the legacy 8259 PIC interrupt controller. The exhaustive ring-0 `IRETD` EFLAGS regression now uses a separate architectural reference mask and explicitly fails if the production forbidden-bit mask drifts.
+- The 52-byte ring-0 IRQ return-frame ABI remains explicitly distinct from the 24-byte cooperative switch frame. CI now cross-checks every NASM `PUSHAD`/`IRETD` field offset against the Rust `InterruptContextFrame` layout before QEMU boot.
 - IRQ dispatch keeps the normal PIT/device path free of unconditional serial logging; PIC mask verification stays silent inside controller transactions, and PIC initialization releases the shared controller lock before UART diagnostics; unhandled IRQs are acknowledged before caller-side diagnostics.
 - The deferred scheduler safe point rejects calls made while a Rust interrupt/exception handler is active, before acquiring scheduler state or consuming the pending reschedule request; QEMU runtime coverage verifies the request remains pending until handler exit.
 - All cooperative task-context entry points that can block, yield, sleep, or exit reject interrupt-handler context before taking the scheduler lock or changing task state; the PIT runtime regression covers every returning API and verifies the deferred request remains pending.

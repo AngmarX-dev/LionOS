@@ -1661,3 +1661,8 @@ Removed the `nomem` promise from the `pushfd`/`pop` EFLAGS snapshot assembly in 
 #### Preserve compiler memory ordering at interrupt-state boundaries
 
 Removed the inaccurate `nomem` option from Rust inline-assembly sites that execute `CLI` or `STI` in interrupt-state transitions and from the PIT wait-loop `HLT`. These instructions delimit asynchronous interrupt delivery and shared-state observation; allowing the compiler to treat them as memory-free could permit ordinary memory operations to move across the boundary. The terminal `CLI; HLT` panic loop retains `nomem` because it performs no subsequent memory-dependent work. Hardware instruction behavior and scheduling policy are unchanged. The kernel capability estimate remains 18%.
+
+
+#### Cross-check the NASM and Rust interrupt-frame ABI in CI
+
+Added a CI-side static ABI parity check for the normalized 52-byte ring-0 interrupt frame. The check evaluates the NASM frame-offset expressions and compares all thirteen field offsets (PUSHAD registers, vector/error metadata, and the CPU return image) against the corresponding Rust `InterruptContextFrame` constants. It also verifies the NASM POPAD/metadata/IRETD restore geometry and confirms that Rust compile-time assertions pin the struct size and restore offset to the same contract. This closes a cross-language drift gap: independent Rust layout assertions and NASM-local arithmetic checks could each pass while their values disagreed. No interrupt instructions, runtime dispatch, scheduler policy, or preemption behavior changed. The capability estimate remains 18%.

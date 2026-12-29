@@ -206,6 +206,77 @@ jobs:
           print("[ OK ] NASM exception stubs and Rust frame validator agree on CPU-pushed error-code vectors")
           PY
           python3 - <<'PY'
+          import ast
+          import re
+          from pathlib import Path
+
+          asm = Path("boot/boot.asm").read_text()
+          rust = Path("src/arch/idt.rs").read_text()
+          macros = {}
+          for line in asm.splitlines():
+              match = re.match(r"\s*%define\s+(\w+)\s+(.+?)\s*$", line)
+              if match:
+                  macros[match.group(1)] = match.group(2)
+
+          def evaluate_nasm(name, active=()):
+              if name in active:
+                  raise SystemExit(f"cyclic NASM constant: {name}")
+              expression = macros.get(name)
+              if expression is None:
+                  raise SystemExit(f"missing NASM constant: {name}")
+
+              def visit(node):
+                  if isinstance(node, ast.Constant) and isinstance(node.value, int):
+                      return node.value
+                  if isinstance(node, ast.Name):
+                      return evaluate_nasm(node.id, active + (name,))
+                  if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+                      return visit(node.left) + visit(node.right)
+                  if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mult):
+                      return visit(node.left) * visit(node.right)
+                  raise SystemExit(f"unsupported NASM constant expression for {name}: {expression}")
+
+              return visit(ast.parse(expression, mode="eval").body)
+
+          def rust_integer(name):
+              match = re.search(
+                  rf"pub const {re.escape(name)}: usize = (\d+);",
+                  rust,
+              )
+              if not match:
+                  raise SystemExit(f"missing literal Rust ABI constant: {name}")
+              return int(match.group(1))
+
+          fields = (
+              "EDI", "ESI", "EBP", "SAVED_ESP", "EBX", "EDX", "ECX",
+              "EAX", "VECTOR", "ERROR_CODE", "EIP", "CS", "EFLAGS",
+          )
+          for field in fields:
+              asm_name = f"IRQ_FRAME_{field}_OFFSET"
+              asm_value = evaluate_nasm(asm_name)
+              rust_value = rust_integer(asm_name)
+              if asm_value != rust_value:
+                  raise SystemExit(
+                      f"IRQ ABI offset mismatch for {field}: NASM={asm_value}, Rust={rust_value}"
+                  )
+
+          if evaluate_nasm("IRQ_FRAME_BYTES") != 52:
+              raise SystemExit("NASM normalized IRQ frame is not 52 bytes")
+          if evaluate_nasm("IRQ_RESTORE_EIP_OFFSET") != 40:
+              raise SystemExit("NASM IRETD restore offset is not 40 bytes")
+          if evaluate_nasm("IRQ_RESTORE_POPAD_BYTES") != 32:
+              raise SystemExit("NASM POPAD restore size is not 32 bytes")
+          if evaluate_nasm("IRQ_RESTORE_METADATA_BYTES") != 8:
+              raise SystemExit("NASM vector/error discard size is not 8 bytes")
+          if rust_integer("IRQ_FRAME_EIP_OFFSET") != 40:
+              raise SystemExit("Rust IRETD EIP offset is not 40 bytes")
+          if "const _: [(); INTERRUPT_FRAME_BYTES] = [(); size_of::<InterruptContextFrame>()];" not in rust:
+              raise SystemExit("Rust InterruptContextFrame size is not pinned to its ABI constant")
+          if "const _: [(); IRQ_FRAME_EIP_OFFSET] = [(); IRQ_RESTORE_EIP_OFFSET];" not in rust:
+              raise SystemExit("Rust IRETD restore offset is not tied to the frame layout")
+          print("[ OK ] NASM IRQ PUSHAD/IRETD offsets match every Rust InterruptContextFrame field")
+          PY
+          python3 - <<'PY'
           from pathlib import Path
 
           source = Path("boot/boot.asm").read_text()
