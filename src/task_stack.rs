@@ -11,7 +11,26 @@ pub const STACK_SIZE: usize = 4096;
 pub const STACK_GUARD_BYTES: usize = 16;
 pub const STACK_USABLE_SIZE: usize = STACK_SIZE - STACK_GUARD_BYTES;
 pub const STACK_CAPACITY: usize = 16;
-const STACK_GUARD_WORDS: [u32; 4] = [0x4C49_4F4E, 0xB3B6_B0B1, 0xA55A_3CC3, 0x5AA5_C33C];
+const STACK_GUARD_BASE_WORDS: [u32; 4] = [0x4C49_4F4E, 0xB3B6_B0B1, 0xA55A_3CC3, 0x5AA5_C33C];
+const STACK_GUARD_WORD_COUNT: usize = STACK_GUARD_BASE_WORDS.len();
+
+/// Derive a distinct corruption-detection pattern for each slot generation.
+/// This is an integrity canary, not a cryptographic authenticator.
+fn stack_guard_word(slot_index: usize, generation: u64, word_index: usize) -> u32 {
+    let low_generation = generation as u32;
+    let high_generation = (generation >> 32) as u32;
+    let left_shift = ((word_index * 7 + 3) & 31) as u32;
+    let right_shift = ((word_index * 11 + 5) & 31) as u32;
+    let slot_salt = (slot_index as u32)
+        .wrapping_mul(0x9E37_79B9)
+        .rotate_left(((word_index * 5) & 31) as u32);
+    let generation_salt = low_generation.rotate_left(left_shift)
+        ^ high_generation.rotate_right(right_shift);
+    STACK_GUARD_BASE_WORDS[word_index]
+        ^ slot_salt
+        ^ generation_salt
+        ^ (word_index as u32).wrapping_mul(0x85EB_CA6B)
+}
 
 // StackHandle stores its slot index in u8; keep the pool capacity within
 // that representable range and preserve the alignment/size assumptions used
@@ -34,8 +53,13 @@ struct Slot {
     generation_issued: bool,
 }
 
-fn write_stack_guard(storage: &mut [u8; STACK_SIZE]) {
-    for (index, word) in STACK_GUARD_WORDS.iter().copied().enumerate() {
+fn write_stack_guard(
+    storage: &mut [u8; STACK_SIZE],
+    slot_index: usize,
+    generation: u64,
+) {
+    for index in 0..STACK_GUARD_WORD_COUNT {
+        let word = stack_guard_word(slot_index, generation, index);
         unsafe {
             storage.as_mut_ptr().add(index * core::mem::size_of::<u32>())
                 .cast::<u32>().write_volatile(word);
@@ -43,13 +67,24 @@ fn write_stack_guard(storage: &mut [u8; STACK_SIZE]) {
     }
 }
 
-fn stack_guard_is_valid(storage: &[u8; STACK_SIZE]) -> bool {
-    STACK_GUARD_WORDS.iter().copied().enumerate().all(|(index, expected)| {
-        let actual = unsafe {
+fn read_stack_guard_words(storage: &[u8; STACK_SIZE]) -> [u32; STACK_GUARD_WORD_COUNT] {
+    let mut words = [0; STACK_GUARD_WORD_COUNT];
+    for (index, word) in words.iter_mut().enumerate() {
+        *word = unsafe {
             storage.as_ptr().add(index * core::mem::size_of::<u32>())
                 .cast::<u32>().read_volatile()
         };
-        actual == expected
+    }
+    words
+}
+
+fn stack_guard_is_valid(
+    storage: &[u8; STACK_SIZE],
+    slot_index: usize,
+    generation: u64,
+) -> bool {
+    read_stack_guard_words(storage).iter().copied().enumerate().all(|(index, actual)| {
+        actual == stack_guard_word(slot_index, generation, index)
     })
 }
 
@@ -112,7 +147,7 @@ impl StackPool {
         // Do not consume a generation until all fallible validation succeeds.
         // Never expose stale data from a previous task using this slot.
         unsafe { core::ptr::write_bytes(storage.as_mut_ptr(), 0, STACK_SIZE); }
-        write_stack_guard(storage);
+        write_stack_guard(storage, index, generation);
         let usable_bottom = bottom.checked_add(STACK_GUARD_BYTES)?;
         self.slots[index] = Slot { in_use: true, generation, generation_issued: true };
         self.next_generation = next_generation;
@@ -143,7 +178,7 @@ impl StackPool {
         }
         let slot = &mut self.slots[index];
         if !slot.in_use || slot.generation != handle.generation
-            || !stack_guard_is_valid(&self.storage[index].0)
+            || !stack_guard_is_valid(&self.storage[index].0, index, handle.generation)
         {
             return false;
         }
@@ -204,7 +239,7 @@ impl StackPool {
                 || (slot.generation_issued && slot.generation == 0)
                 || (!slot.generation_issued && slot.generation != 0)
                 || (slot.in_use && !slot.generation_issued)
-                || (slot.in_use && !stack_guard_is_valid(&self.storage[index].0))
+                || (slot.in_use && !stack_guard_is_valid(&self.storage[index].0, index, slot.generation))
             {
                 return false;
             }
@@ -311,6 +346,9 @@ pub fn cross_slot_ownership_self_test() -> bool {
         && first.handle.generation != second.handle.generation
         && first.bottom != second.bottom
         && first.top != second.top;
+    let guard_patterns_are_slot_specific =
+        read_stack_guard_words(&pool.storage[first.handle.index as usize].0)
+            != read_stack_guard_words(&pool.storage[second.handle.index as usize].0);
     let exact_ownership_accepted = pool.owns(first.handle, first.bottom, first.top)
         && pool.owns(second.handle, second.bottom, second.top);
     let cross_slot_substitution_rejected =
@@ -337,6 +375,7 @@ pub fn cross_slot_ownership_self_test() -> bool {
     let second_released = unsafe { pool.release_reaped(second.handle) };
     let first_released = unsafe { pool.release_reaped(first.handle) };
     allocations_are_distinct
+        && guard_patterns_are_slot_specific
         && exact_ownership_accepted
         && cross_slot_substitution_rejected
         && mixed_interval_substitution_rejected
@@ -540,11 +579,11 @@ pub fn stack_guard_corruption_self_test() -> bool {
     let original_generation = pool.next_generation;
     let Some(bounds) = pool.allocate() else { return false; };
     let index = bounds.handle.index as usize;
-    let valid_initial_guard = stack_guard_is_valid(&pool.storage[index].0)
+    let valid_initial_guard = stack_guard_is_valid(&pool.storage[index].0, index, bounds.handle.generation)
         && bounds.top - bounds.bottom == STACK_USABLE_SIZE as u32
         && pool.owns(bounds.handle, bounds.bottom, bounds.top);
     let mut all_corruptions_detected = true;
-    for word_index in 0..STACK_GUARD_WORDS.len() {
+    for word_index in 0..STACK_GUARD_WORD_COUNT {
         let offset = word_index * core::mem::size_of::<u32>();
         let slot = unsafe { pool.storage[index].0.as_mut_ptr().add(offset).cast::<u32>() };
         let original = unsafe { slot.read_volatile() };
@@ -582,6 +621,7 @@ pub fn stale_handle_reuse_self_test() -> bool {
 
     let Some(first) = pool.allocate() else { return false; };
     let index = first.handle.index as usize;
+    let first_guard_words = read_stack_guard_words(&pool.storage[index].0);
     let probe_offsets = [STACK_GUARD_BYTES, STACK_SIZE / 2, STACK_SIZE - 1];
 
     // Dirty every byte before release, not only boundary samples. This proves
@@ -609,9 +649,11 @@ pub fn stale_handle_reuse_self_test() -> bool {
     }
 
     let Some(replacement) = pool.allocate() else { return false; };
+    let replacement_guard_words = read_stack_guard_words(&pool.storage[index].0);
     let replacement_was_zeroed = first.handle.index == replacement.handle.index
         && first.handle.generation != replacement.handle.generation
-        && stack_guard_is_valid(&pool.storage[index].0)
+        && first_guard_words != replacement_guard_words
+        && stack_guard_is_valid(&pool.storage[index].0, index, replacement.handle.generation)
         && pool.storage[index].0[STACK_GUARD_BYTES..].iter().all(|byte| *byte == 0)
         && pool.owns(replacement.handle, replacement.bottom, replacement.top);
 
@@ -669,7 +711,7 @@ pub fn capacity_recovery_self_test() -> bool {
     // can verify the same guarantee across the complete fixed-capacity pool.
     let initial_allocations_zeroed = allocations.iter().flatten().all(|bounds| {
         let index = bounds.handle.index as usize;
-        stack_guard_is_valid(&pool.storage[index].0)
+        stack_guard_is_valid(&pool.storage[index].0, index, bounds.handle.generation)
             && pool.storage[index].0[STACK_GUARD_BYTES..].iter().all(|byte| *byte == 0)
     });
     for bounds in allocations.iter().flatten() {

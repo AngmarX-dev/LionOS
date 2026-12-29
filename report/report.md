@@ -1696,3 +1696,10 @@ Reserved the first 16 bytes of every 4 KiB pool allocation as a red zone and exp
 ## Verify stack-guard enforcement at the scheduler boundary
 
 Added an integration self-test that creates a task using the fixed pool, corrupts one live red-zone guard word, and verifies that the scheduler-wide ownership audit rejects both dispatch planning and runnable selection while leaving the task Ready. The test restores the exact guard word, confirms the task can then be selected and retired, reaps it from the bootstrap stack, and restores the pool's generation counter so the probe does not consume a production stack identity. The QEMU CI workflow now requires the corresponding serial marker. This closes the integration-validation gap between the pool's guard checks and the scheduler's dispatch preflight; it does not add preemption, unmapped guard pages, or a new kernel subsystem. Overall kernel capability remains 19%.
+
+
+## Rotate task-stack red-zone guards per allocation generation
+
+Replaced the pool-wide constant red-zone words with four deterministic guard words derived from the backing slot index and its issued 64-bit allocation generation. Allocation writes the generation-bound pattern after clearing the complete stack slot; the pool invariant and release path validate against the live slot's retained generation. The guard remains a corruption-detection canary, not a cryptographic authenticator or hardware-enforced unmapped page.
+
+Extended the stale-handle reuse regression to capture the retired allocation's four guard words and require the replacement allocation at the same virtual range to receive a different pattern. The cross-slot ownership regression also requires simultaneously live allocations to carry distinct guard patterns. Existing corruption tests still flip each word independently, and scheduler dispatch/IRQ owner validation continue to use the pool's authoritative invariant. Updated the QEMU serial assertion and project documentation. Kernel capability remains 19%; this strengthens stack lifetime/corruption detection without adding a new scheduler or memory-isolation capability.
