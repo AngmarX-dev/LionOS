@@ -225,3 +225,6 @@ The CPU topology self-test now toggles every bit independently across the EAX, E
 ### Exercise CPUID topology reserved bits through the full enumerator
 
 The topology boot self-test now injects every reserved bit in EAX, EBX, and ECX independently into an otherwise valid CPUID 0x1F hierarchy. All 59 malformed register images must invalidate the complete leaf and preserve the original leaf-1 APIC identity fallback. This complements the isolated 96-position field-mask test by verifying fail-closed behavior at the parser boundary. No runtime discovery policy or APIC state is changed; capability remains 19%.
+
+
+The CPU topology boot self-test now drives inconsistent x2APIC IDs through the complete CPUID 0x1F enumerator: it independently corrupts the second accepted level and the terminating subleaf, and requires the parser to reject the whole hierarchy while retaining the leaf-1 fallback APIC ID. This protects the same-logical-processor identity invariant at both publication boundaries; it does not enable APIC routing or change runtime discovery policy.

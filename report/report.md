@@ -2235,3 +2235,11 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Change:** Added 59 parser-level mutation cases: EAX[31:5], EBX[31:16], and ECX[31:16]. Each case starts from a valid first topology level, injects one reserved bit, and requires the enumerator to reject the entire topology leaf without publishing a partial APIC ID.
 - **Validation:** The cases execute through the existing CPU boot self-test and are therefore included in the exact-SHA QEMU CI path. CI for this new commit is pending; no runtime pass is claimed yet.
 - **Scope and progress:** CPU topology validation only; no APIC activation, interrupt routing, or GUI changes. Capability estimate remains 19%, as this is parser regression coverage rather than a new kernel subsystem.
+
+
+## 2026-12-30 — Reject inconsistent x2APIC identity across topology enumeration
+
+- **Audit finding:** The CPUID topology enumerator already checked that every accepted level reports the same x2APIC ID, and also checked the terminator when it was reached. The boot self-test covered malformed reserved bits end to end, but did not exercise either identity-mismatch branch through the complete enumerator.
+- **Change:** Added `topology_apic_id_mismatch_rejected_by_enumerator` to the CPU boot self-test. It independently changes the x2APIC ID at subleaf 1 and at the type-zero terminator while keeping the remaining hierarchy valid. Both cases must reject the entire topology leaf and preserve the original CPUID leaf-1 APIC ID fallback.
+- **Validation:** The regression is wired into `cpu::self_test` and will run in the QEMU boot validation. Exact-SHA CI is pending; no runtime pass is claimed until that workflow completes.
+- **Scope and progress:** CPU topology validation only. No APIC mode activation, MMIO access, interrupt-routing change, or GUI modification. Capability estimate remains 19%; this adds regression coverage for an existing validation invariant, not a new kernel subsystem.

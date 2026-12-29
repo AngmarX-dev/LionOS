@@ -529,6 +529,37 @@ fn topology_reserved_bits_rejected_by_enumerator() -> bool {
     true
 }
 
+/// Reject a topology hierarchy if any level or its terminator reports a different
+/// x2APIC ID from the first accepted subleaf.
+fn topology_apic_id_mismatch_rejected_by_enumerator() -> bool {
+    let baseline = decode_features(1, 0x0C00_0000, 0, 0);
+    let mismatch_cases = [1u32, 2u32];
+    let mut case_index = 0usize;
+    while case_index < mismatch_cases.len() {
+        let mismatch_subleaf = mismatch_cases[case_index];
+        let malformed = enumerate_topology_leaf_with(
+            baseline,
+            0x1F,
+            true,
+            |_, subleaf| {
+                let apic_id = if subleaf == mismatch_subleaf { 0x1235 } else { 0x1234 };
+                match subleaf {
+                    0 => TopologyRegisters { eax: 0, ebx: 2, ecx: 0x100, edx: apic_id },
+                    1 => TopologyRegisters { eax: 1, ebx: 2, ecx: 0x201, edx: apic_id },
+                    _ => TopologyRegisters { eax: 0, ebx: 0, ecx: 2, edx: apic_id },
+                }
+            },
+        );
+        if malformed.topology_leaf_supported
+            || malformed.initial_apic_id != baseline.initial_apic_id
+        {
+            return false;
+        }
+        case_index += 1;
+    }
+    true
+}
+
 /** Exhaust every bit in the CPUID topology EAX, EBX and ECX register fields. */
 fn topology_reserved_bits_domain_is_exact() -> bool {
     let mut field = 0u32;
@@ -824,6 +855,7 @@ pub fn self_test() -> bool {
     if !topology_level_count_domain_is_exact()
         || !topology_reserved_bits_domain_is_exact()
         || !topology_reserved_bits_rejected_by_enumerator()
+        || !topology_apic_id_mismatch_rejected_by_enumerator()
     { return false; }
     let edx = (1 << 3) | (1 << 5) | (1 << 6) | (1 << 9) | (1 << 25) | (1 << 26);
     let ecx = (1 << 0) | (1 << 9) | (1 << 19) | (1 << 20) | (1 << 21)
