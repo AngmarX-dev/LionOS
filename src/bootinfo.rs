@@ -1483,7 +1483,7 @@ fn acpi_madt_record_flags_valid(entry_type: u8, record: &[u8]) -> bool {
     }
     // Local APIC NMI records may target only LINT0 or LINT1.
     // Other values are reserved by the MADT format.
-    if (entry_type == 10
+    if entry_type == 10
         && (record.len() < 12 || record[9..12].iter().any(|byte| *byte != 0))
     {
         return false;

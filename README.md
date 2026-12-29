@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=513" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=514" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -89,7 +89,7 @@ The Rust Kernel CI runner is pinned to Ubuntu 24.04 LTS rather than the moving `
 
 The [Rust Kernel CI workflow](https://github.com/AngmarX-dev/LionOS/actions/workflows/rust-kernel-ci.yml?query=branch%3Amigration%2Frust-native-kernel) builds the kernel, validates its Multiboot2 ELF, packages a GRUB ISO, boots QEMU, and checks serial self-test markers.
 
-The QEMU serial-log checks verify real line terminators and one authoritative scheduler sleep self-test diagnostic. EFLAGS snapshots and explicit CLI/STI/HLT wait boundaries retain accurate compiler memory effects, preventing ordinary memory accesses from being reordered across asynchronous interrupt-state transitions. The assertion matches the current kernel message and is quoted as a single shell argument.
+The QEMU serial-log checks verify real line terminators and one authoritative scheduler sleep self-test diagnostic. EFLAGS snapshots and explicit CLI/STI/HLT wait boundaries retain accurate compiler memory effects, preventing ordinary memory accesses from being reordered across asynchronous interrupt-state transitions. The assertion matches the current kernel message and is quoted as a single shell argument. A CI compile failure caused by an unmatched opening parenthesis in the Local x2APIC NMI reserved-byte predicate was corrected; the predicate now uses a balanced conditional without changing its validation rules.
 
 MMIO range permission updates and physical-range translation queries are bounded to 16 pages per call. Both APIs now share one checked range-to-page calculation, with compile-time boundary checks for aligned and unaligned 16-page spans, the first rejected 17-page span, and virtual-address overflow. This keeps the lock-hold bound and range arithmetic consistent. Larger operations must be split into smaller ranges.
 
