@@ -35,6 +35,49 @@ const _: [(); 1] = [(); physical_copy_destination_disjoint(PHYSICAL_COPY_VIRTUAL
 const _: [(); 1] = [(); physical_copy_destination_disjoint(PHYSICAL_COPY_VIRTUAL as usize + PAGE_SIZE as usize, 16) as usize];
 const _: [(); 0] = [(); physical_copy_destination_disjoint(usize::MAX - 3, 8) as usize];
 
+/// Reject a destination that aliases the physical source through the low
+/// identity map. The source may extend above the identity map, but only the
+/// destination portion backed by identity-mapped physical addresses can alias
+/// it through this direct virtual-to-physical correspondence.
+const fn physical_copy_destination_disjoint_from_source(
+    destination: usize,
+    length: usize,
+    physical_address: u64,
+) -> bool {
+    if length == 0 {
+        return false;
+    }
+    if destination as u64 >= IDENTITY_MAP_LIMIT {
+        return true;
+    }
+    let destination_end = match destination.checked_add(length) {
+        Some(value) => value as u64,
+        None => return false,
+    };
+    let source_end = match physical_address.checked_add(length as u64) {
+        Some(value) if value > physical_address => value,
+        _ => return false,
+    };
+    let identity_destination_end = if destination_end < IDENTITY_MAP_LIMIT {
+        destination_end
+    } else {
+        IDENTITY_MAP_LIMIT
+    };
+    identity_destination_end <= physical_address
+        || destination as u64 >= source_end
+}
+
+const _: [(); 0] = [(); physical_copy_destination_disjoint_from_source(0x2000, 16, 0x2000) as usize];
+const _: [(); 0] = [(); physical_copy_destination_disjoint_from_source(0x2008, 16, 0x2000) as usize];
+const _: [(); 1] = [(); physical_copy_destination_disjoint_from_source(0x2010, 16, 0x2000) as usize];
+const _: [(); 1] = [(); physical_copy_destination_disjoint_from_source(0x1FF0, 16, 0x2000) as usize];
+const _: [(); 1] = [(); physical_copy_destination_disjoint_from_source(0x2000, 16, IDENTITY_MAP_LIMIT) as usize];
+const _: [(); 1] = [(); physical_copy_destination_disjoint_from_source(IDENTITY_MAP_LIMIT, 16, 0x2000) as usize];
+const _: [(); 0] = [(); physical_copy_destination_disjoint_from_source(
+    (IDENTITY_MAP_LIMIT as usize) - 8, 16, IDENTITY_MAP_LIMIT - 4,
+) as usize];
+const _: [(); 0] = [(); physical_copy_destination_disjoint_from_source(usize::MAX - 3, 8, 0x2000) as usize];
+
 /// Validate a physical byte-copy request before acquiring the scratch mapping.
 /// The exclusive end may equal the CPU physical-address limit, but may not
 /// wrap, exceed the negotiated width, or request an empty/oversized transfer.
@@ -996,7 +1039,9 @@ pub fn nx_enabled() -> bool {
  * # Safety
  * The complete physical range must be readable RAM or firmware memory reserved
  * by the platform and must remain stable for the duration of the copy. The
- * destination slice must describe valid writable memory for its full length.
+ * destination slice must describe valid writable memory for its full length
+ * and must not physically alias the source range through any mapping other than
+ * the low identity map (identity-map overlap is rejected automatically).
  * Call only from boot/foreground context, never from an IRQ handler. The caller
  * must not independently map the reserved scratch page.
  */
@@ -1008,8 +1053,12 @@ pub unsafe fn copy_physical_range(
         return false;
     }
     let bits = PHYSICAL_ADDRESS_BITS.load(Ordering::Acquire);
+    let destination_address = destination.as_mut_ptr() as usize;
     if !physical_copy_range_valid(physical_address, destination.len(), bits)
-        || !physical_copy_destination_disjoint(destination.as_mut_ptr() as usize, destination.len())
+        || !physical_copy_destination_disjoint(destination_address, destination.len())
+        || !physical_copy_destination_disjoint_from_source(
+            destination_address, destination.len(), physical_address,
+        )
     {
         return false;
     }
@@ -1055,6 +1104,35 @@ fn physical_copy_self_test() -> bool {
             && !copy_physical_range(1, &mut empty_destination)
             && !copy_physical_range(1u64 << 52, &mut invalid_probe)
     } && mapped_kernel_page(PHYSICAL_COPY_VIRTUAL).is_none();
+
+    // An identity-mapped destination may otherwise alias the physical source.
+    // Forward copying such an overlapping range can repeatedly overwrite the
+    // next source byte, so reject it before the scratch PTE is installed.
+    let Some(overlap_probe) = crate::memory::allocate_frame() else {
+        return false;
+    };
+    let overlap_pattern = [0x13u8, 0x27, 0x3B, 0x4F, 0x63, 0x77, 0x8B, 0x9F, 0xB3];
+    for (index, value) in overlap_pattern.iter().copied().enumerate() {
+        unsafe {
+            (overlap_probe as *mut u8).add(64 + index).write_volatile(value);
+        }
+    }
+    let overlap_destination = unsafe {
+        core::slice::from_raw_parts_mut((overlap_probe as *mut u8).add(65), 8)
+    };
+    let overlap_rejected = !unsafe {
+        copy_physical_range(overlap_probe as u64 + 64, overlap_destination)
+    } && (0..overlap_pattern.len()).all(|index| unsafe {
+        (overlap_probe as *const u8).add(64 + index).read_volatile()
+            == overlap_pattern[index]
+    }) && mapped_kernel_page(PHYSICAL_COPY_VIRTUAL).is_none();
+    let overlap_unpinned = crate::memory::allocated_frame_mapping_refs_match(
+        overlap_probe as u64, 0,
+    );
+    let overlap_released = overlap_unpinned && crate::memory::free_frame(overlap_probe);
+    if !overlap_rejected || !overlap_released {
+        return false;
+    }
 
     // The scratch slot is not part of the public MMIO mapping contract:
     // public map/unmap calls must not be able to steal or tear it down.

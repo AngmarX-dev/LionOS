@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=496" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=497" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -174,3 +174,6 @@ The MMIO virtual-range geometry now has compile-time upper-address-boundary case
 
 
 The maximum physical-copy regression now poisons all 65,537 destination bytes before submitting an oversized 64 KiB plus one-byte request. It verifies every byte remains unchanged, not only the trailing guard byte, and confirms the private scratch mapping stays empty. This closes a test-oracle gap that could have missed an unintended partial-prefix write before rejection. The implementation and capability estimate are unchanged at 19%; kernel scope only, with no GUI changes.
+
+
+The physical-copy preflight now rejects overlap between the source physical interval and any destination bytes backed by the low identity map. This prevents forward-copy corruption when a caller's writable destination aliases the same physical RAM through its identity-mapped address. The unsafe API contract now explicitly requires non-identity aliases to remain disjoint, and the boot regression verifies an overlapping identity destination is rejected before the scratch mapping is installed or any source byte changes. The overlap arithmetic has compile-time coverage for exact, partial, adjacent, identity-boundary, and overflow cases. Kernel capability remains 19%; this is a correctness guard on an existing API, not a new subsystem. No GUI files changed.
