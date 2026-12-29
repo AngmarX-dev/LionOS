@@ -1621,3 +1621,8 @@ Strengthened the exported `lionos_idle_safe_point` entry contract. In addition t
 #### Defer PIC mask diagnostics until after IRQ completion
 
 Removed serial output from the shared PIC mask-transition routine. That routine can run while the global PIC access lock is held and, on the unhandled-IRQ quarantine path, previously emitted a warning/fatal diagnostic before the dispatcher could send EOI. The controller layer now performs only the bounded mask/readback/fail-closed retry transaction and returns its status; the IRQ dispatcher reports quarantine failure only after consuming the PIC completion token. Foreground keyboard callers continue to receive explicit transition errors and handle them at their own API boundary. This reduces lock hold time and prevents slow serial diagnostics from delaying EOI on the affected failure path. The ordinary IRQ path is unchanged, and the QEMU CI exercises the full build and boot path; hardware-induced PIC readback failure is not simulated. Kernel capability remains 18%.
+
+
+#### Keep the PIC fail-closed retry free of diagnostics
+
+Simplified the silent PIC mask-failure path so its optional second fail-closed write/readback attempt is explicit and has no empty conditional branch. The operation still returns failure after the initial mask readback mismatch, regardless of the retry result, allowing each caller to apply its own failure policy without logging under the shared PIC lock. This is a follow-up code-quality correction to the preceding IRQ-latency fix; capability remains 18%.

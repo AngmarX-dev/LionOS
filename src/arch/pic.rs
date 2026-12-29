@@ -413,14 +413,10 @@ pub(crate) unsafe fn set_irq_mask(irq: u8, masked: bool) -> bool {
             // Fail closed and verify the resulting controller state. If the
             // first closure attempt is not observed, retry the ordered writes
             // once more before returning failure to the caller.
-            let (mut closed_master, mut closed_slave) = force_all_masked();
+            let (closed_master, closed_slave) = force_all_masked();
             if !masks_fully_closed(closed_master, closed_slave) {
-                // Keep the PIC transaction silent: IRQ callers must complete EOI
-                // before performing potentially slow serial diagnostics.
-                // Foreground callers report the returned failure at their boundary.
-                (closed_master, closed_slave) = force_all_masked();
-            }
-            if !masks_fully_closed(closed_master, closed_slave) {
+                // Retry once without emitting diagnostics inside the PIC lock.
+                let _ = force_all_masked();
             }
             false
         } else {
