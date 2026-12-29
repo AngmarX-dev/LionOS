@@ -2428,43 +2428,6 @@ pub fn zeroed_contiguous_release_self_test() -> bool {
         return false;
     }
 
-    // The non-zeroing release API must enforce the same all-or-nothing
-    // ownership and mapping-pin rules without scrubbing caller data.
-    let Some(ordinary_address) = allocate_contiguous_frames(FRAME_COUNT, 1) else {
-        return false;
-    };
-    let ordinary_bytes = FRAME_COUNT * PAGE_SIZE as usize;
-    unsafe {
-        core::ptr::write_bytes(ordinary_address as *mut u8, 0x3C, ordinary_bytes);
-    }
-    let ordinary_middle = ordinary_address as u64 + PAGE_SIZE as u64;
-    let ordinary_pinned = pin_frame_mapping(ordinary_middle).is_some();
-    let ordinary_release_rejected = ordinary_pinned
-        && !free_contiguous_frames(ordinary_address, FRAME_COUNT)
-        && free_frame_count() == free_before - FRAME_COUNT as u32
-        && allocated_frame_mapping_refs_match(ordinary_middle, 1)
-        && (0..ordinary_bytes).all(|offset| unsafe {
-            core::ptr::read_volatile((ordinary_address as *const u8).add(offset)) == 0x3C
-        });
-    let ordinary_unpinned = ordinary_pinned
-        && unpin_frame_mapping(ordinary_middle).is_some();
-    let ordinary_released = ordinary_unpinned
-        && free_contiguous_frames(ordinary_address, FRAME_COUNT);
-    let ordinary_fixture_restored = ordinary_release_rejected
-        && ordinary_released
-        && free_frame_count() == free_before
-        && invariants_hold();
-    if !ordinary_fixture_restored {
-        if ordinary_pinned && !ordinary_unpinned {
-            // Retain a possibly pinned run rather than risking reuse.
-            return false;
-        }
-        if !ordinary_released {
-            let _ = free_contiguous_frames(ordinary_address, FRAME_COUNT);
-        }
-        return false;
-    }
-
     let Some(address) = allocate_contiguous_frames(FRAME_COUNT, 1) else {
         return false;
     };

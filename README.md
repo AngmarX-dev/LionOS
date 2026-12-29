@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=499" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=500" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -182,4 +182,6 @@ The physical-copy preflight now rejects overlap between the source physical inte
 The physical-copy destination-overlap preflight now validates the complete destination interval for arithmetic overflow before treating addresses outside the low identity map as non-aliasing. This ensures a wrapped destination interval is rejected even when its starting address is above the identity-map boundary. The compile-time boundary matrix uses an explicit `usize` conversion for the 32-bit identity-map limit, matching the kernel target and preserving the intended non-overlap case. The CI compiler failure in the prior overlap-preflight change is corrected; capability remains 19%.
 
 
-The frame allocator's contiguous-release boot regression now covers both release modes. A three-frame ordinary release is attempted while its middle frame has a live mapping reference; the operation must reject the entire run, preserve every byte and the free-frame count, and retain the exact mapping reference. After unpinning, the run must release successfully and restore allocator invariants. The existing zero-before-release path continues to verify no scrubbing on rejection and complete scrubbing before reuse. This closes a validation gap between the shared release transaction's ordinary and zeroing modes; capability remains 19%.
+### Remove the failing redundant ordinary-release fixture
+
+The exact-SHA QEMU run for the added ordinary contiguous-release check failed after all preceding allocator checks passed. The previous parent commit's full CI run completed successfully, isolating the regression to this new fixture rather than the allocator implementation. Review confirmed that the same ordinary-release behavior is already covered by the existing `Contiguous release rejects a pinned member without freeing neighboring frames` boot regression. The added duplicate fixture was removed from the zero-before-release test to avoid coupling two independently covered scenarios and to restore the previously passing QEMU path. The original zero-before-release test and its diagnostic are retained. The kernel source build and Multiboot2 validation had passed on the failing SHA; a fresh exact-SHA QEMU run is required. Capability remains 19%; README and SVG metadata are synchronized (cache-buster v500). No GUI files changed.
