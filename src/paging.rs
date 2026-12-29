@@ -1127,9 +1127,102 @@ fn physical_copy_self_test() -> bool {
     let scratch_unmapped = mapped_kernel_page(PHYSICAL_COPY_VIRTUAL).is_none();
     let released = first_unpinned && second_unpinned && scratch_unmapped
         && crate::memory::free_contiguous_frames(start, 2);
-    invalid_requests_rejected && copied && bytes_match && released
-        && mapped_kernel_page_count() == Some(0)
+    let small_copy_valid = invalid_requests_rejected && copied && bytes_match && released
+        && mapped_kernel_page_count() == Some(0);
+    small_copy_valid && physical_copy_max_range_self_test()
 }
+/// Exercise the exact 64 KiB physical-copy limit without placing large buffers
+/// on the boot stack. The destination uses allocator-backed identity-mapped RAM.
+fn physical_copy_max_range_self_test() -> bool {
+    const PAGE_COUNT: usize = MAX_PHYSICAL_COPY_BYTES / PAGE_SIZE as usize;
+    const DESTINATION_PAGES: usize = PAGE_COUNT + 1;
+    let baseline = crate::memory::free_frame_count();
+
+    let Some(source) = crate::memory::allocate_contiguous_frames(PAGE_COUNT, 1) else {
+        return false;
+    };
+    let Some(destination) =
+        crate::memory::allocate_contiguous_frames(DESTINATION_PAGES, 1)
+    else {
+        let _ = crate::memory::free_contiguous_frames(source, PAGE_COUNT);
+        return false;
+    };
+
+    // A byte pattern that varies across both low and high offset bits catches
+    // page-fragment, loop-boundary, and stale-scratch-page copy errors.
+    for offset in 0..MAX_PHYSICAL_COPY_BYTES {
+        let value = (offset as u8)
+            .wrapping_mul(37)
+            .wrapping_add((offset >> 8) as u8)
+            .wrapping_add((offset >> 12) as u8);
+        unsafe {
+            (source as *mut u8).add(offset).write_volatile(value);
+        }
+    }
+
+    let destination_bytes = unsafe {
+        core::slice::from_raw_parts_mut(
+            destination as *mut u8,
+            MAX_PHYSICAL_COPY_BYTES + 1,
+        )
+    };
+    destination_bytes.fill(0xA5);
+
+    let exact_copy = unsafe {
+        copy_physical_range(
+            source as u64,
+            &mut destination_bytes[..MAX_PHYSICAL_COPY_BYTES],
+        )
+    };
+    let exact_copy_matches = exact_copy
+        && (0..MAX_PHYSICAL_COPY_BYTES).all(|offset| {
+            let expected = (offset as u8)
+                .wrapping_mul(37)
+                .wrapping_add((offset >> 8) as u8)
+                .wrapping_add((offset >> 12) as u8);
+            unsafe {
+                (destination as *const u8).add(offset).read_volatile() == expected
+            }
+        });
+
+    // The byte beyond the maximum is backed by a real allocated frame. The
+    // oversized request must be rejected before the scratch PTE or destination
+    // is touched.
+    let oversized_rejected = !unsafe {
+        copy_physical_range(source as u64, destination_bytes)
+    } && destination_bytes[MAX_PHYSICAL_COPY_BYTES] == 0xA5
+        && mapped_kernel_page(PHYSICAL_COPY_VIRTUAL).is_none();
+
+    let scratch_empty = mapped_kernel_page(PHYSICAL_COPY_VIRTUAL).is_none();
+    let source_unpinned = (0..PAGE_COUNT).all(|index| {
+        crate::memory::allocated_frame_mapping_refs_match(
+            source as u64 + index as u64 * PAGE_SIZE as u64,
+            0,
+        )
+    });
+    let destination_unpinned = (0..DESTINATION_PAGES).all(|index| {
+        crate::memory::allocated_frame_mapping_refs_match(
+            destination as u64 + index as u64 * PAGE_SIZE as u64,
+            0,
+        )
+    });
+
+    let source_released = scratch_empty && source_unpinned
+        && crate::memory::free_contiguous_frames(source, PAGE_COUNT);
+    let destination_released = destination_unpinned
+        && crate::memory::free_contiguous_frames(destination, DESTINATION_PAGES);
+
+    exact_copy_matches
+        && oversized_rejected
+        && scratch_empty
+        && source_unpinned
+        && destination_unpinned
+        && source_released
+        && destination_released
+        && crate::memory::free_frame_count() == baseline
+        && crate::memory::invariants_hold()
+}
+
 
 /// Map one page in the reserved MMIO window with supervisor-only permissions.
 ///
