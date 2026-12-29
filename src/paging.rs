@@ -2112,6 +2112,70 @@ fn mmio_batch_mapping_limit_self_test() -> bool {
         && crate::memory::invariants_hold()
 }
 
+/// Verify that hardware-maintained PTE Accessed/Dirty bits do not make a
+/// physically contiguous MMIO range appear to have inconsistent permissions.
+fn mmio_range_hardware_flags_self_test(virtual_address: u32, physical_address: u64) -> bool {
+    const RANGE_LENGTH: usize = PAGE_SIZE as usize * 2 - 26;
+    let Some(second_virtual) = virtual_address.checked_add(PAGE_SIZE) else {
+        return false;
+    };
+    let Some((table_index, pt_index)) = mmio_page_indices(second_virtual) else {
+        return false;
+    };
+
+    // Inject both hardware-maintained bits into only the second PTE. They are
+    // deliberately excluded from the caller-visible permission/cache flags.
+    let original_entry = {
+        let _mapping_guard = MMIO_MAPPING_LOCK.lock();
+        if PAGING_STATE.load(Ordering::Acquire) != 2 {
+            return false;
+        }
+        let bits = PHYSICAL_ADDRESS_BITS.load(Ordering::Acquire);
+        let table = unsafe {
+            core::ptr::addr_of_mut!(MMIO_PT).cast::<PageTable>().add(table_index)
+        };
+        let entry = unsafe { table_ptr(table).add(pt_index) };
+        let original = unsafe { entry.read_volatile() };
+        if !mmio_pte_entry_valid(original, bits) {
+            return false;
+        }
+        unsafe { entry.write_volatile(original | PTE_HARDWARE_FLAGS) };
+        original
+    };
+
+    let translation_matches = mapped_kernel_range(
+        virtual_address + 13,
+        RANGE_LENGTH,
+    ) == Some((physical_address + 13, WRITABLE as u32));
+
+    // Restore the original software-controlled entry while retaining any
+    // Accessed/Dirty bits the processor may have set during the query.
+    let restored = {
+        let _mapping_guard = MMIO_MAPPING_LOCK.lock();
+        if PAGING_STATE.load(Ordering::Acquire) != 2 {
+            false
+        } else {
+            let table = unsafe {
+                core::ptr::addr_of_mut!(MMIO_PT).cast::<PageTable>().add(table_index)
+            };
+            let entry = unsafe { table_ptr(table).add(pt_index) };
+            let current = unsafe { entry.read_volatile() };
+            if current & !PTE_HARDWARE_FLAGS != original_entry & !PTE_HARDWARE_FLAGS {
+                false
+            } else {
+                unsafe {
+                    entry.write_volatile(
+                        original_entry | (current & PTE_HARDWARE_FLAGS),
+                    )
+                };
+                true
+            }
+        }
+    };
+
+    translation_matches && restored
+}
+
 fn mmio_range_permission_self_test() -> bool {
     const VIRTUAL: u32 = MMIO_BASE + 0x0040_0000;
     let baseline = crate::memory::free_frame_count();
@@ -2154,6 +2218,8 @@ fn mmio_range_permission_self_test() -> bool {
     let full_two_page_range_matches = mapped_kernel_range(
         VIRTUAL + 13, PAGE_SIZE as usize * 2 - 26,
     ) == Some((run_start as u64 + 13, WRITABLE as u32));
+    let hardware_flags_ignored =
+        mmio_range_hardware_flags_self_test(VIRTUAL, run_start as u64);
 
     // Translation queries must reject empty, over-limit, out-of-window, and
     // top-of-address-space ranges before returning a partial physical result.
@@ -2300,7 +2366,7 @@ fn mmio_range_permission_self_test() -> bool {
     let first_freed = first_removed && release_self_test_frame(run_start);
     let second_freed = second_removed && release_self_test_frame(run_start + PAGE_SIZE);
     cross_page_range_matches && full_two_page_range_matches
-        && invalid_translation_ranges_rejected
+        && hardware_flags_ignored && invalid_translation_ranges_rejected
         && invalid_inputs_rejected && unmapped_tail_rejected_atomically
         && range_read_only && mixed_range_rejected_atomically
         && mixed_permission_translation_rejected
