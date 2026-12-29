@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=547" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=548" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -284,3 +284,5 @@ The shared validated-iterator refactor is now present in src/bootinfo.rs: the to
 
 
 The ACPI MADT Platform Interrupt Source validator now uses explicit predicates for its three defined interrupt kinds and one-bit CPEI override field. Boot self-tests exhaust all 256 interrupt-type values, all 65,536 low platform-flag combinations, and every upper reserved bit; the existing interrupt-flag validator remains independently exhaustive. Kernel capability estimate remains 19%.
+
+Physical ACPI MADT streaming now copies the complete fixed 8-byte prefix of Type-0 Processor Local APIC records into the shared semantic validator. Previously the physical-prefix selector omitted Type 0, so its processor flags could bypass the same reserved-bit checks applied by the in-memory parser. The exhaustive type/length oracle now includes the Type-0 copy boundary. Kernel capability estimate remains 19%.

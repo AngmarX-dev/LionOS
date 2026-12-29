@@ -2491,3 +2491,12 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Regression coverage:** Added a boot-time exhaustive check for all 256 interrupt-type byte values, all 65,536 low 16-bit platform-flag values, and every reserved upper flag bit. Existing exhaustive interrupt polarity/trigger validation remains in place. The new self-test uses failure code 123.
 - **Validation:** Source and documentation changes are prepared for an exact-SHA CI run covering the Rust source-tree guard, freestanding build, Multiboot2 validation, ISO packaging, and QEMU boot. No result is claimed before that run completes.
 - **Scope and progress:** ACPI MADT Type-8 parser validation only; no APIC activation, interrupt routing changes, or GUI changes. Kernel capability estimate remains 19%.
+
+
+## 2026-12-30 — Validate Type-0 flags in physical MADT streaming
+
+- **Audit finding:** The physical MADT reader used `acpi_madt_physical_record_prefix_length` to select the bytes passed to the shared record-semantic validator. The selector omitted Type-0 Processor Local APIC records, even though the in-memory iterator validates their processor flags. Consequently, malformed reserved bits in physical Type-0 flags could bypass the semantic check on the physical discovery path.
+- **Correction:** Added Type 0 to the physical prefix selector with its exact 8-byte fixed record size. The physical reader now passes the complete Type-0 record to `acpi_madt_record_flags_valid`, applying the same enabled/online-capable flag contract as the in-memory parser.
+- **Regression coverage:** Extended the existing exhaustive type/length prefix oracle to cover every Type-0 length and verify the 8-byte copy boundary. Existing physical parser boot validation exercises the updated selector.
+- **Validation:** Exact-SHA CI is required to verify the freestanding build, Multiboot2 validation, ISO packaging, and QEMU boot. No result is claimed before the workflow completes.
+- **Scope and progress:** ACPI physical MADT validation only; no APIC activation, interrupt routing changes, or GUI changes. Kernel capability estimate remains 19%.

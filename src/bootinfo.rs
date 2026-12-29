@@ -1742,6 +1742,7 @@ fn acpi_madt_physical_record_prefix_length(entry_type: u8, record_length: usize)
     match entry_type {
         7 => Some(record_length),
         6 | 8 | 9 => Some(16),
+        0 => Some(core::cmp::min(record_length, 8)),
         1 | 2 | 3 | 4 | 5 | 10 => Some(core::cmp::min(record_length, 12)),
         _ => None,
     }
@@ -1755,6 +1756,7 @@ fn acpi_madt_physical_prefix_domain_is_exhaustive() -> bool {
         let mut length = 0u16;
         while length <= u8::MAX as u16 {
             let expected = match entry_type as u8 {
+                0 => Some(core::cmp::min(length as usize, 8)),
                 7 => Some(length as usize),
                 6 | 8 | 9 => Some(16),
                 1 | 2 | 3 | 4 | 5 | 10 => Some(core::cmp::min(length as usize, 12)),
