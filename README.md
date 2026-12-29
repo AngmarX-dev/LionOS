@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=468" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=469" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -139,3 +139,6 @@ MMIO paging regression cleanup now checks the raw PTE values under the mapping l
 
 
 The single-page MMIO permission-range and page-table-boundary regression fixtures now also require exact-zero raw PTEs before reclaiming frames after failed map attempts. This extends the prior cleanup hardening to single-page map setup failures, ensuring malformed or unexpectedly published entries cannot be mistaken for absent mappings. Overall kernel capability remains 19%.
+
+
+The MMIO batch-collision fixture now verifies that the entire destination run is exactly empty before reclaiming either backing allocation after a failed batch map. Checking only the final PTE was insufficient: an unexpected partial publication in an earlier slot could otherwise leave a live mapping while the contiguous run was returned to the allocator. Capability progress remains 19%.
