@@ -170,11 +170,57 @@ impl State {
         true
     }
 
-    /// Move an allocation while preserving its original contents.
+    /// Resize an allocation in place when its adjacent bitmap span permits it,
+    /// otherwise move it while preserving the original payload.
     fn reallocate(&mut self, base: usize, pointer: *mut u8, old_layout: Layout, new_layout: Layout) -> *mut u8 {
-        if self.allocation_span(base, pointer, old_layout).is_none() {
+        let Some((start, old_slots)) = self.allocation_span(base, pointer, old_layout) else {
             return ptr::null_mut();
+        };
+        let address = pointer as usize;
+        let header_address = address - HEADER_BYTES;
+        let mut header = unsafe { ptr::read_unaligned(header_address as *const Header) };
+        let offset = header.offset as usize;
+        let Some(required_bytes) = offset.checked_add(new_layout.size()) else {
+            return ptr::null_mut();
+        };
+        let Some(required_slots) = required_bytes.checked_add(UNIT - 1).map(|v| v / UNIT) else {
+            return ptr::null_mut();
+        };
+        let Some(limit) = start.checked_add(required_slots) else {
+            return ptr::null_mut();
+        };
+
+        // A shrink can always retire the unused tail of the current span.
+        if required_slots <= old_slots {
+            for slot in (start + required_slots)..(start + old_slots) {
+                self.mark(slot, false);
+            }
+            header.slots = required_slots as u32;
+            header.size = new_layout.size() as u32;
+            header.checksum = allocation_header_checksum(
+                address, header.start, header.slots, header.offset,
+                header.size, header.alignment,
+            );
+            unsafe { ptr::write_unaligned(header_address as *mut Header, header); }
+            return pointer;
         }
+
+        // Grow in place only when every newly required unit is currently free.
+        if limit <= UNITS && (start + old_slots..limit).all(|slot| !self.used(slot)) {
+            for slot in (start + old_slots)..limit {
+                self.mark(slot, true);
+            }
+            header.slots = required_slots as u32;
+            header.size = new_layout.size() as u32;
+            header.checksum = allocation_header_checksum(
+                address, header.start, header.slots, header.offset,
+                header.size, header.alignment,
+            );
+            unsafe { ptr::write_unaligned(header_address as *mut Header, header); }
+            return pointer;
+        }
+
+        // Keep the old block owned until a complete replacement is available.
         let replacement = self.allocate(base, new_layout);
         if replacement.is_null() { return ptr::null_mut(); }
         unsafe {
@@ -487,7 +533,7 @@ fn reallocation_self_test() -> bool {
         unsafe { ALLOCATOR.dealloc(original, old_layout); }
         return false;
     }
-    let mut valid = true;
+    let mut valid = grown == original;
     for index in 0..old_layout.size() {
         if unsafe { ptr::read_volatile(grown.add(index)) } != ((index as u8).wrapping_mul(3) ^ 0xA7) {
             valid = false;
@@ -504,6 +550,7 @@ fn reallocation_self_test() -> bool {
         unsafe { ALLOCATOR.dealloc(grown, grown_layout); }
         return false;
     }
+    valid &= shrunk == grown;
     for index in 0..shrunk_layout.size() {
         if unsafe { ptr::read_volatile(shrunk.add(index)) } != ((index as u8).wrapping_mul(3) ^ 0xA7) {
             valid = false;
@@ -516,7 +563,41 @@ fn reallocation_self_test() -> bool {
         && unsafe { ptr::read_volatile(shrunk) } == 0xA7
         && unsafe { ptr::read_volatile(shrunk.add(23)) } == ((23u8).wrapping_mul(3) ^ 0xA7);
     unsafe { ALLOCATOR.dealloc(shrunk, shrunk_layout); }
-    valid && failure_preserved
+
+    // Occupy the adjacent span to force the moving fallback path.
+    let move_layout = match Layout::from_size_align(32, 16) {
+        Ok(layout) => layout,
+        Err(_) => return false,
+    };
+    let blocker_layout = move_layout;
+    let moving = unsafe { ALLOCATOR.alloc(move_layout) };
+    if moving.is_null() { return false; }
+    let blocker = unsafe { ALLOCATOR.alloc(blocker_layout) };
+    if blocker.is_null() {
+        unsafe { ALLOCATOR.dealloc(moving, move_layout); }
+        return false;
+    }
+    unsafe {
+        ptr::write_bytes(moving, 0x6D, move_layout.size());
+        ptr::write_bytes(blocker, 0xB4, blocker_layout.size());
+    }
+    let expanded_layout = match Layout::from_size_align(160, 16) {
+        Ok(layout) => layout,
+        Err(_) => {
+            unsafe {
+                ALLOCATOR.dealloc(moving, move_layout);
+                ALLOCATOR.dealloc(blocker, blocker_layout);
+            }
+            return false;
+        }
+    };
+    let moved = unsafe { reallocate(moving, move_layout, expanded_layout.size()) };
+    let moved_valid = !moved.is_null() && moved != moving
+        && (0..move_layout.size()).all(|i| unsafe { ptr::read_volatile(moved.add(i)) == 0x6D })
+        && (0..blocker_layout.size()).all(|i| unsafe { ptr::read_volatile(blocker.add(i)) == 0xB4 });
+    if !moved.is_null() { unsafe { ALLOCATOR.dealloc(moved, expanded_layout); } }
+    unsafe { ALLOCATOR.dealloc(blocker, blocker_layout); }
+    failure_preserved && valid && moved_valid
 }
 
 /// Validate alignment, isolation, metadata checks, reuse and exhaustion.
