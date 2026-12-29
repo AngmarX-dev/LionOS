@@ -1483,18 +1483,28 @@ pub unsafe fn unmap_kernel_pages(virtual_address: u32, page_count: usize) -> boo
     }
     let bits = PHYSICAL_ADDRESS_BITS.load(Ordering::Acquire);
     let tables = unsafe { core::ptr::addr_of_mut!(MMIO_PT).cast::<PageTable>() };
+    let mut entry_pointers = [core::ptr::null_mut::<u64>(); MAX_MMIO_BATCH_PAGES];
+    let mut page_virtuals = [0u32; MAX_MMIO_BATCH_PAGES];
     let mut entries = [0u64; MAX_MMIO_BATCH_PAGES];
     let mut first_physical = 0u64;
 
-    // Snapshot and validate every PTE. A hole, malformed entry, pin mismatch,
-    // or non-contiguous physical run rejects the request without mutation.
+    // Snapshot and validate every PTE. Stage its exact pointer and virtual
+    // address as well, so neither retirement nor rollback needs another lookup.
     for index in 0..page_count {
-        let page_virtual = virtual_address + (index as u32 * PAGE_SIZE);
+        let page_offset = match (index as u64).checked_mul(PAGE_SIZE as u64) {
+            Some(value) => value,
+            None => return false,
+        };
+        let page_virtual = match (virtual_address as u64).checked_add(page_offset) {
+            Some(value) if value <= u32::MAX as u64 => value as u32,
+            _ => return false,
+        };
         let Some((table_index, pt_index)) = mmio_page_indices(page_virtual) else {
             return false;
         };
         let table = unsafe { tables.add(table_index) };
-        let entry = unsafe { table_ptr(table).add(pt_index).read_volatile() };
+        let entry_pointer = unsafe { table_ptr(table).add(pt_index) };
+        let entry = unsafe { entry_pointer.read_volatile() };
         if !mmio_pte_entry_valid(entry, bits) {
             return false;
         }
@@ -1504,33 +1514,44 @@ pub unsafe fn unmap_kernel_pages(virtual_address: u32, page_count: usize) -> boo
         }
         if index == 0 {
             first_physical = physical;
-        } else if physical != first_physical + index as u64 * PAGE_SIZE as u64 {
-            return false;
+        } else {
+            let expected_physical = match first_physical.checked_add(page_offset) {
+                Some(value) => value,
+                None => return false,
+            };
+            if physical != expected_physical {
+                return false;
+            }
         }
+        entry_pointers[index] = entry_pointer;
+        page_virtuals[index] = page_virtual;
         entries[index] = entry;
     }
 
     // Retire the complete virtual range before dropping its allocator pins.
+    // All pointers and addresses were staged during the successful preflight.
     for index in 0..page_count {
-        let page_virtual = virtual_address + (index as u32 * PAGE_SIZE);
-        let (table_index, pt_index) = mmio_page_indices(page_virtual).unwrap();
-        let table = unsafe { tables.add(table_index) };
         unsafe {
-            table_ptr(table).add(pt_index).write_volatile(0);
-            asm!("invlpg [{0:e}]", in(reg) page_virtual, options(nostack, preserves_flags));
+            entry_pointers[index].write_volatile(0);
+            asm!(
+                "invlpg [{0:e}]",
+                in(reg) page_virtuals[index],
+                options(nostack, preserves_flags)
+            );
         }
     }
 
     if !crate::memory::unpin_contiguous_frame_mappings(first_physical, page_count) {
-        // Batch unpin is itself all-or-nothing. Restore every exact PTE and
-        // invalidate again so a failed metadata transition cannot orphan pins.
+        // Batch unpin is itself all-or-nothing. Restore every exact PTE through
+        // its staged pointer and invalidate again; no lookup can fail mid-rollback.
         for index in 0..page_count {
-            let page_virtual = virtual_address + (index as u32 * PAGE_SIZE);
-            let (table_index, pt_index) = mmio_page_indices(page_virtual).unwrap();
-            let table = unsafe { tables.add(table_index) };
             unsafe {
-                table_ptr(table).add(pt_index).write_volatile(entries[index]);
-                asm!("invlpg [{0:e}]", in(reg) page_virtual, options(nostack, preserves_flags));
+                entry_pointers[index].write_volatile(entries[index]);
+                asm!(
+                    "invlpg [{0:e}]",
+                    in(reg) page_virtuals[index],
+                    options(nostack, preserves_flags)
+                );
             }
         }
         return false;
