@@ -5,6 +5,8 @@ use crate::sync::IrqSpinLock;
 const PAGE_SIZE: u32 = 4096;
 const IDENTITY_PT_COUNT: usize = 128;
 const MMIO_PT_COUNT: usize = 128;
+/// Bound range permission scans and updates while the IRQ-safe mapping lock is held.
+const MAX_MMIO_PERMISSION_RANGE_PAGES: u64 = MAX_MMIO_BATCH_PAGES as u64;
 const MMIO_BASE: u32 = 0xF000_0000;
 // Dedicated scratch page for bounded firmware/physical-memory reads.
 const PHYSICAL_COPY_VIRTUAL: u32 = 0xFFFF_E000;
@@ -597,6 +599,16 @@ const _: [(); 0] = [(); mmio_page_run_valid(MMIO_BASE + 1, 1) as usize];
 const _: [(); 0] = [(); mmio_page_run_valid(0xFFFF_F000, 2) as usize];
 const _: [(); 0] = [(); mmio_page_run_valid(PHYSICAL_COPY_VIRTUAL - PAGE_SIZE, 2) as usize];
 
+/// Keep range operations bounded because they hold the IRQ-safe mapping lock.
+const fn mmio_permission_page_count_valid(page_count: u64) -> bool {
+    page_count != 0 && page_count <= MAX_MMIO_PERMISSION_RANGE_PAGES
+}
+
+const _: [(); 1] = [(); mmio_permission_page_count_valid(1) as usize];
+const _: [(); 1] = [(); mmio_permission_page_count_valid(MAX_MMIO_PERMISSION_RANGE_PAGES) as usize];
+const _: [(); 0] = [(); mmio_permission_page_count_valid(0) as usize];
+const _: [(); 0] = [(); mmio_permission_page_count_valid(MAX_MMIO_PERMISSION_RANGE_PAGES + 1) as usize];
+
 #[inline] unsafe fn table_ptr(table: *mut PageTable) -> *mut u64 { core::ptr::addr_of_mut!((*table).0).cast::<u64>() }
 #[inline] unsafe fn write_entry(table: *mut u64, index: usize, value: u64) { table.add(index).write_volatile(value); }
 /// Enable EFER.NXE only after CPUID has confirmed both NX and MSR support.
@@ -1128,6 +1140,7 @@ pub unsafe fn set_kernel_page_writable(virtual_address: u32, writable: bool) -> 
 /// PTE is modified. Pages must be present, pin-consistent, physically contiguous,
 /// and have identical permission/cache flags; a mixed or malformed range is
 /// rejected without partial permission changes. Only the RW bit is modified.
+/// The scan is limited to 16 pages to bound IRQ-disabled mapping-lock hold time.
 ///
 /// # Safety
 /// The caller must coordinate all users and ensure no remote CPU can retain or
@@ -1166,7 +1179,7 @@ pub unsafe fn set_kernel_range_writable(
     if first_page <= PHYSICAL_COPY_VIRTUAL && PHYSICAL_COPY_VIRTUAL <= last_page {
         return false;
     }
-    if page_count == 0 || page_count > (MMIO_PT_COUNT * 512) as u64
+    if !mmio_permission_page_count_valid(page_count)
         || mmio_page_indices(first_page).is_none()
         || mmio_page_indices(last_page).is_none()
     {
@@ -1246,7 +1259,8 @@ pub unsafe fn set_kernel_range_writable(
 /// The mapping lock is held for the complete walk, so the result describes one
 /// consistent page-table snapshot. The range must be non-empty and remain
 /// inside the reserved MMIO virtual window. The returned physical address
-/// includes the first byte's page offset.
+/// includes the first byte's page offset. The scan is limited to 16 pages so
+/// the IRQ-safe mapping lock cannot be held for an unbounded walk.
 pub fn mapped_kernel_range(virtual_address: u32, length: usize) -> Option<(u64, u32)> {
     if length == 0 || PAGING_STATE.load(Ordering::Acquire) != 2 {
         return None;
@@ -1261,7 +1275,7 @@ pub fn mapped_kernel_range(virtual_address: u32, length: usize) -> Option<(u64, 
     let covered_bytes = offset.checked_add(length)?;
     let rounded = covered_bytes.checked_add(PAGE_SIZE as u64 - 1)?;
     let page_count = rounded / PAGE_SIZE as u64;
-    if page_count == 0 || page_count > (MMIO_PT_COUNT * 512) as u64 {
+    if !mmio_permission_page_count_valid(page_count) {
         return None;
     }
 
