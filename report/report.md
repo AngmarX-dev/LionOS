@@ -1651,3 +1651,8 @@ Corrected the exhaustive interrupt-return EFLAGS regression so its expected resu
 #### Independent cooperative-context EFLAGS policy oracle
 
 Strengthened the i686 cooperative context-frame validator with an independent architectural forbidden-bit oracle (`0xFFDF_F528`). The production cooperative mask is now checked against this reference at compile time and in the runtime self-test, and the exhaustive 32-bit flag classification derives expected outcomes from the independent oracle rather than the production mask. This closes the same shared-failure blind spot previously identified in the ring-0 IRETD validator. No context-switch instructions, scheduler behavior, or interrupt policy changed; the kernel capability estimate remains 18%.
+
+
+#### Correct inline-assembly memory effects for EFLAGS snapshots
+
+Removed the `nomem` promise from the `pushfd`/`pop` EFLAGS snapshot assembly in the architecture context helper and the related boot-time lock/IRQ self-tests. These sequences access the active stack, so declaring them memory-free was an inaccurate compiler contract. The read-only snapshots now retain `preserves_flags` without suppressing memory effects; the test's `push`/`popfd` restoration sequence likewise no longer claims `nomem`. No scheduler, interrupt, or context-switch policy changed. CI/QEMU validation is pending for this commit; the kernel capability estimate remains 18%.

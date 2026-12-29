@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=407" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=408" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 18%</strong></p>
 
@@ -71,6 +71,6 @@ Detailed milestone notes, implementation reports, regression coverage, CI fixes,
 
 The [Rust Kernel CI workflow](https://github.com/AngmarX-dev/LionOS/actions/workflows/rust-kernel-ci.yml?query=branch%3Amigration%2Frust-native-kernel) builds the kernel, validates its Multiboot2 ELF, packages a GRUB ISO, boots QEMU, and checks serial self-test markers.
 
-The QEMU serial-log checks verify real line terminators and one authoritative scheduler sleep self-test diagnostic. The assertion matches the current kernel message and is quoted as a single shell argument.
+The QEMU serial-log checks verify real line terminators and one authoritative scheduler sleep self-test diagnostic. EFLAGS snapshot assembly is kept honest about stack-memory effects and preserves the processor flags. The assertion matches the current kernel message and is quoted as a single shell argument.
 
 A successful QEMU run does not replace validation on physical hardware.

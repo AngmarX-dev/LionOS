@@ -1283,17 +1283,17 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     // Keep every PIC line masked while briefly enabling CPU interrupts here.
     let original_eflags: u32;
     unsafe {
-        asm!("pushfd", "pop {0:e}", out(reg) original_eflags, options(nomem, preserves_flags));
+        asm!("pushfd", "pop {0:e}", out(reg) original_eflags, options(preserves_flags));
         asm!("cli", options(nomem, nostack));
     }
     let disabled_snapshot = unsafe { arch::pic::irq_save_disable() };
     let disabled_during: u32;
     unsafe {
-        asm!("pushfd", "pop {0:e}", out(reg) disabled_during, options(nomem, preserves_flags));
+        asm!("pushfd", "pop {0:e}", out(reg) disabled_during, options(preserves_flags));
         arch::pic::irq_restore(disabled_snapshot);
     }
     let disabled_after: u32;
-    unsafe { asm!("pushfd", "pop {0:e}", out(reg) disabled_after, options(nomem, preserves_flags)); }
+    unsafe { asm!("pushfd", "pop {0:e}", out(reg) disabled_after, options(preserves_flags)); }
     if disabled_snapshot & 0x200 != 0
         || disabled_during & 0x200 != 0
         || disabled_after & 0x200 != 0
@@ -1306,11 +1306,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     let enabled_snapshot = unsafe { arch::pic::irq_save_disable() };
     let enabled_during: u32;
     unsafe {
-        asm!("pushfd", "pop {0:e}", out(reg) enabled_during, options(nomem, preserves_flags));
+        asm!("pushfd", "pop {0:e}", out(reg) enabled_during, options(preserves_flags));
         arch::pic::irq_restore(enabled_snapshot);
     }
     let enabled_after: u32;
-    unsafe { asm!("pushfd", "pop {0:e}", out(reg) enabled_after, options(nomem, preserves_flags)); }
+    unsafe { asm!("pushfd", "pop {0:e}", out(reg) enabled_after, options(preserves_flags)); }
     if enabled_snapshot & 0x200 == 0
         || enabled_during & 0x200 != 0
         || enabled_after & 0x200 == 0
@@ -2887,7 +2887,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
 
     static IRQ_LOCK_TEST: sync::IrqSpinLock<u32> = sync::IrqSpinLock::new(0);
     let irq_flags_before: u32;
-    unsafe { asm!("pushfd", "pop {0:e}", out(reg) irq_flags_before, options(nomem, preserves_flags)); }
+    unsafe { asm!("pushfd", "pop {0:e}", out(reg) irq_flags_before, options(preserves_flags)); }
     {
         let mut guard = IRQ_LOCK_TEST.lock();
         *guard = 0x4952_514C;
@@ -2896,14 +2896,14 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             halt_forever();
         }
         let flags_during: u32;
-        unsafe { asm!("pushfd", "pop {0:e}", out(reg) flags_during, options(nomem, preserves_flags)); }
+        unsafe { asm!("pushfd", "pop {0:e}", out(reg) flags_during, options(preserves_flags)); }
         if flags_during & (1 << 9) != 0 {
             serial_write("[FAIL] IrqSpinLock left local interrupts enabled while held\n");
             halt_forever();
         }
     }
     let irq_flags_after: u32;
-    unsafe { asm!("pushfd", "pop {0:e}", out(reg) irq_flags_after, options(nomem, preserves_flags)); }
+    unsafe { asm!("pushfd", "pop {0:e}", out(reg) irq_flags_after, options(preserves_flags)); }
     if IRQ_LOCK_TEST.is_locked() || (irq_flags_before & (1 << 9)) != (irq_flags_after & (1 << 9)) {
         serial_write("[FAIL] IrqSpinLock release or interrupt-state restoration failed\n");
         halt_forever();
@@ -2922,18 +2922,18 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     // case so guard Drop must restore IF=1 rather than merely leave CLI state.
     unsafe { asm!("sti", options(nomem, nostack)); }
     let enabled_flags_before: u32;
-    unsafe { asm!("pushfd", "pop {0:e}", out(reg) enabled_flags_before, options(nomem, preserves_flags)); }
+    unsafe { asm!("pushfd", "pop {0:e}", out(reg) enabled_flags_before, options(preserves_flags)); }
     {
         let _guard = IRQ_LOCK_TEST.lock();
         let flags_during: u32;
-        unsafe { asm!("pushfd", "pop {0:e}", out(reg) flags_during, options(nomem, preserves_flags)); }
+        unsafe { asm!("pushfd", "pop {0:e}", out(reg) flags_during, options(preserves_flags)); }
         if flags_during & (1 << 9) != 0 {
             serial_write("[FAIL] IrqSpinLock failed to clear IF from enabled state\n");
             halt_forever();
         }
     }
     let enabled_flags_after: u32;
-    unsafe { asm!("pushfd", "pop {0:e}", out(reg) enabled_flags_after, options(nomem, preserves_flags)); }
+    unsafe { asm!("pushfd", "pop {0:e}", out(reg) enabled_flags_after, options(preserves_flags)); }
     unsafe { asm!("cli", options(nomem, nostack)); }
     if enabled_flags_before & (1 << 9) == 0 || enabled_flags_after & (1 << 9) == 0 {
         serial_write("[FAIL] IrqSpinLock did not restore previously enabled IF\n");
@@ -4520,7 +4520,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     unsafe {
-        asm!("push {0:e}", "popfd", in(reg) handoff_saved_flags, options(nomem));
+        asm!("push {0:e}", "popfd", in(reg) handoff_saved_flags);
     }
     if (arch::context::capture_eflags() & (1 << 9))
         != (handoff_flags_before & (1 << 9))

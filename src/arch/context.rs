@@ -455,7 +455,7 @@ extern "C" {
 pub(crate) fn capture_eflags() -> u32 {
     let flags: u32;
     unsafe {
-        core::arch::asm!("pushfd", "pop {0:e}", out(reg) flags, options(nomem));
+        core::arch::asm!("pushfd", "pop {0:e}", out(reg) flags, options(preserves_flags));
     }
     flags
 }
