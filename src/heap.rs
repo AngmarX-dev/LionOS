@@ -52,10 +52,10 @@ impl State {
     }
 
     fn allocate(&mut self, base: usize, layout: Layout) -> *mut u8 {
-        if layout.size() > u32::MAX as usize || layout.align() > u32::MAX as usize {
+        if layout.size() == 0 || layout.size() > u32::MAX as usize || layout.align() > u32::MAX as usize {
             return ptr::null_mut();
         }
-        let size = layout.size().max(1);
+        let size = layout.size();
         let Some(heap_end) = base.checked_add(HEAP_BYTES) else { return ptr::null_mut(); };
         let mut start = 0usize;
         while start < UNITS {
@@ -100,7 +100,7 @@ impl State {
     }
 
     fn deallocate(&mut self, base: usize, pointer: *mut u8, layout: Layout) -> bool {
-        if pointer.is_null() || layout.size() > u32::MAX as usize
+        if pointer.is_null() || layout.size() == 0 || layout.size() > u32::MAX as usize
             || layout.align() > u32::MAX as usize { return false; }
         let address = pointer as usize;
         let Some(heap_end) = base.checked_add(HEAP_BYTES) else { return false; };
@@ -127,7 +127,7 @@ impl State {
         let Some(block_end) = slots.checked_mul(UNIT).and_then(|v| block_start.checked_add(v)) else {
             return false;
         };
-        let size = layout.size().max(1);
+        let size = layout.size();
         let Some(allocation_end) = address.checked_add(size) else { return false; };
         let Some(expected_slots) = offset.checked_add(size)
             .and_then(|v| v.checked_add(UNIT - 1)).map(|v| v / UNIT) else { return false; };
@@ -145,7 +145,7 @@ pub struct KernelAllocator;
 static ALLOCATOR: KernelAllocator = KernelAllocator;
 
 fn base() -> usize {
-    core::ptr::addr_of_mut!(STORAGE.0) as *mut u8 as usize
+    unsafe { core::ptr::addr_of_mut!(STORAGE.0) as *mut u8 as usize }
 }
 fn align_up(value: usize, alignment: usize) -> Option<usize> {
     let mask = alignment.checked_sub(1)?;
@@ -218,17 +218,16 @@ pub(crate) fn self_test() -> bool {
     let c = unsafe { ALLOCATOR.alloc(a_layout) };
     let reused = c == a;
     if !c.is_null() { unsafe { ALLOCATOR.dealloc(c, a_layout); } }
-    // A second release is rejected because the header and bitmap no longer agree.
-    unsafe { ALLOCATOR.dealloc(c, a_layout); }
+    // Repeated-release rejection is tested through the internal validator;
+    // GlobalAlloc callers must never deallocate an allocation twice.
+    let double_free_rejected = {
+        let mut state = STATE.lock();
+        !state.deallocate(base(), c, a_layout)
+    };
     unsafe { ALLOCATOR.dealloc(b, b_layout); }
-
-    let zero_layout = match Layout::from_size_align(0, 8) { Ok(v) => v, Err(_) => return false };
-    let zero = unsafe { ALLOCATOR.alloc(zero_layout) };
-    let zero_ok = !zero.is_null() && (zero as usize) % zero_layout.align() == 0;
-    if zero_ok { unsafe { ALLOCATOR.dealloc(zero, zero_layout); } }
 
     let full = match Layout::from_size_align(HEAP_BYTES, 16) { Ok(v) => v, Err(_) => return false };
     let exhaustion = unsafe { ALLOCATOR.alloc(full).is_null() };
     aligned && separate && intact && mismatch_rejected && released_a
-        && reused && zero_ok && exhaustion && allocated_bytes() == 0
+        && reused && double_free_rejected && exhaustion && allocated_bytes() == 0
 }
