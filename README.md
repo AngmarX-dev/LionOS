@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=431" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=432" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -77,6 +77,9 @@ Detailed milestone notes, implementation reports, regression coverage, CI fixes,
 **[Read the kernel engineering report and development history](report/report.md)**
 
 ## Build and Validation
+
+The Rust Kernel CI runner is pinned to Ubuntu 24.04 LTS rather than the moving `ubuntu-latest` alias. This avoids unexpected runner-image upgrades changing the package-install environment; the previous Ubuntu 26.04 run timed out during build-tool installation before compilation began. Kernel capability remains 19%.
+
 
 The [Rust Kernel CI workflow](https://github.com/AngmarX-dev/LionOS/actions/workflows/rust-kernel-ci.yml?query=branch%3Amigration%2Frust-native-kernel) builds the kernel, validates its Multiboot2 ELF, packages a GRUB ISO, boots QEMU, and checks serial self-test markers.
 
