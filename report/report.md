@@ -1526,3 +1526,8 @@ The CI run for `09e5e679bb3b1f2efa980daea9d2a2eda1f22903` built the Rust kernel,
 #### Transactional timed-task blocking
 
 Unified the scheduler's deadline-only and saved-stack timed-blocking APIs behind one checked transition. The shared path validates scheduler-wide invariants, the wrapping deadline, the current Running task, and (when supplied) the complete saved stack frame before changing any task metadata. It then commits the saved ESP, Blocked state, wake deadline, and cleared current-task pointer as one scheduler-locked operation. A snapshot of the affected slot and current pointer is restored if the post-transition invariant check fails. Existing regression coverage exercises malformed scheduler metadata, zero/ambiguous deadlines, invalid saved ESP, unchanged state on rejection, normal expiry, wraparound, and manual wake cancellation. The overall kernel capability estimate remains 18%: this hardens the existing cooperative timed-blocking path and does not add preemptive scheduling or a new subsystem.
+
+
+#### Timed-block API documentation and saved-ESP regression
+
+Removed an orphaned scheduler doc comment left by the timed-blocking refactor and added an explicit regression for the metadata-only deadline API. The test verifies that blocking and waking a task through `block_current_until` leaves its previously prepared ESP unchanged; the live ESP is recorded later by the architecture switch path. It also checks the task remains Blocked before its deadline, becomes Ready at expiry, and publishes the deferred reschedule request. Kernel capability remains 18%; this clarifies and validates the existing cooperative handoff contract.

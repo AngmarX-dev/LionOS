@@ -764,12 +764,6 @@ impl Scheduler {
         Ok(id)
     }
 
-    /// Save and block the Running task until a wrapping PIT deadline.
-    ///
-    /// The deadline must be strictly in the future and no more than i32::MAX
-    /// ticks ahead of the supplied snapshot, keeping expiry unambiguous.
-
-
     /// Wake all timed Blocked tasks whose deadlines have been reached.
     ///
     /// All due tasks are preflighted before mutation. Expiry only changes
@@ -1800,6 +1794,33 @@ impl Scheduler {
                 && corrupted_with_stack.slots[corrupted_stack_task.slot as usize].wake_deadline.is_none();
         corrupted_with_stack.cursor = 0;
         if !stack_variant_rejected_without_mutation || !corrupted_with_stack.invariants_hold() {
+            return false;
+        }
+
+        // The metadata-only timed-block API must preserve the prior saved ESP:
+        // the live ESP is published later by the architecture switch path.
+        let scheduler = Self::reset_block_wake_test_scheduler();
+        let metadata_only_task = match scheduler.create_task(0x13B0, 0xB000, 0xC000) {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        if unsafe { scheduler.set_initial_stack(metadata_only_task, 0xBFE8) }.is_err()
+            || scheduler.select_next_runnable() != Ok(metadata_only_task)
+        {
+            return false;
+        }
+        let metadata_only_esp = scheduler.context(metadata_only_task).map(|context| context.esp);
+        if scheduler.block_current_until(200, 205) != Ok(metadata_only_task)
+            || scheduler.state(metadata_only_task) != Some(TaskState::Blocked)
+            || scheduler.context(metadata_only_task).map(|context| context.esp) != metadata_only_esp
+            || scheduler.wake_expired(204) != Ok(0)
+            || scheduler.state(metadata_only_task) != Some(TaskState::Blocked)
+            || scheduler.wake_expired(205) != Ok(1)
+            || scheduler.state(metadata_only_task) != Some(TaskState::Ready)
+            || !reschedule_pending()
+            || !scheduler.invariants_hold()
+            || !take_reschedule_request()
+        {
             return false;
         }
 
