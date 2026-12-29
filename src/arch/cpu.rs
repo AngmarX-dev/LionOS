@@ -58,6 +58,8 @@ pub struct CpuFeatures {
     /// RDMSR/WRMSR availability from CPUID.01H:EDX[5].
     pub msr: bool,
     pub apic: bool,
+    /// CPUID.01H:ECX[21] advertises x2APIC capability; it does not mean the mode is enabled.
+    pub x2apic: bool,
     pub sse: bool,
     pub sse2: bool,
     pub sse3: bool,
@@ -87,6 +89,7 @@ impl CpuFeatures {
             nx: false,
             msr: false,
             apic: false,
+            x2apic: false,
             sse: false,
             sse2: false,
             sse3: false,
@@ -130,6 +133,7 @@ pub const fn decode_features(
         nx: false,
         msr: leaf1_edx & (1 << 5) != 0,
         apic: leaf1_edx & (1 << 9) != 0,
+        x2apic: leaf1_ecx & (1 << 21) != 0,
         sse: leaf1_edx & (1 << 25) != 0,
         sse2: leaf1_edx & (1 << 26) != 0,
         sse3: leaf1_ecx & (1 << 0) != 0,
@@ -662,7 +666,7 @@ pub fn features() -> CpuFeatures {
 /// Validate feature decoding, topology enumeration and fallback behavior.
 pub fn self_test() -> bool {
     let edx = (1 << 3) | (1 << 5) | (1 << 6) | (1 << 9) | (1 << 25) | (1 << 26);
-    let ecx = (1 << 0) | (1 << 9) | (1 << 19) | (1 << 20)
+    let ecx = (1 << 0) | (1 << 9) | (1 << 19) | (1 << 20) | (1 << 21)
         | (1 << 26) | (1 << 27) | (1 << 28);
     let ebx = (12 << 16) | (0x2A << 24);
     let all = decode_features(1, ebx, ecx, edx);
@@ -695,6 +699,8 @@ pub fn self_test() -> bool {
     let no_osxsave = decode_features(1, ebx, ecx & !(1 << 27), edx);
     let no_msr = decode_features(1, ebx, ecx, edx & !(1 << 5));
     let no_xsave = decode_features(1, ebx, ecx & !(1 << 26), edx);
+    let no_x2apic = decode_features(1, ebx, ecx & !(1 << 21), edx);
+    let x2apic_without_legacy_apic = decode_features(1, ebx, ecx, edx & !(1 << 9));
     let no_leaf = decode_features(0, ebx, ecx, edx);
     let missing_topology = decode_features(1, 0, ecx, edx);
     let nx_supported = decode_extended_features(all, 0x8000_0001, 1 << 20);
@@ -862,7 +868,9 @@ pub fn self_test() -> bool {
         && !nx_leaf_unavailable.nx
         && nx_without_msr.nx
         && !nx_without_msr.msr
-        && all.pse && all.pae && all.apic && all.sse && all.sse2
+        && all.pse && all.pae && all.apic && all.x2apic && all.sse && all.sse2
+        && !no_x2apic.x2apic
+        && x2apic_without_legacy_apic.x2apic && !x2apic_without_legacy_apic.apic
         && all.sse3 && all.ssse3 && all.sse41 && all.sse42
         && all.xsave && all.osxsave && all.avx_osxsave
         && all.logical_processors_per_package == 12
@@ -870,7 +878,7 @@ pub fn self_test() -> bool {
         && !all.topology_leaf_supported
         && !no_osxsave.avx_osxsave
         && !no_xsave.avx_osxsave
-        && !no_leaf.cpuid
+        && !no_leaf.cpuid && !no_leaf.x2apic
         && !no_leaf.pse && !no_leaf.sse3
         && no_leaf.logical_processors_per_package == 1
         && missing_topology.logical_processors_per_package == 1
