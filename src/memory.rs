@@ -47,6 +47,8 @@ const _: [(); 1] = [(); (bitmap_range_mask(2, 0, 32) == 0) as usize];
 
 const MAX_FRAMES: usize = 65_536; // 256 MiB identity-mapped physical window / 4 KiB
 const IDENTITY_MAP_LIMIT: u64 = 0x1000_0000;
+/// Bound page-table mapping batches so allocator IRQ-lock work stays predictable.
+const MAX_MAPPING_BATCH_FRAMES: usize = 16;
 /// Bound zeroed contiguous release to 64 KiB so IRQ-disabled scrubbing has
 /// a predictable upper bound. Larger runs must be retired in smaller units.
 const MAX_ZEROED_CONTIGUOUS_RELEASE_FRAMES: usize = 16;
@@ -2241,6 +2243,124 @@ pub(crate) fn unpin_frame_mapping(address: u64) -> Option<()> {
         }
     }
     Some(())
+}
+
+/// Atomically add mapping references for a bounded contiguous physical run.
+///
+/// All frame states are validated under one allocator lock before any counter
+/// changes. Reserved and unmanaged device pages remain uncounted; allocator
+/// owned frames receive exactly one reference each. The operation is bounded
+/// to 16 pages and is used by the paging batch-map transaction.
+pub(crate) fn pin_contiguous_frame_mappings(address: u64, count: usize) -> bool {
+    adjust_contiguous_frame_mappings(address, count, true)
+}
+
+/// Atomically drop mapping references after the corresponding PTEs have been
+/// cleared and their local TLB entries invalidated.
+pub(crate) fn unpin_contiguous_frame_mappings(address: u64, count: usize) -> bool {
+    adjust_contiguous_frame_mappings(address, count, false)
+}
+
+fn adjust_contiguous_frame_mappings(address: u64, count: usize, pin: bool) -> bool {
+    if address == 0
+        || address & (PAGE_SIZE as u64 - 1) != 0
+        || count == 0
+        || count > MAX_MAPPING_BATCH_FRAMES
+    {
+        return false;
+    }
+    let Some(span) = (count as u64 - 1).checked_mul(PAGE_SIZE as u64) else {
+        return false;
+    };
+    if address.checked_add(span).is_none() {
+        return false;
+    }
+
+    let _guard = ALLOCATOR_LOCK.lock();
+    if !unsafe { core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATOR_INITIALIZED)) } {
+        return false;
+    }
+    let first = unsafe { core::ptr::read_volatile(core::ptr::addr_of!(FIRST_RUNTIME_FRAME)) };
+    if !runtime_frame_boundary_valid(first) {
+        return false;
+    }
+
+    // Preflight every frame before changing any reference counter. This makes
+    // both pin and unpin a single all-or-nothing allocator transaction.
+    for index in 0..count {
+        let Some(page_offset) = (index as u64).checked_mul(PAGE_SIZE as u64) else {
+            return false;
+        };
+        let Some(page_address) = address.checked_add(page_offset) else {
+            return false;
+        };
+        if page_address > u32::MAX as u64 {
+            continue;
+        }
+        let frame = (page_address as u32 / PAGE_SIZE) as usize;
+        if frame >= MAX_FRAMES {
+            continue;
+        }
+        let mask = 1u32 << (frame % 32);
+        let bitmap = unsafe {
+            core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[frame / 32]))
+        };
+        let allocated = unsafe {
+            core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[frame / 32]))
+        };
+        let refs = unsafe {
+            core::ptr::read_volatile(core::ptr::addr_of!(FRAME_MAPPING_REFS[frame]))
+        };
+        let reserved = bitmap & mask != 0;
+        let owned = allocated & mask != 0;
+        if frame < first {
+            if !reserved_frame_mapping_state_valid(reserved, owned, refs) {
+                return false;
+            }
+        } else {
+            let next = if pin {
+                mapping_pin_transition(reserved, owned, refs)
+            } else {
+                mapping_unpin_transition(reserved, owned, refs)
+            };
+            if next.is_none() {
+                return false;
+            }
+        }
+    }
+
+    // The preflight succeeded and the allocator lock excludes competing
+    // reference updates. Recompute the checked transitions and publish them.
+    for index in 0..count {
+        let page_address = address + index as u64 * PAGE_SIZE as u64;
+        if page_address > u32::MAX as u64 {
+            continue;
+        }
+        let frame = (page_address as u32 / PAGE_SIZE) as usize;
+        if frame < first || frame >= MAX_FRAMES {
+            continue;
+        }
+        let mask = 1u32 << (frame % 32);
+        unsafe {
+            let bitmap = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[frame / 32]));
+            let allocated = core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[frame / 32]));
+            if allocated & mask == 0 {
+                continue;
+            }
+            let refs = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_MAPPING_REFS[frame]));
+            let next = if pin {
+                mapping_pin_transition(bitmap & mask != 0, true, refs)
+            } else {
+                mapping_unpin_transition(bitmap & mask != 0, true, refs)
+            };
+            let Some(next) = next else { return false; };
+            core::ptr::write_volatile(
+                core::ptr::addr_of_mut!(FRAME_MAPPING_REFS[frame]),
+                next,
+            );
+        }
+    }
+    true
 }
 
 /// Confirm that a page-table mapping is backed by a valid allocator state.

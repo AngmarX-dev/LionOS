@@ -294,6 +294,7 @@ jobs:
           grep -F "[ OK ] MMIO address translation preserves byte offsets and rejects unmapped pages" build/rust-serial.log
           grep -F "[ OK ] MMIO range translation requires complete, physically contiguous pages with identical flags" build/rust-serial.log
           grep -F "[ OK ] MMIO mapping audit counts live mappings and rejects malformed PTEs" build/rust-serial.log
+          grep -F "[ OK ] MMIO page batches map and unmap contiguous runs atomically, preserve allocator pins on rejection, and restore every PTE on teardown" build/rust-serial.log
           grep -F "[ OK ] PAE section audit rejects middle-page permission corruption and restores the original PTEs" build/rust-serial.log
           grep -F "[ OK ] PAE MMIO PTE validation enforces the CPUID physical-address width" build/rust-serial.log
           grep -F "[ OK ] Ceiling-bounded zeroed-frame reuse preserves identity-map bounds, allocator ownership and free-count invariants" build/rust-serial.log

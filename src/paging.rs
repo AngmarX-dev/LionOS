@@ -9,6 +9,8 @@ const MMIO_BASE: u32 = 0xF000_0000;
 // Dedicated scratch page for bounded firmware/physical-memory reads.
 const PHYSICAL_COPY_VIRTUAL: u32 = 0xFFFF_E000;
 const MAX_PHYSICAL_COPY_BYTES: usize = 64 * 1024;
+/// Bound transactional MMIO page batches to 64 KiB of page-table work.
+const MAX_MMIO_BATCH_PAGES: usize = 16;
 
 /// Reject copy destinations that alias the private physical-copy scratch page.
 /// The half-open destination range must be representable and disjoint from the
@@ -562,6 +564,39 @@ const _: [(); 0] = [(); mmio_page_indices(0xEFFF_FFFF).is_some() as usize];
 // The final byte of the 32-bit virtual space is not a page-aligned MMIO address.
 const _: [(); 0] = [(); mmio_page_indices(0xFFFF_FFFF).is_some() as usize];
 
+/// Validate a page-aligned MMIO virtual run without touching page-table memory.
+/// The private physical-copy slot is excluded even when it is only the final
+/// page of a request. Keeping batches bounded also bounds lock/TLB work.
+const fn mmio_page_run_valid(virtual_address: u32, page_count: usize) -> bool {
+    if page_count == 0 || page_count > MAX_MMIO_BATCH_PAGES
+        || virtual_address & (PAGE_SIZE - 1) != 0
+    {
+        return false;
+    }
+    let span = match (page_count as u64 - 1).checked_mul(PAGE_SIZE as u64) {
+        Some(value) => value,
+        None => return false,
+    };
+    let last = match (virtual_address as u64).checked_add(span) {
+        Some(value) if value <= u32::MAX as u64 => value as u32,
+        _ => return false,
+    };
+    if virtual_address <= PHYSICAL_COPY_VIRTUAL && PHYSICAL_COPY_VIRTUAL <= last {
+        return false;
+    }
+    mmio_page_indices(virtual_address).is_some()
+        && mmio_page_indices(last).is_some()
+}
+
+const _: [(); 1] = [(); mmio_page_run_valid(MMIO_BASE, 1) as usize];
+const _: [(); 1] = [(); mmio_page_run_valid(MMIO_BASE + 0x001F_F000, 2) as usize];
+const _: [(); 1] = [(); mmio_page_run_valid(0xFFFF_F000 - 15 * PAGE_SIZE, 16) as usize];
+const _: [(); 0] = [(); mmio_page_run_valid(MMIO_BASE, 0) as usize];
+const _: [(); 0] = [(); mmio_page_run_valid(MMIO_BASE, MAX_MMIO_BATCH_PAGES + 1) as usize];
+const _: [(); 0] = [(); mmio_page_run_valid(MMIO_BASE + 1, 1) as usize];
+const _: [(); 0] = [(); mmio_page_run_valid(0xFFFF_F000, 2) as usize];
+const _: [(); 0] = [(); mmio_page_run_valid(PHYSICAL_COPY_VIRTUAL - PAGE_SIZE, 2) as usize];
+
 #[inline] unsafe fn table_ptr(table: *mut PageTable) -> *mut u64 { core::ptr::addr_of_mut!((*table).0).cast::<u64>() }
 #[inline] unsafe fn write_entry(table: *mut u64, index: usize, value: u64) { table.add(index).write_volatile(value); }
 /// Enable EFER.NXE only after CPUID has confirmed both NX and MSR support.
@@ -926,6 +961,92 @@ pub unsafe fn map_kernel_page(virtual_address: u32, physical_address: u64, flags
     unsafe { map_kernel_page_inner(virtual_address, physical_address, flags) }
 }
 
+/// Atomically map a bounded run of physically contiguous pages into the MMIO window.
+///
+/// Every destination PTE must be completely empty and every physical frame
+/// must pass the same supervisor/cache/NX policy as a single-page mapping.
+/// Allocator mapping references are acquired as one transaction before any
+/// PTE is published. A failure leaves every destination slot and reference
+/// count unchanged.
+///
+/// # Safety
+/// Paging must be active. The caller must own or reserve the complete physical
+/// run, coordinate all virtual-address users, and ensure no remote CPU can
+/// retain a cached translation. This performs local TLB invalidation only and
+/// is BSP/single-core only.
+pub unsafe fn map_kernel_pages(
+    virtual_address: u32,
+    physical_address: u64,
+    page_count: usize,
+    flags: u32,
+) -> bool {
+    if !mmio_page_run_valid(virtual_address, page_count)
+        || physical_address == 0
+        || physical_address & (PAGE_SIZE as u64 - 1) != 0
+        || PAGING_STATE.load(Ordering::Acquire) != 2
+    {
+        return false;
+    }
+    let Some(span) = (page_count as u64 - 1).checked_mul(PAGE_SIZE as u64) else {
+        return false;
+    };
+    if physical_address.checked_add(span).is_none() {
+        return false;
+    }
+
+    let _mapping_guard = MMIO_MAPPING_LOCK.lock();
+    if PAGING_STATE.load(Ordering::Acquire) != 2 {
+        return false;
+    }
+    let bits = PHYSICAL_ADDRESS_BITS.load(Ordering::Acquire);
+    let tables = unsafe { core::ptr::addr_of_mut!(MMIO_PT).cast::<PageTable>() };
+
+    // Preflight all destination entries and physical-page policies before
+    // acquiring any allocator pins or publishing any PTE.
+    for index in 0..page_count {
+        let offset = index as u64 * PAGE_SIZE as u64;
+        let page_virtual = virtual_address + offset as u32;
+        let page_physical = physical_address + offset;
+        if !kernel_pte_mapping_supported_for_bits(page_physical, flags, bits) {
+            return false;
+        }
+        let Some((table_index, pt_index)) = mmio_page_indices(page_virtual) else {
+            return false;
+        };
+        let table = unsafe { tables.add(table_index) };
+        if unsafe { table_ptr(table).add(pt_index).read_volatile() } != 0 {
+            return false;
+        }
+    }
+
+    if !crate::memory::pin_contiguous_frame_mappings(physical_address, page_count) {
+        return false;
+    }
+
+    // Pinning and all validation are complete. No fallible operation remains:
+    // publish every PTE with the same permissions, then invalidate each VA.
+    let execute_disable = if NX_ENABLED.load(Ordering::Acquire) == 1 { PTE_NX } else { 0 };
+    for index in 0..page_count {
+        let offset = index as u64 * PAGE_SIZE as u64;
+        let page_virtual = virtual_address + offset as u32;
+        let page_physical = physical_address + offset;
+        let (table_index, pt_index) = mmio_page_indices(page_virtual).unwrap();
+        let table = unsafe { tables.add(table_index) };
+        unsafe {
+            table_ptr(table).add(pt_index).write_volatile(
+                (page_physical & physical_address_mask(bits))
+                    | ((flags as u64) & FLAGS_MASK)
+                    | PRESENT
+                    | execute_disable,
+            );
+        }
+        unsafe {
+            asm!("invlpg [{0:e}]", in(reg) page_virtual, options(nostack, preserves_flags));
+        }
+    }
+    true
+}
+
 /// Internal mapping entry point for the physical-copy scratch page. The public
 /// MMIO API deliberately cannot claim this slot.
 unsafe fn map_physical_copy_page(physical_address: u64) -> bool {
@@ -1273,6 +1394,83 @@ pub unsafe fn unmap_kernel_page(virtual_address: u32) -> bool {
     unsafe { unmap_kernel_page_inner(virtual_address) }
 }
 
+/// Atomically unmap a bounded run of physically contiguous MMIO pages.
+///
+/// The complete run is preflighted before any PTE is cleared. PTE snapshots
+/// are retained so a failed allocator unpin restores every translation. This
+/// API intentionally accepts only physically contiguous runs, matching
+/// `map_kernel_pages`, and performs local TLB invalidation only.
+///
+/// # Safety
+/// The caller must coordinate every user of the range and ensure no remote CPU
+/// can retain or use cached translations. This API is BSP/single-core only.
+pub unsafe fn unmap_kernel_pages(virtual_address: u32, page_count: usize) -> bool {
+    if !mmio_page_run_valid(virtual_address, page_count)
+        || PAGING_STATE.load(Ordering::Acquire) != 2
+    {
+        return false;
+    }
+    let _mapping_guard = MMIO_MAPPING_LOCK.lock();
+    if PAGING_STATE.load(Ordering::Acquire) != 2 {
+        return false;
+    }
+    let bits = PHYSICAL_ADDRESS_BITS.load(Ordering::Acquire);
+    let tables = unsafe { core::ptr::addr_of_mut!(MMIO_PT).cast::<PageTable>() };
+    let mut entries = [0u64; MAX_MMIO_BATCH_PAGES];
+    let mut first_physical = 0u64;
+
+    // Snapshot and validate every PTE. A hole, malformed entry, pin mismatch,
+    // or non-contiguous physical run rejects the request without mutation.
+    for index in 0..page_count {
+        let page_virtual = virtual_address + (index as u32 * PAGE_SIZE);
+        let Some((table_index, pt_index)) = mmio_page_indices(page_virtual) else {
+            return false;
+        };
+        let table = unsafe { tables.add(table_index) };
+        let entry = unsafe { table_ptr(table).add(pt_index).read_volatile() };
+        if !mmio_pte_entry_valid(entry, bits) {
+            return false;
+        }
+        let physical = entry & physical_address_mask(bits);
+        if !crate::memory::mapping_reference_matches(physical) {
+            return false;
+        }
+        if index == 0 {
+            first_physical = physical;
+        } else if physical != first_physical + index as u64 * PAGE_SIZE as u64 {
+            return false;
+        }
+        entries[index] = entry;
+    }
+
+    // Retire the complete virtual range before dropping its allocator pins.
+    for index in 0..page_count {
+        let page_virtual = virtual_address + (index as u32 * PAGE_SIZE);
+        let (table_index, pt_index) = mmio_page_indices(page_virtual).unwrap();
+        let table = unsafe { tables.add(table_index) };
+        unsafe {
+            table_ptr(table).add(pt_index).write_volatile(0);
+            asm!("invlpg [{0:e}]", in(reg) page_virtual, options(nostack, preserves_flags));
+        }
+    }
+
+    if !crate::memory::unpin_contiguous_frame_mappings(first_physical, page_count) {
+        // Batch unpin is itself all-or-nothing. Restore every exact PTE and
+        // invalidate again so a failed metadata transition cannot orphan pins.
+        for index in 0..page_count {
+            let page_virtual = virtual_address + (index as u32 * PAGE_SIZE);
+            let (table_index, pt_index) = mmio_page_indices(page_virtual).unwrap();
+            let table = unsafe { tables.add(table_index) };
+            unsafe {
+                table_ptr(table).add(pt_index).write_volatile(entries[index]);
+                asm!("invlpg [{0:e}]", in(reg) page_virtual, options(nostack, preserves_flags));
+            }
+        }
+        return false;
+    }
+    true
+}
+
 /// Internal teardown entry point for the physical-copy scratch page.
 unsafe fn unmap_physical_copy_page() -> bool {
     unsafe { unmap_kernel_page_inner(PHYSICAL_COPY_VIRTUAL) }
@@ -1318,6 +1516,109 @@ unsafe fn unmap_kernel_page_inner(virtual_address: u32) -> bool {
 }
 /// Verify range-wide permission changes preflight every page and never leave
 /// a partially modified range when one page has different attributes.
+/// Exercise all-or-nothing contiguous MMIO map/unmap batches and allocator pins.
+fn mmio_batch_mapping_self_test() -> bool {
+    const VIRTUAL: u32 = MMIO_BASE + 0x0080_0000;
+    const PAGE_COUNT: usize = 3;
+    let baseline = crate::memory::free_frame_count();
+    let Some(run_start) = crate::memory::allocate_contiguous_frames(PAGE_COUNT, 1) else {
+        return false;
+    };
+    let Some(probe_frame) = crate::memory::allocate_frame() else {
+        let _ = crate::memory::free_contiguous_frames(run_start, PAGE_COUNT);
+        return false;
+    };
+
+    let probe_mapped = unsafe {
+        map_kernel_page(VIRTUAL + (PAGE_COUNT as u32 - 1) * PAGE_SIZE, probe_frame as u64, WRITABLE as u32)
+    };
+    if !probe_mapped {
+        let _ = crate::memory::free_frame(probe_frame);
+        let _ = crate::memory::free_contiguous_frames(run_start, PAGE_COUNT);
+        return false;
+    }
+
+    let collision_rejected_atomically = !unsafe {
+        map_kernel_pages(VIRTUAL, run_start as u64, PAGE_COUNT, WRITABLE as u32)
+    }
+        && mapped_kernel_page(VIRTUAL).is_none()
+        && mapped_kernel_page(VIRTUAL + PAGE_SIZE).is_none()
+        && mapped_kernel_page(VIRTUAL + 2 * PAGE_SIZE) == Some((probe_frame as u64, WRITABLE as u32))
+        && (0..PAGE_COUNT).all(|index| {
+            crate::memory::allocated_frame_mapping_refs_match(
+                run_start as u64 + index as u64 * PAGE_SIZE as u64,
+                0,
+            )
+        })
+        && crate::memory::allocated_frame_mapping_refs_match(probe_frame as u64, 1);
+
+    let probe_removed = unsafe { unmap_kernel_page(VIRTUAL + 2 * PAGE_SIZE) };
+    let probe_freed = probe_removed && crate::memory::free_frame(probe_frame);
+    let invalid_ranges_rejected = !unsafe {
+        map_kernel_pages(VIRTUAL, run_start as u64, 0, WRITABLE as u32)
+    }
+        && !unsafe {
+            map_kernel_pages(VIRTUAL, run_start as u64, MAX_MMIO_BATCH_PAGES + 1, WRITABLE as u32)
+        }
+        && !unsafe {
+            map_kernel_pages(VIRTUAL + 1, run_start as u64, 1, WRITABLE as u32)
+        }
+        && !unsafe {
+            map_kernel_pages(PHYSICAL_COPY_VIRTUAL - PAGE_SIZE, run_start as u64, 2, WRITABLE as u32)
+        };
+
+    let mapped = probe_freed && unsafe {
+        map_kernel_pages(VIRTUAL, run_start as u64, PAGE_COUNT, WRITABLE as u32)
+    };
+    let every_page_pinned = mapped && (0..PAGE_COUNT).all(|index| {
+        let physical = run_start as u64 + index as u64 * PAGE_SIZE as u64;
+        mapped_kernel_page(VIRTUAL + index as u32 * PAGE_SIZE)
+            == Some((physical, WRITABLE as u32))
+            && crate::memory::allocated_frame_mapping_refs_match(physical, 1)
+    });
+
+    // A hole in the middle must reject the entire unmap while preserving both
+    // remaining PTEs and their allocator pins.
+    let middle_removed = every_page_pinned && unsafe { unmap_kernel_page(VIRTUAL + PAGE_SIZE) };
+    let hole_rejected_atomically = middle_removed
+        && !unsafe { unmap_kernel_pages(VIRTUAL, PAGE_COUNT) }
+        && mapped_kernel_page(VIRTUAL) == Some((run_start as u64, WRITABLE as u32))
+        && mapped_kernel_page(VIRTUAL + PAGE_SIZE).is_none()
+        && mapped_kernel_page(VIRTUAL + 2 * PAGE_SIZE)
+            == Some(((run_start + 2 * PAGE_SIZE) as u64, WRITABLE as u32))
+        && crate::memory::allocated_frame_mapping_refs_match(run_start as u64, 1)
+        && crate::memory::allocated_frame_mapping_refs_match(
+            (run_start + 2 * PAGE_SIZE) as u64, 1,
+        );
+
+    let middle_restored = hole_rejected_atomically && unsafe {
+        map_kernel_page(VIRTUAL + PAGE_SIZE, (run_start + PAGE_SIZE) as u64, WRITABLE as u32)
+    };
+    let all_unmapped = middle_restored && unsafe {
+        unmap_kernel_pages(VIRTUAL, PAGE_COUNT)
+    };
+    let every_pin_dropped = all_unmapped && (0..PAGE_COUNT).all(|index| {
+        crate::memory::allocated_frame_mapping_refs_match(
+            run_start as u64 + index as u64 * PAGE_SIZE as u64,
+            0,
+        ) && mapped_kernel_page(VIRTUAL + index as u32 * PAGE_SIZE).is_none()
+    });
+    let run_freed = every_pin_dropped
+        && crate::memory::free_contiguous_frames(run_start, PAGE_COUNT);
+
+    collision_rejected_atomically
+        && probe_removed
+        && probe_freed
+        && invalid_ranges_rejected
+        && every_page_pinned
+        && hole_rejected_atomically
+        && middle_restored
+        && all_unmapped
+        && every_pin_dropped
+        && run_freed
+        && crate::memory::free_frame_count() == baseline
+        && crate::memory::invariants_hold()
+}
 fn mmio_range_permission_self_test() -> bool {
     const VIRTUAL: u32 = MMIO_BASE + 0x0040_0000;
     let baseline = crate::memory::free_frame_count();
@@ -2563,6 +2864,7 @@ pub fn self_test() -> bool {
             }
      };
     let range_permissions_valid = mmio_range_permission_self_test();
+    let batch_mapping_valid = mmio_batch_mapping_self_test();
     let physical_copy_valid = physical_copy_self_test();
     if passed && range_permissions_valid && physical_copy_valid {
         crate::serial_write("[ OK ] Bounded physical-range copy maps page fragments temporarily, handles page crossings, and releases every mapping pin\n");
@@ -2576,5 +2878,8 @@ pub fn self_test() -> bool {
         crate::serial_write("[ OK ] MMIO range translation requires complete, physically contiguous pages with identical flags\n");
         crate::serial_write("[ OK ] MMIO mapping audit counts live mappings and rejects malformed PTEs\n");
     }
-    passed && range_permissions_valid && physical_copy_valid
+    if passed && range_permissions_valid && batch_mapping_valid && physical_copy_valid {
+        crate::serial_write("[ OK ] MMIO page batches map and unmap contiguous runs atomically, preserve allocator pins on rejection, and restore every PTE on teardown\\n");
+    }
+    passed && range_permissions_valid && batch_mapping_valid && physical_copy_valid
 }
