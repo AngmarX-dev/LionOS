@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=521" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=522" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -237,3 +237,6 @@ A follow-up correction aligns the exhaustive CPUID 0x1F test oracle with the exi
 
 
 The ACPI firmware-memory authorization path now has a boot self-test for half-open range overlap boundaries, including adjacency, containment, empty ranges, and checked-end overflow in either operand. Overflowing non-empty ranges remain conservatively treated as overlapping.
+
+
+The CPU topology boot self-test now checks all 1,024 ordered pairs of 5-bit CPUID 0x1F SMT/Core shift values through the complete enumerator. Nondecreasing shifts must publish the topology; descending pairs must reject the entire leaf and preserve the leaf-1 APIC identity fallback. Runtime discovery policy is unchanged and kernel capability remains 19%.

@@ -2267,3 +2267,11 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Change:** Added `acpi_memory_range_overlap_domain_is_exhaustive` and connected it to `self_test_failure_code`. The test covers partial and identical overlap, containment, adjacency from either side, zero-width contact, empty ranges, and overflow in the first, second, or both non-empty ranges. The expected contract is conservative: an overflowing non-empty range is treated as overlapping; an empty range never overlaps.
 - **Validation:** The regression runs in the existing boot-info self-test path, which is exercised by the QEMU CI boot workflow. Exact-SHA CI for this commit is pending.
 - **Scope and progress:** ACPI firmware-memory range validation only. No firmware access policy, APIC activation, or GUI behavior was changed. Capability estimate remains 19%.
+
+
+## 2026-12-30 — Exhaust CPUID topology shift ordering through the complete enumerator
+
+- **Audit finding:** The CPUID 0xB/0x1F decoder already rejects a topology level whose EAX[4:0] shift is smaller than the previous level's shift. Existing coverage checked representative helper values and one end-to-end descending pair, but did not exercise the complete 5-bit pair domain through the enumerator.
+- **Change:** Added `topology_shift_order_domain_is_exhaustive` to the CPU boot self-test. It drives all 1,024 ordered SMT/Core shift pairs (0–31 × 0–31) through the complete CPUID 0x1F parser. The independent oracle requires nondecreasing pairs to publish the topology and descending pairs to reject the whole leaf while preserving the original leaf-1 APIC ID fallback.
+- **Validation:** The new test is connected to the existing CPU boot self-test and will run in the QEMU CI path. Exact-SHA CI for this commit is required before claiming build or runtime success.
+- **Scope and progress:** CPU topology validation only; no APIC activation, interrupt-routing change, or GUI modification. Capability estimate remains 19%, because this closes a validation gap without adding a kernel subsystem.

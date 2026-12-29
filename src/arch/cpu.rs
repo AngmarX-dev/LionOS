@@ -598,6 +598,53 @@ fn topology_v2_level_types_exhaustively_validated() -> bool {
     true
 }
 
+/// Exercise every ordered pair of CPUID topology shift values through the full leaf parser.
+/// The second hierarchy level must never report a narrower shift than the SMT level.
+fn topology_shift_order_domain_is_exhaustive() -> bool {
+    let fallback = decode_features(1, 0x0C00_0000, 0, 0);
+    let mut previous = 0u32;
+    while previous < 32 {
+        let mut current = 0u32;
+        while current < 32 {
+            let parsed = enumerate_topology_leaf_with(
+                fallback,
+                0x1F,
+                true,
+                |_, subleaf| match subleaf {
+                    0 => TopologyRegisters {
+                        eax: previous,
+                        ebx: 2,
+                        ecx: 0x100,
+                        edx: 0x1234,
+                    },
+                    1 => TopologyRegisters {
+                        eax: current,
+                        ebx: 2,
+                        ecx: 0x201,
+                        edx: 0x1234,
+                    },
+                    _ => TopologyRegisters {
+                        eax: 0,
+                        ebx: 0,
+                        ecx: 2,
+                        edx: 0x1234,
+                    },
+                },
+            );
+            let expected_valid = current >= previous;
+            if parsed.topology_leaf_supported != expected_valid
+                || parsed.initial_apic_id
+                    != if expected_valid { 0x1234 } else { fallback.initial_apic_id }
+            {
+                return false;
+            }
+            current += 1;
+        }
+        previous += 1;
+    }
+    true
+}
+
 /** Exhaust every bit in the CPUID topology EAX, EBX and ECX register fields. */
 fn topology_reserved_bits_domain_is_exact() -> bool {
     let mut field = 0u32;
@@ -1207,6 +1254,7 @@ pub fn self_test() -> bool {
         && topology_shift_order_valid(0, 1)
         && topology_shift_order_valid(4, 4)
         && !topology_shift_order_valid(4, 3)
+        && topology_shift_order_domain_is_exhaustive()
         && topology_reserved_bits_valid(0x1F, 0xFFFF, 0x0201)
         && topology_level_count_valid(1)
         && topology_level_count_valid(0xFFFF)
