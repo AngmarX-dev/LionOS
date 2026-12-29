@@ -753,7 +753,7 @@ pub fn self_test() -> bool {
         crate::serial_write("[FAIL] Runtime invalid-duration microsecond/millisecond/nanosecond sleep rejection changed scheduler state\n");
         return false;
     }
-    crate::serial_write("[ OK ] Runtime tick sleeps require a configured PIT clock; sleep APIs reject zero/overflowing durations, ambiguous tick delays, and deadlines without a Running task, preserving scheduler state\n");
+    crate::serial_write("[ OK ] Runtime tick sleeps require a configured PIT clock and unmasked IRQ0; sleep APIs reject unavailable timer sources, zero/overflowing durations, ambiguous tick delays, and deadlines without a Running task, preserving scheduler state\n");
     if !active_irq_stack_bounds_resolution_self_test() {
         crate::serial_write("[FAIL] IRQ stack ownership resolver bootstrap/task/idle test failed\n");
         return false;
@@ -1562,6 +1562,20 @@ fn wait_for_one_hardware_pit_tick() -> bool {
     true
 }
 
+/// Toggle IRQ0 for the live timed-sleep runtime probe and verify the PIC readback.
+/// The generic sleep API must reject a masked timer source; this test explicitly
+/// opens IRQ0 only while a sleeper needs timer delivery and closes it afterwards.
+fn set_runtime_pit_irq0_masked(masked: bool) -> bool {
+    let changed = unsafe {
+        if masked {
+            crate::arch::pic::mask_irq(0)
+        } else {
+            crate::arch::pic::unmask_irq(0)
+        }
+    };
+    changed && unsafe { crate::arch::pic::is_masked(0) } == Some(masked)
+}
+
 /// Idle test entry: dispatch from idle, then return to bootstrap after reaping.
 extern "C" fn idle_runtime_entry() -> ! {
     // Refuse to retire a context while this very stack is still executing.
@@ -1756,19 +1770,25 @@ extern "C" fn idle_runtime_task_entry() {
     // It returns only after idle observes expiry and dispatches this task again.
     // Leave one full tick of slack after the snapshot: IRQ0 may arrive before
     // sleep_current_until_tick acquires the scheduler lock and validates it.
+    if !set_runtime_pit_irq0_masked(false) {
+        halt_forever();
+    }
     let deadline = crate::arch::pit::monotonic_ticks().wrapping_add(16);
-    if !sleep_current_until_tick(deadline) {
+    if !sleep_current_until_tick(deadline) || !set_runtime_pit_irq0_masked(true) {
         halt_forever();
     }
-    crate::serial_write("[ OK ] absolute-deadline sleep resumed through the already-active idle context\n");
+    crate::serial_write("[ OK ] absolute-deadline sleep resumed through the already-active idle context\\n");
 
-    // Exercise the relative-tick API from the same live Running task. This
-    // verifies its locked snapshot/deadline path and the real idle wakeup,
-    // rather than only testing invalid requests with no current task.
-    if !sleep_current_for_ticks(16) {
+    // Exercise the relative-tick API with the same explicit timer-source
+    // lifecycle: IRQ0 is unmasked only for the blocking interval and remasked
+    // after the task resumes on its own stack.
+    if !set_runtime_pit_irq0_masked(false)
+        || !sleep_current_for_ticks(16)
+        || !set_runtime_pit_irq0_masked(true)
+    {
         halt_forever();
     }
-    crate::serial_write("[ OK ] relative PIT-tick sleep resumed through the already-active idle context\n");
+    crate::serial_write("[ OK ] relative PIT-tick sleep resumed through the already-active idle context\\n");
 }
 
 /// Idle-context safe point invoked after HLT returns from an interrupt.
