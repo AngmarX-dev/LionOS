@@ -2464,3 +2464,12 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Safety invariants:** The single iterator constructor still validates the SDT signature, length, checksum, every record boundary, and known-record semantics before any helper runs. Standalone public validator APIs continue to validate their own inputs. The underlying byte slice is immutable for the duration of parsing.
 - **Validation:** The exact-SHA workflow must verify freestanding compilation, Multiboot2 validation, ISO packaging, and QEMU boot after this commit. No result is claimed before that workflow completes.
 - **Scope and progress:** In-memory ACPI MADT parser only. No firmware MMIO access, APIC activation, interrupt routing changes, or GUI changes. Kernel capability estimate remains 19%.
+
+
+## 2026-12-30 — Implement and verify the shared validated MADT iterator path
+
+- **Post-commit verification finding:** The preceding documentation/cache commit `6ff9d2e0481eb39ea909a94aba8790f3336e4211` recorded the planned parser-state reuse but its source blob did not contain the refactor. The branch was re-read immediately and the source change was applied as a separate append-only follow-up; no history was rewritten.
+- **Implementation:** `AcpiMadtEntries` is now `Copy`. The public processor-topology and routing-uniqueness validators remain validating wrappers, delegating to private helpers that consume already-validated iterator bounds. `parse_acpi_madt` constructs the iterator once and reuses copies for both uniqueness checks before consuming the original iterator for metadata extraction.
+- **Safety:** The single constructor still validates the ACPI SDT signature, length, checksum, record boundaries, and known-record semantics. Standalone public APIs retain their full validation. No raw firmware address is dereferenced by this in-memory parser.
+- **Validation:** The exact-SHA workflow for this source-bearing commit must complete freestanding compilation, Multiboot2 validation, ISO packaging and QEMU boot before success can be claimed.
+- **Scope and progress:** Rust ACPI MADT parsing only; no GUI changes. Kernel capability estimate remains 19%.
