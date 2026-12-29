@@ -1918,15 +1918,23 @@ pub extern "C" fn lionos_irq_handler(frame: *const InterruptContextFrame) {
         }
         Some(LegacyIrqRoute::Unhandled) => {
             // A valid but unregistered source must not be allowed to generate
-            // an unbounded stream of interrupts. Quarantine its line before
-            // sending EOI; if the PIC refuses the mask transition, fail closed.
-            if !unsafe { super::pic::mask_irq(validated_irq) } {
+            // an unbounded stream of interrupts. Quarantine its line first,
+            // then complete the PIC transaction before optional serial output.
+            // Even a failed mask readback must not leave the IRQ in service.
+            let quarantined = unsafe { super::pic::mask_irq(validated_irq) };
+            if !unsafe { super::pic::finish_irq(completion) } {
+                crate::serial_write("[IRQ] failed to complete PIC acknowledgement\n");
+                crate::halt_forever();
+            }
+            LEGACY_IRQ_COUNTS[validated_irq as usize].fetch_add(1, Ordering::Relaxed);
+            if !quarantined {
                 crate::serial_write("[IRQ] failed to quarantine unhandled legacy line\n");
                 crate::halt_forever();
             }
             crate::serial_write("[IRQ] quarantined unhandled legacy line ");
             crate::serial_hex(validated_irq as u32);
             crate::serial_write("\n");
+            return;
         },
         None => {
             crate::serial_write("[IRQ] validated line has no legacy route\n");
