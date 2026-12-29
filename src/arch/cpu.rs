@@ -39,12 +39,6 @@ pub enum CpuCoreType {
     IntelAtom,
 }
 
-/// Features reported by CPUID leaves 1, 0x7, 0x1A, 0xB and 0x1F.
-///
-/// `avx_osxsave` means the processor advertises XSAVE, OSXSAVE and AVX
-/// together. It does not mean AVX state has been enabled in XCR0. Hybrid
-/// metadata describes only the logical processor on which CPUID was run.
-#[derive(Clone, Copy)]
 /// Read-only snapshot of the architectural IA32_APIC_BASE MSR.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ApicBaseState {
@@ -114,6 +108,12 @@ pub unsafe fn apic_base_state(_features: CpuFeatures) -> Option<ApicBaseState> {
     None
 }
 
+/// Features reported by CPUID leaves 1, 0x7, 0x1A, 0xB and 0x1F.
+///
+/// `avx_osxsave` means the processor advertises XSAVE, OSXSAVE and AVX
+/// together. It does not mean AVX state has been enabled in XCR0. Hybrid
+/// metadata describes only the logical processor on which CPUID was run.
+#[derive(Clone, Copy)]
 pub struct CpuFeatures {
     pub cpuid: bool,
     pub max_basic_leaf: u32,

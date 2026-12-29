@@ -2980,7 +2980,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         Some(state) if state.enabled => serial_write("[INFO] Firmware reports the local APIC enabled in xAPIC mode; no APIC registers are modified\n"),
         Some(_) => serial_write("[INFO] Firmware reports the local APIC globally disabled; legacy PIC routing is retained\n"),
         None => serial_write("[INFO] Local APIC base MSR is unavailable or failed validation; legacy PIC routing is retained\n"),
-    }
+    };
     match unsafe { paging::init(cpu.pae, cpu.physical_address_bits, cpu.nx, cpu.msr) } {
         Ok(()) => {
             serial_write("[ OK ] PAE paging enabled; 256 MiB identity map and MMIO window installed\n");
