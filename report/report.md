@@ -1556,3 +1556,8 @@ The first CI build for transactional MMIO page batches stopped at a compile-time
 #### MMIO batch QEMU serial diagnostic newline repair
 
 After correcting the compile-time upper-window fixture, the next CI run compiled the kernel, validated Multiboot2, packaged the ISO, and executed the new batch-mapping regression successfully in QEMU. The run then failed the repository's serial-source hygiene check because the new success diagnostic encoded a literal backslash-n rather than a Rust newline escape. Corrected the diagnostic to emit a real line terminator; the new MMIO batch test itself had passed and no paging/allocator behavior changed. A fresh CI run is required for end-to-end confirmation. Capability estimate remains 18%.
+
+
+#### Final MMIO batch serial newline literal correction
+
+The follow-up CI run completed successfully, including the new QEMU mapping-batch regression, but inspection of the raw serial artifact showed the diagnostic suffix had become the literal text `undefined` after an incorrect source-edit replacement call. The CI substring assertion did not detect that suffix because it matched the diagnostic prefix. Replaced the suffix with the exact single Rust newline escape (`\\n`) and verified the source line ends with that escape rather than an extra token. The paging behavior and successful QEMU test remain unchanged; a fresh run is required to validate the corrected emitted line. Capability estimate remains 18%.
