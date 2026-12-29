@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=457" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=458" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -115,3 +115,6 @@ Zeroed contiguous frame allocation now routes unbounded, address-ceiling-limited
 
 
 A defensive arithmetic-failure path in the shared zeroed-frame helper now explicitly releases its complete reservation before returning, preserving the allocator's failure-atomic contract even if the post-allocation range checks ever encounter an unexpected overflow. Overall kernel capability remains 19%.
+
+
+The shared allocator's effective address ceiling now explicitly widens the optional u32 caller limit to the u64 identity-map address domain before taking the minimum; frame-count conversion also uses the matching u64 page-size domain. Overall kernel capability remains 19%.

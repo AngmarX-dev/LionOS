@@ -1852,11 +1852,10 @@ fn allocate_zeroed_contiguous_frames_inner(
     }
 
     let byte_len = count.checked_mul(PAGE_SIZE as usize)?;
-    let ceiling = core::cmp::min(
-        max_address_exclusive.unwrap_or(IDENTITY_MAP_LIMIT),
-        IDENTITY_MAP_LIMIT,
-    );
-    let max_frame_exclusive = (ceiling / PAGE_SIZE) as usize;
+    let ceiling = max_address_exclusive
+        .map_or(IDENTITY_MAP_LIMIT, |limit| limit as u64)
+        .min(IDENTITY_MAP_LIMIT);
+    let max_frame_exclusive = (ceiling / PAGE_SIZE as u64) as usize;
     let address = allocate_contiguous_frames_bounded_with_boundary(
         count,
         alignment_frames,
