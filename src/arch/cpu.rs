@@ -441,6 +441,27 @@ const _: [(); 1] = [(); topology_level_count_valid(0xFFFF) as usize];
 const _: [(); 0] = [(); topology_level_count_valid(0) as usize];
 const _: [(); 0] = [(); topology_level_count_valid(0x0001_0001) as usize];
 
+/// Exhaust the complete 16-bit logical-processor count field and independently
+/// set every reserved upper EBX bit alongside a valid nonzero count.
+fn topology_level_count_domain_is_exact() -> bool {
+    let mut count = 0u32;
+    while count <= 0xFFFF {
+        if topology_level_count_valid(count) != (count != 0) {
+            return false;
+        }
+        count += 1;
+    }
+
+    let mut reserved_bit = 16u32;
+    while reserved_bit < 32 {
+        if topology_level_count_valid(1 | (1u32 << reserved_bit)) {
+            return false;
+        }
+        reserved_bit += 1;
+    }
+    true
+}
+
 /// Validate the CPUID 0xB/0x1F x2APIC-ID shift field.
 const fn topology_shift_valid(shift: u8) -> bool {
     // EAX[4:0] is the complete architectural shift field.
@@ -739,6 +760,7 @@ pub fn features() -> CpuFeatures {
 
 /// Validate feature decoding, topology enumeration and fallback behavior.
 pub fn self_test() -> bool {
+    if !topology_level_count_domain_is_exact() { return false; }
     let edx = (1 << 3) | (1 << 5) | (1 << 6) | (1 << 9) | (1 << 25) | (1 << 26);
     let ecx = (1 << 0) | (1 << 9) | (1 << 19) | (1 << 20) | (1 << 21)
         | (1 << 26) | (1 << 27) | (1 << 28);

@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=515" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=516" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -210,3 +210,8 @@ The boot-info self-test now checks all 4,096 possible low-page offsets for an ot
 ### Correct the duplicate-processor MADT regression fixture
 
 The QEMU boot self-test exposed a malformed Type-9 x2APIC fixture in the duplicate-processor-UID regression: the fixture placed the x2APIC ID in bytes 2–3, which ACPI reserves, instead of bytes 4–7. The test therefore failed MADT structural validation before reaching the intended duplicate-UID assertion. The fixture now keeps reserved bytes zero and encodes the ID at its specified offset. This repairs the test input, not parser permissiveness; the strict reserved-byte checks remain intact. Kernel capability remains 19%; no GUI files changed.
+
+
+### Exhaustively validate CPUID topology processor counts
+
+The CPU topology self-test now sweeps every value in the 16-bit CPUID EBX logical-processor count field, accepting exactly the nonzero values. It then independently sets each reserved upper EBX bit alongside a valid count and verifies rejection. This closes the boundary-coverage gap in the topology enumerator's count-field contract; it does not change CPU discovery policy or enable APIC mode. Kernel capability remains 19%; no GUI files changed.

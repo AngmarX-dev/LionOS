@@ -2210,3 +2210,11 @@ A specification audit of the ACPI 6.6 MADT tables found two missing structural c
 - **Correction:** Rebuilt the fixture with zero reserved bytes and moved the x2APIC ID to its correct little-endian field. The duplicate processor UID remains identical to the legacy Local APIC record, so the intended identity-collision assertion is preserved. Production parser validation was not weakened.
 - **Validation:** Source review confirms the fixture now follows the Type-9 16-byte layout (type, length, reserved, x2APIC ID, flags, processor UID). Exact-SHA CI must rerun the full QEMU self-test before this correction can be called verified.
 - **Scope and progress:** Kernel boot self-test only; no GUI changes. Capability estimate remains 19% because this repairs malformed test data rather than adding a kernel capability.
+
+
+## 2026-12-30 — Exhaustively validate CPUID topology processor-count fields
+
+- **Audit finding:** The CPUID 0xB/0x1F topology decoder correctly required EBX[15:0] to be nonzero and EBX[31:16] to be zero, but its self-test covered only a few representative values. The full 16-bit count domain and each reserved upper bit were not independently exercised.
+- **Change:** Added a bounded CPU self-test sweep over all 65,536 low-word values, requiring acceptance exactly when the reported logical-processor count is nonzero. A second loop sets each of EBX[31:16] independently alongside a valid low-word count and requires rejection. The new check runs as part of the existing CPU feature/topology self-test.
+- **Validation:** The logic is covered by the same boot-time CPU self-test path used by the QEMU CI job. The exact-SHA workflow for this commit must complete before recording runtime success.
+- **Scope and progress:** CPU topology validation only; no APIC activation, interrupt-routing change, or GUI modification. Capability estimate remains 19% because this is validation hardening rather than a new kernel subsystem.
