@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=455" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=456" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -109,3 +109,6 @@ The zeroed boundary-constrained frame API shares the canonical zeroing/rollback 
 
 
 The low-address zeroed contiguous allocator now has a combined QEMU regression for its address ceiling and power-of-two DMA boundary. It rejects malformed alignment/boundary requests and an unusably low ceiling without changing allocator accounting, then recycles a poisoned run and verifies the returned run remains below 16 MiB, aligned, contained in one 64 KiB window, completely zeroed, and atomically releasable. Overall kernel capability remains 19%.
+
+
+Zeroed contiguous frame allocation now routes unbounded, address-ceiling-limited, and DMA-boundary-limited requests through one checked reservation/rollback/zeroing helper. This removes three divergent implementations while retaining the exclusive ceiling and boundary checks; the existing QEMU regressions exercise each public contract. Overall kernel capability remains 19%.

@@ -1814,7 +1814,7 @@ pub fn allocate_zeroed_frame() -> Option<u32> {
 /// is covered by the writable bootstrap identity map. The caller owns the
 /// complete run and should release it atomically with free_contiguous_frames.
 pub fn allocate_zeroed_contiguous_frames(count: usize, alignment_frames: usize) -> Option<u32> {
-    allocate_zeroed_contiguous_frames_inner(count, alignment_frames, None)
+    allocate_zeroed_contiguous_frames_inner(count, alignment_frames, None, None)
 }
 
 /// Allocate a zero-filled contiguous run that stays within one power-of-two
@@ -1832,6 +1832,7 @@ pub fn allocate_zeroed_contiguous_frames_with_boundary(
     allocate_zeroed_contiguous_frames_inner(
         count,
         alignment_frames,
+        None,
         Some(boundary_frames),
     )
 }
@@ -1839,27 +1840,49 @@ pub fn allocate_zeroed_contiguous_frames_with_boundary(
 fn allocate_zeroed_contiguous_frames_inner(
     count: usize,
     alignment_frames: usize,
+    max_address_exclusive: Option<u32>,
     boundary_frames: Option<usize>,
 ) -> Option<u32> {
-    if !crate::paging::paging_is_active() || count == 0 || count > MAX_FRAMES {
+    if !crate::paging::paging_is_active()
+        || count == 0
+        || count > MAX_FRAMES
+        || max_address_exclusive == Some(0)
+    {
         return None;
     }
+
     let byte_len = count.checked_mul(PAGE_SIZE as usize)?;
-    let address = match boundary_frames {
-        Some(boundary) => {
-            allocate_contiguous_frames_with_boundary(count, alignment_frames, boundary)?
-        }
-        None => allocate_contiguous_frames(count, alignment_frames)?,
-    };
-    let end = address as u64 + byte_len as u64;
-    if address == 0 || end > IDENTITY_MAP_LIMIT {
+    let ceiling = core::cmp::min(
+        max_address_exclusive.unwrap_or(IDENTITY_MAP_LIMIT),
+        IDENTITY_MAP_LIMIT,
+    );
+    let max_frame_exclusive = (ceiling / PAGE_SIZE) as usize;
+    let address = allocate_contiguous_frames_bounded_with_boundary(
+        count,
+        alignment_frames,
+        max_frame_exclusive,
+        boundary_frames,
+    )?;
+    let end = (address as u64).checked_add(byte_len as u64)?;
+    let first_frame = (address / PAGE_SIZE) as usize;
+    let last_frame_exclusive = first_frame.checked_add(count)?;
+    let boundary_valid = boundary_frames.map_or(true, |boundary| {
+        boundary != 0
+            && boundary.is_power_of_two()
+            && count <= boundary
+            && first_frame / boundary == (last_frame_exclusive - 1) / boundary
+    });
+
+    if address == 0 || end > ceiling as u64 || end > IDENTITY_MAP_LIMIT || !boundary_valid {
         // The run was allocated as one ownership unit. Roll it back with the
         // same all-or-nothing contract instead of exposing partial release.
         let _ = free_contiguous_frames(address, count);
         return None;
     }
-    // SAFETY: paging is active, the complete range is inside the writable
-    // identity map, and the contiguous allocator exclusively reserved it.
+
+    // SAFETY: paging is active, the complete range is below the effective
+    // ceiling and inside the writable identity map, and the bounded allocator
+    // exclusively reserved every frame (including any requested DMA window).
     unsafe { core::ptr::write_bytes(address as *mut u8, 0, byte_len); }
     Some(address)
 }
@@ -1875,25 +1898,12 @@ pub fn allocate_zeroed_contiguous_frames_below(
     alignment_frames: usize,
     max_address_exclusive: u32,
 ) -> Option<u32> {
-    if !crate::paging::paging_is_active()
-        || max_address_exclusive == 0
-        || count == 0
-        || count > MAX_FRAMES
-    {
-        return None;
-    }
-    let byte_len = count.checked_mul(PAGE_SIZE as usize)?;
-    let ceiling = core::cmp::min(max_address_exclusive as u64, IDENTITY_MAP_LIMIT) as u32;
-    let address = allocate_contiguous_frames_below(count, alignment_frames, ceiling)?;
-    let end = address as u64 + byte_len as u64;
-    if address == 0 || end > ceiling as u64 || end > IDENTITY_MAP_LIMIT {
-        let _ = free_contiguous_frames(address, count);
-        return None;
-    }
-    // SAFETY: paging is active, the complete range is inside the writable
-    // identity map, and this call exclusively reserved the complete run.
-    unsafe { core::ptr::write_bytes(address as *mut u8, 0, byte_len); }
-    Some(address)
+    allocate_zeroed_contiguous_frames_inner(
+        count,
+        alignment_frames,
+        Some(max_address_exclusive),
+        None,
+    )
 }
 
 /// Allocate a zeroed contiguous run below an exclusive address ceiling and
@@ -1909,42 +1919,12 @@ pub fn allocate_zeroed_contiguous_frames_below_with_boundary(
     max_address_exclusive: u32,
     boundary_frames: usize,
 ) -> Option<u32> {
-    if !crate::paging::paging_is_active()
-        || max_address_exclusive == 0
-        || count == 0
-        || count > MAX_FRAMES
-        || boundary_frames == 0
-        || !boundary_frames.is_power_of_two()
-        || count > boundary_frames
-    {
-        return None;
-    }
-    let byte_len = count.checked_mul(PAGE_SIZE as usize)?;
-    let ceiling = core::cmp::min(max_address_exclusive as u64, IDENTITY_MAP_LIMIT) as u32;
-    let max_frame_exclusive = (ceiling / PAGE_SIZE) as usize;
-    let address = allocate_contiguous_frames_bounded_with_boundary(
+    allocate_zeroed_contiguous_frames_inner(
         count,
         alignment_frames,
-        max_frame_exclusive,
+        Some(max_address_exclusive),
         Some(boundary_frames),
-    )?;
-    let end = address as u64 + byte_len as u64;
-    let first_frame = (address / PAGE_SIZE) as usize;
-    let last_frame_exclusive = first_frame + count;
-    if address == 0
-        || end > ceiling as u64
-        || end > IDENTITY_MAP_LIMIT
-        || first_frame / boundary_frames
-            != (last_frame_exclusive - 1) / boundary_frames
-    {
-        let _ = free_contiguous_frames(address, count);
-        return None;
-    }
-    // SAFETY: paging is active, the complete range is below the effective
-    // ceiling, inside the writable identity map and one device boundary,
-    // and this call owns every frame in the run.
-    unsafe { core::ptr::write_bytes(address as *mut u8, 0, byte_len); }
-    Some(address)
+    )
 }
 
 /// Return a previously allocated frame to the allocator without scrubbing it.
