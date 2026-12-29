@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=458" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=459" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -118,3 +118,6 @@ A defensive arithmetic-failure path in the shared zeroed-frame helper now explic
 
 
 The shared allocator's effective address ceiling now explicitly widens the optional u32 caller limit to the u64 identity-map address domain before taking the minimum; frame-count conversion also uses the matching u64 page-size domain. Overall kernel capability remains 19%.
+
+
+The low-address zeroed contiguous-frame boot regression now probes the exclusive-ceiling edge at a real allocator-selected run: a ceiling one byte short of the run's end must reject the request without changing allocator accounting, while a ceiling exactly equal to the run's end must accept it, return the same aligned run, zero every byte, and release it cleanly. This explicitly guards against accidentally accepting a partially covered final physical frame. Overall kernel capability remains 19%.

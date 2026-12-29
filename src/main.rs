@@ -209,6 +209,68 @@ fn test_zeroed_contiguous_frame_allocation_below_with_boundary() -> bool {
         return false;
     }
 
+    // An exclusive ceiling must not admit a final frame that only partially
+    // fits. Probe the allocator's first-fit location so the one-byte-short
+    // ceiling is guaranteed to exclude that exact run.
+    let ceiling_probe = match memory::allocate_contiguous_frames(
+        FRAME_COUNT, ALIGNMENT_FRAMES,
+    ) {
+        Some(address) => address,
+        None => return false,
+    };
+    let probe_bytes = match (FRAME_COUNT as u32).checked_mul(memory::PAGE_SIZE) {
+        Some(bytes) => bytes,
+        None => return false,
+    };
+    let exact_ceiling = match ceiling_probe.checked_add(probe_bytes) {
+        Some(end) => end,
+        None => return false,
+    };
+    unsafe {
+        core::ptr::write_bytes(ceiling_probe as *mut u8, 0x5A, probe_bytes as usize);
+    }
+    if !memory::free_contiguous_frames(ceiling_probe, FRAME_COUNT) {
+        return false;
+    }
+    let one_byte_short_ceiling = exact_ceiling - 1;
+    let partial_final_frame_rejected =
+        memory::allocate_zeroed_contiguous_frames_below(
+            FRAME_COUNT, ALIGNMENT_FRAMES, one_byte_short_ceiling,
+        ).is_none()
+        && memory::free_frame_count() == before
+        && memory::invariants_hold();
+    let exact_exclusive_ceiling = match
+        memory::allocate_zeroed_contiguous_frames_below(
+            FRAME_COUNT, ALIGNMENT_FRAMES, exact_ceiling,
+        )
+    {
+        Some(address) => address,
+        None => return false,
+    };
+    let exact_ceiling_range_valid = exact_exclusive_ceiling == ceiling_probe
+        && exact_exclusive_ceiling as u64 + probe_bytes as u64
+            == exact_ceiling as u64;
+    let mut exact_ceiling_zeroed = true;
+    for offset in 0..probe_bytes as usize {
+        if unsafe {
+            core::ptr::read_volatile((exact_exclusive_ceiling as *const u8).add(offset))
+        } != 0 {
+            exact_ceiling_zeroed = false;
+            break;
+        }
+    }
+    let exact_ceiling_released =
+        memory::free_contiguous_frames(exact_exclusive_ceiling, FRAME_COUNT);
+    if !partial_final_frame_rejected
+        || !exact_ceiling_range_valid
+        || !exact_ceiling_zeroed
+        || !exact_ceiling_released
+        || memory::free_frame_count() != before
+        || !memory::invariants_hold()
+    {
+        return false;
+    }
+
     let poisoned = match memory::allocate_contiguous_frames_below(
         FRAME_COUNT, ALIGNMENT_FRAMES, ADDRESS_CEILING,
     ) {
