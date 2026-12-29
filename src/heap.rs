@@ -32,6 +32,13 @@ struct Header {
 const HEADER_BYTES: usize = core::mem::size_of::<Header>();
 const _: [(); 24] = [(); HEADER_BYTES];
 const _: [(); UNITS] = [(); WORDS * 32];
+const fn bitmap_range_mask(bit_offset: usize, width: usize) -> u32 {
+    if width == 32 { u32::MAX } else { ((1u32 << width) - 1) << bit_offset }
+}
+const _: [(); 1] = [(); (bitmap_range_mask(0, 32) == u32::MAX) as usize];
+const _: [(); 1] = [(); (bitmap_range_mask(28, 4) == 0xF000_0000) as usize];
+const _: [(); 1] = [(); (bitmap_range_mask(31, 1) == 0x8000_0000) as usize];
+
 
 fn allocation_header_checksum(
     address: usize,
@@ -67,6 +74,22 @@ impl State {
         if value { self.bitmap[slot / 32] |= mask; }
         else { self.bitmap[slot / 32] &= !mask; }
     }
+
+    /// Update a half-open slot range a bitmap word at a time.
+    /// Callers hold STATE's lock and provide a range within the fixed arena.
+    fn set_range(&mut self, mut first: usize, end: usize, value: bool) {
+        while first < end {
+            let word_index = first / 32;
+            let bit_offset = first % 32;
+            let word_end = core::cmp::min(end, (word_index + 1) * 32);
+            let width = word_end - first;
+            let mask = bitmap_range_mask(bit_offset, width);
+            if value { self.bitmap[word_index] |= mask; }
+            else { self.bitmap[word_index] &= !mask; }
+            first = word_end;
+        }
+    }
+
 
     fn occupied_slots(&self) -> usize {
         self.bitmap.iter().map(|word| word.count_ones() as usize).sum()
@@ -107,7 +130,7 @@ impl State {
 
             let Some(offset) = data.checked_sub(block_start) else { return ptr::null_mut(); };
             if offset > u32::MAX as usize { return ptr::null_mut(); }
-            for slot in start..limit { self.mark(slot, true); }
+            self.set_range(start, limit, true);
             let header_start = start as u32;
             let header_slots = slots as u32;
             let header_offset = offset as u32;
@@ -170,7 +193,7 @@ impl State {
             return false;
         };
         let limit = start + slots;
-        for slot in start..limit { self.mark(slot, false); }
+        self.set_range(start, limit, false);
         let header_address = (pointer as usize) - HEADER_BYTES;
         unsafe { ptr::write_unaligned(header_address as *mut u32, 0); }
         true
@@ -194,7 +217,7 @@ impl State {
         let Some(limit) = start.checked_add(required_slots) else { return ReallocationPlan::Failed; };
 
         if required_slots <= old_slots {
-            for slot in (start + required_slots)..(start + old_slots) { self.mark(slot, false); }
+            self.set_range(start + required_slots, start + old_slots, false);
             header.slots = required_slots as u32;
             header.size = new_layout.size() as u32;
             header.checksum = allocation_header_checksum(address, header.start, header.slots, header.offset, header.size, header.alignment);
@@ -203,7 +226,7 @@ impl State {
         }
 
         if limit <= UNITS && (start + old_slots..limit).all(|slot| !self.used(slot)) {
-            for slot in (start + old_slots)..limit { self.mark(slot, true); }
+            self.set_range(start + old_slots, limit, true);
             header.slots = required_slots as u32;
             header.size = new_layout.size() as u32;
             header.checksum = allocation_header_checksum(address, header.start, header.slots, header.offset, header.size, header.alignment);
