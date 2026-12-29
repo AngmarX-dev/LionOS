@@ -2710,6 +2710,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                 halt_forever();
             }
             serial_write("[ OK ] Physical frame release scrubs all bytes under allocator lock and rejects live mapping pins without mutation\n");
+            if !memory::zeroed_contiguous_release_self_test() {
+                serial_write("[FAIL] Zeroed contiguous frame release was not atomic across mapping-pin rejection and full-range scrubbing\n");
+                halt_forever();
+            }
+            serial_write("[ OK ] Zeroed contiguous release scrubs the complete bounded run atomically and rejects any live mapping pin without mutation\n");
             if !test_zeroed_contiguous_frame_allocation() {
                 serial_write("[FAIL] Zeroed contiguous frame allocation failed alignment, full-range clearing or ownership checks\n");
                 halt_forever();

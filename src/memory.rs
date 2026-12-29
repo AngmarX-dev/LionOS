@@ -47,6 +47,34 @@ const _: [(); 1] = [(); (bitmap_range_mask(2, 0, 32) == 0) as usize];
 
 const MAX_FRAMES: usize = 65_536; // 256 MiB identity-mapped physical window / 4 KiB
 const IDENTITY_MAP_LIMIT: u64 = 0x1000_0000;
+/// Bound zeroed contiguous release to 64 KiB so IRQ-disabled scrubbing has
+/// a predictable upper bound. Larger runs must be retired in smaller units.
+const MAX_ZEROED_CONTIGUOUS_RELEASE_FRAMES: usize = 16;
+
+/// A zeroed contiguous release must fit completely in the writable identity map.
+const fn zeroed_contiguous_range_valid(address: u32, count: usize) -> bool {
+    if address == 0
+        || address & (PAGE_SIZE - 1) != 0
+        || count == 0
+        || count > MAX_ZEROED_CONTIGUOUS_RELEASE_FRAMES
+    {
+        return false;
+    }
+    let Some(byte_len) = count.checked_mul(PAGE_SIZE as usize) else {
+        return false;
+    };
+    let Some(end) = (address as u64).checked_add(byte_len as u64) else {
+        return false;
+    };
+    end <= IDENTITY_MAP_LIMIT
+}
+
+const _: [(); 1] = [(); zeroed_contiguous_range_valid(PAGE_SIZE, 1) as usize];
+const _: [(); 1] = [(); zeroed_contiguous_range_valid(PAGE_SIZE, MAX_ZEROED_CONTIGUOUS_RELEASE_FRAMES) as usize];
+const _: [(); 0] = [(); zeroed_contiguous_range_valid(PAGE_SIZE, MAX_ZEROED_CONTIGUOUS_RELEASE_FRAMES + 1) as usize];
+const _: [(); 0] = [(); zeroed_contiguous_range_valid(PAGE_SIZE + 1, 1) as usize];
+const _: [(); 0] = [(); zeroed_contiguous_range_valid(0, 1) as usize];
+const _: [(); 0] = [(); zeroed_contiguous_range_valid((IDENTITY_MAP_LIMIT - PAGE_SIZE as u64) as u32, 2) as usize];
 const BITMAP_WORDS: usize = MAX_FRAMES / 32;
 
 /// A zeroed-frame allocation is valid only when the complete 4 KiB frame is
@@ -1968,6 +1996,31 @@ pub fn zeroed_release_self_test() -> bool {
 /// or out-of-range run is rejected without releasing any frame.
 #[must_use = "check whether the complete contiguous frame run was released"]
 pub fn free_contiguous_frames(address: u32, count: usize) -> bool {
+    release_contiguous_frames(address, count, false)
+}
+
+/// Scrub and release a small contiguous run as one all-or-nothing operation.
+///
+/// The complete run must be writable through the active identity map, owned by
+/// this allocator, and free of mapping references. At most 16 frames (64 KiB)
+/// are accepted so volatile scrubbing under the IRQ-safe allocator lock has a
+/// bounded critical-section cost. Larger allocations must be retired in
+/// bounded chunks. A failed preflight leaves both frame contents and allocator
+/// metadata unchanged.
+#[must_use = "check whether the complete zeroed contiguous frame run was released"]
+pub fn free_zeroed_contiguous_frames(address: u32, count: usize) -> bool {
+    if !crate::paging::paging_is_active()
+        || !zeroed_contiguous_range_valid(address, count)
+    {
+        return false;
+    }
+    release_contiguous_frames(address, count, true)
+}
+
+/// Shared contiguous-release transaction. When requested, scrub only after
+/// every frame's ownership, pin and accounting preconditions have been checked,
+/// but before publishing any frame as free.
+fn release_contiguous_frames(address: u32, count: usize, zero_contents: bool) -> bool {
     if count == 0 || count > MAX_FRAMES || address == 0
         || address & (PAGE_SIZE - 1) != 0
     {
@@ -2002,9 +2055,9 @@ pub fn free_contiguous_frames(address: u32, count: usize) -> bool {
         return false;
     }
 
-    // Preflight every frame before changing a single bitmap word. This rejects
-    // partial ownership, reserved frames, duplicate frees and outstanding MMIO
-    // mapping pins while preserving the original allocator state.
+    // Preflight every frame before touching memory or changing a bitmap word.
+    // This rejects partial ownership, duplicate frees and mapping pins as one
+    // transaction rather than leaving a partially released run.
     for frame in first_frame..end_frame {
         let word_index = frame / 32;
         let mask = 1u32 << (frame % 32);
@@ -2022,13 +2075,22 @@ pub fn free_contiguous_frames(address: u32, count: usize) -> bool {
         }
     }
 
-    // All checks have passed and the lock excludes concurrent allocator or
-    // mapping-reference changes. Publish the whole run, then its aggregate
-    // free count; no fallible operation remains in this section.
-    for frame in first_frame..end_frame {
-        let word_index = frame / 32;
-        let mask = 1u32 << (frame % 32);
-        unsafe {
+    unsafe {
+        if zero_contents {
+            // Volatile byte stores keep the scrub observable and complete
+            // before any frame is made available to another allocator caller.
+            let bytes = address as *mut u8;
+            let byte_len = count * PAGE_SIZE as usize;
+            for offset in 0..byte_len {
+                bytes.add(offset).write_volatile(0);
+            }
+        }
+
+        // All validation and optional scrubbing have completed while the lock
+        // excludes concurrent allocation, release, and mapping-reference edits.
+        for frame in first_frame..end_frame {
+            let word_index = frame / 32;
+            let mask = 1u32 << (frame % 32);
             let bitmap = core::ptr::read_volatile(core::ptr::addr_of!(FRAME_BITMAP[word_index]));
             let allocated = core::ptr::read_volatile(core::ptr::addr_of!(ALLOCATED_BITMAP[word_index]));
             core::ptr::write_volatile(
@@ -2040,14 +2102,73 @@ pub fn free_contiguous_frames(address: u32, count: usize) -> bool {
                 bitmap & !mask,
             );
         }
-    }
-    unsafe {
         core::ptr::write_volatile(
             core::ptr::addr_of_mut!(FREE_FRAMES),
             next_free_frames,
         );
     }
     true
+}
+
+/// BSP boot regression for atomic zero-before-release of contiguous runs.
+///
+/// A live mapping pin on the middle frame must reject the entire release
+/// without scrubbing any byte. After unpinning, the exact run is recycled with
+/// every byte cleared and allocator accounting restored.
+pub fn zeroed_contiguous_release_self_test() -> bool {
+    if !crate::paging::paging_is_active() || !invariants_hold() {
+        return false;
+    }
+    const FRAME_COUNT: usize = 3;
+    let free_before = free_frame_count();
+    if free_before < FRAME_COUNT as u32 {
+        return false;
+    }
+    let Some(address) = allocate_contiguous_frames(FRAME_COUNT, 1) else {
+        return false;
+    };
+    if !zeroed_contiguous_range_valid(address, FRAME_COUNT) {
+        let _ = free_contiguous_frames(address, FRAME_COUNT);
+        return false;
+    }
+
+    let byte_len = FRAME_COUNT * PAGE_SIZE as usize;
+    unsafe { core::ptr::write_bytes(address as *mut u8, 0xA5, byte_len); }
+    let middle_frame = address as u64 + PAGE_SIZE as u64;
+    if pin_frame_mapping(middle_frame).is_none() {
+        let _ = free_contiguous_frames(address, FRAME_COUNT);
+        return false;
+    }
+
+    let pinned_release_rejected = !free_zeroed_contiguous_frames(address, FRAME_COUNT)
+        && free_frame_count() == free_before - FRAME_COUNT as u32
+        && allocated_frame_mapping_refs_match(middle_frame, 1)
+        && (0..byte_len).all(|offset| unsafe {
+            core::ptr::read_volatile((address as *const u8).add(offset)) == 0xA5
+        });
+    let unpinned = unpin_frame_mapping(middle_frame).is_some();
+    let released = unpinned && free_zeroed_contiguous_frames(address, FRAME_COUNT);
+    let recycled = if released {
+        allocate_contiguous_frames(FRAME_COUNT, 1)
+    } else {
+        None
+    };
+    let same_run_reused = recycled == Some(address);
+    let contents_are_zero = same_run_reused && (0..byte_len).all(|offset| unsafe {
+        core::ptr::read_volatile((address as *const u8).add(offset)) == 0
+    });
+    let recycled_run_released = recycled.map_or(false, |run| {
+        free_contiguous_frames(run, FRAME_COUNT)
+    });
+
+    pinned_release_rejected
+        && unpinned
+        && released
+        && same_run_reused
+        && contents_are_zero
+        && recycled_run_released
+        && free_frame_count() == free_before
+        && invariants_hold()
 }
 
 
