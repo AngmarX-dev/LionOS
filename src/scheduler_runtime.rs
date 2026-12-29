@@ -1652,6 +1652,13 @@ extern "C" fn idle_runtime_entry() -> ! {
             crate::serial_write("[FAIL] idle handoff: PIT tick delivery failed while waiting for deadline\n");
             halt_forever();
         }
+        // The one-tick probe deliberately remasks IRQ0 before returning. Keep
+        // the timer source available while the idle safe point evaluates a
+        // sleeper's deadline and while the idle loop waits for its next tick.
+        if !set_runtime_pit_irq0_masked(false) {
+            crate::serial_write("[FAIL] idle handoff: IRQ0 could not remain available for timed-sleeper expiry\n");
+            halt_forever();
+        }
         lionos_idle_safe_point();
         let state = {
             let scheduler = SCHEDULER.lock();
