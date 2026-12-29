@@ -566,6 +566,17 @@ fn reallocation_self_test() -> bool {
         unsafe { ptr::write_volatile(original.add(index), (index as u8).wrapping_mul(3) ^ 0xA7); }
     }
 
+    // The checked helper explicitly rejects a zero-sized resize. Verify that
+    // rejection does not retire or mutate the caller's existing allocation.
+    let occupied_before_zero_resize = allocated_bytes();
+    let zero_resize = unsafe { reallocate(original, old_layout, 0) };
+    let zero_resize_preserved = zero_resize.is_null()
+        && allocated_bytes() == occupied_before_zero_resize
+        && (0..old_layout.size()).all(|index| unsafe {
+            ptr::read_volatile(original.add(index))
+                == ((index as u8).wrapping_mul(3) ^ 0xA7)
+        });
+
     let grown_layout = match Layout::from_size_align(112, 16) {
         Ok(layout) => layout,
         Err(_) => { unsafe { ALLOCATOR.dealloc(original, old_layout); } return false; }
@@ -649,7 +660,7 @@ fn reallocation_self_test() -> bool {
         unsafe { ALLOCATOR.dealloc(moving, move_layout); }
     }
     unsafe { ALLOCATOR.dealloc(blocker, blocker_layout); }
-    failure_preserved && valid && moved_valid
+    zero_resize_preserved && failure_preserved && valid && moved_valid
 }
 
 /// Differentially verify every half-open range across two adjacent bitmap words.

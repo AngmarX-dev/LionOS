@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=500" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=501" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -185,3 +185,6 @@ The physical-copy destination-overlap preflight now validates the complete desti
 ### Remove the failing redundant ordinary-release fixture
 
 The exact-SHA QEMU run for the added ordinary contiguous-release check failed after all preceding allocator checks passed. The previous parent commit's full CI run completed successfully, isolating the regression to this new fixture rather than the allocator implementation. Review confirmed that the same ordinary-release behavior is already covered by the existing `Contiguous release rejects a pinned member without freeing neighboring frames` boot regression. The added duplicate fixture was removed from the zero-before-release test to avoid coupling two independently covered scenarios and to restore the previously passing QEMU path. The original zero-before-release test and its diagnostic are retained. The kernel source build and Multiboot2 validation had passed on the failing SHA; a fresh exact-SHA QEMU run is required. Capability remains 19%; README and SVG metadata are synchronized (cache-buster v500). No GUI files changed.
+
+
+The heap reallocation boot regression now exercises the checked helper's zero-size rejection before any resize: it verifies a null result, unchanged occupied-byte accounting, and byte-for-byte preservation of the original allocation. This confirms the documented failure-atomic behavior at the zero-size boundary without invoking the `GlobalAlloc::realloc` trait with a zero size (which is outside that trait method's safety contract). Kernel capability remains 19%; no GUI files changed.
