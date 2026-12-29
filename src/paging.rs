@@ -1198,7 +1198,7 @@ fn physical_copy_max_range_self_test() -> bool {
         && mapped_kernel_page(PHYSICAL_COPY_VIRTUAL).is_none();
 
     let scratch_empty = mapped_kernel_page(PHYSICAL_COPY_VIRTUAL).is_none();
-    let source_unpinned = (0..PAGE_COUNT).all(|index| {
+    let source_unpinned = (0..SOURCE_PAGES).all(|index| {
         crate::memory::allocated_frame_mapping_refs_match(
             source as u64 + index as u64 * PAGE_SIZE as u64,
             0,

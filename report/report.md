@@ -2100,3 +2100,8 @@ Corrected the progress asset metadata so its accessible description includes the
 ### Exercise the maximum physical-copy size across an unaligned 17-page span
 
 Strengthened `physical_copy_max_range_self_test` so its exact 64 KiB request begins 73 bytes into a contiguous source allocation. This makes the maximum permitted transfer cross seventeen physical pages, rather than only sixteen when starting at a page boundary. The source reservation and reference audit now cover all seventeen pages, and teardown releases the complete allocation. The destination remains allocator-backed with a real seventeenth guard byte so the 64 KiB plus one-byte request is rejected before changing that byte or installing the scratch mapping. Byte-for-byte verification, zero mapping-reference checks, free-frame baseline restoration, and allocator invariant validation remain required. This is additional regression coverage for the existing bounded copy path; the kernel capability estimate remains 19%. README and SVG metadata were synchronized (cache-buster v494). No GUI files changed.
+
+
+### Audit every source frame in the unaligned physical-copy regression
+
+Completed the 17-page extension by widening the source mapping-reference audit from the aligned 16-page count to `SOURCE_PAGES`. This ensures the newly included seventeenth source frame is explicitly checked for a zero mapping-reference count before the allocation is released. The code, report, accessible SVG description, and README cache-buster are synchronized (v495). Capability remains 19%; no GUI files changed.
