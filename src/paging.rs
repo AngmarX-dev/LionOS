@@ -1675,7 +1675,7 @@ fn mmio_batch_mapping_self_test() -> bool {
         // Reclaim either allocation only after the raw slot is exactly zero;
         // otherwise retain both runs because a faulty publication could have
         // installed an unexpected reference to either backing allocation.
-        if mmio_page_slots_empty(VIRTUAL, PAGE_COUNT as u32) {
+        if mmio_page_slots_empty(VIRTUAL, PAGE_COUNT) {
             let _ = crate::memory::free_frame(probe_frame);
             let _ = crate::memory::free_contiguous_frames(run_start, PAGE_COUNT);
         }
