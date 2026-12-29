@@ -94,9 +94,16 @@ pub(crate) const COOPERATIVE_EFLAGS_FORBIDDEN: u32 =
         | (1 << 19) // VIF
         | (1 << 20); // VIP
 
+// Independent architectural reference for the cooperative ABI. Keep this
+// separate from both the production mask and the test's expected-value path:
+// otherwise a shared mask regression could make the exhaustive test pass.
+const COOPERATIVE_EFLAGS_FORBIDDEN_ORACLE: u32 = 0xFFDF_F528;
+
 pub(crate) const fn cooperative_eflags_valid(eflags: u32) -> bool {
     eflags & 0x2 != 0 && eflags & COOPERATIVE_EFLAGS_FORBIDDEN == 0
 }
+
+const _: [(); 1] = [(); (COOPERATIVE_EFLAGS_FORBIDDEN == COOPERATIVE_EFLAGS_FORBIDDEN_ORACLE) as usize];
 
 /// Validate both halves of a cooperative switch's interrupt-state contract.
 ///
@@ -286,12 +293,15 @@ pub(crate) fn saved_frame_validation_self_test() -> bool {
         return false;
     }
     frame.return_address = 0x1000;
+    if COOPERATIVE_EFLAGS_FORBIDDEN != COOPERATIVE_EFLAGS_FORBIDDEN_ORACLE {
+        return false;
+    }
     let mut bit = 0;
     let mut every_eflags_bit_classified = true;
     while bit < 32 {
         let flag = 1u32 << bit;
         frame.eflags = 0x2 | flag;
-        let expected_valid = COOPERATIVE_EFLAGS_FORBIDDEN & flag == 0;
+        let expected_valid = COOPERATIVE_EFLAGS_FORBIDDEN_ORACLE & flag == 0;
         if cooperative_eflags_valid(frame.eflags) != expected_valid
             || saved_frame_contents_valid(&frame) != expected_valid
         {

@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=406" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=407" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 18%</strong></p>
 
@@ -46,7 +46,7 @@ The progress bar and this value use the same capability-based metric. Graphical 
 - Cooperative task scheduling, context management, and PIT/IRQ0-gated tick-based sleep paths, including idle-side timer-source continuity during deadline polling.
 - Timed wake expiry preflights every due task and saved stack, commits Ready/deadline changes as one batch, rolls them back if the post-transition invariant audit fails, and publishes the deferred reschedule request only after validation.
 - Timed task blocking uses a shared transactional path: deadline and saved-stack validation precede mutation, and failed post-transition invariant checks restore the original task state. The metadata-only API also preserves the prior saved ESP until the architecture switch publishes the live frame.
-- Boot-time self-tests and QEMU validation for important kernel contracts.
+- Boot-time self-tests and QEMU validation for important kernel contracts, including independent architectural oracles for cooperative and interrupt-return EFLAGS policies.
 
 These foundations do not imply that the corresponding subsystems are complete at the level of a general-purpose operating system. Only functionality that is implemented and validated is counted.
 

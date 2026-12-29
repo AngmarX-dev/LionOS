@@ -1646,3 +1646,8 @@ Added a bounded compile-time differential validator for the PS/2 SPSC ring's wra
 #### Independent ring-0 IRETD EFLAGS policy oracle
 
 Corrected the exhaustive interrupt-return EFLAGS regression so its expected result no longer reuses the production `EFLAGS_FORBIDDEN_KERNEL_RETURN` mask. The test now compares the production mask with a separately declared architectural reference value (`0xFFC2_F028`) and evaluates all low-word inputs plus the upper-word-set variants against that independent oracle. Previously, a mistaken edit to the production mask could have been mirrored by the test and escaped detection. Runtime return policy is unchanged; this strengthens validation of the ring-0 interrupt ABI. The kernel capability estimate remains 18%.
+
+
+#### Independent cooperative-context EFLAGS policy oracle
+
+Strengthened the i686 cooperative context-frame validator with an independent architectural forbidden-bit oracle (`0xFFDF_F528`). The production cooperative mask is now checked against this reference at compile time and in the runtime self-test, and the exhaustive 32-bit flag classification derives expected outcomes from the independent oracle rather than the production mask. This closes the same shared-failure blind spot previously identified in the ring-0 IRETD validator. No context-switch instructions, scheduler behavior, or interrupt policy changed; the kernel capability estimate remains 18%.
