@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=471" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=472" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -147,3 +147,5 @@ The latest exact-SHA CI attempt passed the Rust-native source-tree guard but tim
 
 
 The MMIO batch-collision regression now passes its native `usize` page count directly to `mmio_page_slots_empty`; an unnecessary `u32` cast caused compiler error E0308 because the helper accepts `usize`. The cleanup still checks the entire destination run before reclaiming either allocation. This is a compile-time correction with no capability change; progress remains 19%.
+
+The MMIO batch-unmap QEMU regression now injects a reserved-bit corruption into the middle PTE and verifies the entire batch is rejected before any neighboring mapping is retired. It checks that the malformed entry remains untouched, both outer translations remain live, and all three allocator pins remain held; the original PTE is restored and invalidated before the existing hole and successful-teardown cases continue. Overall kernel capability remains 19%.

@@ -1983,3 +1983,8 @@ The exact-SHA workflow for `1c7d8d78cbd20e6e684d22b8fee6c80795cbd834` passed the
 ## Fix MMIO batch cleanup page-count type mismatch
 
 The exact-SHA CI run for `88fdc2eb1e736ff8558a5b47a9928efe94d94524` successfully completed source-tree verification, package installation, and Rust target installation, then failed during freestanding kernel compilation with `E0308` at `src/paging.rs:1678`. The MMIO cleanup helper accepts `page_count: usize`, but the preceding change passed `PAGE_COUNT as u32`. Removed the unnecessary cast and passed `PAGE_COUNT` in its native type. The full-range exact-zero PTE check and conservative allocation-retention behavior are unchanged. This is a type-correctness fix, not a new kernel capability; progress remains 19%. README/SVG metadata were refreshed together. The change requires exact-SHA CI validation including Multiboot2, ISO packaging, and QEMU boot. No GUI files were changed.
+
+
+### MMIO batch-unmap malformed-entry atomicity regression
+
+Extended `mmio_batch_mapping_self_test` with a reserved-bit corruption case in the middle PTE of a three-page contiguous mapping. The regression invokes the public batch-unmap API and requires it to reject the range before retiring either valid outer mapping. It verifies the malformed PTE remains byte-for-byte unchanged, both outer translations remain queryable, and every allocator mapping pin remains at one. The fixture then restores the exact original middle PTE and invalidates its local translation before continuing with the existing missing-page rejection and successful batch teardown checks. This is regression coverage for the existing fail-closed transaction contract; no runtime API behavior or subsystem scope changed. Kernel capability remains 19%.

@@ -1742,9 +1742,57 @@ fn mmio_batch_mapping_self_test() -> bool {
             && crate::memory::allocated_frame_mapping_refs_match(physical, 1)
     });
 
+    // A malformed middle PTE must reject the complete batch before the first
+    // page is retired. Restore the exact entry before continuing the fixture.
+    let malformed_pte_rejected_atomically = if every_page_pinned {
+        let (table_index, page_index) =
+            mmio_page_indices(VIRTUAL + PAGE_SIZE).expect("batch middle page must be in MMIO window");
+        let table = unsafe {
+            core::ptr::addr_of_mut!(MMIO_PT)
+                .cast::<PageTable>()
+                .add(table_index)
+        };
+        let middle_pte = unsafe { table_ptr(table).add(page_index) };
+        let original_entry = unsafe { middle_pte.read_volatile() };
+        let malformed_entry = original_entry | (1u64 << 40);
+        unsafe {
+            middle_pte.write_volatile(malformed_entry);
+            asm!(
+                "invlpg [{0:e}]",
+                in(reg) VIRTUAL + PAGE_SIZE,
+                options(nostack, preserves_flags)
+            );
+        }
+        let rejected = !unsafe { unmap_kernel_pages(VIRTUAL, PAGE_COUNT) }
+            && mapped_kernel_page(VIRTUAL) == Some((run_start as u64, WRITABLE as u32))
+            && mapped_kernel_page(VIRTUAL + 2 * PAGE_SIZE)
+                == Some(((run_start + 2 * PAGE_SIZE) as u64, WRITABLE as u32))
+            && unsafe { middle_pte.read_volatile() } == malformed_entry
+            && (0..PAGE_COUNT).all(|index| {
+                crate::memory::allocated_frame_mapping_refs_match(
+                    run_start as u64 + index as u64 * PAGE_SIZE as u64,
+                    1,
+                )
+            });
+        unsafe {
+            middle_pte.write_volatile(original_entry);
+            asm!(
+                "invlpg [{0:e}]",
+                in(reg) VIRTUAL + PAGE_SIZE,
+                options(nostack, preserves_flags)
+            );
+        }
+        rejected
+            && mapped_kernel_page(VIRTUAL + PAGE_SIZE)
+                == Some(((run_start + PAGE_SIZE) as u64, WRITABLE as u32))
+    } else {
+        false
+    };
+
     // A hole in the middle must reject the entire unmap while preserving both
     // remaining PTEs and their allocator pins.
-    let middle_removed = every_page_pinned && unsafe { unmap_kernel_page(VIRTUAL + PAGE_SIZE) };
+    let middle_removed = malformed_pte_rejected_atomically
+        && unsafe { unmap_kernel_page(VIRTUAL + PAGE_SIZE) };
     let hole_rejected_atomically = middle_removed
         && !unsafe { unmap_kernel_pages(VIRTUAL, PAGE_COUNT) }
         && mapped_kernel_page(VIRTUAL) == Some((run_start as u64, WRITABLE as u32))
@@ -1777,6 +1825,7 @@ fn mmio_batch_mapping_self_test() -> bool {
         && invalid_ranges_rejected
         && invalid_physical_requests_rejected
         && every_page_pinned
+        && malformed_pte_rejected_atomically
         && hole_rejected_atomically
         && middle_restored
         && all_unmapped
