@@ -1516,3 +1516,8 @@ Follow-up verification: removed the Rust source escape suffix from the workflow'
 #### QEMU CI shell-quoting correction
 
 The run for `c62c4933c75f6371626d2a7497dee3eaa4613fbe` successfully built the freestanding kernel, validated the Multiboot2 image, packaged the ISO, and booted QEMU. Runtime serial output reached the scheduler timed-block checks, but the shell exited with `syntax error near unexpected token '('` before completing the remaining assertions. Inspection identified an extra trailing double quote in the `grep -F` assertion for the scheduler sleep diagnostic. Removed the unmatched quote so the full diagnostic remains one shell argument. Updated the README and SVG description to record the corrected CI assertion contract. The 18% capability estimate is unchanged; this is a workflow syntax fix, not a kernel capability addition. The corrected workflow requires a fresh CI run for verification.
+
+
+#### Remove obsolete scheduler sleep CI assertion
+
+The CI run for `09e5e679bb3b1f2efa980daea9d2a2eda1f22903` built the Rust kernel, validated the Multiboot2 ELF, packaged the ISO, and executed the QEMU runtime tests. The failure was caused by one remaining legacy `grep -F` assertion expecting an older scheduler sleep diagnostic. The workflow already contained a second assertion matching the exact current kernel message, and the serial log confirmed the current message was emitted. Removed only the obsolete duplicate assertion; retained the authoritative current-message check. Updated the README and SVG description accordingly. No kernel behavior changed and the capability estimate remains 18%. A fresh CI run is required to confirm the workflow now completes.
