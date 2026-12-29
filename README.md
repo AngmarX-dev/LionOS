@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=404" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=405" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 18%</strong></p>
 
@@ -42,7 +42,7 @@ The progress bar and this value use the same capability-based metric. Graphical 
 - The deferred scheduler safe point rejects calls made while a Rust interrupt/exception handler is active, before acquiring scheduler state or consuming the pending reschedule request; QEMU runtime coverage verifies the request remains pending until handler exit.
 - All cooperative task-context entry points that can block, yield, sleep, or exit reject interrupt-handler context before taking the scheduler lock or changing task state; the PIT runtime regression covers every returning API and verifies the deferred request remains pending.
 - The exported idle-stack safe point also fails closed if called before interrupt-handler return, preventing scheduler dispatch or stack switching from an active exception/IRQ handler. It additionally requires IF=0 at entry, matching the assembly idle trampoline CLI-before-call contract.
-- Foundational PIT, RTC, PS/2 keyboard, and serial-output drivers. The PIT runtime regression exhausts all 255 nonzero `u8` IRQ identifiers and verifies that only IRQ0 advances the tick counter or requests scheduler work.
+- Foundational PIT, RTC, PS/2 keyboard, and serial-output drivers. The PIT runtime regression exhausts all 255 nonzero `u8` IRQ identifiers and verifies that only IRQ0 advances the tick counter or requests scheduler work. The keyboard ring's wrapping `u8` occupancy, conservative full fallback, and pop-availability helpers are also checked against an independent reference for all 65,536 head/tail pairs in bounded compile-time chunks.
 - Cooperative task scheduling, context management, and PIT/IRQ0-gated tick-based sleep paths, including idle-side timer-source continuity during deadline polling.
 - Timed wake expiry preflights every due task and saved stack, commits Ready/deadline changes as one batch, rolls them back if the post-transition invariant audit fails, and publishes the deferred reschedule request only after validation.
 - Timed task blocking uses a shared transactional path: deadline and saved-stack validation precede mutation, and failed post-transition invariant checks restore the original task state. The metadata-only API also preserves the prior saved ESP until the architecture switch publishes the live frame.

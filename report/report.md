@@ -1636,3 +1636,8 @@ Reworked `pic::init` to complete the remap, all-masked programming, initial read
 #### Exhaustive PIT IRQ-source rejection regression
 
 Expanded the real scheduler/PIT QEMU runtime probe from checking only IRQ1 to sweeping every nonzero `u8` IRQ identifier (1 through 255). Each non-PIT input must leave both the monotonic tick snapshot and deferred-reschedule flag unchanged; the subsequent IRQ0 probe must still advance the tick exactly once and publish the deferred request. This pins the driver's complete input-domain contract at runtime without changing interrupt routing, enabling preemption, or claiming a new subsystem. The kernel capability estimate remains 18%.
+
+
+#### Exhaustive PS/2 scancode-ring counter-domain validation
+
+Added a bounded compile-time differential validator for the PS/2 SPSC ring's wrapping `u8` producer and consumer counters. It enumerates all 65,536 head/tail pairs in four const-evaluation chunks and compares the production occupancy result with an independent wrapping-subtraction oracle. The same sweep verifies the conservative full-capacity fallback for invalid distances and that pop availability is true only for valid non-empty snapshots. This validates the ring's complete counter domain without changing queue operations, atomic ordering, or device behavior. The kernel capability estimate remains 18%.

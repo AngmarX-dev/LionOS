@@ -74,6 +74,45 @@ const _: [(); 0] = [(); queue_pop_available(65, 0) as usize];
 const _: [(); 0] = [(); queue_pop_available(0, 1) as usize];
 const _: [(); 0] = [(); queue_pop_available(0, 191) as usize];
 
+/// Exhaustively compare the wrapping ring-distance helpers with an independent
+/// u8 reference for every producer/consumer counter pair in the selected range.
+/// Four bounded chunks keep const evaluation below the compiler step budget.
+const fn queue_counter_domain_is_exact(head_start: u16, head_end: u16) -> bool {
+    let mut head = head_start;
+    while head < head_end {
+        let mut tail = 0u16;
+        while tail <= u8::MAX as u16 {
+            let head_byte = head as u8;
+            let tail_byte = tail as u8;
+            let distance = head_byte.wrapping_sub(tail_byte);
+            let valid = distance <= SCANCODE_QUEUE_CAPACITY;
+            match queue_occupancy(head_byte, tail_byte) {
+                Some(actual) if valid && actual == distance => {}
+                None if !valid => {}
+                _ => return false,
+            }
+            let expected_occupancy = if valid {
+                distance
+            } else {
+                SCANCODE_QUEUE_CAPACITY
+            };
+            if queue_occupancy_or_full(head_byte, tail_byte) != expected_occupancy
+                || queue_pop_available(head_byte, tail_byte) != (valid && distance != 0)
+            {
+                return false;
+            }
+            tail += 1;
+        }
+        head += 1;
+    }
+    true
+}
+
+const _: [(); 1] = [(); queue_counter_domain_is_exact(0, 64) as usize];
+const _: [(); 1] = [(); queue_counter_domain_is_exact(64, 128) as usize];
+const _: [(); 1] = [(); queue_counter_domain_is_exact(128, 192) as usize];
+const _: [(); 1] = [(); queue_counter_domain_is_exact(192, 256) as usize];
+
 static SCANCODES: [AtomicU8; SCANCODE_QUEUE_CAPACITY as usize] = [
     AtomicU8::new(0),
     AtomicU8::new(0),
