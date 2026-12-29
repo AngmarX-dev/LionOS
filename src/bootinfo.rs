@@ -1331,6 +1331,32 @@ const _: [(); 0] = [(); acpi_madt_interrupt_flags_valid(0x0002) as usize];
 const _: [(); 0] = [(); acpi_madt_interrupt_flags_valid(0x0008) as usize];
 const _: [(); 0] = [(); acpi_madt_interrupt_flags_valid(0x0010) as usize];
 
+/// MADT Interrupt Source Overrides are defined only for ISA bus 0 and
+/// its sixteen bus-relative IRQ sources (0 through 15).
+const fn acpi_madt_interrupt_source_override_identity_valid(bus: u8, source: u8) -> bool {
+    bus == 0 && source <= 15
+}
+const _: [(); 1] = [(); acpi_madt_interrupt_source_override_identity_valid(0, 0) as usize];
+const _: [(); 1] = [(); acpi_madt_interrupt_source_override_identity_valid(0, 15) as usize];
+const _: [(); 0] = [(); acpi_madt_interrupt_source_override_identity_valid(1, 0) as usize];
+const _: [(); 0] = [(); acpi_madt_interrupt_source_override_identity_valid(0, 16) as usize];
+
+/// Exhaustively verify the complete bus/source byte pair against the
+/// independent ACPI rule: bus zero and ISA IRQs 0 through 15 only.
+fn acpi_madt_interrupt_source_override_domain_is_exhaustive() -> bool {
+    let mut raw = 0u32;
+    while raw <= u16::MAX as u32 {
+        let bus = (raw >> 8) as u8;
+        let source = raw as u8;
+        let expected = bus == 0 && source <= 15;
+        if acpi_madt_interrupt_source_override_identity_valid(bus, source) != expected {
+            return false;
+        }
+        raw += 1;
+    }
+    true
+}
+
 /// Processor Local APIC, Local SAPIC and x2APIC flags define Enabled and
 /// Online Capable; the latter is reserved whenever Enabled is set.
 const fn acpi_madt_processor_flags_valid(flags: u32) -> bool {
@@ -1433,8 +1459,16 @@ fn acpi_madt_record_flags_valid(entry_type: u8, record: &[u8]) -> bool {
             && matches!(interrupt_type, 1..=3)
             && platform_flags & !1 == 0;
     }
+    if entry_type == 2 {
+        if record.len() < 10
+            || !acpi_madt_interrupt_source_override_identity_valid(record[2], record[3])
+        {
+            return false;
+        }
+        let flags = u16::from_le_bytes([record[8], record[9]]);
+        return acpi_madt_interrupt_flags_valid(flags);
+    }
     let (low, high) = match entry_type {
-        2 => (8, 9),  // Interrupt Source Override
         3 => (2, 3),  // NMI Source
         4 => (3, 4),  // Local APIC NMI
         10 => (2, 3), // Local x2APIC NMI
@@ -1747,6 +1781,7 @@ pub fn self_test_failure_code() -> u32 {
     if !acpi_madt_processor_flags_domain_is_exhaustive() { return 108; }
     if !apic_mmio_alignment_domain_is_exhaustive() { return 106; }
     if !acpi_madt_interrupt_flags_domain_is_exhaustive() { return 103; }
+    if !acpi_madt_interrupt_source_override_domain_is_exhaustive() { return 109; }
     if !acpi_root_entry_target_contract_valid() { return 104; }
     if !acpi_root_madt_signature_contract_valid() { return 105; }
     // ACPI 1.0 and 2.0+ RSDP fixtures validate both checksum domains and
@@ -2287,6 +2322,21 @@ pub fn self_test_failure_code() -> u32 {
             || parse_acpi_madt(&invalid_routing).is_some()
         {
             return 69;
+        }
+    }
+    // MADT Interrupt Source Overrides support ISA bus zero and IRQ sources
+    // 0..15 only; malformed bus/source identities must fail in both parsers.
+    for (record_field, invalid_value) in [(2usize, 1u8), (3, 16), (3, u8::MAX)] {
+        let mut invalid_override = routing_madt;
+        invalid_override[44 + record_field] = invalid_value;
+        invalid_override[9] = 0;
+        invalid_override[9] = 0u8.wrapping_sub(
+            invalid_override[..80].iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)),
+        );
+        if AcpiMadtEntries::new(&invalid_override).is_some()
+            || parse_acpi_madt(&invalid_override).is_some()
+        {
+            return 83;
         }
     }
     // Local NMI routing supports only the architecturally defined LINT0/LINT1 pins.
