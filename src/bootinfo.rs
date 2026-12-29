@@ -584,6 +584,22 @@ pub(crate) const fn apic_mmio_address_valid(address: u64) -> bool {
     address != 0 && address & 0xFFF == 0
 }
 
+/// Exhaustively compare the page-alignment predicate across all low 12-bit offsets.
+/// The independent oracle requires a nonzero address with an exactly zero offset.
+fn apic_mmio_alignment_domain_is_exhaustive() -> bool {
+    let mut offset = 0u16;
+    while offset <= 0x0FFF {
+        let address = 0xFEE0_0000u64 | offset as u64;
+        if apic_mmio_address_valid(address) != (offset == 0) {
+            return false;
+        }
+        offset += 1;
+    }
+    apic_mmio_address_valid(0x0000_0000_FFFF_F000)
+        && apic_mmio_address_valid(0xFFFF_FFFF_FFFF_F000)
+        && !apic_mmio_address_valid(0)
+}
+
 /// MADT fixed-header Flags currently defines only PCAT_COMPAT (bit 0).
 /// All higher bits are reserved and must be zero.
 pub const fn acpi_madt_fixed_flags_valid(flags: u32) -> bool {
@@ -1685,6 +1701,7 @@ pub fn self_test_failure_code() -> u32 {
     if !memory_map_entry_domain_is_exhaustive() { return 100; }
     if !framebuffer_tag_layout_domain_is_exhaustive() { return 101; }
     if !acpi_madt_record_length_domain_is_exhaustive() { return 102; }
+    if !apic_mmio_alignment_domain_is_exhaustive() { return 106; }
     if !acpi_madt_interrupt_flags_domain_is_exhaustive() { return 103; }
     if !acpi_root_entry_target_contract_valid() { return 104; }
     if !acpi_root_madt_signature_contract_valid() { return 105; }

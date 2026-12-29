@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=508" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=509" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -196,3 +196,8 @@ The zero-size heap reallocation regression now snapshots and compares the comple
 ### Exhaustively reject reserved IA32_APIC_BASE bits
 
 Extended the pure APIC-base decoder boot self-test to sweep every reserved low bit (0–7 and 9) and every upper bit (36–63), setting each independently alongside an otherwise valid enabled xAPIC value on a 52-bit physical-address CPU. Every candidate must be rejected. This complements the explicit boundary fixtures and protects the architectural 36-bit APIC base field against future mask regressions. The change adds validation coverage only; it does not enable APIC access, alter interrupt routing, or add an APIC driver. Kernel capability remains 19%; no GUI files changed.
+
+
+### Exhaustively validate MADT APIC MMIO page alignment
+
+The boot-info self-test now checks all 4,096 possible low-page offsets for an otherwise valid Local APIC MMIO base. Only offset zero may pass the page-alignment validator. It also checks nonzero aligned addresses at both the 32-bit and 64-bit upper address boundaries and preserves rejection of address zero. This strengthens the firmware parser's admission boundary before any future APIC MMIO mapping; it does not map or access the APIC page, enable APIC mode, or change interrupt routing. Kernel capability remains 19%; no GUI files changed.
