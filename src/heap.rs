@@ -279,6 +279,52 @@ fn header_corruption_self_test(pointer: *mut u8, layout: Layout) -> bool {
     valid
 }
 
+/// Exercise structural metadata validation after recomputing the non-cryptographic checksum.
+///
+/// This ensures deallocation's range and layout checks are independently exercised,
+/// rather than relying only on checksum mismatch to reject malformed headers.
+fn header_structure_self_test(pointer: *mut u8, layout: Layout) -> bool {
+    let Some(header_address) = (pointer as usize).checked_sub(HEADER_BYTES) else {
+        return false;
+    };
+    let header_ptr = header_address as *mut Header;
+    let original = unsafe { ptr::read_unaligned(header_ptr) };
+    let mut candidates = [original; 7];
+
+    candidates[0].slots = 0;
+    candidates[1].start = UNITS as u32;
+    candidates[2].offset = (HEADER_BYTES - 1) as u32;
+    candidates[3].offset = original.offset + UNIT as u32;
+    candidates[4].slots = 1;
+    candidates[5].size = original.size + 1;
+    candidates[6].alignment = (layout.align() * 2) as u32;
+
+    for candidate in candidates.iter_mut() {
+        candidate.checksum = allocation_header_checksum(
+            pointer as usize,
+            candidate.start,
+            candidate.slots,
+            candidate.offset,
+            candidate.size,
+            candidate.alignment,
+        );
+    }
+
+    let mut valid = true;
+    for candidate in candidates.iter() {
+        unsafe { ptr::write_unaligned(header_ptr, *candidate); }
+        let rejected_without_bitmap_mutation =
+            deallocation_rejected_without_bitmap_mutation(pointer, layout);
+        unsafe { ptr::write_unaligned(header_ptr, original); }
+        if !rejected_without_bitmap_mutation {
+            valid = false;
+            break;
+        }
+    }
+    unsafe { ptr::write_unaligned(header_ptr, original); }
+    valid
+}
+
 /// Exercise first-fit reuse across a fragmented set of live allocations.
 fn fragmentation_self_test() -> bool {
     const COUNT: usize = 8;
@@ -421,6 +467,7 @@ pub(crate) fn self_test() -> bool {
             && ptr::read_volatile(b.add(b_layout.size() - 1)) == 0x5A
     };
     let header_integrity = header_corruption_self_test(a, a_layout);
+    let header_structure_integrity = header_structure_self_test(a, a_layout);
     let before_mismatch = allocated_bytes();
     let wrong = match Layout::from_size_align(38, 16) { Ok(v) => v, Err(_) => return false };
     let mismatch_rejected =
@@ -471,6 +518,7 @@ pub(crate) fn self_test() -> bool {
     let fragmentation = fragmentation_self_test();
     let full = match Layout::from_size_align(HEAP_BYTES, 16) { Ok(v) => v, Err(_) => return false };
     let exhaustion = unsafe { ALLOCATOR.alloc(full).is_null() };
-    aligned && separate && intact && header_integrity && invalid_requests_rejected && released_a
+    aligned && separate && intact && header_integrity && header_structure_integrity
+        && invalid_requests_rejected && released_a
         && reused && double_free_rejected && fragmentation && exhaustion && allocated_bytes() == 0
 }
