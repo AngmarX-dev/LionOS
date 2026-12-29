@@ -225,8 +225,20 @@ fn bitmap_matches_snapshot(state: &State, snapshot: &[u32; WORDS]) -> bool {
     true
 }
 
-/// Corrupt each in-band header word independently and prove that failed
-/// validation leaves the complete allocator bitmap unchanged.
+/// Reject an invalid deallocation request without changing allocator ownership.
+fn deallocation_rejected_without_bitmap_mutation(pointer: *mut u8, layout: Layout) -> bool {
+    let mut state = STATE.lock();
+    let mut before = [0u32; WORDS];
+    for index in 0..WORDS {
+        let value = unsafe { ptr::read_volatile(state.bitmap.as_ptr().add(index)) };
+        unsafe { ptr::write_volatile(before.as_mut_ptr().add(index), value); }
+    }
+    let accepted = state.deallocate(base(), pointer, layout);
+    !accepted && bitmap_matches_snapshot(&state, &before)
+}
+
+/// Corrupt every individual header bit and prove that failed validation
+/// leaves the complete allocator bitmap unchanged.
 fn header_corruption_self_test(pointer: *mut u8, layout: Layout) -> bool {
     let Some(header_address) = (pointer as usize).checked_sub(HEADER_BYTES) else {
         return false;
@@ -251,16 +263,8 @@ fn header_corruption_self_test(pointer: *mut u8, layout: Layout) -> bool {
                 _ => return false,
             }
             unsafe { ptr::write_unaligned(header_ptr, corrupted); }
-            let rejected_without_bitmap_mutation = {
-                let mut state = STATE.lock();
-                let mut before = [0u32; WORDS];
-                for index in 0..WORDS {
-                    let value = unsafe { ptr::read_volatile(state.bitmap.as_ptr().add(index)) };
-                    unsafe { ptr::write_volatile(before.as_mut_ptr().add(index), value); }
-                }
-                let accepted = state.deallocate(base(), pointer, layout);
-                !accepted && bitmap_matches_snapshot(&state, &before)
-            };
+            let rejected_without_bitmap_mutation =
+                deallocation_rejected_without_bitmap_mutation(pointer, layout);
             unsafe { ptr::write_unaligned(header_ptr, original); }
             if !rejected_without_bitmap_mutation {
                 valid = false;
@@ -405,10 +409,29 @@ pub(crate) fn self_test() -> bool {
     let header_integrity = header_corruption_self_test(a, a_layout);
     let before_mismatch = allocated_bytes();
     let wrong = match Layout::from_size_align(38, 16) { Ok(v) => v, Err(_) => return false };
-    let mismatch_rejected = {
-        let mut state = STATE.lock();
-        !state.deallocate(base(), a, wrong)
-    } && allocated_bytes() == before_mismatch;
+    let mismatch_rejected =
+        deallocation_rejected_without_bitmap_mutation(a, wrong);
+    let weaker_alignment = match Layout::from_size_align(a_layout.size(), 8) {
+        Ok(v) => v,
+        Err(_) => return false,
+    };
+    let alignment_mismatch_rejected =
+        deallocation_rejected_without_bitmap_mutation(a, weaker_alignment);
+    let interior_pointer_rejected = unsafe {
+        deallocation_rejected_without_bitmap_mutation(a.add(16), a_layout)
+    };
+    let null_pointer_rejected =
+        deallocation_rejected_without_bitmap_mutation(ptr::null_mut(), a_layout);
+    let outside_arena_rejected = {
+        let outside = (base() + HEAP_BYTES) as *mut u8;
+        deallocation_rejected_without_bitmap_mutation(outside, a_layout)
+    };
+    let invalid_requests_rejected = mismatch_rejected
+        && alignment_mismatch_rejected
+        && interior_pointer_rejected
+        && null_pointer_rejected
+        && outside_arena_rejected
+        && allocated_bytes() == before_mismatch;
 
     unsafe { ALLOCATOR.dealloc(a, a_layout); }
     let released_a = allocated_bytes() < before_mismatch;
@@ -426,6 +449,6 @@ pub(crate) fn self_test() -> bool {
     let fragmentation = fragmentation_self_test();
     let full = match Layout::from_size_align(HEAP_BYTES, 16) { Ok(v) => v, Err(_) => return false };
     let exhaustion = unsafe { ALLOCATOR.alloc(full).is_null() };
-    aligned && separate && intact && header_integrity && mismatch_rejected && released_a
+    aligned && separate && intact && header_integrity && invalid_requests_rejected && released_a
         && reused && double_free_rejected && fragmentation && exhaustion && allocated_bytes() == 0
 }
