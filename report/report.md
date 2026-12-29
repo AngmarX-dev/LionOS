@@ -2394,3 +2394,12 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 
 - **Documentation maintenance:** Incremented the README progress-graphic cache-buster from v535 to v536 so clients fetch the SVG description updated with the physical Type-9 x2APIC validation correction.
 - **Scope and progress:** Documentation/cache invalidation only; kernel behavior is unchanged. The capability estimate remains 19%, and no GUI files changed.
+
+
+## 2026-12-30 — Exhaustively verify physical MADT record copy lengths
+
+- **Audit follow-up:** The previous Type-9 correction depended on a hand-maintained record-type match and fixed-prefix length branch. Existing malformed-record tests exercised the shared validator and in-memory parser, but did not independently lock down the streaming reader's copy-length selection.
+- **Correction:** Centralized physical MADT record-prefix sizing in `acpi_madt_physical_record_prefix_length`. Type 7 retains its full variable-length record; Types 6, 8 and 9 require 16 bytes; other validated fixed records copy up to their 12-byte maximum. The streaming reader now uses this single policy function.
+- **Regression coverage:** Added an exhaustive 65,536-case domain test over all 256 entry-type values and all 256 possible one-byte record lengths, checked against an independent match-based oracle. This explicitly ensures Type 9 cannot regress to a truncated 12-byte copy.
+- **Validation:** The preceding exact-SHA workflow was cancelled during build-tool installation before Rust target installation or compilation. This change requires its own exact-SHA CI result; no build or QEMU success is claimed.
+- **Scope and progress:** ACPI parser validation only; no APIC activation, interrupt routing, or GUI changes. Kernel capability estimate remains 19%.

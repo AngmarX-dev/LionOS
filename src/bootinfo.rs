@@ -1010,14 +1010,9 @@ unsafe fn read_physical_acpi_madt(memory: &AcpiPhysicalMemory, address: u64) -> 
             } || !acpi_madt_record_flags_valid(prefix[0], &record[..record_length]) {
                 return None;
             }
-        } else if matches!(prefix[0], 1 | 2 | 3 | 4 | 5 | 6 | 8 | 9 | 10) {
-            // I/O SAPIC and Platform Interrupt Source records both require
-            // their complete 16-byte fixed prefixes.
-            let prefix_length = if matches!(prefix[0], 6 | 8 | 9) {
-                16
-            } else {
-                core::cmp::min(record_length, 12)
-            };
+        } else if let Some(prefix_length) =
+            acpi_madt_physical_record_prefix_length(prefix[0], record_length)
+        {
             let mut record = [0u8; 16];
             if !unsafe {
                 memory.copy(record_address, &mut record[..prefix_length])
@@ -1628,6 +1623,43 @@ fn acpi_madt_record_flags_valid(entry_type: u8, record: &[u8]) -> bool {
     acpi_madt_interrupt_flags_valid(flags)
 }
 
+/// Return the number of bytes the streaming MADT reader must copy for a
+/// record's semantic validation. Type 7 has a variable-length UID string;
+/// Types 6, 8 and 9 require their full 16-byte fixed records.
+fn acpi_madt_physical_record_prefix_length(entry_type: u8, record_length: usize) -> Option<usize> {
+    match entry_type {
+        7 => Some(record_length),
+        6 | 8 | 9 => Some(16),
+        1 | 2 | 3 | 4 | 5 | 10 => Some(core::cmp::min(record_length, 12)),
+        _ => None,
+    }
+}
+
+/// Exhaustively verify the streaming reader's copy length for every entry
+/// type and every possible one-byte record length.
+fn acpi_madt_physical_prefix_domain_is_exhaustive() -> bool {
+    let mut entry_type = 0u16;
+    while entry_type <= u8::MAX as u16 {
+        let mut length = 0u16;
+        while length <= u8::MAX as u16 {
+            let expected = match entry_type as u8 {
+                7 => Some(length as usize),
+                6 | 8 | 9 => Some(16),
+                1 | 2 | 3 | 4 | 5 | 10 => Some(core::cmp::min(length as usize, 12)),
+                _ => None,
+            };
+            if acpi_madt_physical_record_prefix_length(entry_type as u8, length as usize)
+                != expected
+            {
+                return false;
+            }
+            length += 1;
+        }
+        entry_type += 1;
+    }
+    true
+}
+
 fn acpi_madt_minimum_length(entry_type: u8) -> usize {
     match entry_type {
         0 => 8,  // Processor Local APIC
@@ -1915,6 +1947,7 @@ pub enum BootInfoError {
 /// The fixtures live on the current kernel stack, so this also exercises the
 /// same 32-bit pointer conversion and unaligned field reads used at boot.
 pub fn self_test_failure_code() -> u32 {
+    if !acpi_madt_physical_prefix_domain_is_exhaustive() { return 119; }
     if !memory_map_layout_domain_is_exhaustive() { return 99; }
     if !acpi_rsdp_revision_domain_is_exhaustive() { return 114; }
     if !acpi_root_table_revision_domain_is_exact() { return 112; }
