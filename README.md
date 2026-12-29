@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=453" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=454" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -103,3 +103,6 @@ Heap allocation now locates the first occupied slot in a candidate span with mas
 
 
 The physical-frame allocator now also provides a boundary-constrained zeroed contiguous allocation API for device-buffer use. It combines the existing power-of-two boundary and alignment rules with full-range zeroing before ownership is returned. The QEMU boot regression rejects malformed boundary/alignment requests without changing allocator accounting, then poisons and recycles a four-frame run and verifies alignment, single-window containment, complete zeroing, release, and restored allocator invariants. This API does not replace device-specific DMA address-width or cache-coherency handling. The overall kernel capability estimate remains 19%.
+
+
+The zeroed boundary-constrained frame API shares the canonical zeroing/rollback implementation; a duplicate definition caught by CI was removed without changing its public contract.
