@@ -2403,3 +2403,9 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Regression coverage:** Added an exhaustive 65,536-case domain test over all 256 entry-type values and all 256 possible one-byte record lengths, checked against an independent match-based oracle. This explicitly ensures Type 9 cannot regress to a truncated 12-byte copy.
 - **Validation:** The preceding exact-SHA workflow was cancelled during build-tool installation before Rust target installation or compilation. This change requires its own exact-SHA CI result; no build or QEMU success is claimed.
 - **Scope and progress:** ACPI parser validation only; no APIC activation, interrupt routing, or GUI changes. Kernel capability estimate remains 19%.
+
+
+## 2026-12-30 — Refresh progress graphic cache for MADT prefix audit
+
+- **Documentation maintenance:** Advanced the README progress SVG cache-buster to v538 so the revised accessibility description is fetched by clients.
+- **Scope and progress:** Documentation cache invalidation only; no kernel behavior changes. Capability estimate remains 19%; no GUI files changed.
