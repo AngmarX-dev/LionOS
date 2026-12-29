@@ -24,6 +24,16 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Verify Rust-native kernel source tree
+        shell: bash
+        run: |
+          c_sources="$(git ls-files -- '*.c' '*.h')"
+          if [[ -n "$c_sources" ]]; then
+            echo "Unexpected C source/header files remain in the Rust-native repository:"
+            printf '%s\n' "$c_sources"
+            exit 1
+          fi
+          echo "No tracked C source or header files remain."
 
       - name: Refresh package indexes
         timeout-minutes: 5
