@@ -2714,7 +2714,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                 serial_write("[FAIL] Kernel heap allocation, alignment, reuse or accounting self-test failed\n");
                 halt_forever();
             }
-            serial_write("[ OK ] Fixed 256 KiB kernel heap validates aligned allocation, non-overlap, bounded exhaustion, layout checks and reuse\n");
+            serial_write("[ OK ] Fixed 256 KiB kernel heap validates alignment, non-overlap, fragmented first-fit reuse, bounded exhaustion, layout checks and accounting\n");
             if !memory::zeroed_release_self_test() {
                 serial_write("[FAIL] Physical frame zero-before-release or mapping-pin exclusion self-test failed\n");
                 halt_forever();

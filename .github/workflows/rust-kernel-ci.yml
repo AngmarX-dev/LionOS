@@ -353,7 +353,7 @@ jobs:
           grep -F "[ OK ] Physical frame release scrubs all bytes under allocator lock and rejects live mapping pins without mutation" build/rust-serial.log
           grep -F "[ OK ] Zeroed contiguous release scrubs the complete bounded run atomically and rejects any live mapping pin without mutation" build/rust-serial.log
           grep -F "[ OK ] PAE paging enabled; 256 MiB identity map and MMIO window installed" build/rust-serial.log
-          grep -F "[ OK ] Fixed 256 KiB kernel heap validates aligned allocation, non-overlap, bounded exhaustion, layout checks and reuse" build/rust-serial.log
+          grep -F "[ OK ] Fixed 256 KiB kernel heap validates alignment, non-overlap, fragmented first-fit reuse, bounded exhaustion, layout checks and accounting" build/rust-serial.log
           grep -F "[ OK ] PAE activation readback verified CR4.PAE, CR3 root, CR0.PG and CR0.WP" build/rust-serial.log
           grep -F "[ OK ] PAE map/write/read/unmap self-test passed" build/rust-serial.log
           grep -F "[ OK ] MMIO NX policy rejects missing NX on capable CPUs and unexpected NX on legacy CPUs without losing mappings" build/rust-serial.log

@@ -182,6 +182,109 @@ unsafe impl GlobalAlloc for KernelAllocator {
     }
 }
 
+/// Exercise first-fit reuse across a fragmented set of live allocations.
+fn fragmentation_self_test() -> bool {
+    const COUNT: usize = 8;
+    const SIZES: [usize; COUNT] = [24, 48, 80, 112, 160, 208, 272, 320];
+    const ALIGNS: [usize; COUNT] = [16, 32, 64, 16, 32, 64, 16, 32];
+    let mut allocations = [ptr::null_mut(); COUNT];
+    let mut original_addresses = [0usize; COUNT];
+    let mut valid = true;
+
+    for index in 0..COUNT {
+        let layout = match Layout::from_size_align(SIZES[index], ALIGNS[index]) {
+            Ok(value) => value,
+            Err(_) => return false,
+        };
+        allocations[index] = unsafe { ALLOCATOR.alloc(layout) };
+        if allocations[index].is_null() {
+            valid = false;
+            break;
+        }
+        original_addresses[index] = allocations[index] as usize;
+        unsafe { ptr::write_bytes(allocations[index], 0x30 + index as u8, SIZES[index]); }
+    }
+
+    if valid {
+        for left in 0..COUNT {
+            let left_start = allocations[left] as usize;
+            let left_end = left_start + SIZES[left];
+            for right in (left + 1)..COUNT {
+                let right_start = allocations[right] as usize;
+                let right_end = right_start + SIZES[right];
+                if left_start < right_end && right_start < left_end {
+                    valid = false;
+                }
+            }
+            for offset in 0..SIZES[left] {
+                if unsafe { ptr::read_volatile(allocations[left].add(offset)) }
+                    != 0x30 + left as u8
+                {
+                    valid = false;
+                    break;
+                }
+            }
+        }
+    }
+
+    // Release every other allocation, leaving live objects between free holes.
+    if valid {
+        for index in (0..COUNT).step_by(2) {
+            let layout = match Layout::from_size_align(SIZES[index], ALIGNS[index]) {
+                Ok(value) => value,
+                Err(_) => { valid = false; break; }
+            };
+            unsafe { ALLOCATOR.dealloc(allocations[index], layout); }
+            allocations[index] = ptr::null_mut();
+        }
+    }
+
+    // Reallocate the same layouts. First-fit must reuse the corresponding
+    // earliest holes without moving or corrupting the still-live odd entries.
+    if valid {
+        for index in (0..COUNT).step_by(2) {
+            let layout = match Layout::from_size_align(SIZES[index], ALIGNS[index]) {
+                Ok(value) => value,
+                Err(_) => { valid = false; break; }
+            };
+            allocations[index] = unsafe { ALLOCATOR.alloc(layout) };
+            if allocations[index].is_null()
+                || allocations[index] as usize != original_addresses[index]
+            {
+                valid = false;
+                break;
+            }
+            unsafe { ptr::write_bytes(allocations[index], 0xC0 + index as u8, SIZES[index]); }
+        }
+    }
+
+    // Reused holes must not overlap or alter any allocation that stayed live.
+    if valid {
+        for index in 0..COUNT {
+            let expected = if index % 2 == 0 { 0xC0 + index as u8 } else { 0x30 + index as u8 };
+            for offset in 0..SIZES[index] {
+                if unsafe { ptr::read_volatile(allocations[index].add(offset)) } != expected {
+                    valid = false;
+                    break;
+                }
+            }
+        }
+    }
+
+    // Always retire every allocation that was successfully created.
+    for index in 0..COUNT {
+        if !allocations[index].is_null() {
+            if let Ok(layout) = Layout::from_size_align(SIZES[index], ALIGNS[index]) {
+                unsafe { ALLOCATOR.dealloc(allocations[index], layout); }
+            } else {
+                valid = false;
+            }
+            allocations[index] = ptr::null_mut();
+        }
+    }
+    valid && allocated_bytes() == 0
+}
+
 /// Validate alignment, isolation, metadata checks, reuse and exhaustion.
 pub(crate) fn self_test() -> bool {
     if !is_initialized() || allocated_bytes() != 0 { return false; }
@@ -226,8 +329,9 @@ pub(crate) fn self_test() -> bool {
     };
     unsafe { ALLOCATOR.dealloc(b, b_layout); }
 
+    let fragmentation = fragmentation_self_test();
     let full = match Layout::from_size_align(HEAP_BYTES, 16) { Ok(v) => v, Err(_) => return false };
     let exhaustion = unsafe { ALLOCATOR.alloc(full).is_null() };
     aligned && separate && intact && mismatch_rejected && released_a
-        && reused && double_free_rejected && exhaustion && allocated_bytes() == 0
+        && reused && double_free_rejected && fragmentation && exhaustion && allocated_bytes() == 0
 }
