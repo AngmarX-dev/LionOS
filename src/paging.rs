@@ -1992,7 +1992,7 @@ fn mmio_page_table_boundary_self_test() -> bool {
     let right_freed = right_unmapped && release_self_test_frame(right_frame);
     let gap_freed = release_self_test_frame(gap_frame);
     let left_freed = left_unmapped && release_self_test_frame(left_frame);
-    left_observed == LEFT_PATTERN
+    let independent_mapping_checks = left_observed == LEFT_PATTERN
         && right_observed == RIGHT_PATTERN
         && left_backing_observed == LEFT_PATTERN
         && right_backing_observed == RIGHT_PATTERN
@@ -2004,9 +2004,56 @@ fn mmio_page_table_boundary_self_test() -> bool {
         && byte_range_matches
         && discontinuous_range_rejected
         && empty_range_rejected
-        && unmapped_range_rejected
-}
+        && unmapped_range_rejected;
 
+    // Exercise the batch mapper across the same 2 MiB boundary. This crosses
+    // from the final PTE of one page table to the first PTE of the next.
+    let Some(batch_start) = crate::memory::allocate_contiguous_frames(2, 1) else {
+        return false;
+    };
+    let batch_mapped = unsafe {
+        map_kernel_pages(LEFT_VIRTUAL, batch_start as u64, 2, WRITABLE as u32)
+    };
+    if !batch_mapped {
+        // A failed batch must publish no PTE. If a regression leaves either
+        // page visible, retain the allocation rather than freeing live backing.
+        if mapped_kernel_page(LEFT_VIRTUAL).is_none()
+            && mapped_kernel_page(RIGHT_VIRTUAL).is_none()
+        {
+            let _ = crate::memory::free_contiguous_frames(batch_start, 2);
+        }
+        return false;
+    }
+
+    let batch_entries_match =
+        mapped_kernel_page(LEFT_VIRTUAL) == Some((batch_start as u64, WRITABLE as u32))
+            && mapped_kernel_page(RIGHT_VIRTUAL)
+                == Some(((batch_start + PAGE_SIZE) as u64, WRITABLE as u32))
+            && mapped_kernel_range(LEFT_VIRTUAL, PAGE_SIZE as usize * 2)
+                == Some((batch_start as u64, WRITABLE as u32))
+            && crate::memory::allocated_frame_mapping_refs_match(batch_start as u64, 1)
+            && crate::memory::allocated_frame_mapping_refs_match(
+                (batch_start + PAGE_SIZE) as u64, 1,
+            );
+
+    let batch_unmapped = unsafe { unmap_kernel_pages(LEFT_VIRTUAL, 2) };
+    if !batch_unmapped {
+        // Preserve the complete run if teardown cannot prove that both PTEs
+        // and their allocator pins have been retired.
+        return false;
+    }
+    let batch_teardown_matches = mapped_kernel_page(LEFT_VIRTUAL).is_none()
+        && mapped_kernel_page(RIGHT_VIRTUAL).is_none()
+        && crate::memory::allocated_frame_mapping_refs_match(batch_start as u64, 0)
+        && crate::memory::allocated_frame_mapping_refs_match(
+            (batch_start + PAGE_SIZE) as u64, 0,
+        );
+    let batch_run_freed = batch_teardown_matches
+        && crate::memory::free_contiguous_frames(batch_start, 2);
+
+    independent_mapping_checks && batch_entries_match && batch_unmapped
+        && batch_teardown_matches && batch_run_freed
+}
 fn identity_pte_for_address(virtual_address: u32) -> Option<u64> {
     if virtual_address & (PAGE_SIZE - 1) != 0
         || virtual_address as u64 >= IDENTITY_MAP_LIMIT
