@@ -173,6 +173,90 @@ fn test_zeroed_contiguous_frame_allocation() -> bool {
         && memory::free_frame_count() == before && memory::invariants_hold()
 }
 
+/// Verify the combined low-address ceiling, DMA boundary and zeroing contract.
+fn test_zeroed_contiguous_frame_allocation_below_with_boundary() -> bool {
+    const FRAME_COUNT: usize = 4;
+    const ALIGNMENT_FRAMES: usize = 4;
+    const BOUNDARY_FRAMES: usize = 16;
+    const ADDRESS_CEILING: u32 = 16 * 1024 * 1024;
+
+    let before = memory::free_frame_count();
+    let invalid_requests_rejected =
+        memory::allocate_zeroed_contiguous_frames_below_with_boundary(
+            0, ALIGNMENT_FRAMES, ADDRESS_CEILING, BOUNDARY_FRAMES,
+        ).is_none()
+        && memory::allocate_zeroed_contiguous_frames_below_with_boundary(
+            FRAME_COUNT, ALIGNMENT_FRAMES, 0, BOUNDARY_FRAMES,
+        ).is_none()
+        && memory::allocate_zeroed_contiguous_frames_below_with_boundary(
+            FRAME_COUNT, ALIGNMENT_FRAMES, ADDRESS_CEILING, 0,
+        ).is_none()
+        && memory::allocate_zeroed_contiguous_frames_below_with_boundary(
+            FRAME_COUNT, ALIGNMENT_FRAMES, ADDRESS_CEILING, 3,
+        ).is_none()
+        && memory::allocate_zeroed_contiguous_frames_below_with_boundary(
+            FRAME_COUNT, ALIGNMENT_FRAMES, ADDRESS_CEILING, 2,
+        ).is_none()
+        && memory::allocate_zeroed_contiguous_frames_below_with_boundary(
+            FRAME_COUNT, 3, ADDRESS_CEILING, BOUNDARY_FRAMES,
+        ).is_none()
+        && memory::allocate_zeroed_contiguous_frames_below_with_boundary(
+            FRAME_COUNT, ALIGNMENT_FRAMES, 512 * 1024, BOUNDARY_FRAMES,
+        ).is_none()
+        && memory::free_frame_count() == before
+        && memory::invariants_hold();
+    if !invalid_requests_rejected {
+        return false;
+    }
+
+    let poisoned = match memory::allocate_contiguous_frames_below(
+        FRAME_COUNT, ALIGNMENT_FRAMES, ADDRESS_CEILING,
+    ) {
+        Some(address) => address,
+        None => return false,
+    };
+    unsafe {
+        core::ptr::write_bytes(
+            poisoned as *mut u8,
+            0xA5,
+            FRAME_COUNT * memory::PAGE_SIZE as usize,
+        );
+    }
+    if !memory::free_contiguous_frames(poisoned, FRAME_COUNT) {
+        return false;
+    }
+
+    let zeroed = match memory::allocate_zeroed_contiguous_frames_below_with_boundary(
+        FRAME_COUNT, ALIGNMENT_FRAMES, ADDRESS_CEILING, BOUNDARY_FRAMES,
+    ) {
+        Some(address) => address,
+        None => return false,
+    };
+    let first_frame = zeroed / memory::PAGE_SIZE;
+    let last_frame_exclusive = first_frame + FRAME_COUNT as u32;
+    let range_valid = zeroed == poisoned
+        && first_frame % ALIGNMENT_FRAMES as u32 == 0
+        && zeroed as u64 + FRAME_COUNT as u64 * memory::PAGE_SIZE as u64
+            <= ADDRESS_CEILING as u64
+        && first_frame / BOUNDARY_FRAMES as u32
+            == (last_frame_exclusive - 1) / BOUNDARY_FRAMES as u32;
+    let mut every_byte_zero = true;
+    for offset in 0..FRAME_COUNT * memory::PAGE_SIZE as usize {
+        if unsafe { core::ptr::read_volatile((zeroed as *const u8).add(offset)) } != 0 {
+            every_byte_zero = false;
+            break;
+        }
+    }
+    let released = memory::free_contiguous_frames(zeroed, FRAME_COUNT)
+        && !memory::free_contiguous_frames(zeroed, FRAME_COUNT);
+    invalid_requests_rejected
+        && range_valid
+        && every_byte_zero
+        && released
+        && memory::free_frame_count() == before
+        && memory::invariants_hold()
+}
+
 /// Verify allocator-wide mapping-reference metrics across a two-alias lifecycle.
 fn test_mapping_reference_metrics() -> bool {
     let before = match memory::mapping_reference_metrics() {
@@ -2879,6 +2963,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                 halt_forever();
             }
             serial_write("[ OK ] Bounded zeroed contiguous allocation clears recycled frames and preserves ceiling/accounting invariants\n");
+            if !test_zeroed_contiguous_frame_allocation_below_with_boundary() {
+                serial_write("[FAIL] Bounded DMA zeroed allocation violated ceiling, boundary, clearing or ownership invariants\n");
+                halt_forever();
+            }
+            serial_write("[ OK ] Bounded DMA zeroed allocation validates low-address ceiling, one boundary window, full clearing and atomic release\n");
             let allocator_snapshot_test = memory::allocator_metrics().map_or(false, |before| {
                 before.managed_frames == before.free_frames + before.allocated_frames + before.reserved_frames
                     && before.free_frames == memory::free_frame_count()
