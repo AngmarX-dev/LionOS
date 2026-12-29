@@ -2251,3 +2251,11 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Change:** Added `topology_v2_level_types_exhaustively_validated` to the CPU boot self-test. It enumerates all 256 values at a later hierarchy subleaf after valid SMT and core levels. The architectural type-zero terminator and valid later domains 3 through 6 must produce a complete topology; duplicate mandatory types and reserved values must reject the whole leaf and preserve the original leaf-1 APIC identity.
 - **Validation:** The test is connected to `cpu::self_test` and will execute in the QEMU CI boot path. Exact-SHA CI is pending; no build or runtime success is claimed for this commit until the workflow completes.
 - **Scope and progress:** CPU CPUID topology validation only. No APIC enablement, interrupt-routing changes, or GUI changes. Overall capability estimate remains 19%; this is exhaustive validation of an existing parser contract, not a new kernel capability.
+
+
+## 2026-12-30 — Align exhaustive topology level-type test with parser contract
+
+- **Review finding:** Review of the new exhaustive level-type regression found that its expected-result predicate was narrower than the established CPUID 0x1F parser contract. The parser accepts defined level identifiers 1 through 6 at later subleafs; the initial test oracle incorrectly expected only 3 through 6.
+- **Correction:** Updated the exhaustive 256-value test oracle and its comments. Type zero remains the valid terminator; types 1 through 6 are valid domain identifiers; values 7 through 255 must reject the topology and preserve the leaf-1 fallback identity. No runtime parser policy was changed.
+- **Validation:** This correction is included in the CPU boot self-test. Exact-SHA CI for this commit is pending; the preceding commit's workflow is still running and its final result will be reported separately.
+- **Scope and progress:** Test-oracle correction only; no GUI changes. Capability estimate remains 19%.

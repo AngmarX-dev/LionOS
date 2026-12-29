@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=519" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=520" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -231,3 +231,6 @@ The CPU topology boot self-test now drives inconsistent x2APIC IDs through the c
 
 
 The CPU topology boot self-test now exercises all 256 possible CPUID 0x1F level-type byte values through the complete hierarchy parser. It accepts the architectural terminator and valid later domains only, while duplicate mandatory domains and reserved identifiers must reject the entire topology and preserve the leaf-1 fallback identity.
+
+
+A follow-up correction aligns the exhaustive CPUID 0x1F test oracle with the existing parser contract: later hierarchy levels accept any architecturally defined level type 1 through 6, while type zero is reserved for the terminator and values 7 through 255 are rejected. This avoids incorrectly classifying repeated defined domain identifiers as reserved without changing the parser's runtime policy.

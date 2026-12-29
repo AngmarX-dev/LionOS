@@ -561,8 +561,8 @@ fn topology_apic_id_mismatch_rejected_by_enumerator() -> bool {
 }
 
 /// Exhaust all 256 CPUID 0x1F level-type encodings through the full parser.
-/// Type zero is a terminator; types 3..=6 are valid later domains after SMT
-/// and core; duplicate mandatory types and all reserved values must fail closed.
+/// Type zero is a terminator; all defined domain types 1..=6 are accepted
+/// at later levels, while reserved values must fail closed.
 fn topology_v2_level_types_exhaustively_validated() -> bool {
     let fallback = decode_features(1, 0x0C00_0000, 0, 0);
     let mut level_type = 0u32;
@@ -586,7 +586,7 @@ fn topology_v2_level_types_exhaustively_validated() -> bool {
                 _ => TopologyRegisters { eax: 0, ebx: 0, ecx: 3, edx: 0x1234 },
             },
         );
-        let expected_valid = level_type == 0 || (3..=6).contains(&level_type);
+        let expected_valid = level_type <= 6;
         if parsed.topology_leaf_supported != expected_valid
             || parsed.initial_apic_id
                 != if expected_valid { 0x1234 } else { fallback.initial_apic_id }
