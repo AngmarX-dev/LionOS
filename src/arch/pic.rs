@@ -370,6 +370,62 @@ const fn mask_transition_matrix_valid() -> bool {
 
 const _: [(); 1] = [(); mask_transition_matrix_valid() as usize];
 
+/// Exhaust every 16-bit pair of PIC masks, all IRQ lines, and both transition
+/// directions against an independent bit-level oracle. Invalid incoming
+/// cascade states and attempts to close a live slave cascade must fail closed.
+const fn mask_transition_full_state_domain_is_exact() -> bool {
+    let mut state = 0u32;
+    while state <= u16::MAX as u32 {
+        let master = (state >> 8) as u8;
+        let slave = state as u8;
+        let incoming_valid = master & CASCADE_MASK == 0 || slave == 0xFF;
+        let mut irq = 0u8;
+        while irq < 16 {
+            let mut direction = 0u8;
+            while direction < 2 {
+                let masked = direction != 0;
+                let should_reject = !incoming_valid
+                    || (irq == CASCADE_IRQ && masked && slave != 0xFF);
+                if should_reject {
+                    if mask_transition(master, slave, irq, masked).is_some() {
+                        return false;
+                    }
+                } else {
+                    let (expected_master, expected_slave) = if irq < 8 {
+                        let bit = 1u8 << irq;
+                        (
+                            if masked { master | bit } else { master & !bit },
+                            slave,
+                        )
+                    } else {
+                        let bit = 1u8 << (irq - 8);
+                        let next_slave = if masked { slave | bit } else { slave & !bit };
+                        let next_master = if next_slave == 0xFF {
+                            master | CASCADE_MASK
+                        } else {
+                            master & !CASCADE_MASK
+                        };
+                        (next_master, next_slave)
+                    };
+                    match mask_transition(master, slave, irq, masked) {
+                        Some((actual_master, actual_slave))
+                            if actual_master == expected_master
+                                && actual_slave == expected_slave => {}
+                        _ => return false,
+                    }
+                }
+                direction += 1;
+            }
+            irq += 1;
+        }
+        state += 1;
+    }
+    true
+}
+
+const _: [(); 1] = [(); mask_transition_full_state_domain_is_exact() as usize];
+
+
 
 
 // Keep the cascade open while any slave IRQ remains enabled, including when

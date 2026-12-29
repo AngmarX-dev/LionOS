@@ -2347,3 +2347,9 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Change:** Added a complete 4,096-value sweep with x2APIC capability both absent and present (8,192 decoder evaluations). The oracle checks reserved-bit rejection, requires x2APIC enable to imply global APIC enable and CPUID capability, and verifies the decoded physical base and all defined control flags for every accepted combination. The test runs as part of the CPU boot self-test.
 - **Validation:** The exact-SHA GitHub Actions build and QEMU boot self-test are required to validate this change. No APIC MSR writes, APIC activation, or interrupt-routing changes were introduced.
 - **Scope and progress:** CPU firmware-state validation only; no GUI changes. Kernel capability estimate remains 19%.
+## 2026-12-30 — Exhaust the complete legacy PIC mask-state domain
+
+- **Audit finding:** Existing PIC transition checks covered every IRQ identifier and representative valid mask configurations, but did not cover every possible master/slave mask pair. A cascade invariant regression could therefore remain hidden in an untested combination of otherwise valid and invalid controller states.
+- **Change:** Added a compile-time exhaustive oracle over all 65,536 mask pairs, all 16 IRQ lines, and both mask directions (2,097,152 cases). The oracle rejects any incoming state with a masked master cascade and an enabled slave line, rejects attempts to mask IRQ2 while any slave IRQ remains enabled, and independently calculates the exact expected master/slave masks for every accepted transition.
+- **Validation:** The test is evaluated by the Rust compiler as a const assertion and performs no PIC port I/O. The exact-SHA CI build and QEMU boot validation will be checked after push.
+- **Scope and progress:** Legacy PIC transition validation only; no GUI changes or hardware-routing behavior changes. Kernel capability estimate remains 19%.
