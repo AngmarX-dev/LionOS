@@ -2409,3 +2409,13 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 
 - **Documentation maintenance:** Advanced the README progress SVG cache-buster to v538 so the revised accessibility description is fetched by clients.
 - **Scope and progress:** Documentation cache invalidation only; no kernel behavior changes. Capability estimate remains 19%; no GUI files changed.
+
+
+## 2026-12-30 — Correct Local SAPIC numeric processor UID decoding
+
+- **Audit finding:** The ACPI 6.6 MADT Type-7 Local SAPIC layout places the legacy ACPI Processor ID at byte 2 and the separate 32-bit ACPI Processor UID Value at bytes 12–15. The shared processor decoder incorrectly exposed byte 2 as `processor_uid`, which caused topology uniqueness checks to compare the legacy identifier instead of the numeric UID field.
+- **Correction:** Type-7 decoding now reads the little-endian 32-bit UID from bytes 12–15. The SAPIC hardware identity remains the (Local SAPIC ID, Local SAPIC EID) pair. Both bounded and streaming physical MADT topology checks share this decoder, so they now apply the corrected identity consistently.
+- **Regression coverage:** Updated the Local SAPIC fixture to expect numeric UID `0x42`; retained duplicate numeric-UID and duplicate hardware-pair rejection; added a case with the same legacy Processor ID but distinct numeric UIDs and distinct SAPIC hardware identities, which must be accepted. Added a QEMU-visible success marker and CI assertion.
+- **Specification basis:** ACPI 6.6, Table 5.31, explicitly assigns byte 2 to ACPI Processor ID and bytes 12–15 to ACPI Processor UID Value. The UID string begins at byte 16. The parser's existing string and reserved-byte checks remain unchanged.
+- **Validation:** Static fixture and call-path review completed. The exact-SHA GitHub Actions build and QEMU run are required after push; no compile or boot success is claimed yet.
+- **Scope and progress:** ACPI MADT identity correctness only; no APIC activation, interrupt routing, or GUI changes. Kernel capability estimate remains 19%.

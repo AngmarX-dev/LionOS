@@ -1301,7 +1301,11 @@ impl AcpiMadtEntry<'_> {
                 is_sapic: false,
             }),
             7 => Some(AcpiMadtProcessorInfo {
-                processor_uid: self.record[2] as u32,
+                // Type 7's numeric ACPI Processor UID is the u32 at bytes 12..16;
+                // byte 2 is the legacy ACPI Processor ID, a separate field.
+                processor_uid: u32::from_le_bytes([
+                    self.record[12], self.record[13], self.record[14], self.record[15],
+                ]),
                 // Local SAPIC identity is the (SAPIC ID, SAPIC EID) pair.
                 apic_id: ((self.record[3] as u32) << 8) | self.record[4] as u32,
                 flags: u32::from_le_bytes([
@@ -2343,7 +2347,7 @@ pub fn self_test_failure_code() -> u32 {
         return 92;
     }
     if !matches!(AcpiMadtEntries::new(&local_sapic_madt).and_then(|mut entries| entries.next()).and_then(|entry| entry.processor_info()),
-        Some(info) if info.processor_uid == 1 && info.apic_id == 0x0203 && info.is_sapic && !info.is_x2apic)
+        Some(info) if info.processor_uid == 0x42 && info.apic_id == 0x0203 && info.is_sapic && !info.is_x2apic)
     {
         return 104;
     }
@@ -2364,7 +2368,8 @@ pub fn self_test_failure_code() -> u32 {
         return 105;
     }
     let mut duplicate_sapic_id = duplicate_sapic_uid;
-    duplicate_sapic_id[67] = 2; // distinct processor UID
+    duplicate_sapic_id[67] = 2; // distinct legacy ACPI Processor ID
+    duplicate_sapic_id[77..81].copy_from_slice(&0x43u32.to_le_bytes());
     duplicate_sapic_id[9] = 0;
     duplicate_sapic_id[9] = 0u8.wrapping_sub(
         duplicate_sapic_id.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)),
@@ -2373,6 +2378,17 @@ pub fn self_test_failure_code() -> u32 {
         || parse_acpi_madt(&duplicate_sapic_id).is_some()
     {
         return 106;
+    }
+    // The legacy ACPI Processor ID is not the numeric Processor UID. Two
+    // Local SAPIC records may share that legacy byte while carrying distinct
+    // numeric UIDs and distinct (SAPIC ID, EID) hardware identities.
+    let mut same_legacy_id_distinct_uid = duplicate_sapic_id;
+    same_legacy_id_distinct_uid[67] = 1;
+    same_legacy_id_distinct_uid[68] = 4;
+    if acpi_madt_processor_topology_valid(&same_legacy_id_distinct_uid) != Some(true)
+        || parse_acpi_madt(&same_legacy_id_distinct_uid).is_none()
+    {
+        return 120;
     }
     // A Local SAPIC (ID,EID) pair belongs to a distinct hardware-ID
     // namespace and must not collide with a numerically equal Local APIC ID.
