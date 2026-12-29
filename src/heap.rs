@@ -69,12 +69,6 @@ impl State {
         self.bitmap[slot / 32] & (1 << (slot % 32)) != 0
     }
 
-    fn mark(&mut self, slot: usize, value: bool) {
-        let mask = 1u32 << (slot % 32);
-        if value { self.bitmap[slot / 32] |= mask; }
-        else { self.bitmap[slot / 32] &= !mask; }
-    }
-
     /// Update a half-open slot range a bitmap word at a time.
     /// Callers hold STATE's lock and provide a range within the fixed arena.
     fn set_range(&mut self, mut first: usize, end: usize, value: bool) {
@@ -648,6 +642,44 @@ fn reallocation_self_test() -> bool {
     failure_preserved && valid && moved_valid
 }
 
+/// Differentially verify every half-open range across two adjacent bitmap words.
+fn bitmap_range_self_test() -> bool {
+    const INITIAL: [u32; 2] = [0xA55A_3CC3, 0x96E1_5A0F];
+
+    for first in 0..=64 {
+        for end in first..=64 {
+            let mut expected_set = INITIAL;
+            let mut expected_clear = INITIAL;
+            for bit in first..end {
+                let mask = 1u32 << (bit % 32);
+                expected_set[bit / 32] |= mask;
+                expected_clear[bit / 32] &= !mask;
+            }
+
+            let mut state = State::new();
+            state.bitmap[0] = INITIAL[0];
+            state.bitmap[1] = INITIAL[1];
+            state.set_range(first, end, true);
+            if state.bitmap[0] != expected_set[0]
+                || state.bitmap[1] != expected_set[1]
+            {
+                return false;
+            }
+
+            let mut state = State::new();
+            state.bitmap[0] = INITIAL[0];
+            state.bitmap[1] = INITIAL[1];
+            state.set_range(first, end, false);
+            if state.bitmap[0] != expected_clear[0]
+                || state.bitmap[1] != expected_clear[1]
+            {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 /// Validate alignment, isolation, metadata checks, reuse and exhaustion.
 ///
 /// This test temporarily mutates live allocation headers and allocator state.
@@ -663,6 +695,9 @@ pub(crate) fn self_test() -> bool {
         );
     }
     if eflags & (1 << 9) != 0 || !is_initialized() || allocated_bytes() != 0 {
+        return false;
+    }
+    if !bitmap_range_self_test() {
         return false;
     }
     let a_layout = match Layout::from_size_align(37, 16) { Ok(v) => v, Err(_) => return false };
