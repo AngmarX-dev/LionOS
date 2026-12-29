@@ -2097,6 +2097,16 @@ fn mapping_batch_reference_transaction_self_test() -> bool {
     let alias_single_pinned = alias_first_unpin
         && allocated_frame_mapping_refs_match(alias_start as u64, 1)
         && allocated_frame_mapping_refs_match(alias_second as u64, 1);
+    // After one unpin, both frames remain mapped but the aggregate reference
+    // total must fall by exactly two; this checks the intermediate transition.
+    let alias_single_metrics_match = match mapping_reference_metrics() {
+        Some(metrics) => {
+            metrics.mapped_frames == reference_metrics_baseline.mapped_frames.checked_add(2).unwrap_or(u32::MAX)
+                && metrics.total_references == reference_metrics_baseline.total_references.checked_add(2).unwrap_or(u32::MAX)
+                && metrics.maximum_references >= 1
+        }
+        None => false,
+    };
     let alias_second_unpin = alias_single_pinned
         && unpin_contiguous_frame_mappings(alias_start as u64, 2);
     let alias_zero_pinned = alias_second_unpin
@@ -2187,6 +2197,7 @@ fn mapping_batch_reference_transaction_self_test() -> bool {
         && alias_double_pinned
         && alias_metrics_match
         && alias_single_pinned
+        && alias_single_metrics_match
         && alias_zero_pinned
         && alias_extra_unpin_rejected
         && alias_fixture_released

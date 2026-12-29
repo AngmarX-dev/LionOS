@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=480" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=481" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -154,3 +154,6 @@ The MMIO batch-unmap regression now also substitutes a separately allocated and 
 
 
 The MMIO batch paging self-test now also exercises the maximum supported 16-page map/unmap transaction across a 2 MiB page-table boundary. It validates every translation and mapping pin, requires exact-empty PTEs and zero pins before reclaiming the backing run, and verifies allocator accounting returns to baseline. This strengthens regression coverage without changing the overall kernel capability estimate, which remains 19%.
+
+
+The mapping-reference alias regression now checks the aggregate diagnostic at the intermediate one-reference-per-frame state as well as after the initial double pin and final cleanup. After one batch unpin, the two frames must still count as mapped while the aggregate reference total decreases by exactly two; the final snapshot must still match its original baseline. This verifies both sides of the alias lifecycle rather than only its endpoints. Kernel capability remains 19%.
