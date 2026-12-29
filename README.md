@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=495" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=496" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -171,3 +171,6 @@ The PAE cache-alias policy now has a compile-time boundary matrix covering all f
 
 
 The MMIO virtual-range geometry now has compile-time upper-address-boundary cases: a one-byte range at u32::MAX, an exact final-page range, rejection of a range that crosses beyond the 32-bit address space, and ranges ending at the last byte both within one page and across the final two pages. This validates exclusive-end arithmetic at the top of the virtual address space without changing runtime behavior; kernel capability remains 19%.
+
+
+The maximum physical-copy regression now poisons all 65,537 destination bytes before submitting an oversized 64 KiB plus one-byte request. It verifies every byte remains unchanged, not only the trailing guard byte, and confirms the private scratch mapping stays empty. This closes a test-oracle gap that could have missed an unintended partial-prefix write before rejection. The implementation and capability estimate are unchanged at 19%; kernel scope only, with no GUI changes.

@@ -1189,12 +1189,22 @@ fn physical_copy_max_range_self_test() -> bool {
             }
         });
 
-    // The byte beyond the maximum is backed by a real allocated frame. The
-    // oversized request must be rejected before the scratch PTE or destination
-    // is touched.
-    let oversized_rejected = !unsafe {
+    // Poison the entire destination again before the oversized request.
+    // Checking only the final guard byte would miss a faulty implementation
+    // that copied a prefix and then rejected the remaining byte.
+    for offset in 0..=MAX_PHYSICAL_COPY_BYTES {
+        unsafe {
+            (destination as *mut u8).add(offset).write_volatile(0x5A);
+        }
+    }
+    let oversized_copy_rejected = !unsafe {
         copy_physical_range(source as u64, destination_bytes)
-    } && destination_bytes[MAX_PHYSICAL_COPY_BYTES] == 0xA5
+    };
+    let oversized_destination_unchanged = (0..=MAX_PHYSICAL_COPY_BYTES).all(|offset| {
+        unsafe { (destination as *const u8).add(offset).read_volatile() == 0x5A }
+    });
+    let oversized_rejected = oversized_copy_rejected
+        && oversized_destination_unchanged
         && mapped_kernel_page(PHYSICAL_COPY_VIRTUAL).is_none();
 
     let scratch_empty = mapped_kernel_page(PHYSICAL_COPY_VIRTUAL).is_none();

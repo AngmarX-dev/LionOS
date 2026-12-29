@@ -2105,3 +2105,8 @@ Strengthened `physical_copy_max_range_self_test` so its exact 64 KiB request beg
 ### Audit every source frame in the unaligned physical-copy regression
 
 Completed the 17-page extension by widening the source mapping-reference audit from the aligned 16-page count to `SOURCE_PAGES`. This ensures the newly included seventeenth source frame is explicitly checked for a zero mapping-reference count before the allocation is released. The code, report, accessible SVG description, and README cache-buster are synchronized (v495). Capability remains 19%; no GUI files changed.
+
+
+### Verify full destination atomicity for oversized physical-copy requests
+
+Strengthened `physical_copy_max_range_self_test` so the oversized 64 KiB plus one-byte request is preceded by volatile poisoning of the complete 65,537-byte destination. The regression now checks every byte after rejection, rather than checking only the final guard byte; this detects an implementation that might incorrectly copy a valid-length prefix before rejecting the excess byte. It also continues to require the private scratch PTE to remain empty, all source and destination mapping references to be zero, both allocations to be reclaimed, the free-frame count to return to baseline, and allocator invariants to hold. This closes a test-oracle gap without changing runtime behavior or adding a subsystem; capability remains 19%. README and SVG metadata were synchronized (cache-buster v496). No GUI files changed.
