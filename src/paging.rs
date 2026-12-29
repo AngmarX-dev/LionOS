@@ -1135,16 +1135,20 @@ fn physical_copy_self_test() -> bool {
 /// on the boot stack. The destination uses allocator-backed identity-mapped RAM.
 fn physical_copy_max_range_self_test() -> bool {
     const PAGE_COUNT: usize = MAX_PHYSICAL_COPY_BYTES / PAGE_SIZE as usize;
+    const SOURCE_PAGES: usize = PAGE_COUNT + 1;
     const DESTINATION_PAGES: usize = PAGE_COUNT + 1;
+    const SOURCE_OFFSET: usize = 73;
     let baseline = crate::memory::free_frame_count();
 
-    let Some(source) = crate::memory::allocate_contiguous_frames(PAGE_COUNT, 1) else {
+    // A nonzero source offset forces the maximum-length request to cross
+    // seventeen physical pages rather than the sixteen used by an aligned run.
+    let Some(source) = crate::memory::allocate_contiguous_frames(SOURCE_PAGES, 1) else {
         return false;
     };
     let Some(destination) =
         crate::memory::allocate_contiguous_frames(DESTINATION_PAGES, 1)
     else {
-        let _ = crate::memory::free_contiguous_frames(source, PAGE_COUNT);
+        let _ = crate::memory::free_contiguous_frames(source, SOURCE_PAGES);
         return false;
     };
 
@@ -1156,7 +1160,7 @@ fn physical_copy_max_range_self_test() -> bool {
             .wrapping_add((offset >> 8) as u8)
             .wrapping_add((offset >> 12) as u8);
         unsafe {
-            (source as *mut u8).add(offset).write_volatile(value);
+            (source as *mut u8).add(SOURCE_OFFSET + offset).write_volatile(value);
         }
     }
 
@@ -1170,7 +1174,7 @@ fn physical_copy_max_range_self_test() -> bool {
 
     let exact_copy = unsafe {
         copy_physical_range(
-            source as u64,
+            source as u64 + SOURCE_OFFSET as u64,
             &mut destination_bytes[..MAX_PHYSICAL_COPY_BYTES],
         )
     };
@@ -1208,7 +1212,7 @@ fn physical_copy_max_range_self_test() -> bool {
     });
 
     let source_released = scratch_empty && source_unpinned
-        && crate::memory::free_contiguous_frames(source, PAGE_COUNT);
+        && crate::memory::free_contiguous_frames(source, SOURCE_PAGES);
     let destination_released = destination_unpinned
         && crate::memory::free_contiguous_frames(destination, DESTINATION_PAGES);
 

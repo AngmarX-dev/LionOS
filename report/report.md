@@ -2095,3 +2095,8 @@ Extended the physical-range copy boot regression with an exact-limit transfer of
 ### Synchronize the progress SVG after the physical-copy boundary test
 
 Corrected the progress asset metadata so its accessible description includes the new 64 KiB physical-copy boundary regression. The previous code-and-report commit updated the README cache-buster but did not alter the SVG file; this follow-up makes the SVG description, README cache-buster, and report consistent. The capability estimate remains 19%, and no GUI files changed.
+
+
+### Exercise the maximum physical-copy size across an unaligned 17-page span
+
+Strengthened `physical_copy_max_range_self_test` so its exact 64 KiB request begins 73 bytes into a contiguous source allocation. This makes the maximum permitted transfer cross seventeen physical pages, rather than only sixteen when starting at a page boundary. The source reservation and reference audit now cover all seventeen pages, and teardown releases the complete allocation. The destination remains allocator-backed with a real seventeenth guard byte so the 64 KiB plus one-byte request is rejected before changing that byte or installing the scratch mapping. Byte-for-byte verification, zero mapping-reference checks, free-frame baseline restoration, and allocator invariant validation remain required. This is additional regression coverage for the existing bounded copy path; the kernel capability estimate remains 19%. README and SVG metadata were synchronized (cache-buster v494). No GUI files changed.
