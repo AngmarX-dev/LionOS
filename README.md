@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=542" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=543" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -273,3 +273,5 @@ The PIC boot-time compile-time validation now exhausts all 65,536 master/slave m
 The streaming physical ACPI MADT reader now validates the complete 16-byte Type-9 Processor Local x2APIC prefix, including its reserved bytes, through the same record validator used by the in-memory parser. This closes a parser-parity gap; malformed firmware records fail closed. Kernel capability estimate remains 19%.
 
 The streaming ACPI MADT reader now centralizes record-prefix copy sizing and exhaustively checks the sizing contract across all 256 record types and all 256 possible one-byte lengths. Type-9 x2APIC records require the full 16-byte prefix, while variable-length Type-7 records retain their complete-record copy. This guards physical-reader/parser parity. Kernel capability estimate remains 19%.
+
+The ACPI MADT routing-identity validator now reuses the fully validated table bounds and begins each inner comparison after the current record. Duplicate I/O APIC IDs, MMIO bases, GSI bases, and interrupt-source override keys retain their existing rejection rules without repeatedly validating and rescanning earlier records. Kernel capability estimate remains 19%.

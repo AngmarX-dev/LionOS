@@ -2446,3 +2446,12 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Behavior:** Duplicate UID and hardware-identity rules are unchanged. Each pair is still compared exactly once; records before the current processor are no longer reparsed, and full-table validation still occurs before any topology result is returned.
 - **Validation:** The preceding exact-SHA workflow for `3bbb41a6ff11d715dcbf77844939924fac733845` passed source-tree verification, freestanding Rust compilation, Multiboot2 validation, ISO packaging and QEMU boot. The optimized implementation requires its own exact-SHA workflow; no result is claimed yet.
 - **Scope and progress:** Allocation-free ACPI MADT topology validation only. No GUI changes or new hardware activation. Kernel capability estimate remains 19%.
+
+
+## 2026-12-30 — Avoid repeated MADT validation during routing-identity comparison
+
+- **Audit finding:** The ACPI MADT routing-identity validator created a new `AcpiMadtEntries` iterator for each relevant record. Each constructor revalidated the complete immutable MADT, and each inner scan revisited records preceding the current I/O APIC or interrupt-source override.
+- **Correction:** Retained the validated table end and initialized each inner iterator at the byte immediately following the current record. Checked pointer-offset subtraction, checked record-end addition, and an explicit end-bound check constrain the restart position to the validated slice.
+- **Behavior:** Duplicate I/O APIC IDs, physical MMIO bases, global-system-interrupt bases, and interrupt-source override (bus, source) keys remain rejected. Each later record is compared once per relevant first record; earlier records are not reparsed, and full-table validation still precedes any result.
+- **Validation:** Existing MADT parser and boot self-tests exercise valid and duplicate routing records. The exact-SHA workflow for this change must still verify freestanding compilation, Multiboot2 validation, ISO packaging, and QEMU boot; no result is claimed before that run completes.
+- **Scope and progress:** Allocation-free ACPI MADT routing validation only. No APIC activation, interrupt routing changes, or GUI changes. Kernel capability estimate remains 19%.

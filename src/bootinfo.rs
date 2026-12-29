@@ -1916,13 +1916,26 @@ pub fn parse_acpi_madt(bytes: &[u8]) -> Option<AcpiMadtInfo> {
 /// duplicate keys would make interrupt routing dependent on record order.
 pub fn acpi_madt_routing_unique(bytes: &[u8]) -> Option<bool> {
     let entries = AcpiMadtEntries::new(bytes)?;
+    // The iterator has validated the complete immutable table. Start each
+    // comparison at the following record instead of validating and rescanning
+    // the table prefix for every I/O APIC or interrupt-source override.
+    let end = entries.end;
     for first in entries {
         let first_io = first.io_apic_info();
         let first_override = first.interrupt_source_override();
         if first_io.is_none() && first_override.is_none() { continue; }
-        let first_address = first.record.as_ptr() as usize;
-        for second in AcpiMadtEntries::new(bytes)? {
-            if second.record.as_ptr() as usize <= first_address { continue; }
+        let first_offset = (first.record.as_ptr() as usize)
+            .checked_sub(bytes.as_ptr() as usize)?;
+        let second_offset = first_offset.checked_add(first.record.len())?;
+        if second_offset > end {
+            return None;
+        }
+        let second_entries = AcpiMadtEntries {
+            bytes,
+            offset: second_offset,
+            end,
+        };
+        for second in second_entries {
             if let (Some(a), Some(b)) = (first_io, second.io_apic_info()) {
                 if a.id == b.id || a.physical_address == b.physical_address || a.global_system_interrupt_base == b.global_system_interrupt_base { return Some(false); }
             }
