@@ -1829,7 +1829,7 @@ extern "C" fn idle_runtime_task_entry() {
 pub extern "C" fn lionos_idle_safe_point() {
     // This entry point may switch away from the idle stack, so it is only
     // valid after the interrupt return path has completed.
-    if !task_context_allowed() {
+    if !idle_safe_point_context_allowed() {
         halt_forever();
     }
     loop {
@@ -2036,6 +2036,25 @@ pub fn wake_task(id: crate::scheduler::TaskId) -> bool {
 #[inline]
 fn task_context_allowed() -> bool {
     !context::InterruptHandlerGuard::is_active()
+}
+
+/// The idle safe point is called only after the IRQ return path, with IF clear.
+/// Keep the handler-state and architectural interrupt-state requirements in
+/// one pure predicate so the entry contract can be checked at compile time.
+const fn idle_safe_point_entry_state_valid(handler_active: bool, eflags: u32) -> bool {
+    !handler_active && eflags & (1 << 9) == 0
+}
+
+const _: [(); 1] = [(); idle_safe_point_entry_state_valid(false, 0x0000_0002) as usize];
+const _: [(); 0] = [(); idle_safe_point_entry_state_valid(true, 0x0000_0002) as usize];
+const _: [(); 0] = [(); idle_safe_point_entry_state_valid(false, 0x0000_0202) as usize];
+
+#[inline]
+fn idle_safe_point_context_allowed() -> bool {
+    idle_safe_point_entry_state_valid(
+        context::InterruptHandlerGuard::is_active(),
+        context::capture_eflags(),
+    )
 }
 
 /// Sleep the current task for a relative number of PIT ticks.

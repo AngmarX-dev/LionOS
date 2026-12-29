@@ -1611,3 +1611,8 @@ Extended the interrupt-handler context gate from the deferred reschedule safe po
 #### Reject idle safe-point entry before interrupt return
 
 Added an explicit interrupt-handler-context guard at the exported `lionos_idle_safe_point` entry. This routine can commit a Ready task and switch away from the dedicated idle stack, so it must only run after the hardware interrupt/exception return path has completed. An accidental call while `InterruptHandlerGuard` is active now halts before taking the scheduler lock, consuming a deferred request, changing task ownership, or switching stacks. The guard reuses the same predicate already exercised by the PIT runtime regression for all cooperative task-context handoff APIs. This is a fail-closed boundary check; it does not enable preemption or change the normal HLT-to-idle-safe-point path. Overall kernel capability remains 18%.
+
+
+#### Require interrupts disabled at idle safe-point entry
+
+Strengthened the exported \`lionos_idle_safe_point\` entry contract. In addition to rejecting active Rust IRQ/exception-handler context, it now requires the live EFLAGS.IF bit to be clear before acquiring scheduler state. This matches \`lionos_idle_entry_trampoline\`, which executes \`CLI\` after the interrupt return and immediately before calling the safe point. A stray direct call with maskable interrupts enabled now fails closed rather than relying on the scheduler lock to mask interrupts later. Added compile-time predicate cases for the valid post-CLI state, active-handler rejection, and IF-enabled rejection. The normal idle path and cooperative scheduling behavior are unchanged; no preemption is enabled and capability remains 18%.
