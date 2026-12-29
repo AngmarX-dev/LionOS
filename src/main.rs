@@ -555,16 +555,38 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                     );
                     let dma_boundary_run_valid = dma_boundary_run.map_or(false, |start| {
                         let first_frame = start / memory::PAGE_SIZE;
-                        let last_frame = first_frame + DMA_BOUNDARY_FRAMES as u32 - 1;
-                        let aligned_to_boundary = first_frame % DMA_BOUNDARY_FRAMES as u32 == 0;
-                        let contained_in_one_window = first_frame / DMA_BOUNDARY_FRAMES as u32
-                            == last_frame / DMA_BOUNDARY_FRAMES as u32;
-                        let accounting_valid = memory::free_frame_count()
+                        let first_last = first_frame + DMA_BOUNDARY_FRAMES as u32 - 1;
+                        let first_aligned = first_frame % DMA_BOUNDARY_FRAMES as u32 == 0;
+                        let first_contained = first_frame / DMA_BOUNDARY_FRAMES as u32
+                            == first_last / DMA_BOUNDARY_FRAMES as u32;
+                        let first_accounting = memory::free_frame_count()
                             == before - DMA_BOUNDARY_FRAMES as u32
                             && memory::invariants_hold();
-                        let released = memory::free_contiguous_frames(start, DMA_BOUNDARY_FRAMES);
-                        aligned_to_boundary && contained_in_one_window && accounting_valid
-                            && released
+
+                        // The first allocation occupies an entire 64 KiB window.
+                        // A second, smaller run must be found in a different window.
+                        let second_run = memory::allocate_contiguous_frames_with_boundary(
+                            8, 8, DMA_BOUNDARY_FRAMES,
+                        );
+                        let second_valid = second_run.map_or(false, |second_start| {
+                            let second_first = second_start / memory::PAGE_SIZE;
+                            let second_last = second_first + 7;
+                            second_first % 8 == 0
+                                && second_first / DMA_BOUNDARY_FRAMES as u32
+                                    != first_frame / DMA_BOUNDARY_FRAMES as u32
+                                && second_first / DMA_BOUNDARY_FRAMES as u32
+                                    == second_last / DMA_BOUNDARY_FRAMES as u32
+                                && memory::free_frame_count()
+                                    == before - (DMA_BOUNDARY_FRAMES as u32 + 8)
+                                && memory::invariants_hold()
+                        });
+                        let second_released = second_run.map_or(true, |second_start| {
+                            memory::free_contiguous_frames(second_start, 8)
+                        });
+                        let first_released =
+                            memory::free_contiguous_frames(start, DMA_BOUNDARY_FRAMES);
+                        first_aligned && first_contained && first_accounting
+                            && second_valid && second_released && first_released
                             && memory::free_frame_count() == before
                             && memory::invariants_hold()
                     });
@@ -582,7 +604,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                     serial_write("[ OK ] Physical allocator allocates aligned contiguous runs and atomically releases only complete unpinned owned runs\n");
                     serial_write("[ OK ] Contiguous release rejects a pinned member without freeing neighboring frames\n");
                     serial_write("[ OK ] Contiguous release remains atomic across physical-frame bitmap word boundaries\n");
-                    serial_write("[ OK ] DMA-style contiguous allocations honor power-of-two physical boundaries without allocator leaks\n");
+                    serial_write("[ OK ] DMA-style contiguous allocations honor power-of-two physical boundaries, skip occupied windows, and restore allocator accounting\\n");
 
                     serial_write("[ OK ] Contiguous frame allocation honors exclusive physical-address ceilings and preserves allocator accounting\n");
                     match memory::allocate_frame() {
