@@ -816,12 +816,40 @@ unsafe fn physical_acpi_checksum(
     Some(sum == 0)
 }
 
-/// Validate an RSDT/XSDT in physical memory, including its checksum and every entry.
+/// An RSDP pointer field must resolve to the root-table format it names.
+const fn acpi_root_pointer_signature_valid(expected: [u8; 4], actual: [u8; 4]) -> bool {
+    expected == actual && (expected == *b"RSDT" || expected == *b"XSDT")
+}
+
+/// Exhaust the expected/actual RSDT/XSDT pairing and reject unrelated signatures.
+fn acpi_root_pointer_signature_domain_is_exact() -> bool {
+    let signatures = [*b"RSDT", *b"XSDT", *b"FACP", *b"APIC"];
+    let mut expected_index = 0usize;
+    while expected_index < signatures.len() {
+        let mut actual_index = 0usize;
+        while actual_index < signatures.len() {
+            let expected = signatures[expected_index];
+            let actual = signatures[actual_index];
+            let should_match = expected_index < 2 && expected_index == actual_index;
+            if acpi_root_pointer_signature_valid(expected, actual) != should_match {
+                return false;
+            }
+            actual_index += 1;
+        }
+        expected_index += 1;
+    }
+    true
+}
+
+/// Validate the root-table format named by the RSDP field, including checksum and entries.
 unsafe fn read_physical_acpi_root(
-    memory: &AcpiPhysicalMemory, address: u64,
+    memory: &AcpiPhysicalMemory, address: u64, expected_signature: [u8; 4],
 ) -> Option<AcpiRootTableInfo> {
     let (header, length) = unsafe { read_physical_acpi_header(memory, address)? };
     let signature = [header[0], header[1], header[2], header[3]];
+    if !acpi_root_pointer_signature_valid(expected_signature, signature) {
+        return None;
+    }
     let entry_width = match &signature {
         b"RSDT" => 4usize,
         b"XSDT" => 8usize,
@@ -1132,11 +1160,17 @@ pub unsafe fn discover_acpi_madt(
 ) -> Option<AcpiMadtInfo> {
     let memory = AcpiPhysicalMemory { boot_info, total_size };
     let roots = [
-        rsdp.xsdt_address,
-        if rsdp.rsdt_address != 0 { Some(rsdp.rsdt_address as u64) } else { None },
+        rsdp.xsdt_address.map(|address| (address, *b"XSDT")),
+        if rsdp.rsdt_address != 0 {
+            Some((rsdp.rsdt_address as u64, *b"RSDT"))
+        } else {
+            None
+        },
     ];
-    for root_address in roots.into_iter().flatten() {
-        let Some(root_info) = (unsafe { read_physical_acpi_root(&memory, root_address) }) else {
+    for (root_address, expected_signature) in roots.into_iter().flatten() {
+        let Some(root_info) = (unsafe {
+            read_physical_acpi_root(&memory, root_address, expected_signature)
+        }) else {
             continue;
         };
         // A root table must identify at most one MADT. Returning the first
@@ -1848,6 +1882,7 @@ pub enum BootInfoError {
 pub fn self_test_failure_code() -> u32 {
     if !memory_map_layout_domain_is_exhaustive() { return 99; }
     if !acpi_root_table_revision_domain_is_exact() { return 112; }
+    if !acpi_root_pointer_signature_domain_is_exact() { return 113; }
     if !acpi_memory_range_overlap_domain_is_exhaustive() { return 110; }
     if !memory_map_entry_domain_is_exhaustive() { return 100; }
     if !framebuffer_tag_layout_domain_is_exhaustive() { return 101; }

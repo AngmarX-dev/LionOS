@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=524" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=525" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -246,3 +246,6 @@ CPUID topology validation now also enforces nondecreasing logical-processor coun
 
 
 ACPI root-table validation now enforces the specification-defined Revision 1 for both RSDT and XSDT in the bounded-slice parser and the physical-firmware reader. The XSDT fixture now uses the correct revision, and checksum-correct malformed-revision fixtures are rejected. The boot self-test exhausts all 256 revision-byte values for both root signatures. Kernel capability estimate remains 19%.
+
+
+ACPI discovery now binds each RSDP root-pointer field to its required table signature: XsdtAddress accepts only XSDT and RsdtAddress only RSDT. A malformed cross-wired pointer is rejected while the independent RSDT fallback remains available. The boot self-test exhausts expected/actual combinations for RSDT, XSDT, FACP and APIC signatures. Capability estimate remains 19%.
