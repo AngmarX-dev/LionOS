@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=466" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=467" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -136,3 +136,6 @@ The paging boundary regression now exercises the bounded MMIO batch mapper and u
 
 
 MMIO paging regression cleanup now checks the raw PTE values under the mapping lock and requires exact-zero entries before releasing backing frames. This avoids treating malformed or non-present garbage entries as absent mappings; the same exact-empty check is used by batch collision, hole, teardown, and page-table-boundary assertions. Overall kernel capability remains 19%.
+
+
+The single-page MMIO permission-range and page-table-boundary regression fixtures now also require exact-zero raw PTEs before reclaiming frames after failed map attempts. This extends the prior cleanup hardening to single-page map setup failures, ensuring malformed or unexpectedly published entries cannot be mistaken for absent mappings. Overall kernel capability remains 19%.

@@ -1788,8 +1788,15 @@ fn mmio_range_permission_self_test() -> bool {
     };
     let first_mapped = unsafe { map_kernel_page(VIRTUAL, run_start as u64, WRITABLE as u32) };
     if !first_mapped {
-        release_self_test_frame(run_start + PAGE_SIZE);
-        release_self_test_frame(run_start);
+        // A failed map is expected to leave no PTE. Prove exact-zero slots
+        // before returning either frame, rather than relying on the decoder's
+        // None result for both absent and malformed entries.
+        if mmio_page_slots_empty(VIRTUAL, 1) {
+            release_self_test_frame(run_start);
+        }
+        if mmio_page_slots_empty(VIRTUAL + PAGE_SIZE, 1) {
+            release_self_test_frame(run_start + PAGE_SIZE);
+        }
         return false;
     }
     let second_mapped = unsafe {
@@ -1797,8 +1804,12 @@ fn mmio_range_permission_self_test() -> bool {
     };
     if !second_mapped {
         let first_removed = unsafe { unmap_kernel_page(VIRTUAL) };
-        release_self_test_frame(run_start + PAGE_SIZE);
-        if first_removed { release_self_test_frame(run_start); }
+        if mmio_page_slots_empty(VIRTUAL + PAGE_SIZE, 1) {
+            release_self_test_frame(run_start + PAGE_SIZE);
+        }
+        if first_removed && mmio_page_slots_empty(VIRTUAL, 1) {
+            release_self_test_frame(run_start);
+        }
         return false;
     }
 
@@ -1975,9 +1986,15 @@ fn mmio_page_table_boundary_self_test() -> bool {
         map_kernel_page(LEFT_VIRTUAL, left_frame as u64, WRITABLE as u32)
     };
     if !left_mapped {
-        release_self_test_frame(right_frame);
+        // Neither destination may be assumed empty from a failed decoder
+        // lookup; release only frames whose raw PTE is exactly zero.
+        if mmio_page_slots_empty(RIGHT_VIRTUAL, 1) {
+            release_self_test_frame(right_frame);
+        }
+        if mmio_page_slots_empty(LEFT_VIRTUAL, 1) {
+            release_self_test_frame(left_frame);
+        }
         release_self_test_frame(gap_frame);
-        release_self_test_frame(left_frame);
         return false;
     }
 
@@ -1988,9 +2005,11 @@ fn mmio_page_table_boundary_self_test() -> bool {
         // Never return a frame to the allocator while a live PTE may still
         // reference it. A failed teardown is a safe leak, not use-after-free.
         let left_unmapped = unsafe { unmap_kernel_page(LEFT_VIRTUAL) };
-        release_self_test_frame(right_frame);
+        if mmio_page_slots_empty(RIGHT_VIRTUAL, 1) {
+            release_self_test_frame(right_frame);
+        }
         release_self_test_frame(gap_frame);
-        if left_unmapped {
+        if left_unmapped && mmio_page_slots_empty(LEFT_VIRTUAL, 1) {
             release_self_test_frame(left_frame);
         }
         return false;
