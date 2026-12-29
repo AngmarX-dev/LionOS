@@ -48,6 +48,12 @@ fn allocation_header_checksum(
     checksum ^ 0xA5C3_6D27
 }
 
+enum ReallocationPlan {
+    Complete(*mut u8),
+    Move { replacement: *mut u8, copy_bytes: usize },
+    Failed,
+}
+
 struct State { bitmap: [u32; WORDS] }
 impl State {
     const fn new() -> Self { Self { bitmap: [0; WORDS] } }
@@ -170,67 +176,47 @@ impl State {
         true
     }
 
-    /// Resize an allocation in place when its adjacent bitmap span permits it,
-    /// otherwise move it while preserving the original payload.
-    fn reallocate(&mut self, base: usize, pointer: *mut u8, old_layout: Layout, new_layout: Layout) -> *mut u8 {
+    /// Prepare a resize while holding the allocator lock.
+    ///
+    /// The moving path reserves a replacement but deliberately leaves the old
+    /// allocation live. Payload copying and final retirement happen after the
+    /// lock is released, so a large copy cannot keep local interrupts disabled.
+    fn prepare_reallocation(&mut self, base: usize, pointer: *mut u8, old_layout: Layout, new_layout: Layout) -> ReallocationPlan {
         let Some((start, old_slots)) = self.allocation_span(base, pointer, old_layout) else {
-            return ptr::null_mut();
+            return ReallocationPlan::Failed;
         };
         let address = pointer as usize;
         let header_address = address - HEADER_BYTES;
         let mut header = unsafe { ptr::read_unaligned(header_address as *const Header) };
         let offset = header.offset as usize;
-        let Some(required_bytes) = offset.checked_add(new_layout.size()) else {
-            return ptr::null_mut();
-        };
-        let Some(required_slots) = required_bytes.checked_add(UNIT - 1).map(|v| v / UNIT) else {
-            return ptr::null_mut();
-        };
-        let Some(limit) = start.checked_add(required_slots) else {
-            return ptr::null_mut();
-        };
+        let Some(required_bytes) = offset.checked_add(new_layout.size()) else { return ReallocationPlan::Failed; };
+        let Some(required_slots) = required_bytes.checked_add(UNIT - 1).map(|v| v / UNIT) else { return ReallocationPlan::Failed; };
+        let Some(limit) = start.checked_add(required_slots) else { return ReallocationPlan::Failed; };
 
-        // A shrink can always retire the unused tail of the current span.
         if required_slots <= old_slots {
-            for slot in (start + required_slots)..(start + old_slots) {
-                self.mark(slot, false);
-            }
+            for slot in (start + required_slots)..(start + old_slots) { self.mark(slot, false); }
             header.slots = required_slots as u32;
             header.size = new_layout.size() as u32;
-            header.checksum = allocation_header_checksum(
-                address, header.start, header.slots, header.offset,
-                header.size, header.alignment,
-            );
+            header.checksum = allocation_header_checksum(address, header.start, header.slots, header.offset, header.size, header.alignment);
             unsafe { ptr::write_unaligned(header_address as *mut Header, header); }
-            return pointer;
+            return ReallocationPlan::Complete(pointer);
         }
 
-        // Grow in place only when every newly required unit is currently free.
         if limit <= UNITS && (start + old_slots..limit).all(|slot| !self.used(slot)) {
-            for slot in (start + old_slots)..limit {
-                self.mark(slot, true);
-            }
+            for slot in (start + old_slots)..limit { self.mark(slot, true); }
             header.slots = required_slots as u32;
             header.size = new_layout.size() as u32;
-            header.checksum = allocation_header_checksum(
-                address, header.start, header.slots, header.offset,
-                header.size, header.alignment,
-            );
+            header.checksum = allocation_header_checksum(address, header.start, header.slots, header.offset, header.size, header.alignment);
             unsafe { ptr::write_unaligned(header_address as *mut Header, header); }
-            return pointer;
+            return ReallocationPlan::Complete(pointer);
         }
 
-        // Keep the old block owned until a complete replacement is available.
         let replacement = self.allocate(base, new_layout);
-        if replacement.is_null() { return ptr::null_mut(); }
-        unsafe {
-            ptr::copy_nonoverlapping(pointer, replacement, core::cmp::min(old_layout.size(), new_layout.size()));
+        if replacement.is_null() {
+            ReallocationPlan::Failed
+        } else {
+            ReallocationPlan::Move { replacement, copy_bytes: core::cmp::min(old_layout.size(), new_layout.size()) }
         }
-        if !self.deallocate(base, pointer, old_layout) {
-            let _ = self.deallocate(base, replacement, new_layout);
-            return ptr::null_mut();
-        }
-        replacement
     }
 }
 
@@ -279,7 +265,27 @@ pub unsafe fn reallocate(pointer: *mut u8, old_layout: Layout, new_size: usize) 
     let Ok(new_layout) = Layout::from_size_align(new_size, old_layout.align()) else {
         return ptr::null_mut();
     };
-    STATE.lock().reallocate(base(), pointer, old_layout, new_layout)
+    let arena = base();
+    let plan = {
+        let mut state = STATE.lock();
+        state.prepare_reallocation(arena, pointer, old_layout, new_layout)
+    };
+    match plan {
+        ReallocationPlan::Complete(result) => result,
+        ReallocationPlan::Failed => ptr::null_mut(),
+        ReallocationPlan::Move { replacement, copy_bytes } => {
+            // Both blocks remain exclusively owned while the allocator lock is
+            // released; the replacement is not exposed until copying finishes.
+            unsafe { ptr::copy_nonoverlapping(pointer, replacement, copy_bytes); }
+            let mut state = STATE.lock();
+            if state.deallocate(arena, pointer, old_layout) {
+                replacement
+            } else {
+                let _ = state.deallocate(arena, replacement, new_layout);
+                ptr::null_mut()
+            }
+        }
+    }
 }
 
 unsafe impl GlobalAlloc for KernelAllocator {
