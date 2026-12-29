@@ -2246,9 +2246,39 @@ pub fn zeroed_contiguous_release_self_test() -> bool {
     }
     const FRAME_COUNT: usize = 3;
     let free_before = free_frame_count();
-    if free_before < FRAME_COUNT as u32 {
+    if free_before < (FRAME_COUNT * 2) as u32 {
         return false;
     }
+
+    // A partially released run must be rejected before the zeroing pass.
+    // The still-owned frames and the already-free middle frame must all retain
+    // their original bytes; allocator accounting must not change on rejection.
+    let Some(partial_address) = allocate_contiguous_frames(FRAME_COUNT, 1) else {
+        return false;
+    };
+    let partial_bytes = FRAME_COUNT * PAGE_SIZE as usize;
+    unsafe {
+        core::ptr::write_bytes(partial_address as *mut u8, 0x6B, partial_bytes);
+    }
+    let partial_middle = partial_address + PAGE_SIZE;
+    let middle_released = free_frame(partial_middle);
+    let partial_free_count = free_frame_count();
+    let partial_rejected = middle_released
+        && !free_zeroed_contiguous_frames(partial_address, FRAME_COUNT)
+        && free_frame_count() == partial_free_count
+        && (0..partial_bytes).all(|offset| unsafe {
+            core::ptr::read_volatile((partial_address as *const u8).add(offset)) == 0x6B
+        });
+    let partial_edges_released = free_frame(partial_address)
+        && free_frame(partial_address + 2 * PAGE_SIZE);
+    let partial_fixture_restored = partial_rejected
+        && partial_edges_released
+        && free_frame_count() == free_before
+        && invariants_hold();
+    if !partial_fixture_restored {
+        return false;
+    }
+
     let Some(address) = allocate_contiguous_frames(FRAME_COUNT, 1) else {
         return false;
     };
@@ -2286,7 +2316,8 @@ pub fn zeroed_contiguous_release_self_test() -> bool {
         free_contiguous_frames(run, FRAME_COUNT)
     });
 
-    pinned_release_rejected
+    partial_fixture_restored
+        && pinned_release_rejected
         && unpinned
         && released
         && same_run_reused
@@ -2295,7 +2326,6 @@ pub fn zeroed_contiguous_release_self_test() -> bool {
         && free_frame_count() == free_before
         && invariants_hold()
 }
-
 
 /// Pin an allocator-owned physical frame while a kernel mapping exposes it.
 /// Free frames are rejected; reserved and out-of-window device frames need no
