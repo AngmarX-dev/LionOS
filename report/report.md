@@ -2243,3 +2243,11 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Change:** Added `topology_apic_id_mismatch_rejected_by_enumerator` to the CPU boot self-test. It independently changes the x2APIC ID at subleaf 1 and at the type-zero terminator while keeping the remaining hierarchy valid. Both cases must reject the entire topology leaf and preserve the original CPUID leaf-1 APIC ID fallback.
 - **Validation:** The regression is wired into `cpu::self_test` and will run in the QEMU boot validation. Exact-SHA CI is pending; no runtime pass is claimed until that workflow completes.
 - **Scope and progress:** CPU topology validation only. No APIC mode activation, MMIO access, interrupt-routing change, or GUI modification. Capability estimate remains 19%; this adds regression coverage for an existing validation invariant, not a new kernel subsystem.
+
+
+## 2026-12-30 — Exhaust CPUID 0x1F topology level-type encodings
+
+- **Audit finding:** Existing topology tests covered representative valid and reserved V2 domain identifiers, but did not prove the parser's behavior for every possible 8-bit level-type value. Since these values determine whether a subleaf is a valid hierarchy level, a terminator, or malformed firmware output, exhaustive parser-boundary coverage is warranted.
+- **Change:** Added `topology_v2_level_types_exhaustively_validated` to the CPU boot self-test. It enumerates all 256 values at a later hierarchy subleaf after valid SMT and core levels. The architectural type-zero terminator and valid later domains 3 through 6 must produce a complete topology; duplicate mandatory types and reserved values must reject the whole leaf and preserve the original leaf-1 APIC identity.
+- **Validation:** The test is connected to `cpu::self_test` and will execute in the QEMU CI boot path. Exact-SHA CI is pending; no build or runtime success is claimed for this commit until the workflow completes.
+- **Scope and progress:** CPU CPUID topology validation only. No APIC enablement, interrupt-routing changes, or GUI changes. Overall capability estimate remains 19%; this is exhaustive validation of an existing parser contract, not a new kernel capability.

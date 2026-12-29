@@ -560,6 +560,44 @@ fn topology_apic_id_mismatch_rejected_by_enumerator() -> bool {
     true
 }
 
+/// Exhaust all 256 CPUID 0x1F level-type encodings through the full parser.
+/// Type zero is a terminator; types 3..=6 are valid later domains after SMT
+/// and core; duplicate mandatory types and all reserved values must fail closed.
+fn topology_v2_level_types_exhaustively_validated() -> bool {
+    let fallback = decode_features(1, 0x0C00_0000, 0, 0);
+    let mut level_type = 0u32;
+    while level_type < 256 {
+        let parsed = enumerate_topology_leaf_with(
+            fallback,
+            0x1F,
+            true,
+            |_, subleaf| match subleaf {
+                0 => TopologyRegisters { eax: 0, ebx: 2, ecx: 0x100, edx: 0x1234 },
+                1 => TopologyRegisters { eax: 1, ebx: 2, ecx: 0x201, edx: 0x1234 },
+                2 if level_type == 0 => {
+                    TopologyRegisters { eax: 0, ebx: 0, ecx: 2, edx: 0x1234 }
+                }
+                2 => TopologyRegisters {
+                    eax: 2,
+                    ebx: 2,
+                    ecx: (level_type << 8) | 2,
+                    edx: 0x1234,
+                },
+                _ => TopologyRegisters { eax: 0, ebx: 0, ecx: 3, edx: 0x1234 },
+            },
+        );
+        let expected_valid = level_type == 0 || (3..=6).contains(&level_type);
+        if parsed.topology_leaf_supported != expected_valid
+            || parsed.initial_apic_id
+                != if expected_valid { 0x1234 } else { fallback.initial_apic_id }
+        {
+            return false;
+        }
+        level_type += 1;
+    }
+    true
+}
+
 /** Exhaust every bit in the CPUID topology EAX, EBX and ECX register fields. */
 fn topology_reserved_bits_domain_is_exact() -> bool {
     let mut field = 0u32;
@@ -856,6 +894,7 @@ pub fn self_test() -> bool {
         || !topology_reserved_bits_domain_is_exact()
         || !topology_reserved_bits_rejected_by_enumerator()
         || !topology_apic_id_mismatch_rejected_by_enumerator()
+        || !topology_v2_level_types_exhaustively_validated()
     { return false; }
     let edx = (1 << 3) | (1 << 5) | (1 << 6) | (1 << 9) | (1 << 25) | (1 << 26);
     let ecx = (1 << 0) | (1 << 9) | (1 << 19) | (1 << 20) | (1 << 21)

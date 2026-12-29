@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=518" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=519" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -228,3 +228,6 @@ The topology boot self-test now injects every reserved bit in EAX, EBX, and ECX 
 
 
 The CPU topology boot self-test now drives inconsistent x2APIC IDs through the complete CPUID 0x1F enumerator: it independently corrupts the second accepted level and the terminating subleaf, and requires the parser to reject the whole hierarchy while retaining the leaf-1 fallback APIC ID. This protects the same-logical-processor identity invariant at both publication boundaries; it does not enable APIC routing or change runtime discovery policy.
+
+
+The CPU topology boot self-test now exercises all 256 possible CPUID 0x1F level-type byte values through the complete hierarchy parser. It accepts the architectural terminator and valid later domains only, while duplicate mandatory domains and reserved identifiers must reject the entire topology and preserve the leaf-1 fallback identity.
