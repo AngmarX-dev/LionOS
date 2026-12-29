@@ -626,10 +626,28 @@ fn reallocation_self_test() -> bool {
     }
 
     // Exercise the trait entry point's failure-atomic contract as well.
+    // Snapshot ownership and accounting before requesting an impossible resize.
+    let occupied_before_failure = allocated_bytes();
+    let mut bitmap_before_failure = [0u32; WORDS];
+    {
+        let state = STATE.lock();
+        for index in 0..WORDS {
+            bitmap_before_failure[index] =
+                unsafe { ptr::read_volatile(state.bitmap.as_ptr().add(index)) };
+        }
+    }
     let failed = unsafe { ALLOCATOR.realloc(shrunk, shrunk_layout, HEAP_BYTES) };
+    let failure_bitmap_unchanged = {
+        let state = STATE.lock();
+        bitmap_matches_snapshot(&state, &bitmap_before_failure)
+    };
     let failure_preserved = failed.is_null()
-        && unsafe { ptr::read_volatile(shrunk) } == 0xA7
-        && unsafe { ptr::read_volatile(shrunk.add(23)) } == ((23u8).wrapping_mul(3) ^ 0xA7);
+        && allocated_bytes() == occupied_before_failure
+        && failure_bitmap_unchanged
+        && (0..shrunk_layout.size()).all(|index| unsafe {
+            ptr::read_volatile(shrunk.add(index))
+                == ((index as u8).wrapping_mul(3) ^ 0xA7)
+        });
     unsafe { ALLOCATOR.dealloc(shrunk, shrunk_layout); }
 
     // Occupy the adjacent span to force the moving fallback path.
