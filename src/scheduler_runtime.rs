@@ -668,6 +668,26 @@ const _: [(); 0] = [(); pit_tick_clock_ready(None) as usize];
 const _: [(); 0] = [(); pit_tick_clock_ready(Some(0)) as usize];
 const _: [(); 1] = [(); pit_tick_clock_ready(Some(1)) as usize];
 
+/// A configured PIT cannot wake blocked tasks while the PIC still masks IRQ0.
+/// Unknown mask state also fails closed because a deadline would not be guaranteed to expire.
+const fn pit_tick_source_ready(divisor: Option<u16>, irq0_masked: Option<bool>) -> bool {
+    pit_tick_clock_ready(divisor) && matches!(irq0_masked, Some(false))
+}
+
+const _: [(); 0] = [(); pit_tick_source_ready(None, Some(false)) as usize];
+const _: [(); 0] = [(); pit_tick_source_ready(Some(0), Some(false)) as usize];
+const _: [(); 0] = [(); pit_tick_source_ready(Some(1), None) as usize];
+const _: [(); 0] = [(); pit_tick_source_ready(Some(1), Some(true)) as usize];
+const _: [(); 1] = [(); pit_tick_source_ready(Some(1), Some(false)) as usize];
+
+/// Read both pieces of live timer readiness while the caller holds the scheduler lock.
+fn pit_tick_source_is_ready() -> bool {
+    pit_tick_source_ready(
+        crate::arch::pit::configured_divisor(),
+        unsafe { crate::arch::pic::is_masked(0) },
+    )
+}
+
 /// Zero-duration sleep requests are rejected before acquiring scheduler state.
 /// Verify that this invalid request cannot publish a reschedule, mutate task
 /// accounting, or disturb the scheduler's current/runnable task snapshot.
@@ -688,7 +708,10 @@ fn invalid_duration_sleep_rejection_self_test() -> bool {
     let zero_ticks_accepted = sleep_current_for_ticks(0);
     let tick_clock_guard_valid = !pit_tick_clock_ready(None)
         && !pit_tick_clock_ready(Some(0))
-        && pit_tick_clock_ready(crate::arch::pit::configured_divisor());
+        && !pit_tick_source_ready(None, Some(false))
+        && !pit_tick_source_ready(Some(1), None)
+        && !pit_tick_source_ready(Some(1), Some(true))
+        && pit_tick_source_ready(Some(1), Some(false));
     // With no Running task, even a valid relative or absolute deadline must
     // be rejected without changing scheduler state. The live task path is
     // exercised by idle_to_task_handoff_self_test below.
@@ -1960,8 +1983,8 @@ pub fn wake_task(id: crate::scheduler::TaskId) -> bool {
 /// Sleep the current task for a relative number of PIT ticks.
 ///
 /// The delay must be nonzero and no greater than i32::MAX ticks, keeping the
-/// wrapping deadline unambiguous. PIT channel 0 must already be configured;
-/// otherwise the tick counter cannot advance and the request is rejected.
+/// wrapping deadline unambiguous. PIT channel 0 must be configured and IRQ0
+/// must be unmasked; otherwise the tick counter cannot advance and the request is rejected.
 /// The current tick snapshot and deadline are captured under the scheduler lock,
 /// so callers do not need a racy two-step read/compute sequence. Returns false
 /// if the clock is unavailable or no task can safely block.
@@ -1970,7 +1993,7 @@ pub fn sleep_current_for_ticks(duration_ticks: u32) -> bool {
         return false;
     }
     let scheduler = SCHEDULER.lock();
-    if !pit_tick_clock_ready(crate::arch::pit::configured_divisor()) {
+    if !pit_tick_source_is_ready() {
         return false;
     }
     let now = crate::arch::pit::monotonic_ticks();
@@ -2014,6 +2037,9 @@ fn sleep_current_for_duration(duration: u64, nanoseconds: bool) -> bool {
         return false;
     }
     let mut scheduler = SCHEDULER.lock();
+    if !pit_tick_source_is_ready() {
+        return false;
+    }
     // Use one tick snapshot for both deadline construction and validation so
     // lock acquisition latency cannot turn a valid short sleep into a past one.
     let now = crate::arch::pit::monotonic_ticks();
@@ -2036,13 +2062,13 @@ fn sleep_current_for_duration(duration: u64, nanoseconds: bool) -> bool {
 ///
 /// The deadline must be strictly in the future and no more than i32::MAX
 /// ticks ahead of the current monotonic snapshot. PIT channel 0 must already be
-/// configured so the deadline can actually expire. As with duration-based sleep,
+/// configured and IRQ0 unmasked so the deadline can actually expire. As with duration-based sleep,
 /// the context switch occurs with local interrupts disabled and is deferred to
 /// a task/idle scheduling boundary. Returns false when the clock is unavailable,
 /// the deadline is invalid, or no current task can safely block.
 pub fn sleep_current_until_tick(deadline: u32) -> bool {
     let mut scheduler = SCHEDULER.lock();
-    if !pit_tick_clock_ready(crate::arch::pit::configured_divisor()) {
+    if !pit_tick_source_is_ready() {
         return false;
     }
     let now = crate::arch::pit::monotonic_ticks();

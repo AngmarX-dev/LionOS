@@ -1483,3 +1483,8 @@ Extended the exhaustive 16-bit reload-divisor compile-time sweep to verify the n
 #### PIT frequency-domain validator boundary contracts
 
 Renamed the exhaustive chunk predicate to reflect its complete contract: each bounded chunk validates frequency monotonicity and nearest-millihertz rounding accuracy. Added compile-time negative cases for a zero starting divisor, reversed bounds, and an endpoint beyond the 16-bit reload domain. These checks ensure malformed chunk descriptors fail closed before entering the exhaustive loop. The valid 1..=65,535 divisor sweep remains unchanged; no runtime timer behavior or new kernel subsystem is claimed, so the capability estimate remains 18%.
+
+
+#### Reject timed sleeps while PIT IRQ0 is unavailable
+
+Audited the scheduler's timed-sleep readiness contract and found that checking only whether PIT channel 0 had been programmed was insufficient: the legacy PIC could still have IRQ0 masked, leaving the monotonic tick counter unable to advance and a blocked task unable to reach its deadline. Centralized the live readiness check so relative-tick, absolute-deadline, and unit-based duration sleep APIs now require both a valid configured PIT divisor and an explicitly unmasked IRQ0. Unknown PIC mask state fails closed. Added compile-time boundary checks for absent/zero divisors, unknown mask state, masked IRQ0, and the valid unmasked case, and extended the runtime guard self-test. This closes a scheduler/timer integration hazard; it does not add preemptive scheduling or a new subsystem, so the overall kernel capability estimate remains 18%.
