@@ -347,6 +347,80 @@ pub fn cross_slot_ownership_self_test() -> bool {
         && pool.invariants_hold()
 }
 
+
+/// Verify stack-guard corruption propagates through scheduler dispatch validation.
+///
+/// This exercises the complete ownership chain: a pool-backed task is created,
+/// one red-zone word is damaged, and scheduler-wide invariants must reject both
+/// dispatch planning and direct runnable selection. The guard is then restored,
+/// the task is retired from the bootstrap stack, and the pool's test generation
+/// is rolled back so this probe does not consume a production stack identity.
+pub fn scheduler_guard_integration_self_test() -> bool {
+    if in_use_count() != 0 || !invariants_hold() {
+        return false;
+    }
+
+    let original_next_generation = TASK_STACK_POOL.lock().next_generation;
+    let mut scheduler = crate::scheduler::Scheduler::new();
+    let task = match unsafe {
+        scheduler.create_task_with_pool_stack(0x0010_0000)
+    } {
+        Ok(task) => task,
+        Err(_) => return false,
+    };
+
+    let (slot_index, original_guard) = {
+        let mut pool = TASK_STACK_POOL.lock();
+        let Some(index) = pool.slots.iter().position(|slot| slot.in_use) else {
+            return false;
+        };
+        let guard = pool.storage[index].0.as_mut_ptr().cast::<u32>();
+        let original = unsafe { guard.read_volatile() };
+        unsafe { guard.write_volatile(original ^ 1); }
+        (index, original)
+    };
+
+    // The scheduler must not plan or commit a task whose pool-backed stack
+    // ownership graph fails the pool's live guard validation.
+    let corruption_rejected = !scheduler.invariants_hold()
+        && matches!(
+            scheduler.plan_next_runnable(),
+            Err(crate::scheduler::SchedulerError::InvalidTransition)
+        )
+        && matches!(
+            scheduler.select_next_runnable(),
+            Err(crate::scheduler::SchedulerError::InvalidTransition)
+        )
+        && scheduler.state(task) == Some(crate::scheduler::TaskState::Ready);
+
+    // Restore the exact guard word before asking the scheduler to retire and
+    // reap the task. No scheduler operation runs while the pool lock is held.
+    {
+        let mut pool = TASK_STACK_POOL.lock();
+        let guard = pool.storage[slot_index].0.as_mut_ptr().cast::<u32>();
+        unsafe { guard.write_volatile(original_guard); }
+    }
+
+    let task_recovered_and_reaped = scheduler.invariants_hold()
+        && scheduler.select_next_runnable() == Ok(task)
+        && scheduler.exit_current()
+        && unsafe { scheduler.reap_exited(task) }.is_ok()
+        && scheduler.state(task).is_none()
+        && scheduler.invariants_hold();
+
+    let pool_restored = {
+        let mut pool = TASK_STACK_POOL.lock();
+        let clean = pool.in_use_count() == 0 && pool.invariants_hold();
+        if clean {
+            pool.slots[slot_index] = Slot::EMPTY;
+            pool.next_generation = original_next_generation;
+        }
+        clean && pool.invariants_hold()
+    };
+
+    corruption_rejected && task_recovered_and_reaped && pool_restored
+}
+
 /// Exercise corruption checks for generation history while the global pool is
 /// empty. Each malformed state is restored before the lock is released.
 pub fn metadata_corruption_self_test() -> bool {

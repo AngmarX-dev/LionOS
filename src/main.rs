@@ -749,6 +749,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[ OK ] Kernel task stack guard rejects every corrupted sentinel word before ownership or release\n");
+    if !task_stack::scheduler_guard_integration_self_test() {
+        serial_write("[FAIL] Scheduler accepted a pool-backed task with a corrupted stack red zone\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Scheduler rejects pool-backed task dispatch when its stack red zone is corrupted\n");
     if !task_stack::metadata_corruption_self_test() {
         serial_write("[FAIL] Kernel task stack generation metadata corruption checks failed\n");
         halt_forever();

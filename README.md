@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=416" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=417" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -41,7 +41,7 @@ This inventory confirms that no C translation units remain in the current branch
 ## Implemented Foundations
 
 - Boot infrastructure and Multiboot2 information validation.
-- A fixed-capacity task-stack pool with a checked 16-byte red zone below each usable stack; IRQ stack-owner validation and safe reaping reject corrupted guard words. The pool does not yet provide unmapped guard pages or automatic stack growth.
+- A fixed-capacity task-stack pool with a checked 16-byte red zone below each usable stack; IRQ stack-owner validation, scheduler dispatch preflight, and safe reaping reject corrupted guard words. A QEMU integration regression proves a damaged pool-backed red zone blocks dispatch planning and runnable selection. The pool does not yet provide unmapped guard pages or automatic stack growth.
 - A fixed-capacity 256 KiB kernel heap exposed through Rust's `GlobalAlloc`, with an IRQ-safe bitmap allocator, checked in-band allocation metadata, alignment support, first-fit reuse across fragmented free regions, and bounded failure. The arena is static BSS storage and does not yet grow by mapping additional physical frames.
 - x86 architecture initialization, CPU feature discovery, GDT, TSS, and IDT.
 - Physical frame allocation and PAE paging foundations. The frame allocator supports zero-before-release for individual frames and bounded contiguous runs, with mapping-pin exclusion; contiguous mapping-reference batch updates preflight the complete run and reject mixed-validity pin/unpin requests without partial counter changes. Their allocator-level regression also rejects zero/oversized counts, unaligned bases, and overflowing physical spans before metadata changes. Contiguous-release bitmap publication is batched per 32-frame word after full-run preflight, with an exhaustive compile-time differential check of all two-word range masks.
