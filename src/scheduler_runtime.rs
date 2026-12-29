@@ -1211,7 +1211,18 @@ fn timer_reschedule_task_a_entry() {
     // leave both the request bit and scheduler ownership untouched.
     let handler_guard = context::InterruptHandlerGuard::try_enter()
         .unwrap_or_else(|| halt_forever());
-    if reschedule_if_requested() || !crate::scheduler::reschedule_pending() {
+    let deadline = crate::arch::pit::ticks().wrapping_add(1);
+    if reschedule_if_requested()
+        || yield_current_and_schedule()
+        || block_current_and_schedule()
+        || sleep_current_for_ticks(1)
+        || sleep_current_for_microseconds(1_000)
+        || sleep_current_for_milliseconds(1)
+        || sleep_current_for_nanoseconds(1)
+        || sleep_current_until_tick(deadline)
+        || task_context_allowed()
+        || !crate::scheduler::reschedule_pending()
+    {
         halt_forever();
     }
     drop(handler_guard);
@@ -2017,6 +2028,11 @@ pub fn wake_task(id: crate::scheduler::TaskId) -> bool {
     woke && scheduler.invariants_hold()
 }
 
+#[inline]
+fn task_context_allowed() -> bool {
+    !context::InterruptHandlerGuard::is_active()
+}
+
 /// Sleep the current task for a relative number of PIT ticks.
 ///
 /// The delay must be nonzero and no greater than i32::MAX ticks, keeping the
@@ -2026,7 +2042,7 @@ pub fn wake_task(id: crate::scheduler::TaskId) -> bool {
 /// so callers do not need a racy two-step read/compute sequence. Returns false
 /// if the clock is unavailable or no task can safely block.
 pub fn sleep_current_for_ticks(duration_ticks: u32) -> bool {
-    if duration_ticks == 0 {
+    if !task_context_allowed() || duration_ticks == 0 {
         return false;
     }
     let scheduler = SCHEDULER.lock();
@@ -2070,7 +2086,7 @@ pub fn sleep_current_for_nanoseconds(duration_ns: u64) -> bool {
 }
 
 fn sleep_current_for_duration(duration: u64, nanoseconds: bool) -> bool {
-    if duration == 0 {
+    if !task_context_allowed() || duration == 0 {
         return false;
     }
     let mut scheduler = SCHEDULER.lock();
@@ -2104,6 +2120,9 @@ fn sleep_current_for_duration(duration: u64, nanoseconds: bool) -> bool {
 /// a task/idle scheduling boundary. Returns false when the clock is unavailable,
 /// the deadline is invalid, or no current task can safely block.
 pub fn sleep_current_until_tick(deadline: u32) -> bool {
+    if !task_context_allowed() {
+        return false;
+    }
     let mut scheduler = SCHEDULER.lock();
     if !pit_tick_source_is_ready() {
         return false;
@@ -2217,6 +2236,9 @@ fn sleep_current_until_tick_locked(
 /// and returns only when this task is scheduled again. With no competing Ready
 /// task it is a strict no-op.
 pub fn yield_current_and_schedule() -> bool {
+    if !task_context_allowed() {
+        return false;
+    }
     let mut scheduler = SCHEDULER.lock();
     let current = match scheduler.current() {
         Some(id) => id,
@@ -2255,6 +2277,9 @@ pub fn yield_current_and_schedule() -> bool {
 /// If no successor exists and no idle context is registered, the operation is
 /// rolled back by waking the same task, so the caller never strands the CPU.
 pub fn block_current_and_schedule() -> bool {
+    if !task_context_allowed() {
+        return false;
+    }
     let mut scheduler = SCHEDULER.lock();
     let blocked = match scheduler.current() {
         Some(id) => id,
@@ -2320,7 +2345,7 @@ pub fn block_current_and_schedule() -> bool {
 pub fn reschedule_if_requested() -> bool {
     // This is a post-interrupt safe point, never an IRQ-handler operation.
     // Reject before taking the scheduler lock or consuming the coalesced request.
-    if context::InterruptHandlerGuard::is_active() {
+    if !task_context_allowed() {
         return false;
     }
     let mut scheduler = SCHEDULER.lock();
@@ -2438,6 +2463,9 @@ unsafe fn run_task(saved_esp: &mut u32, phase: &mut u32) {
 /// allocated until the idle/bootstrap reaper runs after the handoff completes.
 /// This function never returns to the terminating task.
 pub fn exit_current_and_schedule() -> ! {
+    if !task_context_allowed() {
+        halt_forever();
+    }
     let trace_idle_return = unsafe { IDLE_RUNTIME_TASK_PHASE == 1 };
     if trace_idle_return {
         crate::serial_write("[TRACE] task-return: entered scheduler exit path\n");
