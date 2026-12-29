@@ -2388,3 +2388,9 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Regression coverage:** Extended the existing checksum-correct Type-9 fixture so each reserved byte is independently rejected by the common validator as well as by the in-memory table parser.
 - **Validation:** The preceding commit's exact-SHA workflow completed successfully, including freestanding build, Multiboot2 validation, ISO packaging, and QEMU boot. This change is pushed separately and requires its own exact-SHA CI run; no success is claimed before that run completes.
 - **Scope and progress:** ACPI MADT input validation only; no APIC activation, interrupt routing, or GUI changes. Kernel capability estimate remains 19%.
+
+
+## 2026-12-30 — Refresh progress graphic cache after ACPI validation update
+
+- **Documentation maintenance:** Incremented the README progress-graphic cache-buster from v535 to v536 so clients fetch the SVG description updated with the physical Type-9 x2APIC validation correction.
+- **Scope and progress:** Documentation/cache invalidation only; kernel behavior is unchanged. The capability estimate remains 19%, and no GUI files changed.
