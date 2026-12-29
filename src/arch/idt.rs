@@ -1698,11 +1698,12 @@ fn exception_frame_validation_self_test() -> bool {
             && validate_exception_frame_ptr_in_bounds(frame_ptr, 0, frame_top).is_none()
             && validate_exception_frame_ptr_in_bounds(wrapping_span, 0xFFFF_F000, 0xFFFF_FFFF).is_none()
     };
-    unsafe {
+    let malformed_frame_rejected = unsafe {
         validate_exception_frame_ptr(core::ptr::null()).is_none()
             && validate_exception_frame_ptr(misaligned).is_none()
             && validate_exception_frame_ptr(wrapping_span).is_none()
-    } && valid_owner_bounds_accept && invalid_owner_bounds_reject
+    };
+    malformed_frame_rejected && valid_owner_bounds_accept && invalid_owner_bounds_reject
 }
 
 #[repr(C, packed)]
