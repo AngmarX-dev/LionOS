@@ -2201,3 +2201,12 @@ A specification audit of the ACPI 6.6 MADT tables found two missing structural c
 - **Correction:** Removed the unnecessary opening parenthesis from the condition while retaining the length check and the requirement that reserved bytes 9–11 are zero. No parser policy or runtime behavior was intentionally changed.
 - **Validation:** Source-level diff confirms the edit is limited to delimiter balancing. A fresh exact-SHA CI run is required to verify compilation and the downstream Multiboot2, ISO, and QEMU stages; results will be recorded after that run completes.
 - **Scope and progress:** Kernel-only change; no GUI files touched. Capability estimate remains 19%, because this repairs a compile blocker rather than adding a kernel capability.
+
+
+## 2026-12-30 — Correct malformed x2APIC duplicate-UID test fixture
+
+- **Observed failure:** Exact-SHA CI run `52608578697` compiled the freestanding Rust kernel, validated Multiboot2, and packaged the ISO successfully, but QEMU boot stopped at the boot-info parser self-test with failure code `0x3E` (decimal 62).
+- **Root cause:** Failure code 62 belongs to the duplicate processor UID MADT regression. Its synthetic Type-9 Processor Local x2APIC record placed `0x1234` in record bytes 2–3, which are reserved by ACPI, rather than in the x2APIC ID field at bytes 4–7. The strict parser correctly rejected this malformed fixture before the test could reach the intended duplicate-UID check.
+- **Correction:** Rebuilt the fixture with zero reserved bytes and moved the x2APIC ID to its correct little-endian field. The duplicate processor UID remains identical to the legacy Local APIC record, so the intended identity-collision assertion is preserved. Production parser validation was not weakened.
+- **Validation:** Source review confirms the fixture now follows the Type-9 16-byte layout (type, length, reserved, x2APIC ID, flags, processor UID). Exact-SHA CI must rerun the full QEMU self-test before this correction can be called verified.
+- **Scope and progress:** Kernel boot self-test only; no GUI changes. Capability estimate remains 19% because this repairs malformed test data rather than adding a kernel capability.

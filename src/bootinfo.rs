@@ -2281,7 +2281,8 @@ pub fn self_test_failure_code() -> u32 {
     let mut duplicate_uid = [0u8; 68];
     duplicate_uid[..52].copy_from_slice(&madt[..52]);
     duplicate_uid[4..8].copy_from_slice(&68u32.to_le_bytes());
-    duplicate_uid[52..68].copy_from_slice(&[9, 16, 0x34, 0x12, 0, 0, 0, 0, 1, 0, 0, 0, 7, 0, 0, 0]);
+    // Type-9 bytes 2..3 are reserved; the x2APIC ID starts at byte 4.
+    duplicate_uid[52..68].copy_from_slice(&[9, 16, 0, 0, 0x34, 0x12, 0, 0, 1, 0, 0, 0, 7, 0, 0, 0]);
     duplicate_uid[48..52].fill(0); // disabled legacy record still participates in identity uniqueness
     duplicate_uid[9] = 0; // clear the inherited checksum before recomputing the new table checksum
     duplicate_uid[9] = 0u8.wrapping_sub(duplicate_uid.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));

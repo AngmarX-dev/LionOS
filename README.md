@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=514" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=515" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -205,3 +205,8 @@ The boot-info self-test now checks all 4,096 possible low-page offsets for an ot
 - ACPI MADT Interrupt Source Overrides are restricted to the specification-defined ISA bus (0) and IRQ range (0–15), with exhaustive bus/source-domain coverage and parser regressions. Kernel capability remains 19%; no APIC activation or GUI work was introduced.
 
 - ACPI MADT Processor Local x2APIC and Local x2APIC NMI records now reject nonzero reserved bytes, as required by ACPI 6.6 Tables 5.34–5.35. Independent per-byte parser regressions cover both record types. Kernel capability remains 19%; no APIC activation or GUI work was introduced.
+
+
+### Correct the duplicate-processor MADT regression fixture
+
+The QEMU boot self-test exposed a malformed Type-9 x2APIC fixture in the duplicate-processor-UID regression: the fixture placed the x2APIC ID in bytes 2–3, which ACPI reserves, instead of bytes 4–7. The test therefore failed MADT structural validation before reaching the intended duplicate-UID assertion. The fixture now keeps reserved bytes zero and encodes the ID at its specified offset. This repairs the test input, not parser permissiveness; the strict reserved-byte checks remain intact. Kernel capability remains 19%; no GUI files changed.
