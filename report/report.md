@@ -2516,3 +2516,11 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Implementation:** Added a bounded boot self-test that exhausts all 256 values of CPUID 0x80000008 EAX[7:0]. For each value it independently checks the accepted interval, the decoded result with both PAE states, and that unrelated upper EAX bits do not affect the physical-width result. It separately verifies both PAE fallback outcomes when the extended leaf is absent and confirms that a present extended leaf remains authoritative.
 - **Validation:** The exact-SHA workflow for this source-bearing commit must complete the Rust-native source-tree guard, freestanding Rust build, Multiboot2 validation, ISO packaging, and QEMU boot before success is claimed.
 - **Scope and progress:** CPU capability decoding and boot self-test only; no APIC mode changes, interrupt routing changes, or GUI changes. Kernel capability estimate remains 19%.
+
+
+## 2026-12-30 — Exhaust PS/2 device-command response classification
+
+- **Audit finding:** The PS/2 command-response classifier correctly recognized ACK (0xFA) and RESEND (0xFE), but its compile-time examples covered only those two controls and two representative data bytes. The command exchange must preserve every other possible byte as scancode data, so the complete byte-domain contract was not independently verified.
+- **Implementation:** Added a bounded self-test over all 256 byte values and wired it into the existing command-ACK tracker boot self-test. It verifies that exactly 0xFA is classified as ACK, exactly 0xFE as RESEND, and every other byte is returned unchanged as data.
+- **Validation:** The exact-SHA workflow must pass the Rust-native source-tree guard, freestanding Rust build, Multiboot2 validation, ISO packaging, and QEMU boot. The exhaustive test runs as part of the keyboard boot self-test; no hardware-in-loop result is claimed.
+- **Scope and progress:** PS/2 command-response validation only; no keyboard protocol policy, hardware state, APIC behavior, or GUI changes. Kernel capability estimate remains 19%.

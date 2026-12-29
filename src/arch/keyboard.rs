@@ -2803,6 +2803,23 @@ pub const fn classify_device_command_response(byte: u8) -> DeviceCommandResponse
     }
 }
 
+/// Exhaust the response-byte domain: only ACK and RESEND are protocol controls;
+/// every other byte must remain available to the scancode consumer.
+fn device_command_response_domain_is_exact() -> bool {
+    for value in 0u16..=u8::MAX as u16 {
+        let byte = value as u8;
+        let valid = match classify_device_command_response(byte) {
+            DeviceCommandResponse::Ack => byte == 0xFA,
+            DeviceCommandResponse::Resend => byte == 0xFE,
+            DeviceCommandResponse::Data(data) => data == byte && byte != 0xFA && byte != 0xFE,
+        };
+        if !valid {
+            return false;
+        }
+    }
+    true
+}
+
 /// Compile-time regression checks for the PS/2 ACK/RESEND response byte values.
 const fn device_response_matches(byte: u8, expected: u8, expected_kind: u8) -> bool {
     match classify_device_command_response(byte) {
@@ -2878,6 +2895,9 @@ impl CommandAckTracker {
 
 /// Exercise the device-command ACK tracker without accessing PS/2 hardware.
 pub fn command_ack_tracker_self_test() -> bool {
+    if !device_command_response_domain_is_exact() {
+        return false;
+    }
     let mut tracker = CommandAckTracker::new(2);
     if tracker.observe(0x1E) != AckProgress::UnexpectedData(0x1E)
         || tracker.resend_count() != 0
