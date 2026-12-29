@@ -80,11 +80,11 @@ jobs:
           sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o DPkg::Lock::Timeout=60 update
 
       - name: Install build tools
-        timeout-minutes: 25
+        timeout-minutes: 50
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
-          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o DPkg::Lock::Timeout=60 install --no-install-recommends -y build-essential gcc-multilib nasm grub-common grub-pc-bin xorriso mtools qemu-system-x86
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o DPkg::Lock::Timeout=60 install --no-install-recommends -y build-essential gcc-multilib nasm grub-common grub-pc-bin xorriso mtools qemu-system-x86
 
       - name: Install Rust target
         timeout-minutes: 10

@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=469" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=470" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -142,3 +142,5 @@ The single-page MMIO permission-range and page-table-boundary regression fixture
 
 
 The MMIO batch-collision fixture now verifies that the entire destination run is exactly empty before reclaiming either backing allocation after a failed batch map. Checking only the final PTE was insufficient: an unexpected partial publication in an earlier slot could otherwise leave a live mapping while the contiguous run was returned to the allocator. Capability progress remains 19%.
+
+The latest exact-SHA CI attempt passed the Rust-native source-tree guard but timed out during Ubuntu build-tool installation: the apt install step exceeded its 25-minute limit while downloading packages from the runner's configured mirror. The workflow now allows up to 50 minutes for that installation step; no kernel source or runtime behavior was changed, and the 19% capability estimate is unchanged.
