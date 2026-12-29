@@ -1977,10 +1977,8 @@ fn mmio_batch_mapping_limit_self_test() -> bool {
         return false;
     };
 
-    const CACHE_FLAGS: u32 = (1 << 3) | (1 << 4);
-    const MAPPING_FLAGS: u32 = WRITABLE as u32 | CACHE_FLAGS;
     let mapped = unsafe {
-        map_kernel_pages(VIRTUAL, run_start as u64, PAGE_COUNT, MAPPING_FLAGS)
+        map_kernel_pages(VIRTUAL, run_start as u64, PAGE_COUNT, WRITABLE as u32)
     };
     if !mapped {
         // A failed batch must not be used as evidence that no PTE or pin was
@@ -2217,6 +2215,8 @@ fn mmio_range_permission_self_test() -> bool {
 fn mmio_permission_max_range_self_test() -> bool {
     const VIRTUAL: u32 = MMIO_BASE + 0x0200_0000;
     const PAGE_COUNT: usize = MAX_MMIO_BATCH_PAGES;
+    const CACHE_FLAGS: u32 = (1 << 3) | (1 << 4);
+    const MAPPING_FLAGS: u32 = WRITABLE as u32 | CACHE_FLAGS;
     const RANGE_OFFSET: u32 = 11;
     const RANGE_LENGTH: usize = PAGE_COUNT * PAGE_SIZE as usize - RANGE_OFFSET as usize;
     let baseline = crate::memory::free_frame_count();
@@ -2225,7 +2225,7 @@ fn mmio_permission_max_range_self_test() -> bool {
     };
 
     let mapped = unsafe {
-        map_kernel_pages(VIRTUAL, run_start as u64, PAGE_COUNT, WRITABLE as u32)
+        map_kernel_pages(VIRTUAL, run_start as u64, PAGE_COUNT, MAPPING_FLAGS)
     };
     if !mapped {
         let empty = mmio_page_slots_empty(VIRTUAL, PAGE_COUNT);

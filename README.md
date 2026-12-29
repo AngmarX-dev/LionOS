@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=483" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=484" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -165,3 +165,8 @@ The MMIO permission self-test now exercises the full 16-page transaction limit u
 ### Preserve MMIO cache attributes during range permission changes
 
 Extended `mmio_permission_max_range_self_test` to map the full sixteen-page fixture with both write-through (PWT) and cache-disable (PCD) attributes in addition to writable access. The read-only transition must now preserve both cache-control bits on every page, and the writable restoration must recover the exact original combined flag set. This verifies the range API's documented contract that only the writable bit changes, across its maximum transaction size and unaligned byte-range coverage. The existing seventeenth-page rejection, translation, unmap, pin-release, and allocator-accounting checks remain in place. This is additional regression coverage, not a new kernel subsystem; capability remains 19%. README and SVG metadata updated together (cache-buster v483). No GUI files changed.
+
+
+### Correct the cache-attribute regression fixture scope
+
+Corrected the cache-attribute regression fixture so its `CACHE_FLAGS` and `MAPPING_FLAGS` constants are declared inside `mmio_permission_max_range_self_test`, where the read-only and writable assertions consume them. The initial edit placed the constants in the neighboring MMIO batch-limit fixture while updating assertions in the permission fixture; this follow-up moves the declarations and applies the combined flags to the intended sixteen-page mapping. No production paging behavior changed. The prior CI run is being used to confirm the compile failure and the corrected commit will receive its own exact-SHA validation. Capability remains 19%; README and SVG metadata updated together (cache-buster v484). No GUI files changed.
