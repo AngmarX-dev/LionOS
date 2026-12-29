@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=459" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=460" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -121,3 +121,6 @@ The shared allocator's effective address ceiling now explicitly widens the optio
 
 
 The low-address zeroed contiguous-frame boot regression now probes the exclusive-ceiling edge at a real allocator-selected run: a ceiling one byte short of the run's end must reject the request without changing allocator accounting, while a ceiling exactly equal to the run's end must accept it, return the same aligned run, zero every byte, and release it cleanly. This explicitly guards against accidentally accepting a partially covered final physical frame. Overall kernel capability remains 19%.
+
+
+The exclusive-ceiling QEMU regression now cleans up its probe reservation on checked-arithmetic failure and releases any unexpectedly returned run when a one-byte-short ceiling is accepted. This keeps the boot self-test's failure path from leaking allocator-owned frames while it reports a contract violation. Overall kernel capability remains 19%.

@@ -212,19 +212,22 @@ fn test_zeroed_contiguous_frame_allocation_below_with_boundary() -> bool {
     // An exclusive ceiling must not admit a final frame that only partially
     // fits. Probe the allocator's first-fit location so the one-byte-short
     // ceiling is guaranteed to exclude that exact run.
+    let probe_bytes = match (FRAME_COUNT as u32).checked_mul(memory::PAGE_SIZE) {
+        Some(bytes) => bytes,
+        None => return false,
+    };
     let ceiling_probe = match memory::allocate_contiguous_frames(
         FRAME_COUNT, ALIGNMENT_FRAMES,
     ) {
         Some(address) => address,
         None => return false,
     };
-    let probe_bytes = match (FRAME_COUNT as u32).checked_mul(memory::PAGE_SIZE) {
-        Some(bytes) => bytes,
-        None => return false,
-    };
     let exact_ceiling = match ceiling_probe.checked_add(probe_bytes) {
         Some(end) => end,
-        None => return false,
+        None => {
+            let _ = memory::free_contiguous_frames(ceiling_probe, FRAME_COUNT);
+            return false;
+        }
     };
     unsafe {
         core::ptr::write_bytes(ceiling_probe as *mut u8, 0x5A, probe_bytes as usize);
@@ -233,10 +236,20 @@ fn test_zeroed_contiguous_frame_allocation_below_with_boundary() -> bool {
         return false;
     }
     let one_byte_short_ceiling = exact_ceiling - 1;
-    let partial_final_frame_rejected =
+    let partial_request_rejected = match
         memory::allocate_zeroed_contiguous_frames_below(
             FRAME_COUNT, ALIGNMENT_FRAMES, one_byte_short_ceiling,
-        ).is_none()
+        )
+    {
+        None => true,
+        Some(unexpected_address) => {
+            // Keep the destructive boot regression failure-atomic even when
+            // the allocator violates the expected exclusive-ceiling contract.
+            let _ = memory::free_contiguous_frames(unexpected_address, FRAME_COUNT);
+            false
+        }
+    };
+    let partial_final_frame_rejected = partial_request_rejected
         && memory::free_frame_count() == before
         && memory::invariants_hold();
     let exact_exclusive_ceiling = match
