@@ -2209,6 +2209,84 @@ fn mmio_range_permission_self_test() -> bool {
         && first_freed && second_freed
 }
 
+/// Exercise the maximum supported permission transaction over a complete
+/// 16-page run, including an unaligned byte-range start and atomic rejection
+/// of a request that would cover a seventeenth page.
+fn mmio_permission_max_range_self_test() -> bool {
+    const VIRTUAL: u32 = MMIO_BASE + 0x0200_0000;
+    const PAGE_COUNT: usize = MAX_MMIO_BATCH_PAGES;
+    const RANGE_OFFSET: u32 = 11;
+    const RANGE_LENGTH: usize = PAGE_COUNT * PAGE_SIZE as usize - RANGE_OFFSET as usize;
+    let baseline = crate::memory::free_frame_count();
+    let Some(run_start) = crate::memory::allocate_contiguous_frames(PAGE_COUNT, 1) else {
+        return false;
+    };
+
+    let mapped = unsafe {
+        map_kernel_pages(VIRTUAL, run_start as u64, PAGE_COUNT, WRITABLE as u32)
+    };
+    if !mapped {
+        let empty = mmio_page_slots_empty(VIRTUAL, PAGE_COUNT);
+        let unpinned = (0..PAGE_COUNT).all(|index| {
+            crate::memory::allocated_frame_mapping_refs_match(
+                run_start as u64 + index as u64 * PAGE_SIZE as u64, 0,
+            )
+        });
+        if empty && unpinned {
+            let _ = crate::memory::free_contiguous_frames(run_start, PAGE_COUNT);
+        }
+        return false;
+    }
+
+    // Offset + length equals exactly sixteen pages, so the first and final
+    // partial pages are included while the seventeenth page is not.
+    let exact_limit_read_only = unsafe {
+        set_kernel_range_writable(VIRTUAL + RANGE_OFFSET, RANGE_LENGTH, false)
+    };
+    let all_read_only = exact_limit_read_only && (0..PAGE_COUNT).all(|index| {
+        mapped_kernel_page(VIRTUAL + index as u32 * PAGE_SIZE)
+            == Some((run_start as u64 + index as u64 * PAGE_SIZE as u64, 0))
+    });
+
+    // One additional byte crosses into page seventeen. Rejection must leave
+    // every page read-only and preserve the original physical translations.
+    let over_limit_rejected_atomically = !unsafe {
+        set_kernel_range_writable(VIRTUAL, PAGE_COUNT * PAGE_SIZE as usize + 1, true)
+    } && all_read_only && (0..PAGE_COUNT).all(|index| {
+        mapped_kernel_page(VIRTUAL + index as u32 * PAGE_SIZE)
+            == Some((run_start as u64 + index as u64 * PAGE_SIZE as u64, 0))
+    });
+
+    let exact_limit_writable = unsafe {
+        set_kernel_range_writable(VIRTUAL + RANGE_OFFSET, RANGE_LENGTH, true)
+    };
+    let all_writable = exact_limit_writable && (0..PAGE_COUNT).all(|index| {
+        mapped_kernel_page(VIRTUAL + index as u32 * PAGE_SIZE)
+            == Some((run_start as u64 + index as u64 * PAGE_SIZE as u64, WRITABLE as u32))
+    });
+
+    let unmapped = unsafe { unmap_kernel_pages(VIRTUAL, PAGE_COUNT) };
+    let teardown_valid = unmapped
+        && mmio_page_slots_empty(VIRTUAL, PAGE_COUNT)
+        && (0..PAGE_COUNT).all(|index| {
+            crate::memory::allocated_frame_mapping_refs_match(
+                run_start as u64 + index as u64 * PAGE_SIZE as u64, 0,
+            )
+        });
+    let released = teardown_valid
+        && crate::memory::free_contiguous_frames(run_start, PAGE_COUNT);
+
+    exact_limit_read_only
+        && all_read_only
+        && over_limit_rejected_atomically
+        && exact_limit_writable
+        && all_writable
+        && teardown_valid
+        && released
+        && crate::memory::free_frame_count() == baseline
+        && crate::memory::invariants_hold()
+}
+
 /// Release a frame owned by a paging self-test and report allocator failures.
 ///
 /// Cleanup failures are never treated as successful test teardown: leaking a
@@ -3344,7 +3422,8 @@ pub fn self_test() -> bool {
                 if !boundary_valid { report_failure(7) } else { true }
             }
      };
-    let range_permissions_valid = mmio_range_permission_self_test();
+    let range_permissions_valid = mmio_range_permission_self_test()
+        && mmio_permission_max_range_self_test();
     let batch_mapping_valid = mmio_batch_mapping_self_test();
     let physical_copy_valid = physical_copy_self_test();
     if passed && range_permissions_valid && physical_copy_valid {

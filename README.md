@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=481" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=482" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -157,3 +157,6 @@ The MMIO batch paging self-test now also exercises the maximum supported 16-page
 
 
 The mapping-reference alias regression now checks the aggregate diagnostic at the intermediate one-reference-per-frame state as well as after the initial double pin and final cleanup. After one batch unpin, the two frames must still count as mapped while the aggregate reference total decreases by exactly two; the final snapshot must still match its original baseline. This verifies both sides of the alias lifecycle rather than only its endpoints. Kernel capability remains 19%.
+
+
+The MMIO permission self-test now exercises the full 16-page transaction limit using an unaligned byte-range start whose coverage is exactly sixteen pages. It verifies read-only and writable transitions across every PTE, then attempts a range one byte longer that would touch page seventeen and confirms rejection leaves all mappings and permissions unchanged. The fixture also verifies complete unmap, zero mapping references, restored allocator accounting, and allocator invariants. This adds boundary coverage for the existing bounded permission API; overall kernel capability remains 19%.
