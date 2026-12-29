@@ -47,13 +47,13 @@ const fn physical_copy_destination_disjoint_from_source(
     if length == 0 {
         return false;
     }
-    if destination as u64 >= IDENTITY_MAP_LIMIT {
-        return true;
-    }
     let destination_end = match destination.checked_add(length) {
         Some(value) => value as u64,
         None => return false,
     };
+    if destination as u64 >= IDENTITY_MAP_LIMIT {
+        return true;
+    }
     let source_end = match physical_address.checked_add(length as u64) {
         Some(value) if value > physical_address => value,
         _ => return false,
@@ -72,7 +72,7 @@ const _: [(); 0] = [(); physical_copy_destination_disjoint_from_source(0x2008, 1
 const _: [(); 1] = [(); physical_copy_destination_disjoint_from_source(0x2010, 16, 0x2000) as usize];
 const _: [(); 1] = [(); physical_copy_destination_disjoint_from_source(0x1FF0, 16, 0x2000) as usize];
 const _: [(); 1] = [(); physical_copy_destination_disjoint_from_source(0x2000, 16, IDENTITY_MAP_LIMIT) as usize];
-const _: [(); 1] = [(); physical_copy_destination_disjoint_from_source(IDENTITY_MAP_LIMIT, 16, 0x2000) as usize];
+const _: [(); 1] = [(); physical_copy_destination_disjoint_from_source(IDENTITY_MAP_LIMIT as usize, 16, 0x2000) as usize];
 const _: [(); 0] = [(); physical_copy_destination_disjoint_from_source(
     (IDENTITY_MAP_LIMIT as usize) - 8, 16, IDENTITY_MAP_LIMIT - 4,
 ) as usize];

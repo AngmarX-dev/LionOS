@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=497" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=498" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -177,3 +177,6 @@ The maximum physical-copy regression now poisons all 65,537 destination bytes be
 
 
 The physical-copy preflight now rejects overlap between the source physical interval and any destination bytes backed by the low identity map. This prevents forward-copy corruption when a caller's writable destination aliases the same physical RAM through its identity-mapped address. The unsafe API contract now explicitly requires non-identity aliases to remain disjoint, and the boot regression verifies an overlapping identity destination is rejected before the scratch mapping is installed or any source byte changes. The overlap arithmetic has compile-time coverage for exact, partial, adjacent, identity-boundary, and overflow cases. Kernel capability remains 19%; this is a correctness guard on an existing API, not a new subsystem. No GUI files changed.
+
+
+The physical-copy destination-overlap preflight now validates the complete destination interval for arithmetic overflow before treating addresses outside the low identity map as non-aliasing. This ensures a wrapped destination interval is rejected even when its starting address is above the identity-map boundary. The compile-time boundary matrix uses an explicit `usize` conversion for the 32-bit identity-map limit, matching the kernel target and preserving the intended non-overlap case. The CI compiler failure in the prior overlap-preflight change is corrected; capability remains 19%.
