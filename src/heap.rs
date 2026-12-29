@@ -12,7 +12,7 @@ const HEAP_BYTES: usize = 256 * 1024;
 const UNIT: usize = 16;
 const UNITS: usize = HEAP_BYTES / UNIT;
 const WORDS: usize = UNITS / 32;
-const MAGIC: u32 = 0x4C49_4F4E;
+const CHECKSUM_SEED: u32 = 0x4C49_4F4E;
 
 #[repr(align(4096))]
 struct HeapStorage([u8; HEAP_BYTES]);
@@ -22,7 +22,7 @@ static READY: AtomicBool = AtomicBool::new(false);
 #[derive(Clone, Copy)]
 #[repr(C)]
 struct Header {
-    magic: u32,
+    checksum: u32,
     start: u32,
     slots: u32,
     offset: u32,
@@ -32,6 +32,21 @@ struct Header {
 const HEADER_BYTES: usize = core::mem::size_of::<Header>();
 const _: [(); 24] = [(); HEADER_BYTES];
 const _: [(); UNITS] = [(); WORDS * 32];
+
+fn allocation_header_checksum(
+    address: usize,
+    start: u32,
+    slots: u32,
+    offset: u32,
+    size: u32,
+    alignment: u32,
+) -> u32 {
+    let mut checksum = CHECKSUM_SEED ^ (address as u32).rotate_left(5);
+    for value in [start, slots, offset, size, alignment] {
+        checksum = (checksum ^ value).rotate_left(7).wrapping_mul(0x9E37_79B1);
+    }
+    checksum ^ 0xA5C3_6D27
+}
 
 struct State { bitmap: [u32; WORDS] }
 impl State {
@@ -87,10 +102,21 @@ impl State {
             let Some(offset) = data.checked_sub(block_start) else { return ptr::null_mut(); };
             if offset > u32::MAX as usize { return ptr::null_mut(); }
             for slot in start..limit { self.mark(slot, true); }
+            let header_start = start as u32;
+            let header_slots = slots as u32;
+            let header_offset = offset as u32;
+            let header_size = layout.size() as u32;
+            let header_alignment = layout.align() as u32;
             let header = Header {
-                magic: MAGIC, start: start as u32, slots: slots as u32,
-                offset: offset as u32, size: layout.size() as u32,
-                alignment: layout.align() as u32,
+                checksum: allocation_header_checksum(
+                    data, header_start, header_slots, header_offset,
+                    header_size, header_alignment,
+                ),
+                start: header_start,
+                slots: header_slots,
+                offset: header_offset,
+                size: header_size,
+                alignment: header_alignment,
             };
             // Low-alignment requests can place this private header unaligned.
             unsafe { ptr::write_unaligned((data - HEADER_BYTES) as *mut Header, header); }
@@ -112,7 +138,10 @@ impl State {
         if header_address < base { return false; }
         // The pointer range check above bounds the complete in-arena header read.
         let header = unsafe { ptr::read_unaligned(header_address as *const Header) };
-        if header.magic != MAGIC || header.size != layout.size() as u32
+        if header.checksum != allocation_header_checksum(
+            address, header.start, header.slots, header.offset,
+            header.size, header.alignment,
+        ) || header.size != layout.size() as u32
             || header.alignment != layout.align() as u32 { return false; }
 
         let start = header.start as usize;
@@ -180,6 +209,46 @@ unsafe impl GlobalAlloc for KernelAllocator {
             let _ = STATE.lock().deallocate(base(), pointer, layout);
         }
     }
+}
+
+/// Corrupt each in-band header word independently and prove that failed
+/// validation leaves the complete allocator bitmap unchanged.
+fn header_corruption_self_test(pointer: *mut u8, layout: Layout) -> bool {
+    let Some(header_address) = (pointer as usize).checked_sub(HEADER_BYTES) else {
+        return false;
+    };
+    let header_ptr = header_address as *mut Header;
+    let original = unsafe { ptr::read_unaligned(header_ptr) };
+    let mut valid = true;
+
+    for field in 0..6 {
+        let mut corrupted = original;
+        match field {
+            0 => corrupted.checksum ^= 1,
+            1 => corrupted.start ^= 1,
+            2 => corrupted.slots ^= 1,
+            3 => corrupted.offset ^= 1,
+            4 => corrupted.size ^= 1,
+            5 => corrupted.alignment ^= 1,
+            _ => return false,
+        }
+        unsafe { ptr::write_unaligned(header_ptr, corrupted); }
+        let rejected_without_bitmap_mutation = {
+            let mut state = STATE.lock();
+            let before = state.bitmap;
+            let accepted = state.deallocate(base(), pointer, layout);
+            let unchanged = state.bitmap == before;
+            state.bitmap = before;
+            !accepted && unchanged
+        };
+        unsafe { ptr::write_unaligned(header_ptr, original); }
+        if !rejected_without_bitmap_mutation {
+            valid = false;
+            break;
+        }
+    }
+    unsafe { ptr::write_unaligned(header_ptr, original); }
+    valid
 }
 
 /// Exercise first-fit reuse across a fragmented set of live allocations.
@@ -309,6 +378,7 @@ pub(crate) fn self_test() -> bool {
             && ptr::read_volatile(b) == 0x5A
             && ptr::read_volatile(b.add(b_layout.size() - 1)) == 0x5A
     };
+    let header_integrity = header_corruption_self_test(a, a_layout);
     let before_mismatch = allocated_bytes();
     let wrong = match Layout::from_size_align(38, 16) { Ok(v) => v, Err(_) => return false };
     let mismatch_rejected = {
@@ -332,6 +402,6 @@ pub(crate) fn self_test() -> bool {
     let fragmentation = fragmentation_self_test();
     let full = match Layout::from_size_align(HEAP_BYTES, 16) { Ok(v) => v, Err(_) => return false };
     let exhaustion = unsafe { ALLOCATOR.alloc(full).is_null() };
-    aligned && separate && intact && mismatch_rejected && released_a
+    aligned && separate && intact && header_integrity && mismatch_rejected && released_a
         && reused && double_free_rejected && fragmentation && exhaustion && allocated_bytes() == 0
 }
