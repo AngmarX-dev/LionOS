@@ -779,8 +779,8 @@ const _: [(); 1] = [(); match mmio_virtual_range_bounds(
     0xFFFF_EFFF, 2,
 ) {
     Some((first, last, offset, count)) =>
-        first == 0xFFFF_E000 && last == 0xFFFF_E000
-            && offset == PAGE_SIZE as u64 - 1 && count == 1,
+        first == 0xFFFF_E000 && last == 0xFFFF_F000
+            && offset == PAGE_SIZE as u64 - 1 && count == 2,
     None => false,
 } as usize];
 const _: [(); 1] = [(); match mmio_virtual_range_bounds(

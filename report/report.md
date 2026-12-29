@@ -2065,3 +2065,8 @@ Added a compile-time boundary matrix for the PAE mapping cache policy. For 36-, 
 ### Validate MMIO virtual ranges at the 32-bit address ceiling
 
 Extended the compile-time tests for mmio_virtual_range_bounds to cover the uppermost representable virtual byte and page. The new cases verify that a one-byte request at u32::MAX resolves to the final page with offset 4095, a complete final-page request is accepted, and a request extending one byte beyond the address space is rejected. Additional cases validate ranges ending at u32::MAX both within the final page and across the last two pages, including exact first/last page, offset, and page-count results. This is boundary validation for the existing checked range API; no runtime behavior or subsystem scope changed. Capability remains 19%; README and SVG metadata updated together (cache-buster v487). No GUI files changed.
+
+
+### Correct the final-page-crossing virtual-range fixture
+
+The exact-SHA CI run for `6b15e20` failed during the freestanding Rust build because the new compile-time fixture for the two-byte range beginning at `0xFFFF_EFFF` expected only one covered page. The range includes byte `0xFFFF_F000`, so it correctly spans the final two pages (`0xFFFF_E000` and `0xFFFF_F000`). Corrected the fixture to assert both page boundaries and a page count of two; the checked range implementation itself was already correct. This is a test expectation correction, with no runtime behavior or capability change. Progress remains 19%; README and SVG remain synchronized (cache-buster v488). No GUI files changed.
