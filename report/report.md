@@ -2135,3 +2135,8 @@ The exact-SHA QEMU run for the added ordinary contiguous-release check failed af
 ### Verify zero-size heap reallocation failure atomicity
 
 Extended `reallocation_self_test` to call the checked `reallocate` helper with a zero requested size before normal growth/shrink coverage. The regression requires a null result, unchanged heap occupied-byte accounting, and byte-for-byte preservation of the original allocation. It deliberately tests the checked helper rather than calling `GlobalAlloc::realloc` with zero, because zero is outside that trait method's safety contract. This validates the public helper's documented zero-size rejection and failure-atomic guarantee without changing allocator behavior. Capability remains 19%; README and SVG metadata were synchronized (cache-buster v501). No GUI files changed.
+
+
+### Strengthen zero-size heap reallocation ownership verification
+
+Strengthened the zero-size `reallocate` boot regression by snapshotting every allocator bitmap word before the rejected request and comparing the complete bitmap afterward using the existing volatile snapshot comparator. The test continues to require a null result, unchanged occupied-byte accounting, and byte-for-byte preservation of the original payload. This distinguishes exact allocator ownership preservation from an aggregate-count-only check. Capability remains 19%; README and SVG metadata were synchronized (cache-buster v502). No GUI files changed.

@@ -569,9 +569,22 @@ fn reallocation_self_test() -> bool {
     // The checked helper explicitly rejects a zero-sized resize. Verify that
     // rejection does not retire or mutate the caller's existing allocation.
     let occupied_before_zero_resize = allocated_bytes();
+    let mut bitmap_before_zero_resize = [0u32; WORDS];
+    {
+        let state = STATE.lock();
+        for index in 0..WORDS {
+            bitmap_before_zero_resize[index] =
+                unsafe { ptr::read_volatile(state.bitmap.as_ptr().add(index)) };
+        }
+    }
     let zero_resize = unsafe { reallocate(original, old_layout, 0) };
+    let bitmap_unchanged = {
+        let state = STATE.lock();
+        bitmap_matches_snapshot(&state, &bitmap_before_zero_resize)
+    };
     let zero_resize_preserved = zero_resize.is_null()
         && allocated_bytes() == occupied_before_zero_resize
+        && bitmap_unchanged
         && (0..old_layout.size()).all(|index| unsafe {
             ptr::read_volatile(original.add(index))
                 == ((index as u8).wrapping_mul(3) ^ 0xA7)

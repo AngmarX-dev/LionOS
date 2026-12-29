@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=501" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=502" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -188,3 +188,6 @@ The exact-SHA QEMU run for the added ordinary contiguous-release check failed af
 
 
 The heap reallocation boot regression now exercises the checked helper's zero-size rejection before any resize: it verifies a null result, unchanged occupied-byte accounting, and byte-for-byte preservation of the original allocation. This confirms the documented failure-atomic behavior at the zero-size boundary without invoking the `GlobalAlloc::realloc` trait with a zero size (which is outside that trait method's safety contract). Kernel capability remains 19%; no GUI files changed.
+
+
+The zero-size heap reallocation regression now snapshots and compares the complete allocator bitmap around the rejected request, in addition to checking occupied-byte accounting and payload preservation. This proves that the failure path leaves the exact ownership map unchanged, rather than relying only on an aggregate allocation count. Kernel capability remains 19%; no GUI files changed.
