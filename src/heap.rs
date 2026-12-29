@@ -383,8 +383,22 @@ fn fragmentation_self_test() -> bool {
 }
 
 /// Validate alignment, isolation, metadata checks, reuse and exhaustion.
+///
+/// This test temporarily mutates live allocation headers and allocator state.
+/// Keep it in the single-CPU boot phase with local maskable interrupts disabled.
 pub(crate) fn self_test() -> bool {
-    if !is_initialized() || allocated_bytes() != 0 { return false; }
+    let eflags: u32;
+    unsafe {
+        core::arch::asm!(
+            "pushfd",
+            "pop {0:e}",
+            out(reg) eflags,
+            options(preserves_flags),
+        );
+    }
+    if eflags & (1 << 9) != 0 || !is_initialized() || allocated_bytes() != 0 {
+        return false;
+    }
     let a_layout = match Layout::from_size_align(37, 16) { Ok(v) => v, Err(_) => return false };
     let b_layout = match Layout::from_size_align(129, 64) { Ok(v) => v, Err(_) => return false };
     let a = unsafe { ALLOCATOR.alloc(a_layout) };
