@@ -3512,3 +3512,11 @@ Strengthened the callback-driven xAPIC lifecycle boundary regression: each forbi
 - **Regression coverage:** Compile-time policy assertions cover dormant-epoch changes, post-epoch idempotent requests, and post-epoch divisor changes. The existing QEMU boot path exercises the same-divisor reinitialization before enabling the live timer test; the later 250 Hz request still verifies that a real timebase change is rejected after the first accepted tick.
 - **Scope:** Only `src/arch/pit.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. No GUI files, IRQ routing, or elapsed-time conversion formulas changed. Kernel capability remains 19%.
 - **Validation:** The preceding exact-SHA CI failure was isolated to QEMU boot; freestanding compilation, Multiboot2 validation, and ISO packaging all passed. This corrective commit requires a new exact-SHA CI run to confirm QEMU reaches and passes both the same-divisor retry and changed-divisor rejection checks.
+
+
+### Verify PIT idempotent and invalid requests preserve a live timebase
+
+- **Regression gap:** The post-epoch PIT test verified that a changed 250 Hz request was rejected, but did not explicitly assert the complementary contract: a repeated request for the already-active frequency is accepted without advancing or replacing the live epoch, and an invalid frequency request is rejected without changing the published timebase.
+- **Change:** Extended the QEMU boot regression after the first real IRQ0 tick. It snapshots the tick counter and configured divisor, requests the existing 100 Hz frequency, then submits an invalid zero-Hz request. The test requires the same-divisor call to succeed, the invalid call to fail, and the tick count, divisor, and derived frequency to remain unchanged. The existing changed-frequency rejection remains a separate assertion.
+- **Scope:** Only `src/main.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. No production timer behavior or GUI files changed. Kernel capability remains 19%.
+- **Validation:** Static review confirms the regression runs after an accepted hardware IRQ0 and after IRQ0 is remasked. The exact-SHA CI run must pass the freestanding build, Multiboot2 validation, ISO packaging, and QEMU boot assertions before this regression is considered validated.

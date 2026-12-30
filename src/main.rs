@@ -5297,11 +5297,27 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     serial_write("\n");
     serial_write("[ OK ] Non-IRQ0 legacy IRQ counters remained unchanged during PIT delivery\n");
 
+    // Repeating the active request after the epoch starts must be a no-op:
+    // it may not reset the tick counter or alter the published timebase.
+    let divisor_before_reconfiguration = arch::pit::configured_divisor();
+    let ticks_before_idempotent_request = arch::pit::ticks();
+    let same_divisor_request = unsafe { arch::pit::init(PIT_TICK_HZ) };
+    let invalid_frequency_request = unsafe { arch::pit::init(0) };
+    if same_divisor_request != Some(PIT_TICK_DIVISOR)
+        || invalid_frequency_request.is_some()
+        || arch::pit::ticks() != ticks_before_idempotent_request
+        || divisor_before_reconfiguration != Some(PIT_TICK_DIVISOR)
+        || arch::pit::configured_divisor() != divisor_before_reconfiguration
+        || arch::pit::configured_frequency_millihz() != Some(99_998)
+    {
+        serial_write("[FAIL] PIT idempotent/invalid post-epoch initialization changed the active timebase\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] PIT same-divisor initialization is idempotent and invalid frequency preserves the live epoch\n");
+
     // A changed reload divisor would invalidate elapsed-time conversions for
     // ticks already recorded in this epoch. The live timebase must reject it.
-    let divisor_before_reconfiguration = arch::pit::configured_divisor();
     if unsafe { arch::pit::init(250) }.is_some()
-        || divisor_before_reconfiguration != Some(PIT_TICK_DIVISOR)
         || arch::pit::configured_divisor() != divisor_before_reconfiguration
     {
         serial_write("[FAIL] PIT accepted a reload-divisor change after the first timer tick\n");
