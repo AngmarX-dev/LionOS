@@ -3515,6 +3515,30 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                 serial_write("[FAIL] PAE mapping self-test failed\n");
                 halt_forever();
             }
+            if !arch::apic::self_test() {
+                serial_write("[FAIL] xAPIC ID/version register decoder self-test failed\n");
+                halt_forever();
+            }
+            serial_write("[ OK ] xAPIC ID/version register decoders validate all ID values, field combinations and reserved bits\n");
+            match unsafe { arch::apic::probe_xapic(cpu) } {
+                Ok(Some(snapshot)) => {
+                    serial_write("[ OK ] Read-only xAPIC MMIO probe: ID=");
+                    serial_hex(snapshot.apic_id as u32);
+                    serial_write(" version=");
+                    serial_hex(snapshot.version.version as u32);
+                    serial_write(" max-LVT=");
+                    serial_hex(snapshot.version.max_lvt_entry as u32);
+                    serial_write("\n");
+                }
+                Ok(None) => {
+                    serial_write("[INFO] Read-only xAPIC MMIO probe skipped; firmware mode is disabled, x2APIC, or unsupported\n");
+                }
+                Err(error) => {
+                    serial_write("[WARN] Read-only xAPIC MMIO probe unavailable: ");
+                    serial_write(error.as_str());
+                    serial_write("\n");
+                }
+            }
             match acpi_rsdp {
                 Some(rsdp) => match unsafe { bootinfo::discover_acpi_madt(rsdp, boot_info, boot_info_total_size) } {
                     Some(madt) => {

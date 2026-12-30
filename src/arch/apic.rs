@@ -1,0 +1,185 @@
+//! Read-only xAPIC MMIO inspection.
+//!
+//! This module deliberately does not enable the local APIC, change IA32_APIC_BASE,
+//! program LVT entries, send IPIs, or alter interrupt routing. It only maps the
+//! firmware-enabled xAPIC register page with an uncached mapping, reads the ID
+//! and version registers, and immediately removes the temporary mapping.
+
+use crate::arch::cpu::{self, CpuFeatures};
+use crate::paging;
+
+const LOCAL_APIC_VIRTUAL_BASE: u32 = 0xFEE0_0000;
+const APIC_ID_OFFSET: usize = 0x20;
+const APIC_VERSION_OFFSET: usize = 0x30;
+// PWT|PCD selects the uncached PAT entry in the kernel's default PAT policy.
+const MMIO_UNCACHED_FLAGS: u32 = (1 << 3) | (1 << 4);
+const APIC_ID_RESERVED_MASK: u32 = 0x00FF_FFFF;
+const APIC_VERSION_RESERVED_MASK: u32 = 0xFF00_FF00;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ApicVersion {
+    pub version: u8,
+    pub max_lvt_entry: u8,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LocalApicSnapshot {
+    pub physical_base: u64,
+    pub apic_id: u8,
+    pub version: ApicVersion,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ApicProbeError {
+    InvalidBaseState,
+    MappingFailed,
+    UnmappingFailed,
+    MalformedIdRegister,
+    MalformedVersionRegister,
+}
+
+impl ApicProbeError {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::InvalidBaseState => "IA32_APIC_BASE snapshot failed validation",
+            Self::MappingFailed => "local APIC MMIO page could not be mapped",
+            Self::UnmappingFailed => "temporary local APIC MMIO mapping could not be removed",
+            Self::MalformedIdRegister => "local APIC ID register contains reserved bits",
+            Self::MalformedVersionRegister => "local APIC version register contains reserved bits",
+        }
+    }
+}
+
+/// Decode the xAPIC ID register, whose ID occupies bits 31:24.
+pub const fn decode_apic_id_register(value: u32) -> Option<u8> {
+    if value & APIC_ID_RESERVED_MASK != 0 {
+        None
+    } else {
+        Some((value >> 24) as u8)
+    }
+}
+
+/// Decode the xAPIC version and maximum-LVT fields.
+pub const fn decode_apic_version_register(value: u32) -> Option<ApicVersion> {
+    if value & APIC_VERSION_RESERVED_MASK != 0 {
+        None
+    } else {
+        Some(ApicVersion {
+            version: value as u8,
+            max_lvt_entry: (value >> 16) as u8,
+        })
+    }
+}
+
+/// Exhaustively validate the register field decoders without touching hardware.
+pub fn self_test() -> bool {
+    let mut id = 0u32;
+    while id <= u8::MAX as u32 {
+        if decode_apic_id_register(id << 24) != Some(id as u8) {
+            return false;
+        }
+        id += 1;
+    }
+
+    let mut bit = 0u32;
+    while bit < 24 {
+        if decode_apic_id_register(1u32 << bit).is_some() {
+            return false;
+        }
+        bit += 1;
+    }
+
+    let mut version = 0u32;
+    while version <= u8::MAX as u32 {
+        let mut max_lvt = 0u32;
+        while max_lvt <= u8::MAX as u32 {
+            let raw = version | (max_lvt << 16);
+            let Some(decoded) = decode_apic_version_register(raw) else {
+                return false;
+            };
+            if decoded.version != version as u8
+                || decoded.max_lvt_entry != max_lvt as u8
+            {
+                return false;
+            }
+            max_lvt += 1;
+        }
+        version += 1;
+    }
+
+    let mut reserved_bit = 8u32;
+    while reserved_bit < 16 {
+        if decode_apic_version_register(0x14 | (5 << 16) | (1u32 << reserved_bit)).is_some() {
+            return false;
+        }
+        reserved_bit += 1;
+    }
+    reserved_bit = 24;
+    while reserved_bit < 32 {
+        if decode_apic_version_register(0x14 | (5 << 16) | (1u32 << reserved_bit)).is_some() {
+            return false;
+        }
+        reserved_bit += 1;
+    }
+    true
+}
+
+/// Read the ID and version registers of a firmware-enabled xAPIC.
+///
+/// Returns Ok(None) when APIC/MSR support is absent, the local APIC is
+/// disabled, or firmware selected x2APIC mode. No APIC state is modified.
+///
+/// # Safety
+/// Paging must be active and initialized, this must run on the BSP before SMP
+/// startup, and no other code or CPU may concurrently claim the fixed temporary
+/// virtual page. The function maps one page with PWT|PCD, performs aligned
+/// volatile 32-bit reads, and removes the mapping before returning.
+pub unsafe fn probe_xapic(
+    features: CpuFeatures,
+) -> Result<Option<LocalApicSnapshot>, ApicProbeError> {
+    if !features.cpuid || !features.apic || !features.msr {
+        return Ok(None);
+    }
+
+    let state = unsafe { cpu::apic_base_state(features) }
+        .ok_or(ApicProbeError::InvalidBaseState)?;
+    if !state.enabled || state.x2apic_enabled {
+        return Ok(None);
+    }
+    if state.physical_base == 0 || state.physical_base & 0xFFF != 0 {
+        return Err(ApicProbeError::InvalidBaseState);
+    }
+
+    if !unsafe {
+        paging::map_kernel_page(
+            LOCAL_APIC_VIRTUAL_BASE,
+            state.physical_base,
+            MMIO_UNCACHED_FLAGS,
+        )
+    } {
+        return Err(ApicProbeError::MappingFailed);
+    }
+
+    let register_base = LOCAL_APIC_VIRTUAL_BASE as *const u32;
+    let id_raw = unsafe {
+        core::ptr::read_volatile(register_base.add(APIC_ID_OFFSET / core::mem::size_of::<u32>()))
+    };
+    let version_raw = unsafe {
+        core::ptr::read_volatile(register_base.add(APIC_VERSION_OFFSET / core::mem::size_of::<u32>()))
+    };
+
+    if !unsafe { paging::unmap_kernel_page(LOCAL_APIC_VIRTUAL_BASE) } {
+        return Err(ApicProbeError::UnmappingFailed);
+    }
+
+    let apic_id = decode_apic_id_register(id_raw)
+        .ok_or(ApicProbeError::MalformedIdRegister)?;
+    let version = decode_apic_version_register(version_raw)
+        .ok_or(ApicProbeError::MalformedVersionRegister)?;
+
+    Ok(Some(LocalApicSnapshot {
+        physical_base: state.physical_base,
+        apic_id,
+        version,
+    }))
+}
