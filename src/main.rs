@@ -680,6 +680,7 @@ fn serial_rx_status_self_test() -> bool {
         }
     }
     serial_rx_poll_policy_self_test()
+        && serial_rx_data_byte_self_test()
         && serial_rx_batch_policy_self_test()
         && serial_rx_batch_engine_self_test()
 }
@@ -734,6 +735,22 @@ fn serial_rx_poll_policy_self_test() -> bool {
             (SerialRxPoll::Empty, 0)
         };
         if actual != expected || data_reads != expected_reads {
+            return false;
+        }
+    }
+    true
+}
+
+/// Exhaustively verify that every possible valid UART data byte is preserved.
+fn serial_rx_data_byte_self_test() -> bool {
+    for raw in 0u16..=u8::MAX as u16 {
+        let expected = raw as u8;
+        let mut data_reads = 0usize;
+        let actual = serial_rx_poll_with(SERIAL_LSR_DATA_READY, || {
+            data_reads += 1;
+            expected
+        });
+        if actual != SerialRxPoll::Byte(expected) || data_reads != 1 {
             return false;
         }
     }

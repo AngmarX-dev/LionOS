@@ -2636,3 +2636,13 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Regression coverage:** Added a full 256-value status sweep with an independent bit-by-bit error oracle. For each status, the test verifies the exact poll result and callback count: zero reads for empty input and errors without data pending, one read for a valid byte, and one drain read for an errored pending byte. The test callback supplies a deterministic byte and performs no hardware I/O.
 - **Validation:** The preceding fix commit `0d2dd80e838db49a6fe6365fd3e7cdf925541988` passed its exact-SHA CI workflow, including freestanding compilation, Multiboot2 validation, ISO packaging, and QEMU boot. This new change requires its own exact-SHA CI run; no result is claimed before that run completes. No physical UART loopback or hardware-in-loop test is claimed.
 - **Scope and progress:** UART receive side-effect policy and boot self-test only. No GUI changes, no interrupt-driven serial path, and no capability-progress increase; estimate remains 19%.
+
+
+
+## 2026-12-30 — Exhaustively verify UART receive-byte preservation
+
+- **Audit finding:** The UART poller's status-to-read policy was already tested across every line-status value, including exact callback counts, but the successful receive path used only one synthetic data value. That left the full byte-domain preservation contract untested.
+- **Implementation:** Added `serial_rx_data_byte_self_test`, which drives the same `serial_rx_poll_with` helper used by the hardware-facing receive function with every possible byte value from 0 through 255. Each case requires the exact byte to be returned as `SerialRxPoll::Byte` and the data-register callback to execute exactly once.
+- **Integration:** The exhaustive payload test is included in the existing UART receive boot self-test. It performs no port I/O, allocation, or dynamic dispatch; the production UART register path and public receive semantics are unchanged.
+- **Validation:** The immediately preceding commit `de2996277d5a786d2df1a000954b1f00261cfbea` passed its exact-SHA GitHub Actions workflow, including the Rust source-tree guard, freestanding build, Multiboot2 validation, ISO packaging, and QEMU boot. This new commit requires its own exact-SHA workflow before its validation can be claimed. No physical UART loopback or hardware-in-loop test is claimed.
+- **Scope and progress:** UART byte-value preservation test only. No interrupt-driven serial path, console integration, GUI changes, or capability-progress increase; estimate remains 19%.
