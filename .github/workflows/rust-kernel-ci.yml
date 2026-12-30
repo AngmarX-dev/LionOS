@@ -120,7 +120,7 @@ jobs:
         timeout-minutes: 2
         run: |
           set +e
-          timeout 30s qemu-system-i386 \
+          timeout 90s qemu-system-i386 \
             -machine pc -cpu qemu32 -m 256M \
             -cdrom build/lionos-rust.iso -boot d \
             -display none -serial file:build/rust-serial.log \

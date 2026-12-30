@@ -2808,3 +2808,11 @@ Extracted the mapping from bounded PS/2 polling batch outcomes to the legacy sin
 - **Integration and CI:** The boot decoder self-test now includes the exhaustive policy check and emits a specific serial marker; the QEMU workflow requires that exact marker. No hardware-dependent keyboard behavior was added.
 - **Documentation and scope:** README and SVG describe the expanded domain; SVG cache-buster advances to `v583`. Capability estimate remains 19% because this is stronger validation of an existing input path, not a new kernel subsystem. GUI files are untouched.
 - **Validation:** Source and workflow marker updates were checked against unique anchors. The exact-SHA QEMU workflow for the resulting commit must complete before boot validation is claimed.
+
+
+### Extend the QEMU boot window for exhaustive boot-time validation
+
+- **CI failure analysis:** Exact-SHA workflow `52665471921` for `3d117004f7b9c1d5cf1880fd485204421e7c2719` built the freestanding kernel, validated Multiboot2, and packaged the ISO successfully. QEMU was terminated by the shell's explicit `timeout 30s` (exit 124). The serial log shows the new exhaustive Set 1 ASCII modifier-policy test passed, and the kernel continued through substantial stage-2/stage-3 validation; the required later serial markers were not all available before the 30-second cutoff. This was a CI runtime ceiling, not a Rust compilation error or a failed keyboard assertion.
+- **Correction:** Increased only the QEMU smoke-test allowance from 30 to 90 seconds. Existing required serial-marker checks remain unchanged, so a genuinely incomplete or failed boot still fails CI. The job-level timeout remains 2 minutes.
+- **Documentation:** README and SVG describe the expanded boot validation window; the SVG cache-buster advances to `v584`. Capability estimate remains 19%, since this changes CI validation time rather than kernel capability. No GUI files or runtime kernel code changed.
+- **Validation:** Confirmed the previous run's exact failure mode from the QEMU timeout and serial output. The new exact-SHA workflow must complete before boot success is claimed.
