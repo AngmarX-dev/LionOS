@@ -628,7 +628,7 @@ pub(crate) fn self_test() -> bool {
                 let left_byte = if index < mismatch_index { 0x40 + index as u8 }
                     else if index == mismatch_index { 0x80 } else { 0x01 };
                 let right_byte = if index < mismatch_index { 0x40 + index as u8 }
-                    else if index == mismatch_index { 0x7F } else { 0xFE };
+                    else if index == mismatch_index { 0x7F } else { 0x01 };
                 left_ptr.add(index).write_volatile(left_byte);
                 right_ptr.add(index).write_volatile(right_byte);
             }

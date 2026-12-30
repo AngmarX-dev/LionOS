@@ -2990,3 +2990,12 @@ Extracted the mapping from bounded PS/2 polling batch outcomes to the legacy sin
 - **Fixture integrity:** Restores both shared four-byte fixtures to their original patterns before the exhaustive scalar `bcmp` matrix and subsequent memory-ABI checks.
 - **Documentation and progress:** README cache-buster advances to `v604`; README and SVG describe the four-position boundary matrix. Kernel capability remains 19% (168.72/888 SVG units), because this improves validation of an existing ABI primitive rather than adding a kernel subsystem. GUI files remain untouched.
 - **Validation status:** Source-level checks confirm all four mismatch positions, both operand directions, equal-prefix/equal-suffix checks, mismatch-included range, stack/DF checks, and exact fixture restoration. Exact-SHA freestanding compilation, Multiboot2 validation, ISO packaging, QEMU boot, and serial-log assertions are pending.
+
+
+### Fix the failing `bcmp` mismatch-position regression
+
+- **CI diagnosis:** Workflow run 1749 for commit `8663ae55073c8339a9701e641ae049521ae7ab03` completed compilation, Multiboot2 validation, and ISO packaging, but QEMU reported `[FAIL] Freestanding memory ABI self-test failed`. The uploaded serial log localized the failure to the aggregate memory-ABI self-test.
+- **Root cause:** The four-position `bcmp` fixture assigned different trailing bytes to the left and right operands (`0x01` versus `0xFE`) while the same test asserted that the suffix after the selected mismatch was equal. This made the test's data contradict its suffix oracle; it did not indicate a defect in the `bcmp` implementation.
+- **Correction:** Kept the selected mismatch as the sole differing byte by using the same trailing value (`0x01`) in both operands. The test continues to verify both full-range operand directions, equal prefixes, mismatch-included ranges, equal suffixes, stack balance, and a clear direction flag.
+- **Scope and progress:** Only the kernel memory-ABI regression fixture changed; GUI files remain untouched. README cache-buster advances to `v605`, and the SVG description now states the equal-trailing-byte invariant. Kernel capability remains 19% because this is a correction to validation of an existing primitive, not a new kernel capability.
+- **Validation status:** Source-level checks confirm the mismatch byte remains the only differing byte and that the equal-suffix assertion is exercised. A fresh exact-commit freestanding build, Multiboot2 validation, ISO packaging, QEMU boot, and serial assertions are required to confirm the correction.
