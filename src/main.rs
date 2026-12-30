@@ -3412,6 +3412,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     serial_write("[ OK ] CPUID vendor decoder recognizes Intel, AMD, Hygon, VIA, Zhaoxin and unknown IDs\n");
     serial_write("[ OK ] CPUID topology enumerator validates complete and maximum-depth hierarchies, rejects malformed and unterminated leaves\n");
     serial_write("[ OK ] CPUID physical-address-width discovery validates the 36-bit PAE baseline and rejects malformed widths\n");
+    serial_write("[ OK ] IA32_APIC_BASE reader gates RDMSR on CPUID, APIC and MSR support across all combinations\n");
     match unsafe { arch::cpu::apic_base_state(cpu) } {
         Some(state) if state.x2apic_enabled => serial_write("[INFO] Firmware left the local APIC in x2APIC mode; interrupt routing is not changed\n"),
         Some(state) if state.enabled => serial_write("[INFO] Firmware reports the local APIC enabled in xAPIC mode; no APIC registers are modified\n"),

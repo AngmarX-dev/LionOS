@@ -127,27 +127,66 @@ fn apic_base_control_field_domain_is_exact() -> bool {
     true
 }
 
+/// Gate the IA32_APIC_BASE read before invoking the hardware access callback.
+/// Keeping the read behind this pure boundary makes unsupported-CPU behavior
+/// testable without executing RDMSR on hardware that may not implement it.
+fn apic_base_state_with<F>(features: CpuFeatures, read_msr: F) -> Option<ApicBaseState>
+where
+    F: FnOnce() -> u64,
+{
+    if !features.cpuid || !features.apic || !features.msr {
+        return None;
+    }
+    decode_apic_base(read_msr(), features.physical_address_bits, features.x2apic)
+}
+
+/// Exhaust all CPUID/APIC/MSR feature combinations and verify that the
+/// IA32_APIC_BASE reader is called only when every architectural prerequisite
+/// is present. The callback is synthetic; this test never executes RDMSR.
+fn apic_base_reader_feature_gate_is_exact() -> bool {
+    let mut flags = 0u8;
+    while flags < 8 {
+        let cpuid = flags & 1 != 0;
+        let apic = flags & 2 != 0;
+        let msr = flags & 4 != 0;
+        let edx = (if apic { 1 << 9 } else { 0 }) | (if msr { 1 << 5 } else { 0 });
+        let mut features = decode_features(if cpuid { 1 } else { 0 }, 0, 0, edx);
+        features.physical_address_bits = 36;
+        let mut reads = 0u8;
+        let state = apic_base_state_with(features, || {
+            reads += 1;
+            0xFEE0_0000 | (1 << 8) | (1 << 11)
+        });
+        let expected_read = cpuid && apic && msr;
+        if reads != expected_read as u8 || state.is_some() != expected_read {
+            return false;
+        }
+        if let Some(state) = state {
+            if state.physical_base != 0xFEE0_0000 || !state.is_bsp || !state.enabled || state.x2apic_enabled {
+                return false;
+            }
+        }
+        flags += 1;
+    }
+    true
+}
+
 /// Read IA32_APIC_BASE only when CPUID advertises both APIC and MSR support.
 /// This routine is observational: it never writes the MSR or changes APIC mode.
 #[cfg(target_arch = "x86")]
 pub unsafe fn apic_base_state(features: CpuFeatures) -> Option<ApicBaseState> {
-    if !features.cpuid || !features.apic || !features.msr {
-        return None;
-    }
-    let low: u32;
-    let high: u32;
-    core::arch::asm!(
-        "rdmsr",
-        in("ecx") 0x1B_u32,
-        out("eax") low,
-        out("edx") high,
-        options(nostack, preserves_flags),
-    );
-    decode_apic_base(
-        ((high as u64) << 32) | low as u64,
-        features.physical_address_bits,
-        features.x2apic,
-    )
+    apic_base_state_with(features, || {
+        let low: u32;
+        let high: u32;
+        core::arch::asm!(
+            "rdmsr",
+            in("ecx") 0x1B_u32,
+            out("eax") low,
+            out("edx") high,
+            options(nostack, preserves_flags),
+        );
+        ((high as u64) << 32) | low as u64
+    })
 }
 
 #[cfg(not(target_arch = "x86"))]
@@ -1073,6 +1112,7 @@ pub fn features() -> CpuFeatures {
 pub fn self_test() -> bool {
     if !physical_address_width_domain_is_exhaustive()
         || !apic_base_control_field_domain_is_exact()
+        || !apic_base_reader_feature_gate_is_exact()
         || !topology_level_count_domain_is_exact()
         || !topology_reserved_bits_domain_is_exact()
         || !topology_reserved_bits_rejected_by_enumerator()
