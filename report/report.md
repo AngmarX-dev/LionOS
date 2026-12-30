@@ -3660,3 +3660,11 @@ Legacy 8259 fail-closed recovery now uses one bounded two-attempt helper for bot
 - **Change:** Added an exact serial-log assertion to the Rust Kernel CI workflow for the unhandled IRQ quarantine marker. Documented the enforced invariant in the README and progress graphic: mask-before-EOI ordering, mandatory EOI attempt after mask-readback failure, and completion-failure precedence.
 - **Validation basis:** The immediately preceding exact-SHA QEMU run for the implementation (`056444419d4d3daaf79179c89f14a2e14daac568`, workflow run `52828028314`) completed successfully and its serial log contained the exact marker. This commit strengthens CI enforcement; its own workflow run remains the final validation gate.
 - **Scope:** Only the kernel CI workflow, README, progress SVG, and this append-only report changed. Kernel capability remains 19%; GUI files remain untouched.
+
+
+### Require PIC recovery and IRQ lifecycle regressions in QEMU CI
+
+- **Review finding:** The early-boot PIC self-tests already exercise the bounded fail-closed mask-recovery state machine and the real/spurious IRQ entry plus deferred-completion policy. Their dedicated success markers were present in the QEMU serial log, but the workflow did not assert either marker. A future change could disconnect either regression from boot initialization without failing the generic QEMU smoke test.
+- **Change:** Added exact `grep -F` checks for both serial markers to the Rust Kernel CI workflow. Updated the README and progress SVG descriptions to state that both regressions are CI-required. The underlying PIC implementation and boot tests are unchanged.
+- **Validation basis:** The preceding exact-SHA run for `d69c115a6f656b22be3fe4acedb264ba02085767` (workflow run `52829534275`) completed successfully through freestanding build, Multiboot2 validation, ISO packaging, QEMU boot, and diagnostic upload. Its decoded job log contains both exact markers. The new commit's workflow must additionally prove the new assertions pass.
+- **Scope:** Only `.github/workflows/rust-kernel-ci.yml`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. Kernel capability remains 19%; no GUI files changed.

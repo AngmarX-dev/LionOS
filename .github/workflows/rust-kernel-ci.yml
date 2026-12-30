@@ -374,6 +374,8 @@ jobs:
           print("[ OK ] Idle trampoline preserves the atomic STI/HLT wakeup protocol")
           PY
           grep -F "[ OK ] PIC master/slave EOI ordering self-test passed" build/rust-serial.log
+          grep -F "[ OK ] Legacy PIC fail-closed recovery stops on verified masks and respects its retry bound" build/rust-serial.log
+          grep -F "[ OK ] Legacy PIC spurious IRQ7/IRQ15 classification preserves the asymmetric EOI policy" build/rust-serial.log
           grep -F "[ OK ] PIC IRQ mask API preserves flags and slave cascade invariants" build/rust-serial.log
           grep -F "[ OK ] PIT ignores premature IRQ0 and unrelated IRQ lines before channel initialization" build/rust-serial.log
           grep -F "[ OK ] PIT channel 0 programmed at the configured boot frequency; IRQ0 remains masked" build/rust-serial.log
