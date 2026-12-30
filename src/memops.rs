@@ -516,7 +516,25 @@ pub(crate) fn self_test() -> bool {
                 0
             };
 
+            let expected_prefix_sign = if high < 0x80 {
+                -1
+            } else if high > 0x80 {
+                1
+            } else {
+                0
+            };
+
             let stack_before = current_stack_pointer();
+            let forward_prefix = memcmp(
+                pair_left_ptr.add(1).cast::<c_void>(),
+                pair_right_ptr.add(1).cast::<c_void>(),
+                1,
+            );
+            let reverse_prefix = memcmp(
+                pair_right_ptr.add(1).cast::<c_void>(),
+                pair_left_ptr.add(1).cast::<c_void>(),
+                1,
+            );
             let forward = memcmp(
                 pair_left_ptr.add(1).cast::<c_void>(),
                 pair_right_ptr.add(1).cast::<c_void>(),
@@ -527,7 +545,13 @@ pub(crate) fn self_test() -> bool {
                 pair_left_ptr.add(1).cast::<c_void>(),
                 2,
             );
-            if (forward < 0 && expected_sign != -1)
+            if (forward_prefix < 0 && expected_prefix_sign != -1)
+                || (forward_prefix > 0 && expected_prefix_sign != 1)
+                || (forward_prefix == 0 && expected_prefix_sign != 0)
+                || (reverse_prefix < 0 && expected_prefix_sign != 1)
+                || (reverse_prefix > 0 && expected_prefix_sign != -1)
+                || (reverse_prefix == 0 && expected_prefix_sign != 0)
+                || (forward < 0 && expected_sign != -1)
                 || (forward > 0 && expected_sign != 1)
                 || (forward == 0 && expected_sign != 0)
                 || (reverse < 0 && expected_sign != 1)
