@@ -44,6 +44,8 @@ The DMA frame-range boundary predicate also checks the final representable half-
 
 The contiguous zero-before-release boot self-test now places a live mapping reference on each frame position in turn (first, interior, and last) and verifies that every rejected release preserves all bytes and allocator accounting before successful zeroed reuse.
 
+The IDT early-boot regression verifies that unregistered legacy IRQ lines are masked before EOI, that EOI is attempted even when mask readback fails, and that completion failure remains the dominant terminal error. CI requires the exact serial marker so this check cannot silently become disconnected from the boot path.
+
 The current branch contains 22 Rust kernel source files under `src/` plus the Rust build script `build.rs`. A recursive repository-tree audit found no tracked C source (`.c`) or C header (`.h`) files. The only assembly source is `boot/boot.asm`, which provides the low-level boot entry; linker and Cargo files remain build configuration.
 
 This inventory confirms that no C translation units remain in the current branch tree. It does not by itself establish behavioral parity with every historical implementation or imply that the kernel is feature-complete. The 19% progress value remains a capability-based estimate, not a source-conversion percentage.

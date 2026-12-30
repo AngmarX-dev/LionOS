@@ -3652,3 +3652,11 @@ Legacy 8259 fail-closed recovery now uses one bounded two-attempt helper for bot
 - **Correction:** Changed the completion callback bound to FnOnce and removed the unnecessary mutable binding. The completion token is now moved into one single-use callback, matching the actual transaction contract without cloning or weakening the one-shot token.
 - **Validation:** The first exact-SHA CI run failed during Rust compilation at this ownership mismatch; Multiboot2 validation, ISO packaging, and QEMU boot were skipped. A new exact-SHA run is required to verify the correction.
 - **Scope:** Only src/arch/idt.rs, README.md, assets/kernel-progress-clean.svg, and this append-only report changed. Kernel capability remains 19%; GUI remains untouched.
+
+
+### Require the unhandled legacy IRQ quarantine regression in CI
+
+- **Review finding:** The IDT initialization path executes the new hardware-independent quarantine/EOI regression and emits a dedicated serial marker, but the QEMU workflow did not explicitly require that marker. A future refactor could accidentally disconnect the regression from boot initialization while the broader boot smoke test still succeeds.
+- **Change:** Added an exact serial-log assertion to the Rust Kernel CI workflow for the unhandled IRQ quarantine marker. Documented the enforced invariant in the README and progress graphic: mask-before-EOI ordering, mandatory EOI attempt after mask-readback failure, and completion-failure precedence.
+- **Validation basis:** The immediately preceding exact-SHA QEMU run for the implementation (`056444419d4d3daaf79179c89f14a2e14daac568`, workflow run `52828028314`) completed successfully and its serial log contained the exact marker. This commit strengthens CI enforcement; its own workflow run remains the final validation gate.
+- **Scope:** Only the kernel CI workflow, README, progress SVG, and this append-only report changed. Kernel capability remains 19%; GUI files remain untouched.
