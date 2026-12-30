@@ -262,10 +262,29 @@ fn probe_register_lifecycle_self_test() -> bool {
         return false;
     }
 
-    let (invalid_base, maps, reads, unmaps, trace) =
-        run_case(0xFEE0_0001, 0x2A00_0000, valid_version, true, true);
-    invalid_base == Err(ApicProbeError::InvalidBaseState)
-        && (maps, reads, unmaps, trace) == (0, 0, 0, 0)
+    let (invalid_zero, maps, reads, unmaps, trace) =
+        run_case(0, 0x2A00_0000, valid_version, true, true);
+    if invalid_zero != Err(ApicProbeError::InvalidBaseState)
+        || (maps, reads, unmaps, trace) != (0, 0, 0, 0)
+    {
+        return false;
+    }
+
+    // Exhaust every possible low-page offset. Only the aligned base may
+    // proceed to mapping; malformed offsets must have no observable effects.
+    let mut offset = 1u64;
+    while offset < 0x1000 {
+        let (invalid, maps, reads, unmaps, trace) =
+            run_case(0xFEE0_0000 | offset, 0x2A00_0000, valid_version, true, true);
+        if invalid != Err(ApicProbeError::InvalidBaseState)
+            || (maps, reads, unmaps, trace) != (0, 0, 0, 0)
+        {
+            return false;
+        }
+        offset += 1;
+    }
+
+    true
 }
 
 /// Exhaustively validate the register field decoders, probe policy, and

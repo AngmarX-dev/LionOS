@@ -412,7 +412,7 @@ jobs:
           grep -F "[ OK ] PAE activation readback verified CR4.PAE, CR3 root, CR0.PG and CR0.WP" build/rust-serial.log
           grep -F "[ OK ] PAE map/write/read/unmap self-test passed" build/rust-serial.log
           grep -F "[ OK ] xAPIC decoders and probe policy validate feature gates, BSP identity, and firmware modes" build/rust-serial.log
-          grep -F "[ OK ] xAPIC MMIO probe validates exact register offsets, mapping/read/unmap order, and cleanup" build/rust-serial.log
+          grep -F "[ OK ] xAPIC MMIO probe validates exact register offsets, mapping/read/unmap order, cleanup, and all page-offset rejections" build/rust-serial.log
           grep -F "[ OK ] MMIO NX policy rejects missing NX on capable CPUs and unexpected NX on legacy CPUs without losing mappings" build/rust-serial.log
           grep -F "[ OK ] PAE identity map enforces read-only executable text, read-only NX multiboot/rodata, and NX on every non-text page when supported" build/rust-serial.log
           grep -F "[ OK ] PAE hierarchy audit validates all PDPT entries and 2,048 PDE slots for identity and MMIO mappings" build/rust-serial.log

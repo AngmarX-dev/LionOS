@@ -2746,3 +2746,12 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Integration and CI:** Updated the boot success marker and required QEMU serial assertion to identify exact-offset coverage. README and SVG descriptions now state that the lifecycle test validates both register offsets and ordering; SVG cache-buster advanced to `v575`.
 - **Validation:** Parent commit `0da605d5451a5b5348df270baddc6d08a2e7e3ba` passed exact-SHA workflow `52661394841`, including source-tree verification, freestanding Rust compilation, Multiboot2 validation, ISO packaging, and QEMU boot. This commit requires its own exact-SHA workflow; no result is claimed until it completes. No physical APIC hardware-in-loop test is claimed.
 - **Scope and progress:** xAPIC test-contract hardening only. No APIC register writes, enablement, interrupt routing, SMP support, or GUI changes. Capability estimate remains 19%; this tightens an existing test rather than adding a kernel subsystem.
+
+
+## 2026-12-30 — Exhaust xAPIC MMIO physical-base alignment rejection
+
+- **Audit finding:** The lifecycle self-test checked one unaligned physical base and the zero address. The production helper rejects any non-page-aligned base, but test coverage did not exhaust the low 12 address bits, leaving a gap in its pre-mapping rejection contract.
+- **Correction and regression coverage:** Added a loop over all 4,095 nonzero offsets within a 4 KiB page, in addition to the zero-base case. Each malformed base must return `InvalidBaseState` with zero map, read, and unmap callbacks and an unchanged event trace. The aligned firmware base remains covered by the existing success and failure-path cases.
+- **Integration and CI:** Updated the boot self-test marker and mandatory QEMU serial assertion. README and SVG now document exhaustive page-offset rejection; SVG cache-buster advanced to `v576`.
+- **Validation:** Parent commit `bb2b790c0bb0d3826e024a19dc70de11fbdb2613` passed exact-SHA workflow `52661834300`, including Rust source-tree audit, freestanding build, Multiboot2 validation, ISO packaging, and QEMU boot. This commit requires its own exact-SHA workflow; no passing result is claimed until it completes.
+- **Scope and progress:** Read-only xAPIC base validation only. No APIC state changes, register writes, interrupt-routing changes, SMP work, or GUI changes. Capability estimate remains 19%; this strengthens boundary coverage without adding a subsystem.
