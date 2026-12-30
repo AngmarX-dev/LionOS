@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=617" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=618" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -314,3 +314,6 @@ Keyboard polling result projection: extracted the batch-to-single-result precede
 - The QEMU boot smoke-test allowance is 240 seconds so the expanded exhaustive keyboard and kernel boot self-tests can complete before CI evaluates the required serial markers; the workflow still fails if required markers are absent.
 
 UART transmit newline-policy self-test now exhausts every input pattern of length 0 through 5 over the alphabet `A`, CR, LF, and `B` (1,365 patterns). Each transformed byte stream is checked against an independent reference, then the sink is forced to fail at every output position to verify full-write continuation and failure reporting. This covers consecutive LF, CRLF, repeated CR, and mixed boundaries without touching UART hardware. Kernel capability remains 19%; this strengthens validation of an existing serial driver.
+
+
+UART receive-batch validation now exhausts every ternary event stream (valid byte, empty input, receive error) of length 0 through 5 across output capacities 0 through 6: 2,548 stream/capacity combinations. An independent oracle checks the preserved byte prefix, untouched output suffix, exact poll count, and stop reason. The check is included in the existing UART boot self-test and required by the existing QEMU serial assertion. Kernel capability remains 19%; no hardware policy or GUI behavior changed.

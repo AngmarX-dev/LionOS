@@ -248,6 +248,84 @@ fn serial_rx_batch_engine_self_test() -> bool {
     true
 }
 
+
+/// Exhaust short receive-event streams across output capacities.
+///
+/// Each stream is decoded from a ternary alphabet: valid byte, empty input,
+/// or receive error. The independent oracle checks the valid prefix, exact
+/// poll count, stop reason, and every untouched output byte.
+fn serial_rx_batch_event_matrix_self_test() -> bool {
+    for input_len in 0usize..=5 {
+        let pattern_count = 3usize.pow(input_len as u32);
+        for mut pattern in 0..pattern_count {
+            let mut events = [0u8; 5];
+            for event in events[..input_len].iter_mut() {
+                *event = (pattern % 3) as u8;
+                pattern /= 3;
+            }
+
+            for capacity in 0usize..=6 {
+                let mut output = [0xCCu8; 6];
+                let mut cursor = 0usize;
+                let actual = serial_rx_batch_with(&mut output[..capacity], || {
+                    let event_index = cursor;
+                    cursor += 1;
+                    if event_index >= input_len {
+                        return SerialRxPoll::Empty;
+                    }
+                    match events[event_index] {
+                        0 => SerialRxPoll::Byte(0x20 + event_index as u8),
+                        1 => SerialRxPoll::Empty,
+                        _ => SerialRxPoll::Error {
+                            flags: 0x84,
+                            discarded_byte: event_index & 1 != 0,
+                        },
+                    }
+                });
+
+                let mut expected = [0xCCu8; 6];
+                let mut expected_bytes = 0usize;
+                let mut expected_calls = 0usize;
+                let mut expected_stop = SerialRxBatchStop::CapacityReached;
+                while expected_bytes < capacity {
+                    let event_index = expected_calls;
+                    expected_calls += 1;
+                    if event_index >= input_len {
+                        expected_stop = SerialRxBatchStop::InputEmpty;
+                        break;
+                    }
+                    match events[event_index] {
+                        0 => {
+                            expected[expected_bytes] = 0x20 + event_index as u8;
+                            expected_bytes += 1;
+                        }
+                        1 => {
+                            expected_stop = SerialRxBatchStop::InputEmpty;
+                            break;
+                        }
+                        _ => {
+                            expected_stop = SerialRxBatchStop::ReceiveError {
+                                flags: 0x84,
+                                discarded_byte: event_index & 1 != 0,
+                            };
+                            break;
+                        }
+                    }
+                }
+
+                if actual.bytes_read != expected_bytes
+                    || actual.stop != expected_stop
+                    || cursor != expected_calls
+                    || output != expected
+                {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
 /// Classify one 16550 line-status snapshot without touching the data register.
 /// Receive errors take precedence so a corrupt byte is never exposed as input.
 const fn classify_serial_rx_status(status: u8) -> SerialRxStatus {
@@ -295,6 +373,7 @@ pub(crate) fn serial_rx_status_self_test() -> bool {
         && serial_rx_status_data_matrix_self_test()
         && serial_rx_batch_policy_self_test()
         && serial_rx_batch_engine_self_test()
+        && serial_rx_batch_event_matrix_self_test()
 }
 
 /// Apply the receive-register read policy to one captured line-status value.

@@ -3103,3 +3103,12 @@ Extracted the mapping from bounded PS/2 polling batch outcomes to the legacy sin
 - **Correction:** Fixed the Rust byte-character literals in the new exhaustive newline-policy test to use single escaped control characters (`b'\\r'` and `b'\\n'` in Rust source notation), rather than over-escaped literals. The production newline policy is unchanged.
 - **Validation:** Re-read the UART source and verified that the inserted test contains single-backslash CR/LF byte literals and no doubled-backslash variants. Exact-SHA CI remains the authoritative compile and QEMU validation.
 - **Scope:** UART test source, README cache-buster, SVG description, and this append-only report entry only. Overall kernel capability remains 19%; GUI files are untouched.
+
+
+### Exhaust UART receive-batch event streams
+
+- **Coverage:** Added an exhaustive matrix over every ternary receive-event sequence of length 0 through 5 (`valid byte`, `empty`, `receive error`) and output capacities 0 through 6: 2,548 combinations.
+- **Oracle:** Independently computes the expected valid prefix, untouched output suffix, number of poll calls, and stop reason. The cases include immediate termination, mixed valid-prefix/error streams, and capacity exhaustion.
+- **Integration:** Added the matrix to the existing UART receive self-test, which is already exercised during kernel boot and covered by the existing QEMU serial marker. No UART hardware access is used by the matrix.
+- **Scope:** `src/arch/uart.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report. No GUI files changed; capability remains 19%.
+- **Validation:** Static review confirms 2,548 generated combinations and all four oracle dimensions. Exact-SHA CI will validate compilation, boot self-tests, and QEMU marker enforcement.
