@@ -2791,3 +2791,11 @@ Extracted the mapping from bounded PS/2 polling batch outcomes to the legacy sin
 - **Correction:** Replaced the doubled escape with the normal Rust newline escape in the keyboard poll-batch self-test failure diagnostic. The success diagnostic and exhaustive 48-case test logic are unchanged. The existing CI source guard and required success-marker assertion remain in place.
 - **Documentation:** README and the progress SVG now describe the diagnostic guard; the SVG cache-buster advances to `v581`. Capability estimate remains 19% because this is a diagnostic/CI correctness fix, not a new kernel capability.
 - **Validation:** Source-level replacement was checked to match exactly one malformed occurrence and leave none behind. A new exact-SHA QEMU CI run is required before claiming the boot test passes. GUI files and behavior are untouched.
+
+
+### Correct the keyboard poll-result success diagnostic
+
+- **Follow-up audit:** After correcting the failure-path string, a post-commit source inspection found the adjacent success-path `serial_write` had the same doubled-backslash escape. This would also violate the workflow's literal-backslash-n guard once the failure-path occurrence was removed.
+- **Correction:** Changed the success diagnostic to a single Rust newline escape. Both poll-batch self-test diagnostics now follow the same serial-output convention; test behavior and the 48-case projection coverage are unchanged.
+- **Documentation and scope:** README and SVG now describe both corrected diagnostics; SVG cache-buster advances to `v582`. Kernel capability estimate remains 19%; no GUI changes.
+- **Validation:** Confirmed the malformed success diagnostic occurred exactly once before replacement and no longer occurs in the source after replacement. The latest commit's exact-SHA QEMU CI result is still required.
