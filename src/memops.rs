@@ -483,6 +483,67 @@ pub(crate) fn self_test() -> bool {
             }
         }
 
+        // Exhaust the complete 16-bit byte-pair domain against a fixed
+        // unsigned reference. Use deliberately unaligned operands and guard
+        // bytes so the comparison checks both lexicographic precedence and
+        // the byte-oriented ABI's lack of alignment assumptions.
+        let mut pair_left = MaybeUninit::<[u8; 4]>::uninit();
+        let mut pair_right = MaybeUninit::<[u8; 4]>::uninit();
+        let pair_left_ptr = pair_left.as_mut_ptr().cast::<u8>();
+        let pair_right_ptr = pair_right.as_mut_ptr().cast::<u8>();
+        pair_left_ptr.write_volatile(0xD3);
+        pair_left_ptr.add(3).write_volatile(0x6C);
+        pair_right_ptr.write_volatile(0xD3);
+        pair_right_ptr.add(1).write_volatile(0x80);
+        pair_right_ptr.add(2).write_volatile(0x80);
+        pair_right_ptr.add(3).write_volatile(0x6C);
+
+        for candidate in 0u32..=u16::MAX as u32 {
+            let high = (candidate >> 8) as u8;
+            let low = candidate as u8;
+            pair_left_ptr.add(1).write_volatile(high);
+            pair_left_ptr.add(2).write_volatile(low);
+
+            let expected_sign = if high < 0x80 {
+                -1
+            } else if high > 0x80 {
+                1
+            } else if low < 0x80 {
+                -1
+            } else if low > 0x80 {
+                1
+            } else {
+                0
+            };
+
+            let stack_before = current_stack_pointer();
+            let forward = memcmp(
+                pair_left_ptr.add(1).cast::<c_void>(),
+                pair_right_ptr.add(1).cast::<c_void>(),
+                2,
+            );
+            let reverse = memcmp(
+                pair_right_ptr.add(1).cast::<c_void>(),
+                pair_left_ptr.add(1).cast::<c_void>(),
+                2,
+            );
+            if (forward < 0 && expected_sign != -1)
+                || (forward > 0 && expected_sign != 1)
+                || (forward == 0 && expected_sign != 0)
+                || (reverse < 0 && expected_sign != 1)
+                || (reverse > 0 && expected_sign != -1)
+                || (reverse == 0 && expected_sign != 0)
+                || current_stack_pointer() != stack_before
+                || !direction_flag_is_clear()
+                || pair_left_ptr.read_volatile() != 0xD3
+                || pair_left_ptr.add(3).read_volatile() != 0x6C
+                || pair_right_ptr.read_volatile() != 0xD3
+                || pair_right_ptr.add(3).read_volatile() != 0x6C
+            {
+                return false;
+            }
+        }
+
         // Shared one-byte fixtures are initialized before the bcmp matrix and
         // reused by the following memcmp ordering matrix.
         let mut scalar_left = MaybeUninit::<[u8; 1]>::uninit();

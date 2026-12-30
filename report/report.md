@@ -2956,3 +2956,12 @@ Extracted the mapping from bounded PS/2 polling batch outcomes to the legacy sin
 - **Integration:** The test runs inside the existing freestanding memory-ABI boot self-test, so no new diagnostic or weaker CI condition is introduced.
 - **Documentation and progress:** README cache-buster advances to `v600`; README and SVG describe the 15-range differential matrix. Kernel capability remains 19% (168.72/888 SVG units), because this extends validation of an existing ABI primitive rather than adding a kernel subsystem. GUI files remain untouched.
 - **Validation status:** Source-level checks confirm all 15 ranges, independent byte-wise first-mismatch calculation, sign-only result validation, stack/DF checks, append-only report update, and unchanged SVG progress geometry. Freestanding compilation, Multiboot2 validation, ISO packaging, and QEMU boot remain pending for this exact commit.
+
+
+### Exhaust the two-byte unsigned ordering domain for `memcmp`
+
+- **Coverage gap:** The existing exhaustive comparison matrix covered all 65,536 ordered one-byte operand pairs, while multi-byte checks used a fixed four-byte fixture. That left the complete two-byte lexicographic input domain without a direct differential sweep.
+- **Regression coverage:** Added a sweep over all 65,536 possible two-byte candidates against the fixed reference `80 80`. Each candidate is checked in both operand directions against an independent unsigned lexicographic oracle. The operands begin at an intentionally unaligned address, and surrounding guard bytes, stack balance, and the direction flag are checked throughout.
+- **Contract precision:** The test validates only negative/zero/positive ordering, not a particular nonzero magnitude, as required by the C `memcmp` contract.
+- **Documentation and progress:** README cache-buster advances to `v601`; README and SVG describe the complete two-byte domain sweep. Kernel capability remains 19% (168.72/888 SVG units), because this adds ABI validation depth rather than a new kernel capability. GUI files remain untouched.
+- **Validation status:** Source-level checks confirm the 65,536-candidate domain, bidirectional comparisons, unsigned first-byte/second-byte oracle, unaligned operands, intact guard bytes, stack/DF checks, and append-only report update. Freestanding compilation, Multiboot2 validation, ISO packaging, and QEMU boot remain pending for this exact commit.
