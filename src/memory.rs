@@ -2511,7 +2511,7 @@ fn release_contiguous_frames(address: u32, count: usize, zero_contents: bool) ->
 
 /// BSP boot regression for atomic zero-before-release of contiguous runs.
 ///
-/// A live mapping pin on the middle frame must reject the entire release
+/// A live mapping pin on any frame position must reject the entire release
 /// without scrubbing any byte. After unpinning, the exact run is recycled with
 /// every byte cleared and allocator accounting restored.
 pub fn zeroed_contiguous_release_self_test() -> bool {

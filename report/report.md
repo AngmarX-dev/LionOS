@@ -3435,3 +3435,10 @@ Strengthened the callback-driven xAPIC lifecycle boundary regression: each forbi
 - **Change:** Expanded the BSP boot self-test to repeat the pinned-release transaction with the mapping reference on each of the three frame positions. Every iteration verifies rejection leaves the entire byte range unchanged, preserves free-frame accounting, and retains exactly one mapping reference on the pinned frame. After unpinning, it verifies zero-before-release, exact-run reuse, zero contents, and restoration of allocator invariants.
 - **Scope:** Only `src/memory.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. Allocator runtime policy and GUI code are untouched. Kernel capability remains 19%; this strengthens runtime regression coverage without adding a subsystem.
 - **Validation:** The self-test executes during the existing QEMU boot validation. Exact-SHA CI must confirm freestanding compilation, Multiboot2 validation, ISO packaging, and QEMU boot with the expanded test.
+
+
+### Align contiguous-release self-test documentation with the position sweep
+
+- **Correction:** Updated the self-test API comment to describe its expanded contract accurately: a live mapping pin on any frame position (not only the middle frame) must reject the complete zeroed release.
+- **Scope:** Documentation-only clarification in `src/memory.rs`, with synchronized README cache-busting, SVG description, and this append-only report. No runtime behavior or GUI files changed; capability remains 19%.
+- **Validation:** Reviewed the self-test loop and verified the comment now matches its first/interior/final position coverage. The preceding exact-SHA CI run remains responsible for build and QEMU validation of the implementation.
