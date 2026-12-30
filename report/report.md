@@ -3485,3 +3485,12 @@ Strengthened the callback-driven xAPIC lifecycle boundary regression: each forbi
 - **Failure atomicity:** The test rejects null entry, null trampoline, null base, misaligned bounds, and a stack shorter than the 24-byte frame. It snapshots the fixture and verifies every rejected call leaves all bytes unchanged.
 - **Scope:** Only `src/arch/context.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this report changed. The assembly ABI, scheduling policy, and GUI are unchanged. Kernel capability remains 19%; this closes a validation gap in first-run context construction rather than adding a subsystem.
 - **Validation:** The new regression is part of `abi_is_linked`, so the exact-SHA CI run must compile the freestanding kernel, validate Multiboot2, package the ISO, and execute the boot-time ABI gate in QEMU.
+
+
+### Correct the unsafe validator call in the initial task-stack regression
+
+- **CI failure:** The first build of `67fe86f` stopped at `src/arch/context.rs:546` with Rust error `E0133`: `saved_frame_pointer_valid` is unsafe and the regression called it outside an unsafe block. Multiboot2 validation, ISO packaging, and QEMU were consequently skipped.
+- **Correction:** Scoped the memory-backed assertion in an explicit `unsafe` block and added a local safety comment. The justification is specific to this fixture: `saved_esp` is returned by `prepare_initial_stack`, and the complete bounds refer to the live, aligned local stack allocation used by the self-test.
+- **Safety:** No lint suppression, compiler-option change, or production API relaxation was introduced. The unsafe operation remains confined to the boot self-test and is backed by the fixture's lifetime and bounds.
+- **Scope:** Only `src/arch/context.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this report changed. GUI remains untouched; kernel capability remains 19%.
+- **Validation:** The exact-SHA CI run for this corrective commit must confirm the freestanding build, Multiboot2 validation, ISO packaging, and QEMU boot before this correction is considered fully validated.

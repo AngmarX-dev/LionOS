@@ -543,7 +543,9 @@ fn initial_stack_construction_self_test() -> bool {
         && frame.ebp == 0
         && frame.eflags == 0x2
         && frame.return_address == trampoline
-        && saved_frame_pointer_valid(saved_esp, bottom as u32, top as u32);
+        // SAFETY: saved_esp was returned by prepare_initial_stack for this
+        // live, aligned local fixture, and bottom..top is its mapped stack.
+        && unsafe { saved_frame_pointer_valid(saved_esp, bottom as u32, top as u32) };
 
     let mut untouched = TestStack([0x5A; 128]);
     let before = untouched.0;
