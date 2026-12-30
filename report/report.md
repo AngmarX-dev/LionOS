@@ -2903,3 +2903,11 @@ Extracted the mapping from bounded PS/2 polling batch outcomes to the legacy sin
 - **ABI invariants:** Every case verifies the returned destination pointer, unchanged ESP, and a clear direction flag. The test uses volatile initialization and reads so the compiler cannot substitute the tested memory primitive into the oracle.
 - **Integration:** Added a dedicated boot diagnostic and made the exact marker mandatory in the QEMU serial-log CI. README cache-buster advances to `v594`; the SVG description records the new matrix. Capability remains 19% (168.72/888 SVG units), because this strengthens validation of an existing ABI primitive rather than adding a new subsystem. GUI files remain untouched.
 - **Validation status:** Source-level checks confirm the complete bounded offset/length matrix, non-overlap by independent allocation, source immutability, destination guard preservation, and stack/DF/result checks. The outstanding exact-SHA workflow remains pending; no build or QEMU success is claimed until it completes.
+
+
+### Correct the memcpy QEMU diagnostic newline escape
+
+- **Exact-SHA CI diagnosis:** Workflow `52679575970` for `a6677fc49edd14bde14e600c4abded4c64cd77bb` completed source-tree verification, freestanding Rust compilation, Multiboot2 validation, and ISO packaging. QEMU executed the kernel tests, including the new exhaustive `memcpy` matrix, but the boot step failed at its serial-output hygiene check. The new `memcpy` diagnostic contained a doubled Rust backslash escape, so QEMU printed the literal characters `\\n` instead of ending the line; the CI guard correctly rejected it.
+- **Correction:** Reduced the diagnostic string to the normal single Rust newline escape (`\n`). No test logic, memory primitive, or CI assertion was weakened or changed.
+- **Documentation:** README cache-buster advances to `v595`; SVG progress remains 19% (168.72/888) and its description now records the corrected serial diagnostic. No GUI files changed.
+- **Validation status:** Source-level check confirms the diagnostic occurs exactly once with one Rust newline escape and no doubled escape remains. The exact-SHA workflow for this correction must still complete QEMU boot and all serial assertions before success is claimed.
