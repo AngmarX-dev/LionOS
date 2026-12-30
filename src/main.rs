@@ -1699,8 +1699,14 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     let mut model_head = 0u16;
     let mut model_tail = 0u16;
     let mut expected_dropped = dropped_before.wrapping_add(1);
+    let mixed_burst_len = queue_capacity + 8;
+    let mixed_period = mixed_burst_len * 2;
+    let mut saw_full = false;
+    let mut saw_empty = false;
+    let mut saw_drop = false;
     for step in 0u16..1024 {
-        if step % 9 < 5 {
+        let phase = step % mixed_period;
+        if phase < mixed_burst_len {
             let value = (step.wrapping_mul(73) ^ (step >> 2) ^ 0xA7) as u8;
             let should_accept = model_head - model_tail < queue_capacity;
             let accepted = arch::keyboard::enqueue_scancode(value);
@@ -1709,6 +1715,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                 model_head += 1;
             } else {
                 expected_dropped = expected_dropped.wrapping_add(1);
+                saw_drop = true;
             }
             if accepted != should_accept
                 || arch::keyboard::dropped_scancodes() != expected_dropped
@@ -1729,10 +1736,17 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                 halt_forever();
             }
         }
-        if arch::keyboard::pending_scancodes() != (model_head - model_tail) as u8 {
-            serial_write("[FAIL] Keyboard scancode queue mixed occupancy oracle failed\n");
+        let occupancy = arch::keyboard::pending_scancodes();
+        if occupancy != (model_head - model_tail) as u8 {
+            serial_write("[FAIL] Keyboard scancode queue mixed occupancy oracle failed\\n");
             halt_forever();
         }
+        saw_full |= occupancy == queue_capacity as u8;
+        saw_empty |= occupancy == 0;
+    }
+    if !saw_full || !saw_empty || !saw_drop || model_head <= 255 || model_tail <= 255 {
+        serial_write("[FAIL] Keyboard scancode queue mixed schedule missed a required boundary\\n");
+        halt_forever();
     }
     while model_tail < model_head {
         let expected = model[model_tail as usize & model_mask];
