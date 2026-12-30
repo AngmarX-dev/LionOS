@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=613" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=614" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -312,3 +312,6 @@ QEMU CI assertion synchronization: the PS/2 multi-byte command-sequence boot dia
 Keyboard polling result projection: extracted the batch-to-single-result precedence into a pure `const fn` and added a boot regression that checks all six stop reasons against all eight zero/nonzero counter combinations. QEMU CI now requires the exact diagnostic, guarding the compatibility API against precedence regressions. Kernel capability remains 19%; no GUI changes.
 
 - The QEMU boot smoke-test allowance is 240 seconds so the expanded exhaustive keyboard and kernel boot self-tests can complete before CI evaluates the required serial markers; the workflow still fails if required markers are absent.
+
+
+The exhaustive Set 1 ASCII policy matrix now also toggles Num Lock for every modifier-byte, scancode, and extended-state combination outside the numeric keypad digit/decimal range. This verifies that Num Lock does not alter ordinary keys, keypad operators, or extended text keys; the numeric keypad digit/decimal keys remain governed by the existing Num-Lock/Shift inversion policy. The check is part of the keyboard decoder boot self-test. Kernel capability remains 19%; this strengthens validation of an existing input driver and does not add a subsystem.

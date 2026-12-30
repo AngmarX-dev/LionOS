@@ -2577,6 +2577,20 @@ pub fn ascii_modifier_policy_domain_self_test() -> bool {
                     }
                 }
 
+                // Num Lock changes only numeric keypad digit/decimal keys.
+                // All other Set 1 keys, including keypad operators and E0
+                // extended text keys, must remain invariant across its state.
+                let numeric_keypad_scancode = matches!(scancode as u8, 0x47..=0x53);
+                if !numeric_keypad_scancode {
+                    let num_toggled = KeyEvent {
+                        modifiers: KeyModifiers(modifiers ^ MOD_NUM_LOCK),
+                        ..event
+                    };
+                    if actual != key_event_to_ascii(num_toggled) {
+                        return false;
+                    }
+                }
+
                 // Scroll Lock is a keyboard state/LED bit, not a text-layout
                 // modifier. Toggling it must leave every key's ASCII result
                 // unchanged, including extended keys and all other modifier

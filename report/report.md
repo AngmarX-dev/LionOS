@@ -3071,3 +3071,12 @@ Extracted the mapping from bounded PS/2 polling batch outcomes to the legacy sin
 - **Boot integration:** The expanded check runs through the existing keyboard decoder self-test gate; no hardware protocol, interrupt routing, or GUI behavior changes.
 - **Documentation and progress:** README cache-buster advances to `v613`; README and SVG document Scroll Lock isolation. Overall kernel capability remains 19% (168.72/888 SVG units), because this closes a text-input validation gap in an existing driver rather than adding a new subsystem. GUI files remain untouched.
 - **Validation status:** Source-level checks confirm the exhaustive 256 × 256 × 2 domain, the Scroll Lock bit toggle, and equality of translated results. Exact-SHA freestanding compilation, Multiboot2 validation, ISO packaging, QEMU boot, and required serial markers are pending.
+
+
+### Verify Num Lock isolation outside numeric keypad text keys
+
+- **Coverage gap:** The exhaustive Set 1 ASCII policy matrix already verified Scroll Lock invariance and Caps Lock isolation for non-letter keys, but did not explicitly prove that Num Lock is irrelevant to all non-numeric-keypad scancodes.
+- **Regression coverage:** Extended `ascii_modifier_policy_domain_self_test` to toggle `MOD_NUM_LOCK` for every modifier-byte value, every scancode, and both extended states outside the numeric keypad digit/decimal range (`0x47..=0x53`). The independent differential check covers ordinary keys, keypad operators, and E0 extended text keys while leaving the existing Num-Lock/Shift inversion policy for numeric keypad keys unchanged. This adds 124,928 comparisons.
+- **Boot integration:** The expanded matrix remains part of the existing keyboard decoder self-test gate; no PS/2 protocol, interrupt routing, runtime keymap, or GUI behavior changes.
+- **Documentation and progress:** README cache-buster advances to `v614`; README and SVG document Num Lock isolation. Overall kernel capability remains 19% (168.72/888 SVG units), because this closes a validation gap in an existing keyboard driver rather than adding a new kernel subsystem. GUI files remain untouched.
+- **Validation status:** Source-level checks confirm the complete 256 × 256 × 2 domain, the numeric-keypad exclusion, the Num Lock bit toggle, and equality of translated results. Exact-SHA freestanding compilation, Multiboot2 validation, ISO packaging, QEMU boot, and required serial markers are pending.
