@@ -730,6 +730,54 @@ pub(crate) fn self_test() -> bool {
             source_offset += 1;
         }
 
+        // Exhaust memcpy across every valid disjoint source/destination range pair.
+        // Independent buffers make overlap impossible by construction; the oracle
+        // verifies exact bytes, untouched destination guards, and source stability.
+        let mut copy_source_matrix = MaybeUninit::<[u8; 12]>::uninit();
+        let mut copy_destination_matrix = MaybeUninit::<[u8; 12]>::uninit();
+        let copy_source_matrix_ptr = copy_source_matrix.as_mut_ptr().cast::<u8>();
+        let copy_destination_matrix_ptr = copy_destination_matrix.as_mut_ptr().cast::<u8>();
+        for source_offset in 0usize..=12 {
+            for destination_offset in 0usize..=12 {
+                let max_length = core::cmp::min(12 - source_offset, 12 - destination_offset);
+                for length in 0usize..=max_length {
+                    for index in 0..12 {
+                        let value = (index as u8).wrapping_mul(29).wrapping_add(7);
+                        copy_source_matrix_ptr.add(index).write_volatile(value);
+                        copy_destination_matrix_ptr.add(index).write_volatile(0xD6);
+                    }
+                    let source = copy_source_matrix_ptr.add(source_offset);
+                    let target = copy_destination_matrix_ptr.add(destination_offset);
+                    let stack_before = current_stack_pointer();
+                    let result = memcpy(target.cast::<c_void>(), source.cast::<c_void>(), length);
+                    if result != target.cast::<c_void>()
+                        || current_stack_pointer() != stack_before
+                        || !direction_flag_is_clear()
+                    {
+                        return false;
+                    }
+                    for index in 0..12 {
+                        let source_expected = (index as u8).wrapping_mul(29).wrapping_add(7);
+                        if copy_source_matrix_ptr.add(index).read_volatile() != source_expected {
+                            return false;
+                        }
+                        let copied = index >= destination_offset
+                            && index < destination_offset + length;
+                        let expected = if copied {
+                            ((source_offset + index - destination_offset) as u8)
+
+                                .wrapping_mul(29).wrapping_add(7)
+                        } else {
+                            0xD6
+                        };
+                        if copy_destination_matrix_ptr.add(index).read_volatile() != expected {
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+
         // Zero-length fast paths must preserve the target, stack, and ABI DF.
         let empty_target = destination_ptr.add(1);
         let empty_copy_stack_before = current_stack_pointer();
