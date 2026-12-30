@@ -2773,3 +2773,8 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Integration and CI:** Updated the boot self-test marker and mandatory QEMU serial-log assertion to require the exhaustive retry-budget check. README and SVG documentation were updated; SVG cache-buster advanced to `v578`.
 - **Validation:** Parent commit `a4274e57053f958983ada055f7994774e88aeb3e` passed exact-SHA workflow `52662706012`: Rust source-tree audit, freestanding build, Multiboot2 validation, ISO packaging, and QEMU boot all succeeded. The new commit requires its own exact-SHA CI result; no result is claimed until it completes. No physical PS/2 hardware-in-loop test is claimed.
 - **Scope and progress:** This strengthens the existing PS/2 command state machine and does not add a new kernel subsystem. No GUI changes. Capability estimate remains 19%.
+
+
+### Synchronize the PS/2 retry-budget QEMU assertion
+
+The exact-SHA QEMU run for `3a420bb283a1b6b1e2f8dd3d49072c905cf8f4b4` completed its kernel build, Multiboot2 validation, ISO packaging, and boot. The PS/2 retry-budget self-test itself passed and emitted the updated diagnostic, but the workflow still grepped for the previous diagnostic wording. Updated the required QEMU serial assertion to match the exact current message emitted by `src/main.rs`. This is a CI assertion correction only; no kernel runtime behavior changed. Kernel capability remains 19%; GUI scope is unchanged.

@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=578" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=579" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -304,3 +304,6 @@ The xAPIC probe self-test now also exhausts all eight combinations of CPUID inst
 The xAPIC MMIO lifecycle helper now independently enforces the architectural 36-bit IA32_APIC_BASE address ceiling, even though the production caller already supplies a decoded and validated MSR snapshot. Its callback-driven regression sweeps address bits 36 through 63 and requires rejection before any map, read, or unmap callback. The QEMU serial assertion requires this boundary test; kernel capability estimate remains 19%.
 
 The PS/2 multi-byte device-command sequence self-test now exhausts all 256 possible `u8` RESEND budgets. For each budget it verifies every permitted retry carries the same command byte and exact attempt number, the next RESEND latches terminal failure, and subsequent ACK input cannot revive the failed sequence. The boot diagnostic and mandatory QEMU serial assertion require this test; kernel capability estimate remains 19%.
+
+
+QEMU CI assertion synchronization: the PS/2 multi-byte command-sequence boot diagnostic was updated when the exhaustive 256-budget regression was added, but its workflow grep still expected the previous wording. The kernel self-test and QEMU execution completed successfully through that diagnostic; CI failed on the stale string assertion before running the remaining serial checks. The workflow now matches the exact current boot marker. No kernel runtime behavior changed; capability remains 19%.
