@@ -368,6 +368,24 @@ pub(crate) fn self_test() -> bool {
             return false;
         }
 
+        // Exhaust the byte-valued search domain at every prefix length.
+        // The oracle scans the fixture independently and checks the exact
+        // first-match pointer, including the no-match and empty-range cases.
+        for needle in 0u16..=u8::MAX as u16 {
+            for length in 0usize..=4 {
+                let mut expected = core::ptr::null_mut();
+                for index in 0..length {
+                    if left_ptr.add(index).read_volatile() == needle as u8 {
+                        expected = left_ptr.add(index) as *mut c_void;
+                        break;
+                    }
+                }
+                if memchr(left_ptr.cast::<c_void>(), needle as c_int, length) != expected {
+                    return false;
+                }
+            }
+        }
+
         // Overlapping moves must copy from the correct direction.
         let mut overlap = MaybeUninit::<[u8; 12]>::uninit();
         let overlap_ptr = overlap.as_mut_ptr().cast::<u8>();

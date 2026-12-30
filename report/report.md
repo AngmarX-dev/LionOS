@@ -2548,3 +2548,11 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Implementation:** Extended the existing memory-ABI boot self-test to exhaust all 65,536 ordered pairs of one-byte operands. Each result is checked against an independent reference subtraction after widening both bytes to `c_int`, which verifies equality and the complete unsigned ordering domain, including values above 0x7F.
 - **Validation:** The exact-SHA CI must complete the Rust-native source-tree guard, freestanding Rust build, Multiboot2 validation, ISO packaging, and QEMU boot. The new exhaustive loop runs inside the existing QEMU memory-ABI self-test. No GUI changes.
 - **Scope and progress:** Freestanding memory ABI validation only; the memory primitive implementations are unchanged. Kernel capability estimate remains 19%.
+
+
+## 2026-12-30 — Exhaust memchr byte-search domain
+
+- **Audit finding:** The freestanding `memchr` implementation correctly truncates the search value to an unsigned byte and returns the first matching address, but the boot self-test covered only one high-valued key, one absent key, and an empty range. It did not systematically verify all byte-valued keys or prefix lengths.
+- **Implementation:** Extended the existing memory-ABI boot self-test to exercise all 256 possible byte-valued search keys over every prefix length from zero through four. For each case, an independent volatile byte scan computes the expected first-match pointer (or null) and compares it with `memchr`. Existing coverage for values above 0xFF remains in place.
+- **Validation:** The exact-SHA workflow must complete the Rust-native source-tree guard, freestanding Rust build, Multiboot2 validation, ISO packaging, and QEMU boot. The exhaustive matrix executes in the existing memory-ABI boot self-test; no hardware-in-loop claim is made.
+- **Scope and progress:** Freestanding memory ABI validation only; the memory primitive implementations are unchanged. No GUI changes. Kernel capability estimate remains 19%.
