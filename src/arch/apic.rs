@@ -505,6 +505,7 @@ pub fn self_test() -> bool {
     xapic_probe_mode_self_test()
         && xapic_probe_feature_self_test()
         && xapic_probe_gate_self_test()
+        && xapic_probe_callback_gate_self_test()
         && probe_register_lifecycle_self_test()
 }
 
@@ -519,21 +520,124 @@ pub fn self_test() -> bool {
 /// startup, and no other code or CPU may concurrently claim the fixed temporary
 /// virtual page. The function maps one page with PWT|PCD, performs aligned
 /// volatile 32-bit reads, and removes the mapping before returning.
+fn probe_xapic_with<F, M, R, U>(
+    cpuid: bool,
+    apic: bool,
+    msr: bool,
+    mut read_base_state: F,
+    mut map_page: M,
+    mut read_register: R,
+    mut unmap_page: U,
+) -> Result<Option<LocalApicSnapshot>, ApicProbeError>
+where
+    F: FnMut() -> Option<ApicBaseState>,
+    M: FnMut(u64, u32) -> bool,
+    R: FnMut(usize) -> u32,
+    U: FnMut() -> bool,
+{
+    // Do not invoke the MSR reader unless every architectural prerequisite
+    // is present. The mode gate must then reject before any MMIO callback.
+    if !xapic_probe_features_available(cpuid, apic, msr) {
+        return Ok(None);
+    }
+    let state = read_base_state().ok_or(ApicProbeError::InvalidBaseState)?;
+    if !xapic_probe_is_eligible(cpuid, apic, msr, state) {
+        return Ok(None);
+    }
+    probe_xapic_registers_with(
+        state.physical_base,
+        |base, flags| map_page(base, flags),
+        |offset| read_register(offset),
+        || unmap_page(),
+    )
+    .map(Some)
+}
+
+/// Verify that feature and firmware-mode rejection happen before their
+/// respective hardware callbacks. This matrix covers all 64 combinations.
+fn xapic_probe_callback_gate_self_test() -> bool {
+    use core::cell::Cell;
+
+    let mut feature_flags = 0u8;
+    while feature_flags < 8 {
+        let mut mode_flags = 0u8;
+        while mode_flags < 8 {
+            let state = ApicBaseState {
+                physical_base: 0xFEE0_0000,
+                is_bsp: mode_flags & 1 != 0,
+                enabled: mode_flags & 2 != 0,
+                x2apic_enabled: mode_flags & 4 != 0,
+            };
+            let state_reads = Cell::new(0usize);
+            let maps = Cell::new(0usize);
+            let reads = Cell::new(0usize);
+            let unmaps = Cell::new(0usize);
+            let result = probe_xapic_with(
+                feature_flags & 1 != 0,
+                feature_flags & 2 != 0,
+                feature_flags & 4 != 0,
+                || {
+                    state_reads.set(state_reads.get() + 1);
+                    Some(state)
+                },
+                |base, flags| {
+                    maps.set(maps.get() + 1);
+                    base == state.physical_base && flags == MMIO_UNCACHED_FLAGS
+                },
+                |offset| {
+                    reads.set(reads.get() + 1);
+                    match offset {
+                        APIC_ID_OFFSET => 0x2A00_0000,
+                        APIC_VERSION_OFFSET => 0x14 | (5 << 16),
+                        _ => 0,
+                    }
+                },
+                || {
+                    unmaps.set(unmaps.get() + 1);
+                    true
+                },
+            );
+            let features_ready = feature_flags == 7;
+            let mode_ready = mode_flags & 1 != 0
+                && mode_flags & 2 != 0
+                && mode_flags & 4 == 0;
+            let expected = features_ready && mode_ready;
+            if result.is_ok() != true
+                || result.ok().flatten().is_some() != expected
+                || state_reads.get() != features_ready as usize
+                || maps.get() != expected as usize
+                || reads.get() != (expected as usize) * 2
+                || unmaps.get() != expected as usize
+            {
+                return false;
+            }
+            mode_flags += 1;
+        }
+        feature_flags += 1;
+    }
+    true
+}
+
+/// Read the ID and version registers of a firmware-enabled xAPIC.
+///
+//// Returns Ok(None) when CPUID/APIC/MSR prerequisites are absent, this is
+/// not the BSP, the local APIC is disabled, or firmware selected x2APIC mode.
+/// No APIC state is modified.
+///
+/// # Safety
+/// Paging must be active and initialized, this must run on the BSP before SMP
+/// startup, and no other code or CPU may concurrently claim the fixed temporary
+/// virtual page. The function maps one page with PWT|PCD, performs aligned
+/// volatile 32-bit reads, and removes the mapping before returning.
 pub unsafe fn probe_xapic(
     features: CpuFeatures,
 ) -> Result<Option<LocalApicSnapshot>, ApicProbeError> {
-    if !xapic_probe_features_available(features.cpuid, features.apic, features.msr) {
-        return Ok(None);
-    }
-
-    let state = unsafe { cpu::apic_base_state(features) }
-        .ok_or(ApicProbeError::InvalidBaseState)?;
-    if !xapic_probe_is_eligible(features.cpuid, features.apic, features.msr, state) {
-        return Ok(None);
-    }
     let register_base = LOCAL_APIC_VIRTUAL_BASE as *const u32;
-    probe_xapic_registers_with(
-        state.physical_base,
+    probe_xapic_with(
+        features.cpuid,
+        features.apic,
+        features.msr,
+        || unsafe { cpu::apic_base_state(features) },
         |physical_base, flags| unsafe {
             paging::map_kernel_page(LOCAL_APIC_VIRTUAL_BASE, physical_base, flags)
         },
@@ -544,5 +648,4 @@ pub unsafe fn probe_xapic(
         },
         || unsafe { paging::unmap_kernel_page(LOCAL_APIC_VIRTUAL_BASE) },
     )
-    .map(Some)
 }
