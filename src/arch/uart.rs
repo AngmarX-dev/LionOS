@@ -890,6 +890,7 @@ pub(crate) fn serial_tx_newline_policy_self_test() -> bool {
     !success && length == 4 && observed == [b'A', b'\r', b'\n', b'B']
         && serial_hex_format_self_test()
         && serial_tx_lock_self_test()
+        && serial_tx_timeout_counter_self_test()
 }
 
 fn serial_byte(byte: u8) -> bool {
@@ -900,8 +901,32 @@ fn serial_byte(byte: u8) -> bool {
         }
         unsafe { asm!("pause", options(nomem, nostack, preserves_flags)) };
     }
-    SERIAL_TX_TIMEOUTS.fetch_add(1, Ordering::Relaxed);
+    record_serial_tx_timeout(&SERIAL_TX_TIMEOUTS);
     false
+}
+
+/// Increment a timeout counter without allowing diagnostic wraparound.
+fn record_serial_tx_timeout(counter: &AtomicU32) {
+    let _ = counter.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+        Some(value.saturating_add(1))
+    });
+}
+
+/// Verify ordinary increments and saturation at the counter's maximum value.
+fn serial_tx_timeout_counter_self_test() -> bool {
+    let counter = AtomicU32::new(0);
+    record_serial_tx_timeout(&counter);
+    if counter.load(Ordering::Relaxed) != 1 {
+        return false;
+    }
+
+    counter.store(u32::MAX - 1, Ordering::Relaxed);
+    record_serial_tx_timeout(&counter);
+    if counter.load(Ordering::Relaxed) != u32::MAX {
+        return false;
+    }
+    record_serial_tx_timeout(&counter);
+    counter.load(Ordering::Relaxed) == u32::MAX
 }
 
 /// Number of bytes dropped because the UART transmitter did not become ready.
