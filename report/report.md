@@ -3162,3 +3162,12 @@ Extracted the mapping from bounded PS/2 polling batch outcomes to the legacy sin
 - **Boundary guarantees:** The zero request performs no status snapshot; requests above the 16-byte maximum remain capped; and the final consumed byte ends the batch without an additional status read.
 - **Scope:** Only `src/arch/keyboard.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. No hardware I/O semantics, IRQ handling, or GUI files changed. Capability remains 19% (168.72/888 SVG units).
 - **Validation:** Static review confirms 3 continuing event classes × 18 request sizes, exact expected counters, and exact poll counts. Exact-SHA CI must validate freestanding compilation and QEMU boot-time self-test execution.
+
+
+
+### Verify unexpected-data preservation in PS/2 command sequences
+
+- **Coverage gap:** The existing command-sequence self-test checked representative unexpected data at the first command, but did not prove that unexpected bytes preserve state at later command positions or after partial RESEND retries.
+- **Regression coverage:** Added `device_command_sequence_unexpected_data_self_test`. It crosses all four command positions, retry counts 0–3, and all 254 byte values other than ACK (0xFA) and RESEND (0xFE). For each case it verifies the returned `UnexpectedData` value, unchanged command/index/retry count, and absence of completion or failure; it then checks the next RESEND transition against the remaining retry budget. The test is integrated into `device_command_sequence_self_test`.
+- **Scope:** Only `src/arch/keyboard.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. Hardware I/O, IRQ behavior, device protocol sequencing, and GUI files are unchanged. Kernel capability remains 19% (168.72/888 SVG units).
+- **Validation:** Static consistency checks confirm the 4 × 4 × 254 unexpected-data matrix, all retry-count boundary cases, and integration into the existing command-sequence self-test. Exact-SHA freestanding compilation, Multiboot2 validation, ISO packaging, QEMU boot, and required serial markers are delegated to CI.

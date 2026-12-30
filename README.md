@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=623" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=624" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -332,3 +332,6 @@ The PS/2 polling batch accounting helper now has a focused input-contract test f
 
 
 The keyboard polling state-machine checks now also exercise the full 16-byte budget boundary for scancode, auxiliary, and pending-controller-error events across requested sizes 0–17. The oracle verifies exact accounting and callback counts, including zero-budget and over-maximum requests, so no extra status snapshot is taken after the budget is consumed. Overall kernel capability remains 19%; GUI scope is unchanged.
+
+
+The PS/2 multi-byte command sequence now exhaustively verifies that every non-ACK/non-RESEND response preserves the active command, sequence index, retry count, and non-terminal state. Coverage crosses all 254 data-byte values with every command position and retry count from zero through three, then verifies the next RESEND transition. Overall kernel capability remains 19%; GUI scope is unchanged.

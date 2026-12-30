@@ -3588,6 +3588,70 @@ impl<'a> DeviceCommandSequence<'a> {
     }
 }
 
+/// Verify that every non-protocol response preserves the active command and retry budget.
+/// Unexpected device data is not an ACK or RESEND and must not advance or fail the sequence.
+fn device_command_sequence_unexpected_data_self_test() -> bool {
+    const COMMANDS: [u8; 4] = [0xF5, 0xF0, 0x01, 0xF4];
+    const MAX_RESENDS: u8 = 3;
+
+    for index in 0..COMMANDS.len() {
+        for retries in 0..=MAX_RESENDS {
+            let mut sequence = DeviceCommandSequence::new(&COMMANDS, MAX_RESENDS);
+            for accepted in 0..index {
+                let expected = CommandSequenceProgress::Accepted {
+                    index: accepted,
+                    next_command: COMMANDS[accepted + 1],
+                };
+                if sequence.observe(0xFA) != expected {
+                    return false;
+                }
+            }
+            for attempt in 1..=retries {
+                if sequence.observe(0xFE)
+                    != (CommandSequenceProgress::Retry {
+                        index,
+                        command: COMMANDS[index],
+                        attempt,
+                    })
+                {
+                    return false;
+                }
+            }
+
+            for raw in 0u16..=u8::MAX as u16 {
+                let byte = raw as u8;
+                if byte == 0xFA || byte == 0xFE {
+                    continue;
+                }
+                if sequence.observe(byte)
+                    != (CommandSequenceProgress::UnexpectedData { index, byte })
+                    || sequence.current_index() != index
+                    || sequence.current_command() != Some(COMMANDS[index])
+                    || sequence.resend_count() != retries
+                    || sequence.is_complete()
+                    || sequence.is_failed()
+                {
+                    return false;
+                }
+            }
+
+            let expected_next = if retries < MAX_RESENDS {
+                CommandSequenceProgress::Retry {
+                    index,
+                    command: COMMANDS[index],
+                    attempt: retries + 1,
+                }
+            } else {
+                CommandSequenceProgress::RetryLimitReached { index }
+            };
+            if sequence.observe(0xFE) != expected_next {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 /// Exercise the multi-byte command sequence state machine without hardware I/O.
 pub fn device_command_sequence_self_test() -> bool {
     const COMMANDS: [u8; 3] = [0xF0, 0x01, 0xF4];
@@ -3686,6 +3750,6 @@ pub fn device_command_sequence_self_test() -> bool {
         }
     }
 
-    true
+    device_command_sequence_unexpected_data_self_test()
 }
 
