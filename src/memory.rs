@@ -79,6 +79,33 @@ const _: [(); 1] = [(); frame_range_within_boundary(usize::MAX - 1, usize::MAX, 
 const _: [(); 0] = [(); frame_range_within_boundary(MAX_FRAME_BOUNDARY - 1, MAX_FRAME_BOUNDARY + 1, MAX_FRAME_BOUNDARY) as usize];
 const _: [(); 0] = [(); frame_range_within_boundary(0, usize::MAX, MAX_FRAME_BOUNDARY) as usize];
 
+/// Sweep the final representable window for every power-of-two boundary.
+const fn frame_boundary_top_windows_are_exact() -> bool {
+    let mut boundary = 1usize;
+    loop {
+        let top_start = usize::MAX - (usize::MAX % boundary);
+        let range_start = if boundary == 1 { usize::MAX - 1 } else { top_start };
+        if !frame_range_within_boundary(range_start, usize::MAX, boundary)
+            || !frame_range_within_boundary(usize::MAX - 1, usize::MAX, boundary)
+        {
+            return false;
+        }
+        if boundary > 1 {
+            if top_start == 0
+                || frame_range_within_boundary(top_start - 1, top_start + 1, boundary)
+            {
+                return false;
+            }
+        }
+        if boundary == MAX_FRAME_BOUNDARY {
+            break;
+        }
+        boundary *= 2;
+    }
+    true
+}
+const _: [(); 1] = [(); frame_boundary_top_windows_are_exact() as usize];
+
 /// Return the bitmap bits intersecting the half-open frame range in one word.
 const fn bitmap_range_mask(word_index: usize, start: usize, end: usize) -> u32 {
     let word_start = word_index * 32;

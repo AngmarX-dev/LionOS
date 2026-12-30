@@ -3419,3 +3419,11 @@ Strengthened the callback-driven xAPIC lifecycle boundary regression: each forbi
 - **Regression coverage:** These assertions are target-width dependent and therefore evaluate with the actual `usize` width of each build. They complement the exhaustive 64-frame differential matrix from the preceding commit without changing allocator runtime behavior.
 - **Scope:** Only `src/memory.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. Allocation policy and GUI code are untouched. Kernel capability remains 19%; this extends edge-case verification rather than adding a new subsystem.
 - **Validation:** Static review confirms the largest boundary is a valid power of two for the active target width and all test endpoints are representable without overflowing. Exact-SHA CI must validate compilation on the freestanding target, Multiboot2 validation, ISO packaging, and QEMU boot.
+
+
+### Validate DMA boundary windows at the top of the target address space
+
+- **Review finding:** The preceding target-width checks concentrated on the largest representable power-of-two boundary. Smaller legal DMA windows also repeat throughout the address space, and their final partial window near `usize::MAX` deserves an explicit regression because all ranges are half-open.
+- **Change:** Added a compile-time sweep over every power-of-two boundary from one frame through the highest target-width boundary. For each boundary, it checks the final representable non-empty range and the final single-frame range, and rejects a two-frame range that straddles the final window boundary when such a predecessor exists.
+- **Scope:** Only `src/memory.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. Runtime allocator policy and GUI code are untouched. Kernel capability remains 19%; this is boundary-validation hardening, not a new subsystem.
+- **Validation:** Static review confirms the sweep uses representable endpoints and terminates before doubling the highest boundary. The compile-time assertion will run during the freestanding Rust build; exact-SHA CI must validate compilation, Multiboot2 validation, ISO packaging, and QEMU boot.
