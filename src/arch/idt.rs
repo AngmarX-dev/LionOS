@@ -1,5 +1,6 @@
 //! 256-entry IDT with normalized exception and hardware-IRQ frames.
 use core::arch::asm;
+use core::cell::Cell;
 use core::mem::size_of;
 use core::sync::atomic::{AtomicU32, Ordering};
 use crate::task_stack::StackHandle;
@@ -172,6 +173,117 @@ const fn legacy_irq_routes_are_total() -> bool {
 }
 
 const _: [(); 1] = [(); legacy_irq_routes_are_total() as usize];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum UnhandledIrqOutcome {
+    Completed,
+    MaskFailed,
+    CompletionFailed,
+}
+
+/// Quarantine an unregistered source before completing its PIC transaction.
+///
+/// Completion is attempted even when mask readback fails: leaving the PIC line
+/// in service would block further controller progress and is a separate failure
+/// from the inability to prove the line is masked.
+fn quarantine_unhandled_irq_with<M, F>(
+    irq: u8,
+    mut mask: M,
+    mut finish: F,
+) -> UnhandledIrqOutcome
+where
+    M: FnMut(u8) -> bool,
+    F: FnMut() -> bool,
+{
+    let masked = mask(irq);
+    let completed = finish();
+    if !completed {
+        UnhandledIrqOutcome::CompletionFailed
+    } else if !masked {
+        UnhandledIrqOutcome::MaskFailed
+    } else {
+        UnhandledIrqOutcome::Completed
+    }
+}
+
+/// Prove unhandled IRQs are masked before EOI and always attempt completion.
+fn unhandled_irq_transaction_self_test() -> bool {
+    // Successful quarantine: mask callback must precede the completion callback.
+    let events = Cell::new([0u8; 2]);
+    let count = Cell::new(0usize);
+    let result = quarantine_unhandled_irq_with(
+        10,
+        |irq| {
+            let index = count.get();
+            if index < 2 {
+                let mut values = events.get();
+                values[index] = if irq == 10 { 1 } else { 0xFF };
+                events.set(values);
+            }
+            count.set(index + 1);
+            true
+        },
+        || {
+            let index = count.get();
+            if index < 2 {
+                let mut values = events.get();
+                values[index] = 2;
+                events.set(values);
+            }
+            count.set(index + 1);
+            true
+        },
+    );
+    if result != UnhandledIrqOutcome::Completed
+        || count.get() != 2
+        || events.get() != [1, 2]
+    {
+        return false;
+    }
+
+    // Failed mask readback must not suppress the EOI attempt.
+    let events = Cell::new([0u8; 2]);
+    let count = Cell::new(0usize);
+    let result = quarantine_unhandled_irq_with(
+        12,
+        |_| {
+            events.set([1, 0]);
+            count.set(count.get() + 1);
+            false
+        },
+        || {
+            events.set([1, 2]);
+            count.set(count.get() + 1);
+            true
+        },
+    );
+    if result != UnhandledIrqOutcome::MaskFailed
+        || count.get() != 2
+        || events.get() != [1, 2]
+    {
+        return false;
+    }
+
+    // An EOI failure remains the dominant terminal error after a mask attempt.
+    let events = Cell::new([0u8; 2]);
+    let count = Cell::new(0usize);
+    let result = quarantine_unhandled_irq_with(
+        14,
+        |_| {
+            events.set([1, 0]);
+            count.set(count.get() + 1);
+            true
+        },
+        || {
+            events.set([1, 2]);
+            count.set(count.get() + 1);
+            false
+        },
+    );
+    result == UnhandledIrqOutcome::CompletionFailed
+        && count.get() == 2
+        && events.get() == [1, 2]
+}
 
 // Compile-time checks tie the IDTR limit to the exact table extent and ensure
 // all exception and remapped PIC vectors fit in the installed IDT.
@@ -1750,6 +1862,11 @@ pub(crate) unsafe fn init() {
         crate::serial_write("[FAIL] IDT raw IRQ-frame validation self-test failed\n");
         crate::halt_forever();
     }
+    if !unhandled_irq_transaction_self_test() {
+        crate::serial_write("[FAIL] Unhandled legacy IRQ quarantine/EOI ordering self-test failed\n");
+        crate::halt_forever();
+    }
+    crate::serial_write("[ OK ] Unhandled legacy IRQs are quarantined before EOI, with completion attempted even after mask failure\n");
     crate::serial_write("[ OK ] IDT raw IRQ-frame validation covers all PIC vectors and malformed frames\n");
     crate::serial_write("[ OK ] IDT IRQ snapshots validate complete restore images before atomic in-place materialization\n");
     crate::serial_write("[ OK ] IDT validated IRQ frames can be copied into independent owned snapshots\n");
@@ -1985,20 +2102,29 @@ pub extern "C" fn lionos_irq_handler(frame: *const InterruptContextFrame) {
             // an unbounded stream of interrupts. Quarantine its line first,
             // then complete the PIC transaction before optional serial output.
             // Even a failed mask readback must not leave the IRQ in service.
-            let quarantined = unsafe { super::pic::mask_irq(validated_irq) };
-            if !unsafe { super::pic::finish_irq(completion) } {
-                crate::serial_write("[IRQ] failed to complete PIC acknowledgement\n");
-                crate::halt_forever();
+            let outcome = quarantine_unhandled_irq_with(
+                validated_irq,
+                |irq| unsafe { super::pic::mask_irq(irq) },
+                || unsafe { super::pic::finish_irq(completion) },
+            );
+            match outcome {
+                UnhandledIrqOutcome::CompletionFailed => {
+                    crate::serial_write("[IRQ] failed to complete PIC acknowledgement\n");
+                    crate::halt_forever();
+                }
+                UnhandledIrqOutcome::MaskFailed => {
+                    LEGACY_IRQ_COUNTS[validated_irq as usize].fetch_add(1, Ordering::Relaxed);
+                    crate::serial_write("[IRQ] failed to quarantine unhandled legacy line\n");
+                    crate::halt_forever();
+                }
+                UnhandledIrqOutcome::Completed => {
+                    LEGACY_IRQ_COUNTS[validated_irq as usize].fetch_add(1, Ordering::Relaxed);
+                    crate::serial_write("[IRQ] quarantined unhandled legacy line ");
+                    crate::serial_hex(validated_irq as u32);
+                    crate::serial_write("\n");
+                    return;
+                }
             }
-            LEGACY_IRQ_COUNTS[validated_irq as usize].fetch_add(1, Ordering::Relaxed);
-            if !quarantined {
-                crate::serial_write("[IRQ] failed to quarantine unhandled legacy line\n");
-                crate::halt_forever();
-            }
-            crate::serial_write("[IRQ] quarantined unhandled legacy line ");
-            crate::serial_hex(validated_irq as u32);
-            crate::serial_write("\n");
-            return;
         },
         None => {
             crate::serial_write("[IRQ] validated line has no legacy route\n");

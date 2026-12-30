@@ -3635,3 +3635,12 @@ Legacy 8259 fail-closed recovery now uses one bounded two-attempt helper for bot
 - **Regression coverage:** Extended the boot self-test across paired entry/completion paths: spurious IRQ7 emits no EOI at either stage; spurious IRQ15 emits exactly one master EOI at entry and none at completion; real IRQ7 emits its master EOI only at completion; real IRQ15 emits slave then master at completion; ordinary IRQ6 avoids ISR sampling and emits its master EOI; invalid IRQ16 performs no injected I/O.
 - **Scope:** Only src/arch/pic.rs, README.md, assets/kernel-progress-clean.svg, and this report changed. GUI files and other kernel subsystems remain untouched. Overall kernel capability remains 19%; this increases verification of the existing 8259 interrupt lifecycle rather than claiming a new subsystem.
 - **Validation:** The new cases are part of the early-boot regression gate. Exact-SHA CI is required to validate the freestanding build, Multiboot2 image, ISO, and QEMU boot.
+
+
+### Verify fail-closed unhandled IRQ quarantine and EOI ordering
+
+- **Review finding:** The production IRQ dispatcher quarantines a valid but unregistered PIC line before sending its EOI. It must nevertheless attempt EOI if mask readback fails, because leaving the controller's in-service state uncleared can block later interrupt delivery. The ordering and failure precedence were previously embedded in the hardware-facing dispatcher and lacked a pure regression.
+- **Change:** Extracted the unhandled-line transaction into quarantine_unhandled_irq_with. Production still performs the PIC mask operation first and then attempts finish_irq; completion failure remains the dominant terminal error, while a mask failure is reported only after EOI has been attempted. Existing IRQ counters and fail-stop diagnostics retain their prior ordering.
+- **Regression coverage:** Added an early IDT self-test for successful mask-before-EOI ordering, mask failure followed by mandatory EOI attempt, and completion failure taking precedence after both callbacks have run. The tests use injected callbacks and never touch PIC ports.
+- **Scope:** Only src/arch/idt.rs, README.md, assets/kernel-progress-clean.svg, and this report changed. No GUI files or other kernel subsystems changed. Overall kernel capability remains 19%; this hardens failure ordering in the existing legacy IRQ dispatcher.
+- **Validation:** The new regression is part of IDT initialization and must pass the exact-SHA freestanding build, Multiboot2 validation, ISO packaging, and QEMU boot.
