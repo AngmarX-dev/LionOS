@@ -3555,3 +3555,12 @@ Strengthened the callback-driven xAPIC lifecycle boundary regression: each forbi
 - **Regression coverage:** Compile-time assertions cover partial overlap, full containment, identical intervals, adjacency in both orders, and disjoint intervals. Adjacent stacks remain valid because the upper endpoint is exclusive.
 - **Scope:** Only `src/scheduler.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. No scheduler lifecycle policy, architecture handoff, memory mapping, or GUI code changed. Kernel capability remains 19%; this is consistency hardening for existing stack ownership, not a new subsystem.
 - **Validation:** The predicate is `const` and its boundary assertions are evaluated during the freestanding Rust build. Exact-SHA CI must confirm compilation, Multiboot2 validation, ISO packaging, and QEMU boot.
+
+
+### Share stack-range overlap semantics across the kernel
+
+- **Review finding:** The scheduler had centralized task/task and task/idle overlap checks, but `task_stack::StackPool::invariants_hold` still carried its own copy of the half-open interval formula when validating physical backing-storage slots. That left two independently maintained definitions for the same kernel stack-ownership rule.
+- **Change:** Added `src/stack_range.rs` with a single crate-wide `const` predicate and compile-time boundary assertions. The scheduler now imports it, and the stack-pool backing-range audit uses the same helper after its existing representability checks. The new module is registered in the kernel entrypoint.
+- **Regression coverage:** The shared compile-time matrix covers partial overlap, containment, identical intervals, adjacency in both orders, and disjoint intervals. Both logical scheduler ownership and physical stack-pool storage validation now use this exact policy.
+- **Scope:** Changed only kernel Rust modules plus the required README/SVG progress presentation and this append-only report. No GUI files, architecture switch ABI, allocator lifecycle, or scheduler policy changed. Kernel capability remains 19%; this removes a cross-subsystem consistency hazard rather than claiming a new capability.
+- **Validation:** Exact-SHA CI must verify the new module compiles for the freestanding i686 target, then pass Multiboot2 validation, ISO packaging, and QEMU boot.

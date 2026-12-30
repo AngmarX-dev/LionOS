@@ -2,6 +2,7 @@
 //! by the architecture layer; this module validates and stores saved stacks.
 
 use crate::sync::{IrqSpinLock, IrqSpinLockGuard};
+use crate::stack_range::stack_ranges_overlap;
 use core::sync::atomic::{AtomicBool, Ordering};
 
 /// Coalesced deferred-reschedule signal shared by timer IRQ and scheduler safe points.
@@ -48,21 +49,6 @@ const _: [(); 0] = [(); kernel_stack_bounds_valid(0x1001, 0x2000) as usize];
 const _: [(); 0] = [(); kernel_stack_bounds_valid(0x1000, 0x1000) as usize];
 const _: [(); 0] = [(); kernel_stack_bounds_valid(0x1000, 0x10F0) as usize];
 
-/// Return whether two half-open kernel-stack intervals share any address.
-///
-/// Callers validate non-empty, representable bounds before using this helper.
-/// Adjacent intervals are intentionally disjoint: the upper endpoint is not
-/// part of either interval.
-const fn stack_ranges_overlap(first_bottom: u32, first_top: u32, second_bottom: u32, second_top: u32) -> bool {
-    first_bottom < second_top && second_bottom < first_top
-}
-
-const _: [(); 1] = [(); stack_ranges_overlap(0x1000, 0x2000, 0x1800, 0x2800) as usize];
-const _: [(); 1] = [(); stack_ranges_overlap(0x1000, 0x3000, 0x1800, 0x2000) as usize];
-const _: [(); 1] = [(); stack_ranges_overlap(0x1000, 0x2000, 0x1000, 0x2000) as usize];
-const _: [(); 0] = [(); stack_ranges_overlap(0x1000, 0x2000, 0x2000, 0x3000) as usize];
-const _: [(); 0] = [(); stack_ranges_overlap(0x2000, 0x3000, 0x1000, 0x2000) as usize];
-const _: [(); 0] = [(); stack_ranges_overlap(0x1000, 0x2000, 0x3000, 0x4000) as usize];
 pub const INITIAL_CONTEXT_BYTES: u32 = core::mem::size_of::<crate::arch::context::InitialStackFrame>() as u32;
 
 /// EFLAGS states unsupported by the current ring-0 cooperative switch ABI.

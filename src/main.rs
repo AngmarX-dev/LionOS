@@ -13,6 +13,7 @@ mod sync;
 mod scheduler;
 mod memops;
 mod task_stack;
+mod stack_range;
 mod scheduler_runtime;
 
 const MULTIBOOT2_BOOT_MAGIC: u32 = 0x36D7_6289;

@@ -5,6 +5,7 @@
 //! later task's stack.
 
 use crate::sync::IrqSpinLock;
+use crate::stack_range::stack_ranges_overlap;
 
 pub const STACK_SIZE: usize = 4096;
 /// Red zone below the usable stack; a damaged guard invalidates the owner.
@@ -231,7 +232,12 @@ impl StackPool {
                 let Some(prior_top) = prior_bottom.checked_add(STACK_SIZE) else {
                     return false;
                 };
-                if bottom < prior_top && prior_bottom < top {
+                if stack_ranges_overlap(
+                    bottom as u32,
+                    top as u32,
+                    prior_bottom as u32,
+                    prior_top as u32,
+                ) {
                     return false;
                 }
             }
