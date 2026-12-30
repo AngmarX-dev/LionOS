@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=659" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=660" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -371,3 +371,6 @@ The read-only xAPIC lifecycle self-test now injects each reserved ID-register bi
 
 
 The scheduler dispatch-plan boot regression now invalidates a prepared task proposal after the selected task transitions from `Ready` to `Blocked`, while scheduler invariants remain valid. It also changes only the saved task `EFLAGS` to a different ABI-valid value and confirms the original proposal is rejected without changing task state or publishing a current task. This covers both lifecycle and saved-context snapshot revalidation; kernel capability remains 19%.
+
+
+The task-stack guard boot regression now flips each of the 32 bits in every guard word independently. Each of the complete bit-flip cases must be detected by the pool invariants and ownership check, rejected by stack release without mutating the corrupted word, and followed by successful restoration of the original guard. Kernel capability remains 19%.

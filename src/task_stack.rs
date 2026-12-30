@@ -588,18 +588,26 @@ pub fn stack_guard_corruption_self_test() -> bool {
         && bounds.top - bounds.bottom == STACK_USABLE_SIZE as u32
         && pool.owns(bounds.handle, bounds.bottom, bounds.top);
     let mut all_corruptions_detected = true;
+    let mut tested_bit_flips = 0usize;
     for word_index in 0..STACK_GUARD_WORD_COUNT {
         let offset = word_index * core::mem::size_of::<u32>();
         let slot = unsafe { pool.storage[index].0.as_mut_ptr().add(offset).cast::<u32>() };
         let original = unsafe { slot.read_volatile() };
-        unsafe { slot.write_volatile(original ^ 1); }
-        let corruption_detected = !pool.invariants_hold()
-            && !pool.owns(bounds.handle, bounds.bottom, bounds.top)
-            && unsafe { !pool.release_reaped(bounds.handle) }
-            && unsafe { slot.read_volatile() == (original ^ 1) };
-        unsafe { slot.write_volatile(original); }
-        if !corruption_detected || !pool.invariants_hold() {
-            all_corruptions_detected = false;
+        for bit_index in 0..u32::BITS {
+            let corrupted = original ^ (1u32 << bit_index);
+            unsafe { slot.write_volatile(corrupted); }
+            let corruption_detected = !pool.invariants_hold()
+                && !pool.owns(bounds.handle, bounds.bottom, bounds.top)
+                && unsafe { !pool.release_reaped(bounds.handle) }
+                && unsafe { slot.read_volatile() == corrupted };
+            unsafe { slot.write_volatile(original); }
+            tested_bit_flips += 1;
+            if !corruption_detected || !pool.invariants_hold() {
+                all_corruptions_detected = false;
+                break;
+            }
+        }
+        if !all_corruptions_detected {
             break;
         }
     }
@@ -608,7 +616,9 @@ pub fn stack_guard_corruption_self_test() -> bool {
     // This isolated boot self-test must not consume a production generation.
     pool.slots[index] = Slot::EMPTY;
     pool.next_generation = original_generation;
-    valid_initial_guard && all_corruptions_detected && released && scrubbed
+    valid_initial_guard && all_corruptions_detected
+        && tested_bit_flips == STACK_GUARD_WORD_COUNT * u32::BITS as usize
+        && released && scrubbed
         && pool.in_use_count() == 0 && pool.invariants_hold()
 }
 
