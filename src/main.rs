@@ -3522,7 +3522,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                 halt_forever();
             }
             serial_write("[ OK ] xAPIC decoders and probe policy validate feature gates, BSP identity, and firmware modes\n");
-            serial_write("[ OK ] xAPIC MMIO probe validates exact register offsets, mapping/read/unmap order, cleanup, and all page-offset rejections\n");
+            serial_write("[ OK ] xAPIC MMIO probe validates exact register offsets, mapping/read/unmap order, cleanup, page-offset rejection, and the 36-bit base ceiling\n");
             match unsafe { arch::apic::probe_xapic(cpu) } {
                 Ok(Some(snapshot)) => {
                     serial_write("[ OK ] Read-only xAPIC MMIO probe: ID=");

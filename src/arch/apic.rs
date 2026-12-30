@@ -137,7 +137,10 @@ where
     R: FnMut(usize) -> u32,
     U: FnMut() -> bool,
 {
-    if physical_base == 0 || physical_base & 0xFFF != 0 {
+    if physical_base == 0
+        || physical_base & 0xFFF != 0
+        || physical_base & !0x0000_000F_FFFF_F000 != 0
+    {
         return Err(ApicProbeError::InvalidBaseState);
     }
     if !map_page(physical_base, MMIO_UNCACHED_FLAGS) {
@@ -282,6 +285,21 @@ fn probe_register_lifecycle_self_test() -> bool {
             return false;
         }
         offset += 1;
+    }
+
+    // IA32_APIC_BASE allocates address bits 12..35 only. Every higher
+    // address bit must be rejected before the mapper can observe the base.
+    let mut address_bit = 36u32;
+    while address_bit < 64 {
+        let invalid_base = 1u64 << address_bit;
+        let (invalid, maps, reads, unmaps, trace) =
+            run_case(invalid_base, 0x2A00_0000, valid_version, true, true);
+        if invalid != Err(ApicProbeError::InvalidBaseState)
+            || (maps, reads, unmaps, trace) != (0, 0, 0, 0)
+        {
+            return false;
+        }
+        address_bit += 1;
     }
 
     true
