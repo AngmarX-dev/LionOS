@@ -191,7 +191,7 @@ fn probe_register_lifecycle_self_test() -> bool {
             |base, flags| {
                 map_calls.set(map_calls.get() + 1);
                 trace.set((trace.get() << 4) | 1);
-                base == 0xFEE0_0000 && flags == MMIO_UNCACHED_FLAGS && map_succeeds
+                base == physical_base && flags == MMIO_UNCACHED_FLAGS && map_succeeds
             },
             |offset| {
                 read_calls.set(read_calls.get() + 1);
@@ -235,6 +235,40 @@ fn probe_register_lifecycle_self_test() -> bool {
         || (maps, reads, unmaps, trace) != (1, 2, 1, 0x1234)
     {
         return false;
+    }
+
+    // The architectural IA32_APIC_BASE address field accepts its lowest
+    // and highest page-aligned values. Verify both boundaries reach the mapper
+    // unchanged and complete the same read/unmap sequence.
+    let mut boundary_index = 0usize;
+    while boundary_index < 2 {
+        let boundary_base = if boundary_index == 0 {
+            0x0000_0000_0000_1000
+        } else {
+            0x0000_000F_FFFF_F000
+        };
+        let (boundary, maps, reads, unmaps, trace) = run_case(
+            boundary_base,
+            0x2A00_0000,
+            valid_version,
+            true,
+            true,
+        );
+        if boundary
+            != Ok(LocalApicSnapshot {
+                physical_base: boundary_base,
+                apic_id: 0x2A,
+                version: ApicVersion {
+                    version: 0x14,
+                    max_lvt_entry: 5,
+                    eoi_broadcast_suppression_supported: true,
+                },
+            })
+            || (maps, reads, unmaps, trace) != (1, 2, 1, 0x1234)
+        {
+            return false;
+        }
+        boundary_index += 1;
     }
 
     let (bad_id, maps, reads, unmaps, trace) =
