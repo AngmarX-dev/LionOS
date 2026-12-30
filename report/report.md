@@ -949,7 +949,6 @@ The MMIO paging API now supports range-wide writable-permission transitions thro
 
 MMIO range permission preflight now computes and validates the exact final covered page before acquiring the mapping lock, then bounds every page walk against that page. QEMU additionally requests a three-page permission change over a two-page mapping and verifies that the unmapped tail rejects the operation without changing either valid PTE. This supplements the mixed-attribute atomicity test; progress remains approximately 54%.
 
-
 The keyboard foreground API now includes allocation-free batch consumers for decoded key events and US-ASCII bytes. Each call shares one fixed scancode budget across the whole caller-provided output slice, returns the initialized prefix length, preserves decoder state across calls, and leaves unused output entries untouched. This enables bounded input draining for future terminal and shell consumers without heap allocation or unbounded work. It is a driver API extension, not a completed input subsystem; estimated kernel progress remains approximately 54%.
 
 
@@ -1897,7 +1896,6 @@ The physical frame allocator already supported power-of-two boundary-constrained
 ## Fix duplicate boundary-constrained frame allocator definition
 
 The CI run for `a85382c6ffcdbc6af252ed9be435a85f0b130f38` exposed a Rust compile error (`E0428`): `allocate_zeroed_contiguous_frames_with_boundary` had both the new shared-helper wrapper and a second standalone implementation in `src/memory.rs`. Removed the redundant standalone definition and retained the wrapper that delegates to the shared zeroing and rollback path. This preserves the public API and ensures both bounded and unbounded zeroed contiguous allocations use the same writable-identity-map validation and zero-before-return behavior. The prior CI failure occurred at compilation, so Multiboot2 validation, ISO packaging, and QEMU boot were skipped. Progress remains 19%; no new kernel subsystem was completed and no GUI files were changed. Fresh CI validation is pending.
-
 ## Validate low-address zeroed DMA frame allocation
 
 Added a dedicated QEMU boot regression for `allocate_zeroed_contiguous_frames_below_with_boundary`, which combines the physical-address ceiling and power-of-two boundary constraints. The test rejects zero count, zero ceiling, invalid/undersized/non-power-of-two boundaries, invalid alignment, and a ceiling below the allocator's managed range; every invalid request must preserve the free-frame count and allocator invariants. It then allocates and poisons a four-frame run below 16 MiB, releases it, and requires the combined API to recycle the same run while preserving four-frame alignment, the exclusive 16 MiB ceiling, and containment in one 64 KiB window. Every byte is checked for zero, duplicate release is rejected, and allocator accounting/invariants must return to their original state. This closes a validation gap for an existing allocator API; it does not add a new kernel subsystem, so progress remains 19%. No GUI files were changed. The previous commit's exact-SHA CI run #52528406486 passed source-tree verification, freestanding compilation, Multiboot2 validation, ISO packaging, and QEMU boot. This new regression requires fresh CI validation.
@@ -2848,7 +2846,6 @@ Extracted the mapping from bounded PS/2 polling batch outcomes to the legacy sin
 - **CI status:** The failed build was isolated to this visibility error; the new commit requires a fresh exact-SHA build and QEMU run before success can be claimed.
 
 ### Normalize UART text newlines without duplicating carriage returns
-
 - **Defect:** The UART text writer unconditionally inserted a carriage return before every line-feed byte. An input string already containing the conventional CRLF pair was therefore emitted as CRCRLF.
 - **Correction:** Centralized text-byte emission in a callback-driven, allocation-free writer. Bare LF is expanded to CRLF, an existing CRLF pair is preserved, and all later bytes are still attempted after an individual sink failure so the completion result reports failure without truncating the diagnostic suffix.
 - **Regression coverage:** Added a hardware-independent early-boot self-test for bare LF, existing CRLF, repeated carriage returns, empty input, and continuation after a deliberately failed byte write. The production UART writer now uses the same tested byte-emission policy.
@@ -3724,3 +3721,11 @@ Legacy 8259 fail-closed recovery now uses one bounded two-attempt helper for bot
 - **Correction:** Retained exhaustive coverage of all 256 byte values and all 239 valid record lengths. For each non-empty string length, embedded-NUL and non-ASCII rejection checks now target the first, middle, and final content positions, alongside the existing valid-string and missing-terminator checks. This bounds the test to quadratic work while preserving boundary-position coverage.
 - **Validation:** Source review confirms every record length remains covered, the complete one-byte ASCII domain remains exhaustive, and each non-empty length checks representative early/middle/late invalid bytes. The new exact-SHA QEMU CI run is required to confirm boot completion and all mandatory serial markers.
 - **Scope:** Only `src/bootinfo.rs`, README, the progress SVG, and this append-only report changed. Kernel capability remains 19%; no GUI files, APIC activation, or interrupt-routing behavior changed.
+
+### Instrument Local SAPIC UID-string regression failures
+
+- **Observed failure:** The previous optimization commit `3c8433be7b121323654769b6d79864ba59cdc282` still failed QEMU CI run [52845203354](https://github.com/AngmarX-dev/LionOS/actions/runs/52845203354). Compilation, Multiboot2 validation, and ISO packaging succeeded; boot reached the Multiboot2 self-test and returned stage code `0x7A`.
+- **Reassessment:** The QEMU timeout is the workflow's expected wait after the kernel prints a self-test failure and halts; it does not by itself prove that the remaining test is still computationally expensive. The previous commit therefore did not establish the actual failing assertion.
+- **Change:** The Local SAPIC UID-string regression now returns a distinct subcode for byte-domain mismatches, truncated-prefix acceptance, valid-length rejection, embedded-NUL acceptance, non-ASCII acceptance, and missing-terminator acceptance. The top-level boot self-test preserves a dedicated SAPIC failure namespace in its hexadecimal diagnostic, allowing the next CI serial log to identify the exact failing case without guessing.
+- **Validation status:** Source-level control-flow review confirms each subcode maps to one assertion family and includes the failing byte or record length where applicable. Exact-SHA QEMU CI is required to obtain the failing case and verify the eventual correction.
+- **Scope:** Kernel parser diagnostics and its self-test only, plus README, progress SVG and this append-only report. Progress remains 19%; GUI and interrupt-routing behavior are unchanged.

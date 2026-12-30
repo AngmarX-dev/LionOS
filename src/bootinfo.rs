@@ -1699,24 +1699,27 @@ fn acpi_madt_sapic_uid_string_valid(record: &[u8]) -> bool {
 /// Exhaust the complete byte domain and every possible one-byte record
 /// length. Empty strings remain accepted; embedded NULs, non-ASCII bytes,
 /// missing terminators, and truncated fixed prefixes are rejected.
-fn acpi_madt_sapic_uid_string_domain_is_exact() -> bool {
+fn acpi_madt_sapic_uid_string_domain_is_exact() -> u32 {
     let mut record = [0u8; u8::MAX as usize];
     record[0] = 7;
     record[1] = 18;
     record[17] = 0;
 
+    // Return a distinct subcode for each assertion so the serial boot failure
+    // identifies the exact byte/length case instead of collapsing all cases
+    // into the same stage code.
     let mut byte = 0u16;
     while byte <= u8::MAX as u16 {
         record[16] = byte as u8;
         let expected = byte != 0 && byte <= 0x7F;
         if acpi_madt_sapic_uid_string_valid(&record[..18]) != expected {
-            return false;
+            return 0x0100 + byte as u32;
         }
         byte += 1;
     }
 
     if acpi_madt_sapic_uid_string_valid(&record[..16]) {
-        return false;
+        return 0x0200;
     }
 
     let mut length = 17usize;
@@ -1724,22 +1727,21 @@ fn acpi_madt_sapic_uid_string_domain_is_exact() -> bool {
         record[16..length - 1].fill(b'A');
         record[length - 1] = 0;
         if !acpi_madt_sapic_uid_string_valid(&record[..length]) {
-            return false;
+            return 0x1000 + length as u32;
         }
 
-        // Check representative first, middle, and final content bytes.
-        // Calling the full validator at every position makes this nested
-        // fixture test cubic in the maximum record length and stalls QEMU.
+        // Exercise embedded NUL and non-ASCII rejection at the first,
+        // middle, and final content positions for every non-empty string.
         if length > 17 {
             let positions = [16usize, 16 + (length - 17) / 2, length - 2];
             for position in positions {
                 record[position] = 0;
                 if acpi_madt_sapic_uid_string_valid(&record[..length]) {
-                    return false;
+                    return 0x2000 + length as u32;
                 }
                 record[position] = 0x80;
                 if acpi_madt_sapic_uid_string_valid(&record[..length]) {
-                    return false;
+                    return 0x3000 + length as u32;
                 }
                 record[position] = b'A';
             }
@@ -1747,13 +1749,12 @@ fn acpi_madt_sapic_uid_string_domain_is_exact() -> bool {
 
         record[length - 1] = b'X';
         if acpi_madt_sapic_uid_string_valid(&record[..length]) {
-            return false;
+            return 0x4000 + length as u32;
         }
         length += 1;
     }
-    true
+    0
 }
-
 /// Return the number of bytes the streaming MADT reader must copy for a
 /// record's semantic validation. Type 7 has a variable-length UID string;
 /// Types 6, 8 and 9 require their full 16-byte fixed records.
@@ -2145,7 +2146,8 @@ pub enum BootInfoError {
 /// The fixtures live on the current kernel stack, so this also exercises the
 /// same 32-bit pointer conversion and unaligned field reads used at boot.
 pub fn self_test_failure_code() -> u32 {
-    if !acpi_madt_sapic_uid_string_domain_is_exact() { return 122; }
+    let sapic_uid_failure = acpi_madt_sapic_uid_string_domain_is_exact();
+    if sapic_uid_failure != 0 { return 0x0001_0000 | sapic_uid_failure; }
     if !acpi_madt_physical_prefix_domain_is_exhaustive() { return 119; }
     if !memory_map_layout_domain_is_exhaustive() { return 99; }
     if !acpi_rsdp_revision_domain_is_exhaustive() { return 114; }
