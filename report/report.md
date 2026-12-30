@@ -2783,3 +2783,11 @@ The exact-SHA QEMU run for `3a420bb283a1b6b1e2f8dd3d49072c905cf8f4b4` completed 
 ### Validate keyboard poll-batch result projection
 
 Extracted the mapping from bounded PS/2 polling batch outcomes to the legacy single-poll result into a pure `const fn`, keeping the existing precedence for IRQ ownership failure, initialization state, queue overflow, controller errors, auxiliary bytes, and queued scancodes. Added a boot self-test covering all six stop reasons and all eight zero/nonzero combinations of scancode, auxiliary, and controller-error counters (48 combinations). The boot diagnostic and required QEMU serial assertion make this regression part of CI. This refactor preserves runtime result semantics while making the compatibility boundary directly testable. Capability estimate remains 19%; GUI scope is unchanged.
+
+
+### Correct the keyboard poll-result failure diagnostic
+
+- **CI finding:** Exact-SHA workflow `52664301130` for `38541bb75d0582b4ec0bb86e12cefc83cd05557b` completed with failure during QEMU boot. The freestanding build, Multiboot2 validation, and ISO packaging had succeeded. The serial-log guard identified one failure-path `serial_write` string in `src/main.rs` containing a doubled backslash before `n`, which would print a literal `\\n` instead of ending the line.
+- **Correction:** Replaced the doubled escape with the normal Rust newline escape in the keyboard poll-batch self-test failure diagnostic. The success diagnostic and exhaustive 48-case test logic are unchanged. The existing CI source guard and required success-marker assertion remain in place.
+- **Documentation:** README and the progress SVG now describe the diagnostic guard; the SVG cache-buster advances to `v581`. Capability estimate remains 19% because this is a diagnostic/CI correctness fix, not a new kernel capability.
+- **Validation:** Source-level replacement was checked to match exactly one malformed occurrence and leave none behind. A new exact-SHA QEMU CI run is required before claiming the boot test passes. GUI files and behavior are untouched.
