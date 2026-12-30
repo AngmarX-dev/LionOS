@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=622" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=623" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -329,3 +329,6 @@ The PS/2 keyboard polling batch now runs through a hardware-independent accounti
 
 
 The PS/2 polling batch accounting helper now has a focused input-contract test for both values of the queue-result flag across every action variant (10 combinations). It verifies that only scancode events use the flag, while empty, auxiliary, and controller-error actions retain their defined accounting and stop behavior. Kernel capability remains 19%; GUI scope is unchanged.
+
+
+The keyboard polling state-machine checks now also exercise the full 16-byte budget boundary for scancode, auxiliary, and pending-controller-error events across requested sizes 0–17. The oracle verifies exact accounting and callback counts, including zero-budget and over-maximum requests, so no extra status snapshot is taken after the budget is consumed. Overall kernel capability remains 19%; GUI scope is unchanged.

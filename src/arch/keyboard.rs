@@ -435,6 +435,63 @@ fn keyboard_poll_batch_step_input_contract_self_test() -> bool {
     true
 }
 
+/// Verify the polling budget boundary for every action that consumes one byte.
+/// The callback count must equal the clamped byte budget, including zero and
+/// the first request above the maximum, without taking an extra status snapshot.
+fn keyboard_poll_batch_budget_boundary_self_test() -> bool {
+    let continuing_actions = [
+        (KeyboardPollAction::ReadScancode, true),
+        (KeyboardPollAction::DiscardAuxiliary, false),
+        (KeyboardPollAction::DiscardControllerError { output_pending: true }, false),
+    ];
+
+    for (action, scancode_queued) in continuing_actions {
+        for requested in 0u8..=MAX_KEYBOARD_POLL_BATCH + 1 {
+            let budget = bounded_poll_batch_limit(requested);
+            let mut poll_calls = 0usize;
+            let actual = keyboard_poll_batch_with(requested, || {
+                poll_calls += 1;
+                (action, scancode_queued)
+            });
+
+            let expected = match action {
+                KeyboardPollAction::ReadScancode => KeyboardPollBatch {
+                    stop: KeyboardPollBatchStop::BudgetExhausted,
+                    scancodes_queued: budget,
+                    auxiliary_discarded: 0,
+                    controller_errors: 0,
+                    output_bytes_consumed: budget,
+                },
+                KeyboardPollAction::DiscardAuxiliary => KeyboardPollBatch {
+                    stop: KeyboardPollBatchStop::BudgetExhausted,
+                    scancodes_queued: 0,
+                    auxiliary_discarded: budget,
+                    controller_errors: 0,
+                    output_bytes_consumed: budget,
+                },
+                KeyboardPollAction::DiscardControllerError { output_pending: true } => {
+                    KeyboardPollBatch {
+                        stop: KeyboardPollBatchStop::BudgetExhausted,
+                        scancodes_queued: 0,
+                        auxiliary_discarded: 0,
+                        controller_errors: budget,
+                        output_bytes_consumed: budget,
+                    }
+                }
+                KeyboardPollAction::NoData
+                | KeyboardPollAction::DiscardControllerError { output_pending: false } => {
+                    return false;
+                }
+            };
+
+            if actual != expected || poll_calls != budget as usize {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 /// Exhaust short PS/2 polling streams across every bounded request size.
 ///
 /// The six event kinds cover empty output, accepted and rejected keyboard
@@ -442,6 +499,10 @@ fn keyboard_poll_batch_step_input_contract_self_test() -> bool {
 /// An independent oracle checks accounting and the exact number of snapshots.
 fn keyboard_poll_batch_state_machine_self_test() -> bool {
     if !keyboard_poll_batch_step_input_contract_self_test() {
+        return false;
+    }
+
+    if !keyboard_poll_batch_budget_boundary_self_test() {
         return false;
     }
 

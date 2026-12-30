@@ -3152,3 +3152,13 @@ Extracted the mapping from bounded PS/2 polling batch outcomes to the legacy sin
 - **Documentation cleanup:** Replaced a stale, misplaced comment that described the removed hardware-facing batch routine above the pure per-event accounting helper.
 - **Scope:** Only `src/arch/keyboard.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. Hardware port I/O, IRQ masking, PS/2 protocol behavior, and GUI files are untouched. Kernel capability remains 19% (168.72/888 SVG units).
 - **Validation:** Source consistency checks verify all five action variants, both flag values, all ten expected outcomes, and integration into the existing exhaustive state-machine test. Exact-SHA freestanding compilation, Multiboot2 validation, ISO packaging, QEMU boot, and required serial markers are delegated to CI.
+
+
+
+### Verify PS/2 polling full-budget boundaries
+
+- **Coverage gap:** The short exhaustive event-stream matrix verifies mixed-event transitions but does not sustain a continuing event stream through the full 16-byte maximum. This left the exact maximum-budget and no-extra-poll boundary without a dedicated oracle.
+- **Regression coverage:** Added `keyboard_poll_batch_budget_boundary_self_test`. It exercises all three continuing event classes (accepted scancode, auxiliary discard, and controller error with pending data) for requested sizes 0 through 17. For every case it verifies the complete batch counters, `BudgetExhausted` stop reason, and exact callback count equal to the clamped budget: 0 through 16. The test is integrated into the existing keyboard polling state-machine self-test.
+- **Boundary guarantees:** The zero request performs no status snapshot; requests above the 16-byte maximum remain capped; and the final consumed byte ends the batch without an additional status read.
+- **Scope:** Only `src/arch/keyboard.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. No hardware I/O semantics, IRQ handling, or GUI files changed. Capability remains 19% (168.72/888 SVG units).
+- **Validation:** Static review confirms 3 continuing event classes × 18 request sizes, exact expected counters, and exact poll counts. Exact-SHA CI must validate freestanding compilation and QEMU boot-time self-test execution.
