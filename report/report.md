@@ -3096,3 +3096,10 @@ Extracted the mapping from bounded PS/2 polling batch outcomes to the legacy sin
 - **Regression coverage:** Added an exhaustive pattern sweep for lengths 0 through 5 over `{A, CR, LF, B}`: 1 + 4 + 16 + 64 + 256 + 1,024 = **1,365 input patterns**. Each transformed output is compared with an independent reference implementation. For every nonempty transformed output, the sink is then made to fail at each individual output position; the test verifies that all remaining bytes are still attempted, the complete byte sequence is preserved, and the final status is false.
 - **Scope:** Only the existing UART transmit policy self-test and its documentation changed. UART register programming, timeout behavior, receive logic, and GUI files are untouched. Kernel capability remains 19% (168.72/888 SVG units).
 - **Validation:** Static consistency checks confirm all 1,365 input patterns, independent output comparison, per-output-position failure injection, and full-write continuation assertions. Exact-SHA CI is required to validate freestanding compilation and QEMU boot.
+
+
+### Correct UART test byte-literal escapes
+
+- **Correction:** Fixed the Rust byte-character literals in the new exhaustive newline-policy test to use single escaped control characters (`b'\\r'` and `b'\\n'` in Rust source notation), rather than over-escaped literals. The production newline policy is unchanged.
+- **Validation:** Re-read the UART source and verified that the inserted test contains single-backslash CR/LF byte literals and no doubled-backslash variants. Exact-SHA CI remains the authoritative compile and QEMU validation.
+- **Scope:** UART test source, README cache-buster, SVG description, and this append-only report entry only. Overall kernel capability remains 19%; GUI files are untouched.

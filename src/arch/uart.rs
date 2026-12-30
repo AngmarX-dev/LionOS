@@ -528,7 +528,7 @@ pub(crate) fn serial_tx_newline_policy_self_test() -> bool {
 
     // Exhaust short CR/LF boundary patterns against an independent byte oracle.
     // The alphabet deliberately includes ordinary bytes around both controls.
-    const ALPHABET: [u8; 4] = [b'A', b'\\r', b'\\n', b'B'];
+    const ALPHABET: [u8; 4] = [b'A', b'\r', b'\n', b'B'];
     for input_len in 0usize..=5 {
         let pattern_count = 4usize.pow(input_len as u32);
         for mut pattern in 0..pattern_count {
@@ -543,13 +543,13 @@ pub(crate) fn serial_tx_newline_policy_self_test() -> bool {
             let mut expected_len = 0usize;
             let mut previous_input_was_cr = false;
             for byte in input_bytes[..input_len].iter().copied() {
-                if byte == b'\\n' && !previous_input_was_cr {
-                    expected[expected_len] = b'\\r';
+                if byte == b'\n' && !previous_input_was_cr {
+                    expected[expected_len] = b'\r';
                     expected_len += 1;
                 }
                 expected[expected_len] = byte;
                 expected_len += 1;
-                previous_input_was_cr = byte == b'\\r';
+                previous_input_was_cr = byte == b'\r';
             }
 
             let mut actual = [0u8; 10];
@@ -590,7 +590,7 @@ pub(crate) fn serial_tx_newline_policy_self_test() -> bool {
         }
     }
 
-    !success && length == 4 && observed == [b'A', b'\\r', b'\\n', b'B']
+    !success && length == 4 && observed == [b'A', b'\r', b'\n', b'B']
 }
 
 fn serial_byte(byte: u8) -> bool {
