@@ -70,6 +70,14 @@ const _: [(); 0] = [(); frame_range_within_boundary(0, 2, 0) as usize];
 const _: [(); 0] = [(); frame_range_within_boundary(0, 2, 3) as usize];
 const _: [(); 1] = [(); frame_range_within_boundary(15, 16, 16) as usize];
 const _: [(); 0] = [(); frame_range_within_boundary(15, 17, 16) as usize];
+// The largest representable power-of-two boundary must remain safe on both
+// 32-bit and 64-bit targets, including ranges adjacent to usize::MAX.
+const MAX_FRAME_BOUNDARY: usize = 1usize << (usize::BITS - 1);
+const _: [(); 1] = [(); frame_range_within_boundary(0, MAX_FRAME_BOUNDARY, MAX_FRAME_BOUNDARY) as usize];
+const _: [(); 1] = [(); frame_range_within_boundary(MAX_FRAME_BOUNDARY, usize::MAX, MAX_FRAME_BOUNDARY) as usize];
+const _: [(); 1] = [(); frame_range_within_boundary(usize::MAX - 1, usize::MAX, MAX_FRAME_BOUNDARY) as usize];
+const _: [(); 0] = [(); frame_range_within_boundary(MAX_FRAME_BOUNDARY - 1, MAX_FRAME_BOUNDARY + 1, MAX_FRAME_BOUNDARY) as usize];
+const _: [(); 0] = [(); frame_range_within_boundary(0, usize::MAX, MAX_FRAME_BOUNDARY) as usize];
 
 /// Return the bitmap bits intersecting the half-open frame range in one word.
 const fn bitmap_range_mask(word_index: usize, start: usize, end: usize) -> u32 {

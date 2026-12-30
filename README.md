@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=652" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=653" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -107,7 +107,7 @@ The heap bitmap range regression now differentially checks every half-open inter
 Heap allocation now locates the first occupied slot in a candidate span with masked 32-bit bitmap reads and `trailing_zeros`, rather than testing each slot individually. The exhaustive two-word bitmap regression also compares this search helper against an independent per-bit first-match oracle for every half-open interval, including empty and word-crossing ranges.
 
 
-The physical-frame allocator now also provides a boundary-constrained zeroed contiguous allocation API for device-buffer use. It combines the existing power-of-two boundary and alignment rules with full-range zeroing before ownership is returned. The QEMU boot regression rejects malformed boundary/alignment requests without changing allocator accounting, then poisons and recycles a four-frame run and verifies alignment, single-window containment, complete zeroing, release, and restored allocator invariants. This API does not replace device-specific DMA address-width or cache-coherency handling. The shared DMA-window predicate is compile-time checked against a per-frame oracle for every non-empty range in a 64-frame domain and all power-of-two boundaries through 64 frames. The overall kernel capability estimate remains 19%.
+The physical-frame allocator now also provides a boundary-constrained zeroed contiguous allocation API for device-buffer use. It combines the existing power-of-two boundary and alignment rules with full-range zeroing before ownership is returned. The QEMU boot regression rejects malformed boundary/alignment requests without changing allocator accounting, then poisons and recycles a four-frame run and verifies alignment, single-window containment, complete zeroing, release, and restored allocator invariants. This API does not replace device-specific DMA address-width or cache-coherency handling. The shared DMA-window predicate is compile-time checked against a per-frame oracle for every non-empty range in a 64-frame domain and all power-of-two boundaries through 64 frames. Target-width assertions also exercise the largest representable power-of-two boundary and ranges adjacent to `usize::MAX` on both 32-bit and 64-bit builds. The overall kernel capability estimate remains 19%.
 
 
 The zeroed boundary-constrained frame API shares the canonical zeroing/rollback implementation; a duplicate definition caught by CI was removed without changing its public contract.
