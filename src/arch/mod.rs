@@ -9,6 +9,7 @@ pub mod pic;
 pub mod pit;
 pub mod rtc;
 pub mod tss;
+pub mod uart;
 
 /// Install the kernel descriptor tables while maskable interrupts remain disabled.
 #[must_use = "GDT, TSS, IDT, and PIC initialization must succeed before interrupt delivery is enabled"]

@@ -1,0 +1,506 @@
+//! Bounded polling driver for the 16550-compatible COM1 UART.
+//!
+//! Receive operations are nonblocking, single-consumer and allocation-free.
+//! Transmit operations use a finite polling budget and report dropped bytes.
+
+use core::arch::asm;
+use core::sync::atomic::{AtomicU32, Ordering};
+
+const SERIAL_COM1: u16 = 0x3F8;
+static SERIAL_TX_TIMEOUTS: AtomicU32 = AtomicU32::new(0);
+
+unsafe fn outb(port: u16, value: u8) {
+    // Port I/O is externally observable: retain the compiler memory barrier so
+    // surrounding UART state and buffer accesses cannot move across the write.
+    asm!("out dx, al", in("dx") port, in("al") value, options(nostack, preserves_flags));
+}
+
+unsafe fn inb(port: u16) -> u8 {
+    let value: u8;
+    // Status reads also delimit the UART polling sequence; do not mark port I/O
+    // as memory-free because compiler reordering could cross this observation.
+    asm!("in al, dx", in("dx") port, out("al") value, options(nostack, preserves_flags));
+    value
+}
+
+
+pub(crate) fn init() {
+    unsafe {
+        outb(SERIAL_COM1 + 1, 0x00);
+        outb(SERIAL_COM1 + 3, 0x80);
+        outb(SERIAL_COM1, 0x01);
+        outb(SERIAL_COM1 + 1, 0x00);
+        outb(SERIAL_COM1 + 3, 0x03);
+        outb(SERIAL_COM1 + 2, 0xC7);
+        outb(SERIAL_COM1 + 4, 0x0B);
+    }
+}
+
+const SERIAL_LSR_DATA_READY: u8 = 0x01;
+const SERIAL_LSR_RX_ERROR_MASK: u8 = 0x9E; // overrun, parity, framing, break, FIFO error
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum SerialRxStatus {
+    Empty,
+    DataReady,
+    Error { flags: u8, data_pending: bool },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum SerialRxPoll {
+    Empty,
+    Byte(u8),
+    Error { flags: u8, discarded_byte: bool },
+}
+
+/// Maximum number of UART receive status snapshots consumed by one batch.
+const SERIAL_RX_BATCH_LIMIT: usize = 64;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum SerialRxBatchStop {
+    /// The caller's output slice has been filled (or has zero capacity).
+    CapacityReached,
+    /// The fixed per-call polling budget was consumed; more output space exists.
+    BudgetExhausted,
+    /// The UART reported no received byte.
+    InputEmpty,
+    /// A receive error occurred; any pending erroneous byte was discarded.
+    ReceiveError { flags: u8, discarded_byte: bool },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct SerialRxBatch {
+    /// Number of initialized bytes at the start of the caller's output slice.
+    pub bytes_read: usize,
+    /// Why the bounded receive operation stopped.
+    pub stop: SerialRxBatchStop,
+}
+
+const fn serial_rx_batch_limit(output_capacity: usize) -> usize {
+    if output_capacity < SERIAL_RX_BATCH_LIMIT {
+        output_capacity
+    } else {
+        SERIAL_RX_BATCH_LIMIT
+    }
+}
+
+const fn serial_rx_batch_capacity_stop(output_capacity: usize) -> SerialRxBatchStop {
+    if output_capacity <= SERIAL_RX_BATCH_LIMIT {
+        SerialRxBatchStop::CapacityReached
+    } else {
+        SerialRxBatchStop::BudgetExhausted
+    }
+}
+
+/// Check the batch's fixed work bound and capacity/budget stop distinction.
+fn serial_rx_batch_policy_self_test() -> bool {
+    let capacities = [0usize, 1, 63, 64, 65, usize::MAX];
+    for capacity in capacities {
+        let expected_limit = if capacity < SERIAL_RX_BATCH_LIMIT {
+            capacity
+        } else {
+            SERIAL_RX_BATCH_LIMIT
+        };
+        let expected_stop = if capacity <= SERIAL_RX_BATCH_LIMIT {
+            SerialRxBatchStop::CapacityReached
+        } else {
+            SerialRxBatchStop::BudgetExhausted
+        };
+        if serial_rx_batch_limit(capacity) != expected_limit
+            || serial_rx_batch_capacity_stop(capacity) != expected_stop
+        {
+            return false;
+        }
+    }
+    true
+}
+
+/// Run the receive-batch state machine against a caller-supplied nonblocking poller.
+/// Keeping hardware access outside this helper makes the batching contract testable.
+fn serial_rx_batch_with<F>(output: &mut [u8], mut poll: F) -> SerialRxBatch
+where
+    F: FnMut() -> SerialRxPoll,
+{
+    let limit = serial_rx_batch_limit(output.len());
+    let mut bytes_read = 0;
+
+    while bytes_read < limit {
+        match poll() {
+            SerialRxPoll::Byte(byte) => {
+                output[bytes_read] = byte;
+                bytes_read += 1;
+            }
+            SerialRxPoll::Empty => {
+                return SerialRxBatch {
+                    bytes_read,
+                    stop: SerialRxBatchStop::InputEmpty,
+                };
+            }
+            SerialRxPoll::Error { flags, discarded_byte } => {
+                return SerialRxBatch {
+                    bytes_read,
+                    stop: SerialRxBatchStop::ReceiveError { flags, discarded_byte },
+                };
+            }
+        }
+    }
+
+    SerialRxBatch {
+        bytes_read,
+        stop: serial_rx_batch_capacity_stop(output.len()),
+    }
+}
+
+/// Exercise batch termination, valid-prefix preservation, and untouched suffixes.
+fn serial_rx_batch_engine_self_test() -> bool {
+    let mut zero_capacity_calls = 0usize;
+    let zero_capacity = serial_rx_batch_with(&mut [], || {
+        zero_capacity_calls += 1;
+        SerialRxPoll::Byte(0x11)
+    });
+    if zero_capacity.bytes_read != 0
+        || zero_capacity.stop != SerialRxBatchStop::CapacityReached
+        || zero_capacity_calls != 0
+    {
+        return false;
+    }
+
+    let capacity_events = [
+        SerialRxPoll::Byte(0x21),
+        SerialRxPoll::Byte(0x22),
+        SerialRxPoll::Byte(0x23),
+    ];
+    let mut capacity_index = 0usize;
+    let mut capacity_output = [0xCC; 2];
+    let capacity = serial_rx_batch_with(&mut capacity_output, || {
+        let event = capacity_events[capacity_index];
+        capacity_index += 1;
+        event
+    });
+    if capacity.bytes_read != 2
+        || capacity.stop != SerialRxBatchStop::CapacityReached
+        || capacity_index != 2
+        || capacity_output != [0x21, 0x22]
+    {
+        return false;
+    }
+
+    let empty_events = [SerialRxPoll::Byte(0x31), SerialRxPoll::Empty];
+    let mut empty_index = 0usize;
+    let mut empty_output = [0xCC; 4];
+    let empty = serial_rx_batch_with(&mut empty_output, || {
+        let event = empty_events[empty_index];
+        empty_index += 1;
+        event
+    });
+    if empty.bytes_read != 1
+        || empty.stop != SerialRxBatchStop::InputEmpty
+        || empty_index != 2
+        || empty_output != [0x31, 0xCC, 0xCC, 0xCC]
+    {
+        return false;
+    }
+
+    let error_events = [
+        SerialRxPoll::Byte(0x41),
+        SerialRxPoll::Byte(0x42),
+        SerialRxPoll::Error { flags: 0x84, discarded_byte: true },
+        SerialRxPoll::Byte(0x43),
+    ];
+    let mut error_index = 0usize;
+    let mut error_output = [0xCC; 4];
+    let error = serial_rx_batch_with(&mut error_output, || {
+        let event = error_events[error_index];
+        error_index += 1;
+        event
+    });
+    if error.bytes_read != 2
+        || error.stop != (SerialRxBatchStop::ReceiveError {
+            flags: 0x84,
+            discarded_byte: true,
+        })
+        || error_index != 3
+        || error_output != [0x41, 0x42, 0xCC, 0xCC]
+    {
+        return false;
+    }
+
+    let mut budget_calls = 0usize;
+    let mut budget_output = [0xCC; SERIAL_RX_BATCH_LIMIT + 1];
+    let budget = serial_rx_batch_with(&mut budget_output, || {
+        let byte = budget_calls as u8;
+        budget_calls += 1;
+        SerialRxPoll::Byte(byte)
+    });
+    if budget.bytes_read != SERIAL_RX_BATCH_LIMIT
+        || budget.stop != SerialRxBatchStop::BudgetExhausted
+        || budget_calls != SERIAL_RX_BATCH_LIMIT
+        || budget_output[SERIAL_RX_BATCH_LIMIT] != 0xCC
+    {
+        return false;
+    }
+    for index in 0..SERIAL_RX_BATCH_LIMIT {
+        if budget_output[index] != index as u8 {
+            return false;
+        }
+    }
+
+    true
+}
+
+/// Classify one 16550 line-status snapshot without touching the data register.
+/// Receive errors take precedence so a corrupt byte is never exposed as input.
+const fn classify_serial_rx_status(status: u8) -> SerialRxStatus {
+    let errors = status & SERIAL_LSR_RX_ERROR_MASK;
+    if errors != 0 {
+        SerialRxStatus::Error {
+            flags: errors,
+            data_pending: status & SERIAL_LSR_DATA_READY != 0,
+        }
+    } else if status & SERIAL_LSR_DATA_READY != 0 {
+        SerialRxStatus::DataReady
+    } else {
+        SerialRxStatus::Empty
+    }
+}
+
+/// Exhaust the complete line-status byte and verify receive-error precedence.
+fn serial_rx_status_self_test() -> bool {
+    for raw in 0u16..=u8::MAX as u16 {
+        let status = raw as u8;
+        // Keep this oracle independent of SERIAL_LSR_RX_ERROR_MASK so a
+        // missing or extra production mask bit is detected by the sweep.
+        let expected_errors = (status & 0x02)
+            | (status & 0x04)
+            | (status & 0x08)
+            | (status & 0x10)
+            | (status & 0x80);
+        let expected = if expected_errors != 0 {
+            SerialRxStatus::Error {
+                flags: expected_errors,
+                data_pending: status & SERIAL_LSR_DATA_READY != 0,
+            }
+        } else if status & SERIAL_LSR_DATA_READY != 0 {
+            SerialRxStatus::DataReady
+        } else {
+            SerialRxStatus::Empty
+        };
+        if classify_serial_rx_status(status) != expected {
+            return false;
+        }
+    }
+    serial_rx_poll_policy_self_test()
+        && serial_rx_data_byte_self_test()
+        && serial_rx_batch_data_byte_self_test()
+        && serial_rx_status_data_matrix_self_test()
+        && serial_rx_batch_policy_self_test()
+        && serial_rx_batch_engine_self_test()
+}
+
+/// Apply the receive-register read policy to one captured line-status value.
+///
+/// The callback is invoked at most once: never for empty input, once for a
+/// valid byte, or once to drain a byte whose status reports a receive error.
+fn serial_rx_poll_with<F>(status: u8, read_data: F) -> SerialRxPoll
+where
+    F: FnOnce() -> u8,
+{
+    match classify_serial_rx_status(status) {
+        SerialRxStatus::Empty => SerialRxPoll::Empty,
+        SerialRxStatus::DataReady => SerialRxPoll::Byte(read_data()),
+        SerialRxStatus::Error { flags, data_pending } => {
+            if data_pending {
+                let _discarded = read_data();
+            }
+            SerialRxPoll::Error { flags, discarded_byte: data_pending }
+        }
+    }
+}
+
+/// Exhaustively verify the data-register read policy for every line-status byte.
+fn serial_rx_poll_policy_self_test() -> bool {
+    for raw in 0u16..=u8::MAX as u16 {
+        let status = raw as u8;
+        // Independent bit-by-bit oracle: do not reuse the production mask.
+        let expected_errors = (status & 0x02)
+            | (status & 0x04)
+            | (status & 0x08)
+            | (status & 0x10)
+            | (status & 0x80);
+        let data_pending = status & SERIAL_LSR_DATA_READY != 0;
+        let mut data_reads = 0usize;
+        let actual = serial_rx_poll_with(status, || {
+            data_reads += 1;
+            0xA5
+        });
+        let (expected, expected_reads) = if expected_errors != 0 {
+            (
+                SerialRxPoll::Error {
+                    flags: expected_errors,
+                    discarded_byte: data_pending,
+                },
+                usize::from(data_pending),
+            )
+        } else if data_pending {
+            (SerialRxPoll::Byte(0xA5), 1)
+        } else {
+            (SerialRxPoll::Empty, 0)
+        };
+        if actual != expected || data_reads != expected_reads {
+            return false;
+        }
+    }
+    true
+}
+
+/// Exhaustively verify that every possible valid UART data byte is preserved.
+fn serial_rx_data_byte_self_test() -> bool {
+    for raw in 0u16..=u8::MAX as u16 {
+        let expected = raw as u8;
+        let mut data_reads = 0usize;
+        let actual = serial_rx_poll_with(SERIAL_LSR_DATA_READY, || {
+            data_reads += 1;
+            expected
+        });
+        if actual != SerialRxPoll::Byte(expected) || data_reads != 1 {
+            return false;
+        }
+    }
+    true
+}
+
+
+/// Exhaustively verify that batched UART input preserves the full byte domain.
+fn serial_rx_batch_data_byte_self_test() -> bool {
+    let mut output = [0u8; 256];
+    let mut next_byte = 0u16;
+    let mut poll_calls = 0usize;
+    let mut data_reads = 0usize;
+
+    for chunk in output.chunks_mut(SERIAL_RX_BATCH_LIMIT) {
+        let batch = serial_rx_batch_with(chunk, || {
+            poll_calls += 1;
+            let expected = next_byte as u8;
+            next_byte += 1;
+            serial_rx_poll_with(SERIAL_LSR_DATA_READY, || {
+                data_reads += 1;
+                expected
+            })
+        });
+        if batch.bytes_read != SERIAL_RX_BATCH_LIMIT
+            || batch.stop != SerialRxBatchStop::CapacityReached
+        {
+            return false;
+        }
+    }
+
+    poll_calls == 256
+        && data_reads == 256
+        && next_byte == 256
+        && output.iter().enumerate().all(|(index, byte)| *byte == index as u8)
+}
+
+
+/// Exhaust the cross-product of UART line status and every possible data byte.
+fn serial_rx_status_data_matrix_self_test() -> bool {
+    for raw_status in 0u16..=u8::MAX as u16 {
+        let status = raw_status as u8;
+        // Independent status oracle: keep this separate from the production mask.
+        let expected_errors = (status & 0x02)
+            | (status & 0x04)
+            | (status & 0x08)
+            | (status & 0x10)
+            | (status & 0x80);
+        let data_pending = status & SERIAL_LSR_DATA_READY != 0;
+
+        for raw_data in 0u16..=u8::MAX as u16 {
+            let data = raw_data as u8;
+            let mut data_reads = 0usize;
+            let actual = serial_rx_poll_with(status, || {
+                data_reads += 1;
+                data
+            });
+
+            let (expected, expected_reads) = if expected_errors != 0 {
+                (
+                    SerialRxPoll::Error {
+                        flags: expected_errors,
+                        discarded_byte: data_pending,
+                    },
+                    usize::from(data_pending),
+                )
+            } else if data_pending {
+                (SerialRxPoll::Byte(data), 1)
+            } else {
+                (SerialRxPoll::Empty, 0)
+            };
+
+            if actual != expected || data_reads != expected_reads {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Read at most one received byte without waiting for input or blocking boot.
+///
+/// This is a polled, single-consumer API. Bytes accompanied by overrun, parity,
+/// framing, break, or FIFO error flags are discarded; if the data register is
+/// full, it is drained before returning the error to keep the UART unstalled.
+pub(crate) fn serial_try_read_byte() -> SerialRxPoll {
+    let status = unsafe { inb(SERIAL_COM1 + 5) };
+    serial_rx_poll_with(status, || unsafe { inb(SERIAL_COM1) })
+}
+
+
+/// Read a bounded batch of UART input without waiting for more data.
+///
+/// At most 64 line-status snapshots are consumed per call. Valid bytes are
+/// written contiguously at the start of `output`; its remaining suffix is
+/// untouched. A receive error stops the batch after the existing single-byte
+/// policy drains any pending erroneous byte. The result preserves a valid
+/// prefix and identifies whether input was empty, an error occurred, the
+/// caller's capacity was reached, or the fixed polling budget was exhausted.
+/// This API is polled and single-consumer; it performs no allocation.
+pub(crate) fn serial_try_read_bytes(output: &mut [u8]) -> SerialRxBatch {
+    serial_rx_batch_with(output, serial_try_read_byte)
+}
+
+fn serial_byte(byte: u8) -> bool {
+    for _ in 0..100_000 {
+        if unsafe { inb(SERIAL_COM1 + 5) } & 0x20 != 0 {
+            unsafe { outb(SERIAL_COM1, byte) };
+            return true;
+        }
+        unsafe { asm!("pause", options(nomem, nostack, preserves_flags)) };
+    }
+    SERIAL_TX_TIMEOUTS.fetch_add(1, Ordering::Relaxed);
+    false
+}
+
+/// Number of bytes dropped because the UART transmitter did not become ready.
+pub(crate) fn serial_tx_timeout_count() -> u32 {
+    SERIAL_TX_TIMEOUTS.load(Ordering::Relaxed)
+}
+
+/// Write a message and report whether every byte reached the UART register.
+pub(crate) fn serial_write(message: &str) -> bool {
+    let mut complete = true;
+    for byte in message.bytes() {
+        if byte == b'\n' { complete &= serial_byte(b'\r'); }
+        complete &= serial_byte(byte);
+    }
+    complete
+}
+
+/// Write a fixed-width hexadecimal value and propagate UART timeout status.
+pub(crate) fn serial_hex(value: u32) -> bool {
+    const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
+    let mut complete = serial_write("0x");
+    for shift in (0..8).rev() {
+        complete &= serial_byte(DIGITS[((value >> (shift * 4)) & 0xF) as usize]);
+    }
+    complete
+}
+
