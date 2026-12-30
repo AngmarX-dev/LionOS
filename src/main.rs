@@ -681,6 +681,7 @@ fn serial_rx_status_self_test() -> bool {
     }
     serial_rx_poll_policy_self_test()
         && serial_rx_data_byte_self_test()
+        && serial_rx_batch_data_byte_self_test()
         && serial_rx_batch_policy_self_test()
         && serial_rx_batch_engine_self_test()
 }
@@ -755,6 +756,37 @@ fn serial_rx_data_byte_self_test() -> bool {
         }
     }
     true
+}
+
+
+/// Exhaustively verify that batched UART input preserves the full byte domain.
+fn serial_rx_batch_data_byte_self_test() -> bool {
+    let mut output = [0u8; 256];
+    let mut next_byte = 0u16;
+    let mut poll_calls = 0usize;
+    let mut data_reads = 0usize;
+
+    for chunk in output.chunks_mut(SERIAL_RX_BATCH_LIMIT) {
+        let batch = serial_rx_batch_with(chunk, || {
+            poll_calls += 1;
+            let expected = next_byte as u8;
+            next_byte += 1;
+            serial_rx_poll_with(SERIAL_LSR_DATA_READY, || {
+                data_reads += 1;
+                expected
+            })
+        });
+        if batch.bytes_read != SERIAL_RX_BATCH_LIMIT
+            || batch.stop != SerialRxBatchStop::CapacityReached
+        {
+            return false;
+        }
+    }
+
+    poll_calls == 256
+        && data_reads == 256
+        && next_byte == 256
+        && output.iter().enumerate().all(|(index, byte)| *byte == index as u8)
 }
 
 /// Read at most one received byte without waiting for input or blocking boot.
