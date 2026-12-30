@@ -962,6 +962,12 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     serial_write("[ OK ] Legacy PIC fail-closed recovery stops on verified masks and respects its retry bound\n");
 
+    if !arch::pic::begin_irq_state_machine_self_test() {
+        serial_write("[FAIL] Legacy PIC real/spurious IRQ completion self-test failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Legacy PIC spurious IRQ7/IRQ15 classification preserves the asymmetric EOI policy\n");
+
     // Exercise the fixed-capacity kernel-owned task stack pool before it
     // becomes the backing store for scheduler-created tasks.
     let mut stack_allocations = [None; task_stack::STACK_CAPACITY];

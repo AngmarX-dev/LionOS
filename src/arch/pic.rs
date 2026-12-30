@@ -1161,51 +1161,137 @@ const fn spurious_irq_policy_domain_is_exact() -> bool {
 
 const _: [(); 1] = [(); spurious_irq_policy_domain_is_exact() as usize];
 
+/// Run ISR classification and spurious-EOI policy with injected I/O.
+///
+/// This isolates the IRQ7/IRQ15 state transition for hardware-independent
+/// testing. The production wrapper keeps all callbacks inside the PIC lock.
+fn begin_irq_with<R, E>(irq: u8, mut read_isr: R, mut send_eoi: E) -> Option<IrqCompletion>
+where
+    R: FnMut(u8) -> u8,
+    E: FnMut(u16),
+{
+    if irq >= 16 {
+        return None;
+    }
+
+    let spurious = if irq == 7 || irq == 15 {
+        spurious_irq_from_isr(irq, read_isr(irq))?
+    } else {
+        false
+    };
+
+    if spurious {
+        let (first, second) = eoi_plan(irq, true)?;
+        if let Some(port) = first {
+            send_eoi(port);
+        }
+        if let Some(port) = second {
+            send_eoi(port);
+        }
+    }
+
+    Some(IrqCompletion { irq, needs_eoi: !spurious })
+}
+
+/// Verify real and spurious IRQ completion policy without PIC port I/O.
+pub(crate) fn begin_irq_state_machine_self_test() -> bool {
+    let mut reads = 0usize;
+    let mut eoi_ports = [0u16; 2];
+    let mut eoi_count = 0usize;
+
+    let irq7_spurious = begin_irq_with(
+        7,
+        |_| { reads += 1; 0x00 },
+        |port| {
+            if eoi_count < eoi_ports.len() { eoi_ports[eoi_count] = port; }
+            eoi_count += 1;
+        },
+    );
+    if !matches!(irq7_spurious, Some(ref token) if !token.requires_eoi())
+        || reads != 1 || eoi_count != 0
+    {
+        return false;
+    }
+
+    reads = 0;
+    eoi_count = 0;
+    eoi_ports = [0; 2];
+    let irq15_spurious = begin_irq_with(
+        15,
+        |_| { reads += 1; 0x00 },
+        |port| {
+            if eoi_count < eoi_ports.len() { eoi_ports[eoi_count] = port; }
+            eoi_count += 1;
+        },
+    );
+    if !matches!(irq15_spurious, Some(ref token) if !token.requires_eoi())
+        || reads != 1 || eoi_count != 1
+        || eoi_ports[0] != MASTER_COMMAND
+        || eoi_plan(15, true) != (Some(MASTER_COMMAND), None)
+    {
+        return false;
+    }
+
+    reads = 0;
+    eoi_count = 0;
+    let irq7_real = begin_irq_with(
+        7,
+        |_| { reads += 1; 0x80 },
+        |_| { eoi_count += 1; },
+    );
+    if !matches!(irq7_real, Some(ref token) if token.requires_eoi())
+        || reads != 1 || eoi_count != 0
+    {
+        return false;
+    }
+
+    reads = 0;
+    eoi_count = 0;
+    let ordinary = begin_irq_with(
+        6,
+        |_| { reads += 1; 0xFF },
+        |_| { eoi_count += 1; },
+    );
+    if !matches!(ordinary, Some(ref token) if token.requires_eoi())
+        || reads != 0 || eoi_count != 0
+    {
+        return false;
+    }
+
+    reads = 0;
+    eoi_count = 0;
+    begin_irq_with(
+        16,
+        |_| { reads += 1; 0xFF },
+        |_| { eoi_count += 1; },
+    ).is_none() && reads == 0 && eoi_count == 0
+}
+
 /// Classify a pending legacy IRQ before running its device handler.
 ///
 /// # Safety
 /// Call only from the legacy PIC interrupt path (or equivalent controller
-/// context), with I/O-port access permitted. The global IRQ-safe lock serializes
-/// ISR selection/readback and spurious-IRQ EOI transactions across CPUs.
-///
-/// Real IRQs remain in service until the returned token is consumed by
-/// finish_irq after the device handler completes. Spurious IRQ7 receives no
-/// EOI; spurious IRQ15 receives the required master-only EOI immediately.
+/// context), with I/O-port access permitted and the PIC initialized. The
+/// caller must complete the returned token after the device handler.
 pub(crate) unsafe fn begin_irq(irq: u8) -> Option<IrqCompletion> {
-    if irq >= 16 { return None; }
-
-    // Selecting and reading the PIC ISR is a two-I/O transaction. Keep a
-    // second local IRQ from changing the command-register selection between
-    // OCW3 and the read. Preserve the caller's IF state.
-    let _access_guard = PIC_ACCESS_LOCK.lock();
-    let spurious = if irq == 7 || irq == 15 {
-        let command = if irq == 7 { MASTER_COMMAND } else { SLAVE_COMMAND };
-        // OCW3 selects the ISR for command-port reads. Restore the normal IRR
-        // selection immediately so this diagnostic probe does not leak PIC
-        // command-register state into later interrupt-controller code.
-        outb(command, OCW3_READ_ISR);
-        let in_service = inb(command);
-        outb(command, OCW3_READ_IRR);
-        match spurious_irq_from_isr(irq, in_service) {
-            Some(spurious) => spurious,
-            None => {
-                return None;
-            }
-        }
-    } else { false };
-
-    if spurious {
-        // Spurious IRQ15 requires a master-only EOI; IRQ7 requires none.
-        match eoi_plan(irq, true) {
-            Some((Some(port), second)) => {
-                outb(port, 0x20);
-                if let Some(port) = second { outb(port, 0x20); }
-            }
-            Some((None, None)) => {},
-            _ => { return None; }
-        }
+    if irq >= 16 {
+        return None;
     }
-    Some(IrqCompletion { irq, needs_eoi: !spurious })
+    // Keep ISR selection/readback and any spurious-IRQ EOI in one global
+    // transaction. The lock preserves the caller's IF state and serializes
+    // command-register access across CPUs.
+    let _access_guard = PIC_ACCESS_LOCK.lock();
+    begin_irq_with(
+        irq,
+        |irq| {
+            let command = if irq == 7 { MASTER_COMMAND } else { SLAVE_COMMAND };
+            outb(command, OCW3_READ_ISR);
+            let in_service = inb(command);
+            outb(command, OCW3_READ_IRR);
+            in_service
+        },
+        |port| outb(port, 0x20),
+    )
 }
 
 /// Consume the completion token and send the normal EOI sequence, if needed.
