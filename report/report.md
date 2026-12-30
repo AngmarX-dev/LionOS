@@ -2573,3 +2573,12 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Behavior:** The production `memchr` implementation is unchanged. This adds regression coverage for modulo-256 conversion and ensures high/sign bits in the integer key do not alter byte-search semantics.
 - **Validation:** The exact-SHA workflow must complete the source-tree guard, freestanding Rust compilation, Multiboot2 validation, ISO packaging, and QEMU boot. The new cases run in the existing memory-ABI boot self-test; no hardware-in-loop result is claimed.
 - **Scope and progress:** Freestanding memory ABI test coverage only; no GUI changes. Kernel capability estimate remains 19%.
+
+
+## 2026-12-30 — Exhaust keyboard poll queue-drain policy variants
+
+- **Audit finding:** The PS/2 polling layer exposes two related safety decisions: whether a completed bounded batch permits draining the software queue, and whether a single-poll result permits that drain. The implementation correctly rejects only the states where IRQ1 is not masked or the keyboard is not initialized, but compile-time examples covered only a subset of the public enum variants.
+- **Implementation:** Added compile-time assertions for the previously uncovered `BudgetExhausted` and `ControllerErrorWithoutData` batch-stop variants, and for every `KeyboardPollResult` variant. The assertions pin all outcomes to the intended rule: queue consumption is disallowed only when exclusive polling ownership or device readiness has not been established.
+- **Behavior:** No runtime polling, controller I/O, IRQ masking, queue mutation, or decoder behavior changed. The helper policies are unchanged; the full public enum surfaces now have explicit regression coverage.
+- **Validation:** Exact-SHA CI must verify the Rust source-tree guard, freestanding Rust compilation, Multiboot2 validation, ISO packaging, and QEMU boot. The assertions are compile-time checks and require no physical keyboard hardware.
+- **Scope and progress:** PS/2 keyboard polling contract validation only; no GUI changes. Kernel capability estimate remains 19%.

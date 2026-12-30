@@ -396,6 +396,24 @@ const _: [(); 1] = [(); poll_batch_allows_queue_consumption(KeyboardPollBatch {
     stop: KeyboardPollBatchStop::QueueFull, scancodes_queued: 0, auxiliary_discarded: 0,
     controller_errors: 0, output_bytes_consumed: 0,
 }) as usize];
+const _: [(); 1] = [(); poll_batch_allows_queue_consumption(KeyboardPollBatch {
+    stop: KeyboardPollBatchStop::BudgetExhausted, scancodes_queued: 0, auxiliary_discarded: 0,
+    controller_errors: 0, output_bytes_consumed: 0,
+}) as usize];
+const _: [(); 1] = [(); poll_batch_allows_queue_consumption(KeyboardPollBatch {
+    stop: KeyboardPollBatchStop::ControllerErrorWithoutData, scancodes_queued: 0, auxiliary_discarded: 0,
+    controller_errors: 1, output_bytes_consumed: 0,
+}) as usize];
+
+// Every public poll outcome is checked against the rule that queue draining is
+// unsafe only when polling could not establish exclusive producer ownership.
+const _: [(); 0] = [(); poll_result_allows_queue_consumption(KeyboardPollResult::IrqNotMasked) as usize];
+const _: [(); 0] = [(); poll_result_allows_queue_consumption(KeyboardPollResult::NotInitialized) as usize];
+const _: [(); 1] = [(); poll_result_allows_queue_consumption(KeyboardPollResult::NoData) as usize];
+const _: [(); 1] = [(); poll_result_allows_queue_consumption(KeyboardPollResult::ScancodeQueued) as usize];
+const _: [(); 1] = [(); poll_result_allows_queue_consumption(KeyboardPollResult::AuxiliaryDiscarded) as usize];
+const _: [(); 1] = [(); poll_result_allows_queue_consumption(KeyboardPollResult::ControllerError) as usize];
+const _: [(); 1] = [(); poll_result_allows_queue_consumption(KeyboardPollResult::QueueFull) as usize];
 
 /// Clamp a caller's requested polling budget to a small, fixed upper bound.
 pub const fn bounded_poll_batch_limit(requested: u8) -> u8 {
