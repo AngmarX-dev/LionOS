@@ -2524,3 +2524,11 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Implementation:** Added a bounded self-test over all 256 byte values and wired it into the existing command-ACK tracker boot self-test. It verifies that exactly 0xFA is classified as ACK, exactly 0xFE as RESEND, and every other byte is returned unchanged as data.
 - **Validation:** The exact-SHA workflow must pass the Rust-native source-tree guard, freestanding Rust build, Multiboot2 validation, ISO packaging, and QEMU boot. The exhaustive test runs as part of the keyboard boot self-test; no hardware-in-loop result is claimed.
 - **Scope and progress:** PS/2 command-response validation only; no keyboard protocol policy, hardware state, APIC behavior, or GUI changes. Kernel capability estimate remains 19%.
+
+
+## 2026-12-30 — Add nonblocking UART receive polling
+
+- **Capability gap:** The early 16550-compatible COM1 driver supported bounded transmit only. Kernel diagnostics and future command/console paths had no receive primitive that could check for input without waiting.
+- **Implementation:** Added a single-consumer, nonblocking `serial_try_read_byte` API. It returns immediately when no byte is ready, returns one clean byte when available, and treats overrun, parity, framing, break, and FIFO error flags as invalid input. When an errored byte is pending, the receive register is drained before returning the error so the UART is not left blocked. The status decoder is pure and boot-self-tested across all 256 line-status values.
+- **Validation:** The exact-SHA workflow must pass the Rust-native source-tree guard, freestanding Rust build, Multiboot2 validation, ISO packaging, and QEMU boot. QEMU validates the boot-time status-domain self-test; no physical UART loopback or hardware-in-loop receive test is claimed.
+- **Scope and progress:** Kernel serial I/O only; no GUI changes. The receive path is polled and single-consumer, not an interrupt-driven serial subsystem. Kernel capability estimate remains 19%.

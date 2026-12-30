@@ -426,6 +426,80 @@ fn serial_init() {
     }
 }
 
+const SERIAL_LSR_DATA_READY: u8 = 0x01;
+const SERIAL_LSR_RX_ERROR_MASK: u8 = 0x9E; // overrun, parity, framing, break, FIFO error
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum SerialRxStatus {
+    Empty,
+    DataReady,
+    Error { flags: u8, data_pending: bool },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum SerialRxPoll {
+    Empty,
+    Byte(u8),
+    Error { flags: u8, discarded_byte: bool },
+}
+
+/// Classify one 16550 line-status snapshot without touching the data register.
+/// Receive errors take precedence so a corrupt byte is never exposed as input.
+const fn classify_serial_rx_status(status: u8) -> SerialRxStatus {
+    let errors = status & SERIAL_LSR_RX_ERROR_MASK;
+    if errors != 0 {
+        SerialRxStatus::Error {
+            flags: errors,
+            data_pending: status & SERIAL_LSR_DATA_READY != 0,
+        }
+    } else if status & SERIAL_LSR_DATA_READY != 0 {
+        SerialRxStatus::DataReady
+    } else {
+        SerialRxStatus::Empty
+    }
+}
+
+/// Exhaust the complete line-status byte and verify receive-error precedence.
+fn serial_rx_status_self_test() -> bool {
+    for raw in 0u16..=u8::MAX as u16 {
+        let status = raw as u8;
+        let errors = status & SERIAL_LSR_RX_ERROR_MASK;
+        let expected = if errors != 0 {
+            SerialRxStatus::Error {
+                flags: errors,
+                data_pending: status & SERIAL_LSR_DATA_READY != 0,
+            }
+        } else if status & SERIAL_LSR_DATA_READY != 0 {
+            SerialRxStatus::DataReady
+        } else {
+            SerialRxStatus::Empty
+        };
+        if classify_serial_rx_status(status) != expected {
+            return false;
+        }
+    }
+    true
+}
+
+/// Read at most one received byte without waiting for input or blocking boot.
+///
+/// This is a polled, single-consumer API. Bytes accompanied by overrun, parity,
+/// framing, break, or FIFO error flags are discarded; if the data register is
+/// full, it is drained before returning the error to keep the UART unstalled.
+pub(crate) fn serial_try_read_byte() -> SerialRxPoll {
+    let status = unsafe { inb(SERIAL_COM1 + 5) };
+    match classify_serial_rx_status(status) {
+        SerialRxStatus::Empty => SerialRxPoll::Empty,
+        SerialRxStatus::DataReady => SerialRxPoll::Byte(unsafe { inb(SERIAL_COM1) }),
+        SerialRxStatus::Error { flags, data_pending } => {
+            if data_pending {
+                let _discarded = unsafe { inb(SERIAL_COM1) };
+            }
+            SerialRxPoll::Error { flags, discarded_byte: data_pending }
+        }
+    }
+}
+
 fn serial_byte(byte: u8) -> bool {
     for _ in 0..100_000 {
         if unsafe { inb(SERIAL_COM1 + 5) } & 0x20 != 0 {
@@ -483,6 +557,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     {
         halt_forever();
     }
+    if !serial_rx_status_self_test() {
+        serial_write("[FAIL] UART receive-status self-test failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] UART nonblocking receive status validates all 256 line-status values\n");
     if !arch::rtc::self_test() {
         serial_write("[FAIL] RTC calendar decoder self-test failed\n");
         halt_forever();
