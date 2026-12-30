@@ -3171,3 +3171,12 @@ Extracted the mapping from bounded PS/2 polling batch outcomes to the legacy sin
 - **Regression coverage:** Added `device_command_sequence_unexpected_data_self_test`. It crosses all four command positions, retry counts 0–3, and all 254 byte values other than ACK (0xFA) and RESEND (0xFE). For each case it verifies the returned `UnexpectedData` value, unchanged command/index/retry count, and absence of completion or failure; it then checks the next RESEND transition against the remaining retry budget. The test is integrated into `device_command_sequence_self_test`.
 - **Scope:** Only `src/arch/keyboard.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. Hardware I/O, IRQ behavior, device protocol sequencing, and GUI files are unchanged. Kernel capability remains 19% (168.72/888 SVG units).
 - **Validation:** Static consistency checks confirm the 4 × 4 × 254 unexpected-data matrix, all retry-count boundary cases, and integration into the existing command-sequence self-test. Exact-SHA freestanding compilation, Multiboot2 validation, ISO packaging, QEMU boot, and required serial markers are delegated to CI.
+
+
+
+### Exhaust unexpected-data handling in the single-byte PS/2 ACK tracker
+
+- **Coverage gap:** The ACK tracker previously tested one representative unexpected byte and selected retry budgets. It did not exhaust the unexpected-data domain across the complete u8 retry-budget domain.
+- **Regression coverage:** Added `command_ack_tracker_unexpected_data_self_test`, integrated into `command_ack_tracker_self_test`. For every retry budget 0–255, all 254 response bytes other than ACK (0xFA) and RESEND (0xFE) must return `UnexpectedData(byte)` without changing retry count, acknowledgement, or failure state. The test then verifies every permitted RESEND attempt and the exact terminal retry-limit transition, including the post-failure ACK behavior. This exercises 256 × 254 = 65,024 unexpected-data states plus retry-boundary checks.
+- **Scope:** Only `src/arch/keyboard.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. No port I/O, IRQ, command protocol, or GUI behavior changed. Kernel capability remains 19% (168.72/888 SVG units).
+- **Validation:** Static review confirms full u8 retry-budget and non-protocol response coverage and integration into the existing ACK tracker self-test. Exact-SHA CI is responsible for freestanding compilation, Multiboot2 validation, ISO packaging, QEMU boot, and required serial markers.

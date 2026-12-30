@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=624" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=625" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -335,3 +335,6 @@ The keyboard polling state-machine checks now also exercise the full 16-byte bud
 
 
 The PS/2 multi-byte command sequence now exhaustively verifies that every non-ACK/non-RESEND response preserves the active command, sequence index, retry count, and non-terminal state. Coverage crosses all 254 data-byte values with every command position and retry count from zero through three, then verifies the next RESEND transition. Overall kernel capability remains 19%; GUI scope is unchanged.
+
+
+The PS/2 single-byte ACK tracker now exhaustively verifies all 254 non-ACK/non-RESEND response values for every possible u8 resend budget (0–255). Unexpected bytes must preserve retry count and both terminal flags; each budget is then driven to its exact retry-limit boundary. This adds 65,536 budget/response-state combinations without changing device I/O or IRQ behavior. Kernel capability remains 19%; GUI scope is unchanged.

@@ -3462,6 +3462,46 @@ impl CommandAckTracker {
     }
 }
 
+/// Exhaust unexpected response bytes across every possible ACK retry budget.
+/// Non-protocol bytes must never alter acknowledgement, failure, or retry state.
+fn command_ack_tracker_unexpected_data_self_test() -> bool {
+    for budget in 0u16..=u8::MAX as u16 {
+        let max_resends = budget as u8;
+        let mut tracker = CommandAckTracker::new(max_resends);
+        for raw in 0u16..=u8::MAX as u16 {
+            let byte = raw as u8;
+            if byte == 0xFA || byte == 0xFE {
+                continue;
+            }
+            if tracker.observe(byte) != AckProgress::UnexpectedData(byte)
+                || tracker.resend_count() != 0
+                || tracker.is_acknowledged()
+                || tracker.is_failed()
+            {
+                return false;
+            }
+        }
+        for attempt in 1..=budget {
+            if tracker.observe(0xFE) != AckProgress::Retry
+                || tracker.resend_count() != attempt as u8
+                || tracker.is_acknowledged()
+                || tracker.is_failed()
+            {
+                return false;
+            }
+        }
+        if tracker.observe(0xFE) != AckProgress::RetryLimitReached
+            || tracker.resend_count() != max_resends
+            || !tracker.is_failed()
+            || tracker.is_acknowledged()
+            || tracker.observe(0xFA) != AckProgress::RetryLimitReached
+        {
+            return false;
+        }
+    }
+    true
+}
+
 /// Exercise the device-command ACK tracker without accessing PS/2 hardware.
 pub fn command_ack_tracker_self_test() -> bool {
     if !device_command_response_domain_is_exact() {
@@ -3500,6 +3540,7 @@ pub fn command_ack_tracker_self_test() -> bool {
         && !acknowledged.is_failed()
         && acknowledged.observe(0xFE) == AckProgress::RetryLimitReached
         && acknowledged.is_failed()
+        && command_ack_tracker_unexpected_data_self_test()
 }
 
 /// Progress of a multi-byte device command sequence.
