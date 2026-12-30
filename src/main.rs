@@ -1690,6 +1690,65 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] Keyboard scancode queue drain/accounting failed\n");
         halt_forever();
     }
+
+    // Exercise mixed producer/consumer traffic against an independent FIFO
+    // oracle. The schedule intentionally reaches both full and empty states,
+    // reuses wrapped ring slots, and advances the u8 counters through rollover.
+    let mut model = [0u8; arch::keyboard::SCANCODE_QUEUE_CAPACITY as usize];
+    let model_mask = arch::keyboard::SCANCODE_QUEUE_CAPACITY as usize - 1;
+    let mut model_head = 0u16;
+    let mut model_tail = 0u16;
+    let mut expected_dropped = dropped_before.wrapping_add(1);
+    for step in 0u16..1024 {
+        if step % 9 < 5 {
+            let value = (step.wrapping_mul(73) ^ (step >> 2) ^ 0xA7) as u8;
+            let should_accept = model_head - model_tail < queue_capacity;
+            let accepted = arch::keyboard::enqueue_scancode(value);
+            if should_accept {
+                model[model_head as usize & model_mask] = value;
+                model_head += 1;
+            } else {
+                expected_dropped = expected_dropped.wrapping_add(1);
+            }
+            if accepted != should_accept
+                || arch::keyboard::dropped_scancodes() != expected_dropped
+            {
+                serial_write("[FAIL] Keyboard scancode queue mixed enqueue/drop oracle failed\n");
+                halt_forever();
+            }
+        } else {
+            let expected = if model_tail == model_head {
+                None
+            } else {
+                let value = model[model_tail as usize & model_mask];
+                model_tail += 1;
+                Some(value)
+            };
+            if arch::keyboard::try_pop_scancode() != expected {
+                serial_write("[FAIL] Keyboard scancode queue mixed FIFO/empty oracle failed\n");
+                halt_forever();
+            }
+        }
+        if arch::keyboard::pending_scancodes() != (model_head - model_tail) as u8 {
+            serial_write("[FAIL] Keyboard scancode queue mixed occupancy oracle failed\n");
+            halt_forever();
+        }
+    }
+    while model_tail < model_head {
+        let expected = model[model_tail as usize & model_mask];
+        model_tail += 1;
+        if arch::keyboard::try_pop_scancode() != Some(expected) {
+            serial_write("[FAIL] Keyboard scancode queue final mixed FIFO drain failed\n");
+            halt_forever();
+        }
+    }
+    if arch::keyboard::pending_scancodes() != 0
+        || arch::keyboard::try_pop_scancode().is_some()
+        || arch::keyboard::dropped_scancodes() != expected_dropped
+    {
+        serial_write("[FAIL] Keyboard scancode queue mixed drain/accounting failed\n");
+        halt_forever();
+    }
     serial_write("[ OK ] PS/2 scancode queue capacity, FIFO ordering, overflow accounting and index wraparound passed\n");
 
     // Exhaustively verify that PS/2 normalization clears only the three
