@@ -161,6 +161,17 @@ where
     None
 }
 
+/// Verify CMOS lock contention is reported immediately without waiting.
+fn cmos_lock_contention_self_test() -> bool {
+    let Some(guard) = CMOS_ACCESS_LOCK.try_lock() else {
+        return false;
+    };
+    let contended = CMOS_ACCESS_LOCK.try_lock().is_none();
+    drop(guard);
+    let released = CMOS_ACCESS_LOCK.try_lock().is_some();
+    contended && released
+}
+
 /// Verify bounded retry behavior with synthetic samples and no CMOS I/O.
 fn stable_snapshot_retry_self_test() -> bool {
     use core::cell::Cell;
@@ -331,7 +342,11 @@ const fn decode_raw(raw: RawTime) -> Option<RtcTime> {
 /// registers with NMI enabled (index bit 7 clear); this does not coordinate
 /// an NMI handler that independently changes CMOS selection.
 pub unsafe fn read_time() -> Option<RtcTime> {
-    let _guard = CMOS_ACCESS_LOCK.lock();
+    // Never spin while another context may have been interrupted while it
+    // owns the CMOS lock. Contention is a transient unavailable sample.
+    let Some(_guard) = CMOS_ACCESS_LOCK.try_lock() else {
+        return None;
+    };
     let snapshot = read_stable_snapshot_with(|| read_raw_time())?;
     decode_raw(snapshot)
 }
@@ -693,7 +708,8 @@ fn calendar_cycle_boundary_self_test() -> bool {
 
 /// Pure decoder fixtures used by the boot-time self-test.
 pub(crate) fn self_test() -> bool {
-    if !stable_snapshot_retry_self_test()
+    if !cmos_lock_contention_self_test()
+        || !stable_snapshot_retry_self_test()
         || !full_year_byte_domain_self_test()
         || !hour_byte_domain_self_test()
         || !clock_field_byte_domain_self_test()
