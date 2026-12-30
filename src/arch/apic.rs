@@ -14,12 +14,14 @@ const APIC_VERSION_OFFSET: usize = 0x30;
 // PWT|PCD selects the uncached PAT entry in the kernel's default PAT policy.
 const MMIO_UNCACHED_FLAGS: u32 = (1 << 3) | (1 << 4);
 const APIC_ID_RESERVED_MASK: u32 = 0x00FF_FFFF;
-const APIC_VERSION_RESERVED_MASK: u32 = 0xFF00_FF00;
+const APIC_VERSION_RESERVED_MASK: u32 = 0xFE00_FF00;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ApicVersion {
     pub version: u8,
     pub max_lvt_entry: u8,
+    /// IA32_APIC_BASE local APIC version register bit 24.
+    pub eoi_broadcast_suppression_supported: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -59,7 +61,7 @@ pub const fn decode_apic_id_register(value: u32) -> Option<u8> {
     }
 }
 
-/// Decode the xAPIC version and maximum-LVT fields.
+/// Decode the xAPIC version, maximum-LVT, and EOI-broadcast-suppression fields.
 pub const fn decode_apic_version_register(value: u32) -> Option<ApicVersion> {
     if value & APIC_VERSION_RESERVED_MASK != 0 {
         None
@@ -67,6 +69,7 @@ pub const fn decode_apic_version_register(value: u32) -> Option<ApicVersion> {
         Some(ApicVersion {
             version: value as u8,
             max_lvt_entry: (value >> 16) as u8,
+            eoi_broadcast_suppression_supported: value & (1 << 24) != 0,
         })
     }
 }
@@ -226,6 +229,7 @@ fn probe_register_lifecycle_self_test() -> bool {
             version: ApicVersion {
                 version: 0x14,
                 max_lvt_entry: 5,
+                eoi_broadcast_suppression_supported: true,
             },
         })
         || (maps, reads, unmaps, trace) != (1, 2, 1, 0x1234)
@@ -328,14 +332,18 @@ pub fn self_test() -> bool {
     while version <= u8::MAX as u32 {
         let mut max_lvt = 0u32;
         while max_lvt <= u8::MAX as u32 {
-            let raw = version | (max_lvt << 16);
-            let Some(decoded) = decode_apic_version_register(raw) else {
-                return false;
-            };
-            if decoded.version != version as u8
-                || decoded.max_lvt_entry != max_lvt as u8
-            {
-                return false;
+            for eoi_suppression in [false, true] {
+                let raw = version | (max_lvt << 16)
+                    | if eoi_suppression { 1 << 24 } else { 0 };
+                let Some(decoded) = decode_apic_version_register(raw) else {
+                    return false;
+                };
+                if decoded.version != version as u8
+                    || decoded.max_lvt_entry != max_lvt as u8
+                    || decoded.eoi_broadcast_suppression_supported != eoi_suppression
+                {
+                    return false;
+                }
             }
             max_lvt += 1;
         }
@@ -349,7 +357,9 @@ pub fn self_test() -> bool {
         }
         reserved_bit += 1;
     }
-    reserved_bit = 24;
+    // Bit 24 is defined: it reports EOI-broadcast-suppression support.
+    // Only bits 25..31 are reserved in the upper byte.
+    reserved_bit = 25;
     while reserved_bit < 32 {
         if decode_apic_version_register(0x14 | (5 << 16) | (1u32 << reserved_bit)).is_some() {
             return false;

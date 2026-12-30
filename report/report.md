@@ -3264,3 +3264,12 @@ Extracted the mapping from bounded PS/2 polling batch outcomes to the legacy sin
 - **Safety and coverage:** The operation still writes zero to every byte, does not expose a slot before scrubbing finishes, and remains under the existing pool lock. Existing stack-pool regressions verify every byte is zero after retirement and before reuse; no allocator ownership or generation semantics changed.
 - **Scope:** Only `src/task_stack.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. No GUI changes. Kernel capability remains 19% (168.72/888 SVG units).
 - **Validation:** Static review confirms 16-byte backing alignment, compile-time word-size/alignment assertions, exactly `STACK_SIZE / size_of::<u32>()` volatile writes, and unchanged slot-release ordering. README cache-buster advances to v635; SVG progress geometry remains 168.72/888. Exact-SHA CI must validate freestanding compilation, Multiboot2 validation, ISO packaging, QEMU boot, and the existing stack-scrub boot regressions.
+
+
+### Preserve the xAPIC EOI-broadcast-suppression capability bit
+
+- **Review finding:** The xAPIC version-register reserved-bit mask incorrectly classified bit 24 as reserved. Intel documents bit 24 as the EOI-broadcast-suppression capability flag, while only bits 25–31 and 8–15 are reserved in those fields. The old mask therefore rejected a valid hardware register value and discarded a meaningful capability.
+- **Change:** Corrected the reserved mask from `0xFF00_FF00` to `0xFE00_FF00`, added `eoi_broadcast_suppression_supported` to `ApicVersion`, and decode bit 24 independently. The read-only probe now includes this capability in its serial diagnostic without changing APIC state or interrupt routing.
+- **Validation:** Expanded the pure decoder domain sweep to all 131,072 combinations of version byte, maximum-LVT byte, and EOI-suppression flag. The reserved-bit checks now cover bits 8–15 and 25–31, while bit 24 is explicitly accepted and reported. QEMU CI now requires a dedicated serial marker for this regression.
+- **Scope:** Only `src/arch/apic.rs`, `src/main.rs`, the Rust kernel CI workflow, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. No GUI changes and no APIC activation/routing changes. Kernel capability remains 19% (168.72/888 SVG units).
+- **Validation status:** Source-level review and exact fixture updates are complete. Exact-SHA CI must validate freestanding compilation, Multiboot2 validation, ISO packaging, QEMU boot, and the new required serial assertion.

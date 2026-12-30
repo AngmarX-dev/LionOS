@@ -3122,6 +3122,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                 halt_forever();
             }
             serial_write("[ OK ] xAPIC decoders and probe policy validate feature gates, BSP identity, and firmware modes\n");
+            serial_write("[ OK ] xAPIC version decoder preserves EOI-broadcast suppression capability and rejects reserved bits\n");
             serial_write("[ OK ] xAPIC MMIO probe validates exact register offsets, mapping/read/unmap order, cleanup, page-offset rejection, and the 36-bit base ceiling\n");
             match unsafe { arch::apic::probe_xapic(cpu) } {
                 Ok(Some(snapshot)) => {
@@ -3131,6 +3132,8 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                     serial_hex(snapshot.version.version as u32);
                     serial_write(" max-LVT=");
                     serial_hex(snapshot.version.max_lvt_entry as u32);
+                    serial_write(" eoi-broadcast-suppression=");
+                    serial_write(if snapshot.version.eoi_broadcast_suppression_supported { "yes" } else { "no" });
                     serial_write("\n");
                 }
                 Ok(None) => {
