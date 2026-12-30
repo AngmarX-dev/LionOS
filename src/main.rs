@@ -505,6 +505,139 @@ fn serial_rx_batch_policy_self_test() -> bool {
     true
 }
 
+/// Run the receive-batch state machine against a caller-supplied nonblocking poller.
+/// Keeping hardware access outside this helper makes the batching contract testable.
+fn serial_rx_batch_with<F>(output: &mut [u8], mut poll: F) -> SerialRxBatch
+where
+    F: FnMut() -> SerialRxPoll,
+{
+    let limit = serial_rx_batch_limit(output.len());
+    let mut bytes_read = 0;
+
+    while bytes_read < limit {
+        match poll() {
+            SerialRxPoll::Byte(byte) => {
+                output[bytes_read] = byte;
+                bytes_read += 1;
+            }
+            SerialRxPoll::Empty => {
+                return SerialRxBatch {
+                    bytes_read,
+                    stop: SerialRxBatchStop::InputEmpty,
+                };
+            }
+            SerialRxPoll::Error { flags, discarded_byte } => {
+                return SerialRxBatch {
+                    bytes_read,
+                    stop: SerialRxBatchStop::ReceiveError { flags, discarded_byte },
+                };
+            }
+        }
+    }
+
+    SerialRxBatch {
+        bytes_read,
+        stop: serial_rx_batch_capacity_stop(output.len()),
+    }
+}
+
+/// Exercise batch termination, valid-prefix preservation, and untouched suffixes.
+fn serial_rx_batch_engine_self_test() -> bool {
+    let mut zero_capacity_calls = 0usize;
+    let zero_capacity = serial_rx_batch_with(&mut [], || {
+        zero_capacity_calls += 1;
+        SerialRxPoll::Byte(0x11)
+    });
+    if zero_capacity.bytes_read != 0
+        || zero_capacity.stop != SerialRxBatchStop::CapacityReached
+        || zero_capacity_calls != 0
+    {
+        return false;
+    }
+
+    let capacity_events = [
+        SerialRxPoll::Byte(0x21),
+        SerialRxPoll::Byte(0x22),
+        SerialRxPoll::Byte(0x23),
+    ];
+    let mut capacity_index = 0usize;
+    let mut capacity_output = [0xCC; 2];
+    let capacity = serial_rx_batch_with(&mut capacity_output, || {
+        let event = capacity_events[capacity_index];
+        capacity_index += 1;
+        event
+    });
+    if capacity.bytes_read != 2
+        || capacity.stop != SerialRxBatchStop::CapacityReached
+        || capacity_index != 2
+        || capacity_output != [0x21, 0x22]
+    {
+        return false;
+    }
+
+    let empty_events = [SerialRxPoll::Byte(0x31), SerialRxPoll::Empty];
+    let mut empty_index = 0usize;
+    let mut empty_output = [0xCC; 4];
+    let empty = serial_rx_batch_with(&mut empty_output, || {
+        let event = empty_events[empty_index];
+        empty_index += 1;
+        event
+    });
+    if empty.bytes_read != 1
+        || empty.stop != SerialRxBatchStop::InputEmpty
+        || empty_index != 2
+        || empty_output != [0x31, 0xCC, 0xCC, 0xCC]
+    {
+        return false;
+    }
+
+    let error_events = [
+        SerialRxPoll::Byte(0x41),
+        SerialRxPoll::Byte(0x42),
+        SerialRxPoll::Error { flags: 0x84, discarded_byte: true },
+        SerialRxPoll::Byte(0x43),
+    ];
+    let mut error_index = 0usize;
+    let mut error_output = [0xCC; 4];
+    let error = serial_rx_batch_with(&mut error_output, || {
+        let event = error_events[error_index];
+        error_index += 1;
+        event
+    });
+    if error.bytes_read != 2
+        || error.stop != SerialRxBatchStop::ReceiveError {
+            flags: 0x84,
+            discarded_byte: true,
+        }
+        || error_index != 3
+        || error_output != [0x41, 0x42, 0xCC, 0xCC]
+    {
+        return false;
+    }
+
+    let mut budget_calls = 0usize;
+    let mut budget_output = [0xCC; SERIAL_RX_BATCH_LIMIT + 1];
+    let budget = serial_rx_batch_with(&mut budget_output, || {
+        let byte = budget_calls as u8;
+        budget_calls += 1;
+        SerialRxPoll::Byte(byte)
+    });
+    if budget.bytes_read != SERIAL_RX_BATCH_LIMIT
+        || budget.stop != SerialRxBatchStop::BudgetExhausted
+        || budget_calls != SERIAL_RX_BATCH_LIMIT
+        || budget_output[SERIAL_RX_BATCH_LIMIT] != 0xCC
+    {
+        return false;
+    }
+    for index in 0..SERIAL_RX_BATCH_LIMIT {
+        if budget_output[index] != index as u8 {
+            return false;
+        }
+    }
+
+    true
+}
+
 /// Classify one 16550 line-status snapshot without touching the data register.
 /// Receive errors take precedence so a corrupt byte is never exposed as input.
 const fn classify_serial_rx_status(status: u8) -> SerialRxStatus {
@@ -546,7 +679,7 @@ fn serial_rx_status_self_test() -> bool {
             return false;
         }
     }
-    serial_rx_batch_policy_self_test()
+    serial_rx_batch_policy_self_test() && serial_rx_batch_engine_self_test()
 }
 
 /// Read at most one received byte without waiting for input or blocking boot.
@@ -579,34 +712,7 @@ pub(crate) fn serial_try_read_byte() -> SerialRxPoll {
 /// caller's capacity was reached, or the fixed polling budget was exhausted.
 /// This API is polled and single-consumer; it performs no allocation.
 pub(crate) fn serial_try_read_bytes(output: &mut [u8]) -> SerialRxBatch {
-    let limit = serial_rx_batch_limit(output.len());
-    let mut bytes_read = 0;
-
-    while bytes_read < limit {
-        match serial_try_read_byte() {
-            SerialRxPoll::Byte(byte) => {
-                output[bytes_read] = byte;
-                bytes_read += 1;
-            }
-            SerialRxPoll::Empty => {
-                return SerialRxBatch {
-                    bytes_read,
-                    stop: SerialRxBatchStop::InputEmpty,
-                };
-            }
-            SerialRxPoll::Error { flags, discarded_byte } => {
-                return SerialRxBatch {
-                    bytes_read,
-                    stop: SerialRxBatchStop::ReceiveError { flags, discarded_byte },
-                };
-            }
-        }
-    }
-
-    SerialRxBatch {
-        bytes_read,
-        stop: serial_rx_batch_capacity_stop(output.len()),
-    }
+    serial_rx_batch_with(output, serial_try_read_byte)
 }
 
 fn serial_byte(byte: u8) -> bool {
