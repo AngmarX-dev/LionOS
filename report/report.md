@@ -3442,3 +3442,12 @@ Strengthened the callback-driven xAPIC lifecycle boundary regression: each forbi
 - **Correction:** Updated the self-test API comment to describe its expanded contract accurately: a live mapping pin on any frame position (not only the middle frame) must reject the complete zeroed release.
 - **Scope:** Documentation-only clarification in `src/memory.rs`, with synchronized README cache-busting, SVG description, and this append-only report. No runtime behavior or GUI files changed; capability remains 19%.
 - **Validation:** Reviewed the self-test loop and verified the comment now matches its first/interior/final position coverage. The preceding exact-SHA CI run remains responsible for build and QEMU validation of the implementation.
+
+
+### Validate high-alignment heap allocations across the supported arena range
+
+- **Review finding:** The heap boot self-test checked ordinary 16-byte and 64-byte alignment, but did not exercise the allocator's checked address-rounding and bitmap-span calculations at larger alignments. This left page-sized and multi-page alignment requests without direct runtime regression coverage.
+- **Change:** Added `large_alignment_self_test` to the heap's existing single-CPU boot validation. It allocates a 73-byte payload at alignments from 128 bytes through 128 KiB, checks the returned address and complete payload range against the heap arena, verifies every payload byte, then releases the allocation.
+- **Regression guarantees:** Each alignment case must restore the exact pre-allocation accounting after release. The test fails on allocation failure, misalignment, out-of-arena range, payload corruption, or leaked bitmap occupancy. It runs before the existing whole-arena exhaustion check.
+- **Scope:** Only `src/heap.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. Allocator policy, public APIs, memory layout, and GUI code are unchanged. Kernel capability remains 19%; this is stronger validation of the existing fixed-capacity heap, not a new subsystem.
+- **Validation:** Static review confirms the alignment cases are powers of two, the largest request alignment is below the 256 KiB arena size, and each successful allocation is released before the next case. The exact-SHA CI run must confirm freestanding compilation, Multiboot2 validation, ISO packaging, and QEMU boot with the expanded heap self-test.

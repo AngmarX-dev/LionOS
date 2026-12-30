@@ -764,6 +764,49 @@ fn bitmap_range_self_test() -> bool {
     true
 }
 
+/// Exercise allocation alignment from sub-page sizes through large arena-aligned requests.
+fn large_alignment_self_test() -> bool {
+    const ALIGNMENTS: [usize; 11] = [
+        128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072,
+    ];
+    const REQUEST_SIZE: usize = 73;
+    let arena_start = base();
+    let Some(arena_end) = arena_start.checked_add(HEAP_BYTES) else {
+        return false;
+    };
+
+    for alignment in ALIGNMENTS {
+        let layout = match Layout::from_size_align(REQUEST_SIZE, alignment) {
+            Ok(layout) => layout,
+            Err(_) => return false,
+        };
+        let occupied_before = allocated_bytes();
+        let allocation = unsafe { ALLOCATOR.alloc(layout) };
+        if allocation.is_null() {
+            return false;
+        }
+
+        let address = allocation as usize;
+        let aligned = address % alignment == 0;
+        let inside_arena = address >= arena_start
+            && address.checked_add(REQUEST_SIZE)
+                .map(|end| end <= arena_end)
+                .unwrap_or(false);
+        unsafe { ptr::write_bytes(allocation, 0xD3, REQUEST_SIZE); }
+        let contents_intact = (0..REQUEST_SIZE).all(|index| unsafe {
+            ptr::read_volatile(allocation.add(index)) == 0xD3
+        });
+
+        unsafe { ALLOCATOR.dealloc(allocation, layout); }
+        if !aligned || !inside_arena || !contents_intact
+            || allocated_bytes() != occupied_before
+        {
+            return false;
+        }
+    }
+    true
+}
+
 /// Validate alignment, isolation, metadata checks, reuse and exhaustion.
 ///
 /// This test temporarily mutates live allocation headers and allocator state.
@@ -859,5 +902,6 @@ pub(crate) fn self_test() -> bool {
     let exhaustion = unsafe { ALLOCATOR.alloc(full).is_null() };
     aligned && separate && intact && header_integrity && header_structure_integrity
         && invalid_requests_rejected && released_a
-        && reused && double_free_rejected && reallocation_self_test() && fragmentation && exhaustion && allocated_bytes() == 0
+        && reused && double_free_rejected && reallocation_self_test() && fragmentation
+        && large_alignment_self_test() && exhaustion && allocated_bytes() == 0
 }
