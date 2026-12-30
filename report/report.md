@@ -2582,3 +2582,12 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Behavior:** No runtime polling, controller I/O, IRQ masking, queue mutation, or decoder behavior changed. The helper policies are unchanged; the full public enum surfaces now have explicit regression coverage.
 - **Validation:** Exact-SHA CI must verify the Rust source-tree guard, freestanding Rust compilation, Multiboot2 validation, ISO packaging, and QEMU boot. The assertions are compile-time checks and require no physical keyboard hardware.
 - **Scope and progress:** PS/2 keyboard polling contract validation only; no GUI changes. Kernel capability estimate remains 19%.
+
+
+## 2026-12-30 — Exhaust Set 1 numeric keypad ASCII mode matrix
+
+- **Audit finding:** The US-ASCII translator implements the PS/2 Set 1 numeric-keypad rule (Num Lock XOR Shift), but boot regression coverage sampled only a few keypad positions. The remaining digit keys, decimal key, Caps Lock independence, and non-text event filters were not covered as a complete matrix.
+- **Implementation:** Added a hardware-independent keypad matrix self-test covering all eleven numeric keypad digit/decimal keys across all Num Lock, Shift, and Caps Lock combinations. The oracle checks numeric output only when Num Lock XOR Shift is true, verifies keypad multiplication/minus/plus remain invariant, and rejects key releases, extended navigation events, Ctrl combinations, and Alt combinations. The test is called by the existing keyboard decoder boot self-test.
+- **Behavior:** No decoder or keymap behavior changed; this commit strengthens regression coverage for the existing US-ASCII contract. No physical keyboard or hardware-in-loop result is claimed.
+- **Validation:** The exact-SHA CI must pass the Rust-native source-tree guard, freestanding Rust compilation, Multiboot2 validation, ISO packaging, and QEMU boot, which executes the integrated decoder self-test. GUI files remain untouched.
+- **Scope and progress:** Keyboard ASCII keypad contract validation only. Kernel capability estimate remains 19%.

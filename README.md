@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=558" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=559" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -286,3 +286,5 @@ The shared validated-iterator refactor is now present in src/bootinfo.rs: the to
 The ACPI MADT Platform Interrupt Source validator now uses explicit predicates for its three defined interrupt kinds and one-bit CPEI override field. Boot self-tests exhaust all 256 interrupt-type values, all 65,536 low platform-flag combinations, and every upper reserved bit; the existing interrupt-flag validator remains independently exhaustive. Kernel capability estimate remains 19%.
 
 Physical ACPI MADT streaming now copies the complete fixed 8-byte prefix of Type-0 Processor Local APIC records into the shared record-semantic validator. The physical processor-identity pass already decodes Type-0 records and rejects invalid processor flags; the explicit prefix validation is defense in depth and keeps the general physical record-validation path aligned with the in-memory parser. The exhaustive type/length oracle checks the Type-0 copy boundary. Kernel capability estimate remains 19%.
+
+The Set 1 US-ASCII keypad regression now exhausts Num Lock, Shift, and Caps Lock combinations for every numeric keypad digit and decimal key. It verifies the Num Lock XOR Shift rule, invariant keypad arithmetic operators, and rejection of releases, extended navigation events, Ctrl, and Alt combinations. Kernel capability estimate remains 19%.

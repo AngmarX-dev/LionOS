@@ -2346,7 +2346,78 @@ pub fn extended_prefix_precedence_self_test() -> bool {
     true
 }
 
+/// Exhaust the numeric-keypad mode matrix for every digit and decimal key.
+///
+/// Num Lock XOR Shift selects numeric output; Caps Lock is irrelevant. The
+/// keypad arithmetic keys remain printable in either mode, while extended
+/// navigation, Ctrl, Alt, and release events must never become text.
+pub fn keypad_ascii_mode_matrix_self_test() -> bool {
+    const NUMERIC_KEYS: [(u8, u8); 11] = [
+        (0x47, b'7'), (0x48, b'8'), (0x49, b'9'),
+        (0x4B, b'4'), (0x4C, b'5'), (0x4D, b'6'),
+        (0x4F, b'1'), (0x50, b'2'), (0x51, b'3'),
+        (0x52, b'0'), (0x53, b'.'),
+    ];
+    const OPERATORS: [(u8, u8); 3] = [
+        (0x37, b'*'), (0x4A, b'-'), (0x4E, b'+'),
+    ];
+
+    for num_lock in [false, true] {
+        for shift in [false, true] {
+            for caps_lock in [false, true] {
+                let mut modifiers = 0;
+                if num_lock { modifiers |= MOD_NUM_LOCK; }
+                if shift { modifiers |= MOD_SHIFT; }
+                if caps_lock { modifiers |= MOD_CAPS_LOCK; }
+                let numeric_mode = num_lock ^ shift;
+
+                for (scancode, digit) in NUMERIC_KEYS {
+                    let event = KeyEvent {
+                        scancode,
+                        extended: false,
+                        pressed: true,
+                        modifiers: KeyModifiers(modifiers),
+                    };
+                    let expected = if numeric_mode { Some(digit) } else { None };
+                    if key_event_to_ascii(event) != expected {
+                        return false;
+                    }
+                    if key_event_to_ascii(KeyEvent { pressed: false, ..event }).is_some() {
+                        return false;
+                    }
+                    if key_event_to_ascii(KeyEvent { extended: true, ..event }).is_some() {
+                        return false;
+                    }
+                    if key_event_to_ascii(KeyEvent {
+                        modifiers: KeyModifiers(modifiers | MOD_CTRL), ..event
+                    }).is_some()
+                        || key_event_to_ascii(KeyEvent {
+                            modifiers: KeyModifiers(modifiers | MOD_ALT), ..event
+                        }).is_some()
+                    {
+                        return false;
+                    }
+                }
+
+                for (scancode, symbol) in OPERATORS {
+                    let event = KeyEvent {
+                        scancode,
+                        extended: false,
+                        pressed: true,
+                        modifiers: KeyModifiers(modifiers),
+                    };
+                    if key_event_to_ascii(event) != Some(symbol) {
+                        return false;
+                    }
+                }
+            }
+        }
+    }
+    true
+}
+
 pub fn decoder_self_test() -> bool {
+    if !keypad_ascii_mode_matrix_self_test() { return false; }
     if !extended_prefix_precedence_self_test() {
         return false;
     }
