@@ -590,6 +590,30 @@ fn reallocation_self_test() -> bool {
                 == ((index as u8).wrapping_mul(3) ^ 0xA7)
         });
 
+    // A size whose alignment rounding exceeds isize::MAX cannot form a Layout.
+    // The rejection must happen before the original allocation or bitmap changes.
+    let occupied_before_overflow_resize = allocated_bytes();
+    let mut bitmap_before_overflow_resize = [0u32; WORDS];
+    {
+        let state = STATE.lock();
+        for index in 0..WORDS {
+            bitmap_before_overflow_resize[index] =
+                unsafe { ptr::read_volatile(state.bitmap.as_ptr().add(index)) };
+        }
+    }
+    let overflow_resize = unsafe { reallocate(original, old_layout, usize::MAX) };
+    let overflow_bitmap_unchanged = {
+        let state = STATE.lock();
+        bitmap_matches_snapshot(&state, &bitmap_before_overflow_resize)
+    };
+    let overflow_resize_preserved = overflow_resize.is_null()
+        && allocated_bytes() == occupied_before_overflow_resize
+        && overflow_bitmap_unchanged
+        && (0..old_layout.size()).all(|index| unsafe {
+            ptr::read_volatile(original.add(index))
+                == ((index as u8).wrapping_mul(3) ^ 0xA7)
+        });
+
     let grown_layout = match Layout::from_size_align(112, 16) {
         Ok(layout) => layout,
         Err(_) => { unsafe { ALLOCATOR.dealloc(original, old_layout); } return false; }
@@ -691,7 +715,7 @@ fn reallocation_self_test() -> bool {
         unsafe { ALLOCATOR.dealloc(moving, move_layout); }
     }
     unsafe { ALLOCATOR.dealloc(blocker, blocker_layout); }
-    zero_resize_preserved && failure_preserved && valid && moved_valid
+    zero_resize_preserved && overflow_resize_preserved && failure_preserved && valid && moved_valid
 }
 
 /// Differentially verify every half-open range across two adjacent bitmap words.
