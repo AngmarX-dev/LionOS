@@ -13,6 +13,8 @@ const APIC_ID_OFFSET: usize = 0x20;
 const APIC_VERSION_OFFSET: usize = 0x30;
 // PWT|PCD selects the uncached PAT entry in the kernel's default PAT policy.
 const MMIO_UNCACHED_FLAGS: u32 = (1 << 3) | (1 << 4);
+// Keep the APIC probe's cache policy pinned to PWT|PCD (uncached PAT entry).
+const _: [(); 1] = [(); (MMIO_UNCACHED_FLAGS == 0x18) as usize];
 const APIC_ID_RESERVED_MASK: u32 = 0x00FF_FFFF;
 const APIC_VERSION_RESERVED_MASK: u32 = 0xFE00_FF00;
 
@@ -20,7 +22,7 @@ const APIC_VERSION_RESERVED_MASK: u32 = 0xFE00_FF00;
 pub struct ApicVersion {
     pub version: u8,
     pub max_lvt_entry: u8,
-    /// IA32_APIC_BASE local APIC version register bit 24.
+    /// xAPIC version-register bit 24.
     pub eoi_broadcast_suppression_supported: bool,
 }
 
