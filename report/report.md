@@ -2600,3 +2600,12 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Behavior:** No production keymap or decoder behavior changed. The new self-test is integrated into the existing keyboard decoder boot test and runs during QEMU boot.
 - **Validation:** Exact-SHA CI is required to verify the Rust source-tree guard, freestanding Rust compilation, Multiboot2 validation, ISO packaging, and QEMU boot. No physical keyboard test is claimed.
 - **Scope and progress:** Set 1 letter-to-ASCII modifier contract validation only; GUI unchanged. Kernel capability estimate remains 19%.
+
+
+## 2026-12-30 — Add bounded nonblocking UART batch receive
+
+- **Capability gap:** The 16550 driver exposed a nonblocking single-byte receive operation, but callers that wanted a short input batch had to repeat the API themselves and could not distinguish a filled output slice from exhaustion of a shared fixed polling budget through one result.
+- **Implementation:** Added `serial_try_read_bytes`, which writes valid received bytes into caller-owned storage without allocation and consumes at most 64 line-status snapshots per call. Its result includes the initialized prefix length and a stop reason distinguishing output-capacity completion, fixed-budget exhaustion, empty input, and receive errors. Receive errors retain the existing single-byte policy: a pending erroneous byte is drained and never exposed.
+- **Bounds and failure behavior:** A zero-length output slice performs no port I/O. Output beyond the returned prefix remains untouched. If an error follows valid bytes, the valid prefix remains available and the error flags plus discarded-byte state are returned.
+- **Validation:** Extended the existing UART receive self-test with boundary checks for output capacities 0, 1, 63, 64, 65, and `usize::MAX`, verifying the 64-snapshot cap and capacity-versus-budget stop classification. Exact-SHA CI must still verify freestanding compilation, Multiboot2 validation, ISO packaging, and QEMU boot. No physical UART loopback or hardware-in-loop receive test is claimed.
+- **Scope and progress:** 16550 polled receive API only; no interrupt-driven UART path, console integration, GUI changes, or progress-percentage increase. Kernel capability estimate remains 19%.

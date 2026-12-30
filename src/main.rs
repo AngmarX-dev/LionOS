@@ -443,6 +443,68 @@ pub(crate) enum SerialRxPoll {
     Error { flags: u8, discarded_byte: bool },
 }
 
+/// Maximum number of UART receive status snapshots consumed by one batch.
+const SERIAL_RX_BATCH_LIMIT: usize = 64;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum SerialRxBatchStop {
+    /// The caller's output slice has been filled (or has zero capacity).
+    CapacityReached,
+    /// The fixed per-call polling budget was consumed; more output space exists.
+    BudgetExhausted,
+    /// The UART reported no received byte.
+    InputEmpty,
+    /// A receive error occurred; any pending erroneous byte was discarded.
+    ReceiveError { flags: u8, discarded_byte: bool },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct SerialRxBatch {
+    /// Number of initialized bytes at the start of the caller's output slice.
+    pub bytes_read: usize,
+    /// Why the bounded receive operation stopped.
+    pub stop: SerialRxBatchStop,
+}
+
+const fn serial_rx_batch_limit(output_capacity: usize) -> usize {
+    if output_capacity < SERIAL_RX_BATCH_LIMIT {
+        output_capacity
+    } else {
+        SERIAL_RX_BATCH_LIMIT
+    }
+}
+
+const fn serial_rx_batch_capacity_stop(output_capacity: usize) -> SerialRxBatchStop {
+    if output_capacity <= SERIAL_RX_BATCH_LIMIT {
+        SerialRxBatchStop::CapacityReached
+    } else {
+        SerialRxBatchStop::BudgetExhausted
+    }
+}
+
+/// Check the batch's fixed work bound and capacity/budget stop distinction.
+fn serial_rx_batch_policy_self_test() -> bool {
+    let capacities = [0usize, 1, 63, 64, 65, usize::MAX];
+    for capacity in capacities {
+        let expected_limit = if capacity < SERIAL_RX_BATCH_LIMIT {
+            capacity
+        } else {
+            SERIAL_RX_BATCH_LIMIT
+        };
+        let expected_stop = if capacity <= SERIAL_RX_BATCH_LIMIT {
+            SerialRxBatchStop::CapacityReached
+        } else {
+            SerialRxBatchStop::BudgetExhausted
+        };
+        if serial_rx_batch_limit(capacity) != expected_limit
+            || serial_rx_batch_capacity_stop(capacity) != expected_stop
+        {
+            return false;
+        }
+    }
+    true
+}
+
 /// Classify one 16550 line-status snapshot without touching the data register.
 /// Receive errors take precedence so a corrupt byte is never exposed as input.
 const fn classify_serial_rx_status(status: u8) -> SerialRxStatus {
@@ -484,7 +546,7 @@ fn serial_rx_status_self_test() -> bool {
             return false;
         }
     }
-    true
+    serial_rx_batch_policy_self_test()
 }
 
 /// Read at most one received byte without waiting for input or blocking boot.
@@ -503,6 +565,47 @@ pub(crate) fn serial_try_read_byte() -> SerialRxPoll {
             }
             SerialRxPoll::Error { flags, discarded_byte: data_pending }
         }
+    }
+}
+
+
+/// Read a bounded batch of UART input without waiting for more data.
+///
+/// At most 64 line-status snapshots are consumed per call. Valid bytes are
+/// written contiguously at the start of `output`; its remaining suffix is
+/// untouched. A receive error stops the batch after the existing single-byte
+/// policy drains any pending erroneous byte. The result preserves a valid
+/// prefix and identifies whether input was empty, an error occurred, the
+/// caller's capacity was reached, or the fixed polling budget was exhausted.
+/// This API is polled and single-consumer; it performs no allocation.
+pub(crate) fn serial_try_read_bytes(output: &mut [u8]) -> SerialRxBatch {
+    let limit = serial_rx_batch_limit(output.len());
+    let mut bytes_read = 0;
+
+    while bytes_read < limit {
+        match serial_try_read_byte() {
+            SerialRxPoll::Byte(byte) => {
+                output[bytes_read] = byte;
+                bytes_read += 1;
+            }
+            SerialRxPoll::Empty => {
+                return SerialRxBatch {
+                    bytes_read,
+                    stop: SerialRxBatchStop::InputEmpty,
+                };
+            }
+            SerialRxPoll::Error { flags, discarded_byte } => {
+                return SerialRxBatch {
+                    bytes_read,
+                    stop: SerialRxBatchStop::ReceiveError { flags, discarded_byte },
+                };
+            }
+        }
+    }
+
+    SerialRxBatch {
+        bytes_read,
+        stop: serial_rx_batch_capacity_stop(output.len()),
     }
 }
 
