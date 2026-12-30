@@ -124,7 +124,152 @@ fn xapic_probe_mode_self_test() -> bool {
     true
 }
 
-/// Exhaustively validate the register field decoders and probe policy without touching hardware.
+/// Run the mapped-register lifecycle through injectable operations so cleanup
+/// ordering and failure paths can be verified without touching MMIO hardware.
+fn probe_xapic_registers_with<M, R, U>(
+    physical_base: u64,
+    mut map_page: M,
+    mut read_register: R,
+    mut unmap_page: U,
+) -> Result<LocalApicSnapshot, ApicProbeError>
+where
+    M: FnMut(u64, u32) -> bool,
+    R: FnMut(usize) -> u32,
+    U: FnMut() -> bool,
+{
+    if physical_base == 0 || physical_base & 0xFFF != 0 {
+        return Err(ApicProbeError::InvalidBaseState);
+    }
+    if !map_page(physical_base, MMIO_UNCACHED_FLAGS) {
+        return Err(ApicProbeError::MappingFailed);
+    }
+
+    let id_raw = read_register(APIC_ID_OFFSET);
+    let version_raw = read_register(APIC_VERSION_OFFSET);
+
+    if !unmap_page() {
+        return Err(ApicProbeError::UnmappingFailed);
+    }
+
+    let apic_id =
+        decode_apic_id_register(id_raw).ok_or(ApicProbeError::MalformedIdRegister)?;
+    let version = decode_apic_version_register(version_raw)
+        .ok_or(ApicProbeError::MalformedVersionRegister)?;
+
+    Ok(LocalApicSnapshot {
+        physical_base,
+        apic_id,
+        version,
+    })
+}
+
+/// Exercise successful, rejected, and failed mapping lifecycles with synthetic
+/// callbacks. The trace proves unmapping precedes register decoding failures.
+fn probe_register_lifecycle_self_test() -> bool {
+    fn run_case(
+        physical_base: u64,
+        id_raw: u32,
+        version_raw: u32,
+        map_succeeds: bool,
+        unmap_succeeds: bool,
+    ) -> (Result<LocalApicSnapshot, ApicProbeError>, usize, usize, usize, u16) {
+        use core::cell::Cell;
+
+        let map_calls = Cell::new(0usize);
+        let read_calls = Cell::new(0usize);
+        let unmap_calls = Cell::new(0usize);
+        let trace = Cell::new(0u16);
+
+        let result = probe_xapic_registers_with(
+            physical_base,
+            |base, flags| {
+                map_calls.set(map_calls.get() + 1);
+                trace.set((trace.get() << 4) | 1);
+                base == 0xFEE0_0000 && flags == MMIO_UNCACHED_FLAGS && map_succeeds
+            },
+            |offset| {
+                read_calls.set(read_calls.get() + 1);
+                if offset == APIC_ID_OFFSET {
+                    trace.set((trace.get() << 4) | 2);
+                    id_raw
+                } else {
+                    trace.set((trace.get() << 4) | 3);
+                    version_raw
+                }
+            },
+            || {
+                unmap_calls.set(unmap_calls.get() + 1);
+                trace.set((trace.get() << 4) | 4);
+                unmap_succeeds
+            },
+        );
+
+        (
+            result,
+            map_calls.get(),
+            read_calls.get(),
+            unmap_calls.get(),
+            trace.get(),
+        )
+    }
+
+    let valid_version = 0x14 | (5 << 16);
+    let (success, maps, reads, unmaps, trace) =
+        run_case(0xFEE0_0000, 0x2A00_0000, valid_version, true, true);
+    if success
+        != Ok(LocalApicSnapshot {
+            physical_base: 0xFEE0_0000,
+            apic_id: 0x2A,
+            version: ApicVersion {
+                version: 0x14,
+                max_lvt_entry: 5,
+            },
+        })
+        || (maps, reads, unmaps, trace) != (1, 2, 1, 0x1234)
+    {
+        return false;
+    }
+
+    let (bad_id, maps, reads, unmaps, trace) =
+        run_case(0xFEE0_0000, 1, valid_version, true, true);
+    if bad_id != Err(ApicProbeError::MalformedIdRegister)
+        || (maps, reads, unmaps, trace) != (1, 2, 1, 0x1234)
+    {
+        return false;
+    }
+
+    let (bad_version, maps, reads, unmaps, trace) =
+        run_case(0xFEE0_0000, 0x2A00_0000, valid_version | (1 << 8), true, true);
+    if bad_version != Err(ApicProbeError::MalformedVersionRegister)
+        || (maps, reads, unmaps, trace) != (1, 2, 1, 0x1234)
+    {
+        return false;
+    }
+
+    let (map_failed, maps, reads, unmaps, trace) =
+        run_case(0xFEE0_0000, 0x2A00_0000, valid_version, false, true);
+    if map_failed != Err(ApicProbeError::MappingFailed)
+        || (maps, reads, unmaps, trace) != (1, 0, 0, 1)
+    {
+        return false;
+    }
+
+    let (unmap_failed, maps, reads, unmaps, trace) =
+        run_case(0xFEE0_0000, 0x2A00_0000, valid_version, true, false);
+    if unmap_failed != Err(ApicProbeError::UnmappingFailed)
+        || (maps, reads, unmaps, trace) != (1, 2, 1, 0x1234)
+    {
+        return false;
+    }
+
+    let (invalid_base, maps, reads, unmaps, trace) =
+        run_case(0xFEE0_0001, 0x2A00_0000, valid_version, true, true);
+    invalid_base == Err(ApicProbeError::InvalidBaseState)
+        && (maps, reads, unmaps, trace) == (0, 0, 0, 0)
+}
+
+/// Exhaustively validate the register field decoders, probe policy, and
+/// temporary-mapping lifecycle without touching hardware.
 pub fn self_test() -> bool {
     let mut id = 0u32;
     while id <= u8::MAX as u32 {
@@ -174,7 +319,9 @@ pub fn self_test() -> bool {
         }
         reserved_bit += 1;
     }
-    xapic_probe_mode_self_test() && xapic_probe_feature_self_test()
+    xapic_probe_mode_self_test()
+        && xapic_probe_feature_self_test()
+        && probe_register_lifecycle_self_test()
 }
 
 /// Read the ID and version registers of a firmware-enabled xAPIC.
@@ -200,40 +347,18 @@ pub unsafe fn probe_xapic(
     if !xapic_probe_mode_is_eligible(state) {
         return Ok(None);
     }
-    if state.physical_base == 0 || state.physical_base & 0xFFF != 0 {
-        return Err(ApicProbeError::InvalidBaseState);
-    }
-
-    if !unsafe {
-        paging::map_kernel_page(
-            LOCAL_APIC_VIRTUAL_BASE,
-            state.physical_base,
-            MMIO_UNCACHED_FLAGS,
-        )
-    } {
-        return Err(ApicProbeError::MappingFailed);
-    }
-
     let register_base = LOCAL_APIC_VIRTUAL_BASE as *const u32;
-    let id_raw = unsafe {
-        core::ptr::read_volatile(register_base.add(APIC_ID_OFFSET / core::mem::size_of::<u32>()))
-    };
-    let version_raw = unsafe {
-        core::ptr::read_volatile(register_base.add(APIC_VERSION_OFFSET / core::mem::size_of::<u32>()))
-    };
-
-    if !unsafe { paging::unmap_kernel_page(LOCAL_APIC_VIRTUAL_BASE) } {
-        return Err(ApicProbeError::UnmappingFailed);
-    }
-
-    let apic_id = decode_apic_id_register(id_raw)
-        .ok_or(ApicProbeError::MalformedIdRegister)?;
-    let version = decode_apic_version_register(version_raw)
-        .ok_or(ApicProbeError::MalformedVersionRegister)?;
-
-    Ok(Some(LocalApicSnapshot {
-        physical_base: state.physical_base,
-        apic_id,
-        version,
-    }))
+    probe_xapic_registers_with(
+        state.physical_base,
+        |physical_base, flags| unsafe {
+            paging::map_kernel_page(LOCAL_APIC_VIRTUAL_BASE, physical_base, flags)
+        },
+        |offset| unsafe {
+            core::ptr::read_volatile(
+                register_base.add(offset / core::mem::size_of::<u32>()),
+            )
+        },
+        || unsafe { paging::unmap_kernel_page(LOCAL_APIC_VIRTUAL_BASE) },
+    )
+    .map(Some)
 }
