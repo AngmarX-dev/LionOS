@@ -395,6 +395,54 @@ pub(crate) fn self_test() -> bool {
             return false;
         }
 
+        // The first differing byte determines memcmp's result. Exercise every
+        // possible mismatch position, with later bytes deliberately ordered in
+        // the opposite direction so a scan that continues past the first
+        // mismatch cannot accidentally satisfy the oracle.
+        for first_difference in 0usize..4 {
+            for index in 0usize..4 {
+                let left_byte = if index < first_difference {
+                    0x40 + index as u8
+                } else if index == first_difference {
+                    0x80
+                } else {
+                    0x01
+                };
+                let right_byte = if index < first_difference {
+                    0x40 + index as u8
+                } else if index == first_difference {
+                    0x7F
+                } else {
+                    0xFE
+                };
+                left_ptr.add(index).write_volatile(left_byte);
+                right_ptr.add(index).write_volatile(right_byte);
+            }
+
+            let stack_before = current_stack_pointer();
+            let forward_full = memcmp(left_ptr.cast::<c_void>(), right_ptr.cast::<c_void>(), 4);
+            let reverse_full = memcmp(right_ptr.cast::<c_void>(), left_ptr.cast::<c_void>(), 4);
+            let equal_prefix = memcmp(
+                left_ptr.cast::<c_void>(),
+                right_ptr.cast::<c_void>(),
+                first_difference,
+            );
+            let mismatch_included = memcmp(
+                left_ptr.cast::<c_void>(),
+                right_ptr.cast::<c_void>(),
+                first_difference + 1,
+            );
+            if forward_full != 1
+                || reverse_full != -1
+                || equal_prefix != 0
+                || mismatch_included != 1
+                || current_stack_pointer() != stack_before
+                || !direction_flag_is_clear()
+            {
+                return false;
+            }
+        }
+
         // Shared one-byte fixtures are initialized before the bcmp matrix and
         // reused by the following memcmp ordering matrix.
         let mut scalar_left = MaybeUninit::<[u8; 1]>::uninit();

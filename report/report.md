@@ -2928,3 +2928,13 @@ Extracted the mapping from bounded PS/2 polling batch outcomes to the legacy sin
 - **Integration:** Added a dedicated serial success marker after the aggregate memory-ABI self-test and made that exact marker mandatory in the QEMU serial-log CI. No memory primitive implementation or runtime policy was changed.
 - **Documentation and progress:** README cache-buster advances to `v597`; README and SVG describe the complete NUL-position and nonzero-byte coverage. Kernel capability remains 19% (168.72/888 SVG units), because this is validation of an existing runtime ABI primitive, not a new kernel subsystem. GUI files remain untouched.
 - **Validation status:** Source-level checks verify the two exhaustive loops, explicit terminators, high-bit byte inclusion, stack/DF checks, and exact Rust/CI marker agreement. The new exact-SHA workflow must pass freestanding compilation, Multiboot2 validation, ISO packaging, QEMU boot, and serial-log assertions before runtime success is claimed.
+
+
+
+### Validate multi-byte `memcmp` first-difference precedence
+
+- **Coverage gap:** The existing exhaustive matrix covered all 65,536 ordered one-byte values, while the multi-byte smoke case only placed its first mismatch at one fixed position. It did not independently verify every possible first-difference position in the four-byte fixture.
+- **Regression coverage:** Added a four-position sweep. Each case creates an equal prefix, places an unsigned high-bit mismatch (`0x80` versus `0x7F`), and deliberately reverses the ordering of every later byte. The test checks forward and reverse full-range results, equality when the range ends before the mismatch, and the expected result when the mismatch is included. Each sweep case also verifies unchanged stack pointer and clear direction flag.
+- **Integration:** Added a dedicated serial success marker and made the exact marker mandatory in the QEMU serial-log CI. No memory primitive implementation or runtime policy changed.
+- **Documentation and progress:** README cache-buster advances to `v598`; README and SVG describe the first-difference precedence matrix. Kernel capability remains 19% (168.72/888 SVG units), because this strengthens validation of an existing ABI primitive rather than adding a new subsystem. GUI files remain untouched.
+- **Validation status:** Source-level checks verify all four mismatch positions, high-bit unsigned ordering, reversed trailing bytes, prefix-boundary checks, stack/DF checks, and exact Rust/CI marker agreement. Freestanding compilation, Multiboot2 validation, ISO packaging, QEMU boot, and serial-log assertions are pending for this exact commit.
