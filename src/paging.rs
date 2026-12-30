@@ -1091,6 +1091,40 @@ pub unsafe fn copy_physical_range(
     true
 }
 
+/// Differentially verify physical-copy alias rejection around the identity-map edge.
+fn physical_copy_alias_self_test() -> bool {
+    const EDGE_WINDOW: u64 = 16;
+    const SAMPLE_COUNT: u64 = EDGE_WINDOW * 2 + 1;
+    let first = IDENTITY_MAP_LIMIT - EDGE_WINDOW;
+
+    for destination_offset in 0..SAMPLE_COUNT {
+        let destination = first + destination_offset;
+        for source_offset in 0..SAMPLE_COUNT {
+            let physical_address = first + source_offset;
+            for length in 1..=EDGE_WINDOW {
+                let destination_end = destination + length;
+                let source_end = physical_address + length;
+                let identity_destination_end = core::cmp::min(
+                    destination_end,
+                    IDENTITY_MAP_LIMIT,
+                );
+                let expected_disjoint = destination >= IDENTITY_MAP_LIMIT
+                    || identity_destination_end <= physical_address
+                    || destination >= source_end;
+                let actual_disjoint = physical_copy_destination_disjoint_from_source(
+                    destination as usize,
+                    length as usize,
+                    physical_address,
+                );
+                if actual_disjoint != expected_disjoint {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
 /// Exercise physical-range copying across a page boundary and verify that
 /// temporary mappings release their allocator pins before frames are freed.
 fn physical_copy_self_test() -> bool {
@@ -1099,6 +1133,7 @@ fn physical_copy_self_test() -> bool {
     // Invalid requests must fail before touching the reserved scratch PTE.
     let mut empty_destination = [];
     let mut invalid_probe = [0u8; 1];
+    let alias_policy_valid = physical_copy_alias_self_test();
     let invalid_requests_rejected = unsafe {
         !copy_physical_range(0, &mut invalid_probe)
             && !copy_physical_range(1, &mut empty_destination)
@@ -1205,7 +1240,8 @@ fn physical_copy_self_test() -> bool {
     let scratch_unmapped = mapped_kernel_page(PHYSICAL_COPY_VIRTUAL).is_none();
     let released = first_unpinned && second_unpinned && scratch_unmapped
         && crate::memory::free_contiguous_frames(start, 2);
-    let small_copy_valid = invalid_requests_rejected && copied && bytes_match && released
+    let small_copy_valid = alias_policy_valid && invalid_requests_rejected
+        && copied && bytes_match && released
         && mapped_kernel_page_count() == Some(0);
     small_copy_valid && physical_copy_max_range_self_test()
 }
