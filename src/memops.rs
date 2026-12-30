@@ -318,6 +318,65 @@ pub(crate) fn self_test() -> bool {
             }
         }
 
+        // Exhaust memset's byte conversion and every valid offset/length pair in
+        // a bounded fixture. Guard bytes must remain unchanged for every fill.
+        let mut fill_matrix = MaybeUninit::<[u8; 12]>::uninit();
+        let fill_matrix_ptr = fill_matrix.as_mut_ptr().cast::<u8>();
+        for fill_value in 0u16..=u8::MAX as u16 {
+            for offset in 0usize..=12 {
+                for length in 0usize..=(12 - offset) {
+                    for index in 0..12 {
+                        fill_matrix_ptr.add(index).write_volatile(0xA5);
+                    }
+                    let target = fill_matrix_ptr.add(offset);
+                    let stack_before = current_stack_pointer();
+                    let result = memset(target.cast::<c_void>(), fill_value as c_int, length);
+                    if result != target.cast::<c_void>()
+                        || current_stack_pointer() != stack_before
+                        || !direction_flag_is_clear()
+                    { return false; }
+                    for index in 0..12 {
+                        let expected = if index >= offset && index < offset + length {
+                            fill_value as u8
+                        } else { 0xA5 };
+                        if fill_matrix_ptr.add(index).read_volatile() != expected {
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+
+        // C memset converts its int argument to unsigned char before filling.
+        // Include negative, oversized, and signed-boundary values explicitly.
+        let fill_values: [c_int; 10] = [
+            c_int::MIN, -257, -256, -1, 0, 255, 256, 257, 511, c_int::MAX,
+        ];
+        for fill_value in fill_values {
+            for offset in 0usize..=12 {
+                for length in 0usize..=(12 - offset) {
+                    for index in 0..12 {
+                        fill_matrix_ptr.add(index).write_volatile(0x5A);
+                    }
+                    let target = fill_matrix_ptr.add(offset);
+                    let stack_before = current_stack_pointer();
+                    let result = memset(target.cast::<c_void>(), fill_value, length);
+                    if result != target.cast::<c_void>()
+                        || current_stack_pointer() != stack_before
+                        || !direction_flag_is_clear()
+                    { return false; }
+                    for index in 0..12 {
+                        let expected = if index >= offset && index < offset + length {
+                            fill_value as u8
+                        } else { 0x5A };
+                        if fill_matrix_ptr.add(index).read_volatile() != expected {
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+
         // memcmp uses unsigned-byte ordering and stops at the first difference.
         let mut compare_left = MaybeUninit::<[u8; 4]>::uninit();
         let mut compare_right = MaybeUninit::<[u8; 4]>::uninit();
