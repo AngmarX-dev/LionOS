@@ -947,7 +947,6 @@ The contiguous-frame release regression suite now includes a 34-frame allocation
 
 The MMIO paging API now supports range-wide writable-permission transitions through `set_kernel_range_writable(virtual_address, length, writable)`. It preflights every covered page under one mapping-lock snapshot, requiring valid allocator pins, physical contiguity and identical permission/cache flags before changing any PTE. A second locked pass updates only the RW bit and invalidates each affected local TLB entry. QEMU coverage checks unaligned byte ranges, zero/out-of-window inputs, successful read-only/read-write transitions, and atomic rejection when one page has mismatched flags. This remains a BSP/single-core local-TLB API; remote shootdown and device-driver integration are not implemented. Estimated kernel progress remains approximately 54%.
 
-
 MMIO range permission preflight now computes and validates the exact final covered page before acquiring the mapping lock, then bounds every page walk against that page. QEMU additionally requests a three-page permission change over a two-page mapping and verifies that the unmapped tail rejects the operation without changing either valid PTE. This supplements the mixed-attribute atomicity test; progress remains approximately 54%.
 
 
@@ -1899,7 +1898,6 @@ The physical frame allocator already supported power-of-two boundary-constrained
 
 The CI run for `a85382c6ffcdbc6af252ed9be435a85f0b130f38` exposed a Rust compile error (`E0428`): `allocate_zeroed_contiguous_frames_with_boundary` had both the new shared-helper wrapper and a second standalone implementation in `src/memory.rs`. Removed the redundant standalone definition and retained the wrapper that delegates to the shared zeroing and rollback path. This preserves the public API and ensures both bounded and unbounded zeroed contiguous allocations use the same writable-identity-map validation and zero-before-return behavior. The prior CI failure occurred at compilation, so Multiboot2 validation, ISO packaging, and QEMU boot were skipped. Progress remains 19%; no new kernel subsystem was completed and no GUI files were changed. Fresh CI validation is pending.
 
-
 ## Validate low-address zeroed DMA frame allocation
 
 Added a dedicated QEMU boot regression for `allocate_zeroed_contiguous_frames_below_with_boundary`, which combines the physical-address ceiling and power-of-two boundary constraints. The test rejects zero count, zero ceiling, invalid/undersized/non-power-of-two boundaries, invalid alignment, and a ceiling below the allocator's managed range; every invalid request must preserve the free-frame count and allocator invariants. It then allocates and poisons a four-frame run below 16 MiB, releases it, and requires the combined API to recycle the same run while preserving four-frame alignment, the exclusive 16 MiB ceiling, and containment in one 64 KiB window. Every byte is checked for zero, duplicate release is rejected, and allocator accounting/invariants must return to their original state. This closes a validation gap for an existing allocator API; it does not add a new kernel subsystem, so progress remains 19%. No GUI files were changed. The previous commit's exact-SHA CI run #52528406486 passed source-tree verification, freestanding compilation, Multiboot2 validation, ISO packaging, and QEMU boot. This new regression requires fresh CI validation.
@@ -2849,7 +2847,6 @@ Extracted the mapping from bounded PS/2 polling batch outcomes to the legacy sin
 - **Validation:** Confirmed the call site remains unchanged, the exported symbol resolves to the exact driver-owned function, and the complete 256-value status sweep plus receive policy/data/batch tests remain in that function. README and SVG cache-buster advance to `v588`; the progress bar remains 19% (168.72/888) because this is a build-correctness fix, not a new kernel capability. No GUI changes.
 - **CI status:** The failed build was isolated to this visibility error; the new commit requires a fresh exact-SHA build and QEMU run before success can be claimed.
 
-
 ### Normalize UART text newlines without duplicating carriage returns
 
 - **Defect:** The UART text writer unconditionally inserted a carriage return before every line-feed byte. An input string already containing the conventional CRLF pair was therefore emitted as CRCRLF.
@@ -3719,3 +3716,11 @@ Legacy 8259 fail-closed recovery now uses one bounded two-attempt helper for bot
 - **Boot diagnostics:** The ACPI discovery line now reports the validated descriptor count and, when present, the first controller's ID, physical MMIO base, and GSI base. This is metadata only; it does not map or read controller registers, activate an APIC, or alter interrupt routing.
 - **Validation:** Source-level review confirms both parser paths use the same checked accumulator and the existing MADT uniqueness validation remains mandatory. Exact-SHA CI will validate the freestanding build and QEMU boot regression suite.
 - **Scope:** Only `src/bootinfo.rs`, `src/main.rs`, README, the progress SVG, and this append-only report changed. Kernel capability remains 19%; GUI files and legacy PIC routing are unchanged.
+
+### Bound the Local SAPIC UID-string boot regression runtime
+
+- **Failure:** Exact-HEAD QEMU CI run [52843617151](https://github.com/AngmarX-dev/LionOS/actions/runs/52843617151) built and packaged the kernel successfully but did not complete the boot regression suite within its 240-second allowance. The serial diagnostic identified Multiboot2 parser self-test code `0x7A`, which maps to `acpi_madt_sapic_uid_string_domain_is_exact`.
+- **Root cause:** The test invoked the full string validator for every content-byte position at every record length from 17 through 255. Each validation rescanned the record, making the nested position/length matrix cubic in the maximum record length. This was a test-complexity regression, not a parser rejection or a production MADT parsing failure.
+- **Correction:** Retained exhaustive coverage of all 256 byte values and all 239 valid record lengths. For each non-empty string length, embedded-NUL and non-ASCII rejection checks now target the first, middle, and final content positions, alongside the existing valid-string and missing-terminator checks. This bounds the test to quadratic work while preserving boundary-position coverage.
+- **Validation:** Source review confirms every record length remains covered, the complete one-byte ASCII domain remains exhaustive, and each non-empty length checks representative early/middle/late invalid bytes. The new exact-SHA QEMU CI run is required to confirm boot completion and all mandatory serial markers.
+- **Scope:** Only `src/bootinfo.rs`, README, the progress SVG, and this append-only report changed. Kernel capability remains 19%; no GUI files, APIC activation, or interrupt-routing behavior changed.
