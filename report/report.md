@@ -3062,3 +3062,12 @@ Extracted the mapping from bounded PS/2 polling batch outcomes to the legacy sin
 - **Accounting contract:** The reference seeds the entire incoming run frame-by-frame. The optimized scanner preserves its run-start convention by accounting for the already-open seeded run exactly once; the comparison therefore checks both suffix continuation and run-count boundaries.
 - **Documentation and progress:** README cache-buster advances to `v612`; README and SVG describe the complete carry domain. Overall kernel capability remains 19% (168.72/888 SVG units), because this is deeper validation of an existing allocator diagnostic rather than a new kernel subsystem. GUI files remain untouched.
 - **Validation status:** Source-level checks confirm the inclusive 0..=32 carry loop, all 65,536 masks, both half-word positions, all three independent metrics, and append-only report preservation. Exact-SHA freestanding compilation, Multiboot2 validation, ISO packaging, QEMU boot, and required serial markers are pending.
+
+
+### Verify Scroll Lock cannot affect Set 1 ASCII translation
+
+- **Coverage gap:** The exhaustive Set 1 translation policy matrix already crossed all 256 modifier-byte values, all 256 scancodes, and both extended states. It checked Caps Lock isolation for non-letter keys and Ctrl mapping invariance, but did not explicitly assert that the Scroll Lock state bit is text-neutral.
+- **Regression coverage:** Extended `ascii_modifier_policy_domain_self_test` to toggle `MOD_SCROLL_LOCK` for every existing scancode/modifier/extended-state combination and require the translated ASCII result to remain identical. This adds 131,072 differential comparisons while retaining the existing Alt, release, Ctrl, Caps Lock, and seven-bit output invariants.
+- **Boot integration:** The expanded check runs through the existing keyboard decoder self-test gate; no hardware protocol, interrupt routing, or GUI behavior changes.
+- **Documentation and progress:** README cache-buster advances to `v613`; README and SVG document Scroll Lock isolation. Overall kernel capability remains 19% (168.72/888 SVG units), because this closes a text-input validation gap in an existing driver rather than adding a new subsystem. GUI files remain untouched.
+- **Validation status:** Source-level checks confirm the exhaustive 256 × 256 × 2 domain, the Scroll Lock bit toggle, and equality of translated results. Exact-SHA freestanding compilation, Multiboot2 validation, ISO packaging, QEMU boot, and required serial markers are pending.
