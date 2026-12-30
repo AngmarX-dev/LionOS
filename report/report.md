@@ -3546,3 +3546,12 @@ Strengthened the callback-driven xAPIC lifecycle boundary regression: each forbi
 - **Regression coverage:** The scheduler boot self-test corrupts a live registration's generation to zero and verifies both the invariant checker and stale-plan commit reject it without starting idle execution. A separate fixture sets the generation to `u64::MAX`, attempts registration, and verifies the exact exhaustion error, no published idle context, no running state, unchanged generation, and preserved scheduler invariants.
 - **Scope:** Only `src/scheduler.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. The scheduler's runtime policy, architecture switch ABI, and GUI remain unchanged. Kernel capability remains 19%; this hardens validation and failure atomicity for the existing idle-stack lifecycle.
 - **Validation:** These regressions execute through the scheduler boot self-test in the freestanding kernel. The exact-SHA CI run must confirm Rust compilation, Multiboot2 validation, ISO packaging, and QEMU boot.
+
+
+### Unify scheduler stack-range overlap semantics
+
+- **Review finding:** Task registration, idle registration, and scheduler invariant validation each encoded half-open stack overlap with duplicated endpoint comparisons. The formulas currently agreed, but keeping several copies creates a maintenance hazard: a future boundary fix could allow a task/task collision while still rejecting task/idle collisions, or vice versa.
+- **Change:** Introduced one `const` half-open interval predicate and routed all scheduler stack-ownership comparisons through it. The predicate is shared by new task registration, idle-context registration, task-versus-idle invariant checks, and pairwise task-slot invariant checks.
+- **Regression coverage:** Compile-time assertions cover partial overlap, full containment, identical intervals, adjacency in both orders, and disjoint intervals. Adjacent stacks remain valid because the upper endpoint is exclusive.
+- **Scope:** Only `src/scheduler.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. No scheduler lifecycle policy, architecture handoff, memory mapping, or GUI code changed. Kernel capability remains 19%; this is consistency hardening for existing stack ownership, not a new subsystem.
+- **Validation:** The predicate is `const` and its boundary assertions are evaluated during the freestanding Rust build. Exact-SHA CI must confirm compilation, Multiboot2 validation, ISO packaging, and QEMU boot.
