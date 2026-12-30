@@ -3347,3 +3347,10 @@ Extracted the mapping from bounded PS/2 polling batch outcomes to the legacy sin
 ### Reject mixed legal and reserved xAPIC base-address bits
 
 Strengthened the callback-driven xAPIC lifecycle boundary regression: each forbidden address bit from 36 through 63 is now combined with the highest legal page-aligned IA32_APIC_BASE address field. This verifies that a value containing both a valid address field and a reserved high bit is rejected before map, register-read, or unmap callbacks. The test uses synthetic callbacks only; no APIC activation, MMIO hardware access, interrupt-routing change, or GUI work was introduced. The overall kernel capability estimate remains 19% because this is additional validation of the existing read-only probe, not a new kernel subsystem. Exact-SHA QEMU CI validation is pending.
+
+### Exercise every reserved xAPIC ID-register bit through the MMIO lifecycle
+
+- **Review finding:** The pure xAPIC ID decoder rejected every reserved bit in positions 0–23, but the callback-driven lifecycle regression only injected bit 0. This left the other reserved ID bits without direct coverage of the full map, ordered register reads, cleanup, and error-propagation path.
+- **Change:** Added a 24-case lifecycle sweep. Each reserved ID bit is injected independently while the version sample remains valid; every case must return `MalformedIdRegister` and preserve exactly one map, two ordered reads, and one unmap (trace `0x1234`).
+- **Safety and scope:** The sweep uses synthetic callbacks only. Production APIC probing, activation, register programming, interrupt routing, and GUI behavior are unchanged. Kernel capability remains 19% (168.72/888 SVG units), because this extends validation of the existing read-only probe rather than adding a subsystem.
+- **Validation:** Static review confirms all bit positions 0–23 are visited exactly once and each failure requires the complete cleanup trace. The preceding commit `0202261c27b13f495480a1823e98560f3a982504` passed exact-SHA workflow run `52776174704`. The new commit requires its own freestanding build, Multiboot2 validation, ISO packaging, QEMU boot, and serial-output checks.

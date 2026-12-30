@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=644" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=645" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -362,3 +362,5 @@ The xAPIC probe now has a compile-time guard that pins its MMIO mapping flags to
 The read-only xAPIC probe now uses one composed eligibility predicate for both CPU discovery prerequisites (CPUID/APIC/MSR) and firmware-selected controller state (BSP, globally enabled, not x2APIC). Its boot self-test exhausts the full 8×8 Cartesian product of these independent inputs, ensuring every ineligible combination is rejected before the MMIO mapping lifecycle can begin. Existing focused feature and mode tests remain in place; kernel capability remains 19%.
 
 The xAPIC lifecycle regression now combines each forbidden address bit (36–63) with the highest architecturally valid page-aligned IA32_APIC_BASE value. Every mixed legal/reserved value must be rejected before mapping or register callbacks; the check remains synthetic and does not enable APIC or alter interrupt routing. Kernel capability remains 19%; GUI scope is unchanged.
+
+The read-only xAPIC lifecycle self-test now injects each reserved ID-register bit (0–23) independently through the complete temporary mapping sequence. Every sample must report `MalformedIdRegister` after the ID/version reads and exactly one unmap, extending the existing pure decoder sweep to the callback-driven cleanup boundary. No APIC activation, interrupt routing, or GUI behavior changes; overall kernel capability remains 19%.
