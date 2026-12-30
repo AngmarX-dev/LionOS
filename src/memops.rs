@@ -585,6 +585,42 @@ pub(crate) fn self_test() -> bool {
             return false;
         }
 
+        // Differentially validate bcmp over every contiguous range of the
+        // four-byte shared fixture. The oracle checks equality only, matching
+        // bcmp's contract, and both operand directions must agree.
+        for range_start in 0usize..=4 {
+            for range_length in 0usize..=(4 - range_start) {
+                let mut expected_equal = true;
+                for index in 0usize..range_length {
+                    if left_ptr.add(range_start + index).read_volatile()
+                        != right_ptr.add(range_start + index).read_volatile()
+                    {
+                        expected_equal = false;
+                        break;
+                    }
+                }
+
+                let stack_before = current_stack_pointer();
+                let forward_equal = bcmp(
+                    left_ptr.add(range_start).cast::<c_void>(),
+                    right_ptr.add(range_start).cast::<c_void>(),
+                    range_length,
+                ) == 0;
+                let reverse_equal = bcmp(
+                    right_ptr.add(range_start).cast::<c_void>(),
+                    left_ptr.add(range_start).cast::<c_void>(),
+                    range_length,
+                ) == 0;
+                if forward_equal != expected_equal
+                    || reverse_equal != expected_equal
+                    || current_stack_pointer() != stack_before
+                    || !direction_flag_is_clear()
+                {
+                    return false;
+                }
+            }
+        }
+
         // Exhaust bcmp's equality-only contract across every ordered byte pair.
         // The exact nonzero result is deliberately ignored; only zero/nonzero
         // and symmetry are part of the public contract.
