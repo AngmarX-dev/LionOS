@@ -71,6 +71,27 @@ pub const fn decode_apic_version_register(value: u32) -> Option<ApicVersion> {
     }
 }
 
+/// The read-only xAPIC probe requires all three architectural discovery
+/// prerequisites. x2APIC capability alone does not disqualify xAPIC mode.
+const fn xapic_probe_features_available(cpuid: bool, apic: bool, msr: bool) -> bool {
+    cpuid && apic && msr
+}
+
+/// Exhaust all combinations of CPUID, APIC, and MSR availability.
+fn xapic_probe_feature_self_test() -> bool {
+    let mut flags = 0u8;
+    while flags < 8 {
+        let cpuid = flags & 1 != 0;
+        let apic = flags & 2 != 0;
+        let msr = flags & 4 != 0;
+        if xapic_probe_features_available(cpuid, apic, msr) != (cpuid && apic && msr) {
+            return false;
+        }
+        flags += 1;
+    }
+    true
+}
+
 /// A live xAPIC MMIO probe is permitted only on the BSP when firmware
 /// selected enabled xAPIC mode. Other modes must remain observationally untouched.
 const fn xapic_probe_mode_is_eligible(state: ApicBaseState) -> bool {
@@ -153,13 +174,14 @@ pub fn self_test() -> bool {
         }
         reserved_bit += 1;
     }
-    xapic_probe_mode_self_test()
+    xapic_probe_mode_self_test() && xapic_probe_feature_self_test()
 }
 
 /// Read the ID and version registers of a firmware-enabled xAPIC.
 ///
-/// Returns Ok(None) when APIC/MSR support is absent, the local APIC is
-/// disabled, or firmware selected x2APIC mode. No APIC state is modified.
+/// Returns Ok(None) when CPUID/APIC/MSR prerequisites are absent, this is
+/// not the BSP, the local APIC is disabled, or firmware selected x2APIC mode.
+/// No APIC state is modified.
 ///
 /// # Safety
 /// Paging must be active and initialized, this must run on the BSP before SMP
@@ -169,7 +191,7 @@ pub fn self_test() -> bool {
 pub unsafe fn probe_xapic(
     features: CpuFeatures,
 ) -> Result<Option<LocalApicSnapshot>, ApicProbeError> {
-    if !features.cpuid || !features.apic || !features.msr {
+    if !xapic_probe_features_available(features.cpuid, features.apic, features.msr) {
         return Ok(None);
     }
 

@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=569" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=570" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -298,3 +298,5 @@ The new xAPIC inspection layer adds a strictly read-only BSP probe for firmware-
 The Rust kernel QEMU smoke test now explicitly requires the xAPIC ID/version decoder self-test marker in its serial log. This makes the new architecture self-test a required CI assertion rather than relying only on later boot markers to detect an early halt. The optional hardware probe remains diagnostic: CI does not require QEMU or physical firmware to expose an enabled xAPIC. Kernel capability estimate remains 19%; GUI scope is unchanged.
 
 The xAPIC MMIO probe now enforces its BSP-only contract in executable code: a valid IA32_APIC_BASE snapshot from an application processor, disabled APIC mode, or x2APIC mode is skipped before any MMIO mapping. A hardware-independent policy test exhausts all eight combinations of BSP identity, global APIC enablement, and x2APIC selection, and QEMU CI requires the updated self-test marker. This closes a safety-contract gap without enabling APIC, changing routing, or adding SMP support; capability estimate remains 19%.
+
+The xAPIC probe self-test now also exhausts all eight combinations of CPUID instruction availability, architectural APIC support, and MSR support. A shared pure predicate gates the live probe, and the API documentation explicitly includes non-BSP processors among the skipped cases. x2APIC capability by itself remains compatible with a firmware-selected xAPIC mode; actual x2APIC enablement is still rejected by the IA32_APIC_BASE mode check. Capability estimate remains 19%.

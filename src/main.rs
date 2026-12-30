@@ -3519,7 +3519,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                 serial_write("[FAIL] xAPIC ID/version register decoder self-test failed\n");
                 halt_forever();
             }
-            serial_write("[ OK ] xAPIC ID/version decoders and BSP/firmware-mode probe policy validate all domains\n");
+            serial_write("[ OK ] xAPIC decoders and probe policy validate feature gates, BSP identity, and firmware modes\n");
             match unsafe { arch::apic::probe_xapic(cpu) } {
                 Ok(Some(snapshot)) => {
                     serial_write("[ OK ] Read-only xAPIC MMIO probe: ID=");
