@@ -3184,6 +3184,31 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                             serial_hex(io_apic.global_system_interrupt_base);
                         }
                         serial_write("\n");
+                        if let Some(io_apic) = madt.first_io_apic {
+                            let descriptor = arch::ioapic::IoApicDescriptor {
+                                id: io_apic.id,
+                                physical_address: io_apic.physical_address,
+                                global_system_interrupt_base: io_apic.global_system_interrupt_base,
+                            };
+                            match unsafe { arch::ioapic::probe_ioapic(descriptor) } {
+                                Ok(snapshot) => {
+                                    serial_write("[ OK ] Read-only I/O APIC MMIO probe: ID=");
+                                    serial_hex(snapshot.hardware_id.id as u32);
+                                    serial_write(" version=");
+                                    serial_hex(snapshot.version.version as u32);
+                                    serial_write(" max-redirection-index=");
+                                    serial_hex(snapshot.version.max_redirection_entry as u32);
+                                    serial_write(" GSI-last=");
+                                    serial_hex(snapshot.last_global_system_interrupt);
+                                    serial_write("\\n");
+                                }
+                                Err(error) => {
+                                    serial_write("[WARN] Read-only I/O APIC MMIO probe unavailable: ");
+                                    serial_write(error.as_str());
+                                    serial_write("\\n");
+                                }
+                            }
+                        }
                     }
                     None => {
                         serial_write("[WARN] ACPI root tables or MADT unavailable/invalid; continuing without APIC activation\n");

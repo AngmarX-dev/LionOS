@@ -258,7 +258,102 @@ pub fn self_test() -> bool {
 
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum ProbePolicyError { InvalidDescriptor, MappingFailed, SelectorFailed, UnmappingFailed, MalformedId, IdMismatch, MalformedVersion, GsiOverflow }
+/// Failure modes for the staged I/O APIC register probe.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ProbePolicyError {
+    InvalidDescriptor,
+    MappingFailed,
+    SelectorFailed,
+    UnmappingFailed,
+    MalformedId,
+    IdMismatch,
+    MalformedVersion,
+    GsiOverflow,
+}
+
+impl ProbePolicyError {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::InvalidDescriptor => "firmware I/O APIC descriptor is invalid",
+            Self::MappingFailed => "I/O APIC MMIO page could not be mapped",
+            Self::SelectorFailed => "I/O APIC register selector could not be written",
+            Self::UnmappingFailed => "temporary I/O APIC MMIO mapping could not be removed",
+            Self::MalformedId => "I/O APIC ID register contains reserved bits",
+            Self::IdMismatch => "I/O APIC hardware ID differs from the MADT descriptor",
+            Self::MalformedVersion => "I/O APIC version register contains reserved bits",
+            Self::GsiOverflow => "I/O APIC inclusive GSI range overflows u32",
+        }
+    }
+}
+
+/// Register snapshot obtained without changing I/O APIC routing configuration.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct IoApicSnapshot {
+    pub descriptor: IoApicDescriptor,
+    pub hardware_id: IoApicId,
+    pub version: IoApicVersion,
+    pub last_global_system_interrupt: u32,
+}
+
+// This fixed virtual page is reserved for the single BSP-side I/O APIC probe.
+// It is distinct from the local-APIC probe page and is released immediately.
+const IOAPIC_REGISTER_VIRTUAL_BASE: u32 = 0xFEC0_0000;
+const IOAPIC_SELECTOR_OFFSET: usize = 0x00;
+const IOAPIC_WINDOW_OFFSET: usize = 0x10;
+const IOAPIC_UNCACHED_FLAGS: u32 = (1 << 3) | (1 << 4);
+const _: [(); 1] = [(); (IOAPIC_UNCACHED_FLAGS == 0x18) as usize];
+
+/// Probe the first register pair of one firmware-described I/O APIC.
+///
+/// The selector register is written only to choose IOAPICID (0) and IOAPICVER
+/// (1); the data window is read with volatile 32-bit accesses. No redirection
+/// entry, mask, delivery mode, or interrupt-routing state is written.
+///
+/// # Safety
+/// Paging must be active, this must run on the BSP before SMP startup, and no
+/// other code may claim `IOAPIC_REGISTER_VIRTUAL_BASE` during the operation.
+/// The descriptor must originate from validated firmware metadata. The
+/// temporary mapping uses the kernel's uncached PWT|PCD policy and is removed
+/// before returning whenever mapping succeeded.
+pub unsafe fn probe_ioapic(
+    descriptor: IoApicDescriptor,
+) -> Result<IoApicSnapshot, ProbePolicyError> {
+    let registers = IOAPIC_REGISTER_VIRTUAL_BASE as *mut u32;
+    let (hardware_id, version, last_global_system_interrupt) = probe_policy_with(
+        descriptor,
+        |physical_address, flags| unsafe {
+            crate::paging::map_kernel_page(
+                IOAPIC_REGISTER_VIRTUAL_BASE,
+                physical_address,
+                flags,
+            )
+        },
+        |register_index| {
+            if register_index > 1 {
+                return false;
+            }
+            unsafe {
+                registers
+                    .add(IOAPIC_SELECTOR_OFFSET / core::mem::size_of::<u32>())
+                    .write_volatile(register_index);
+            }
+            true
+        },
+        || unsafe {
+            registers
+                .add(IOAPIC_WINDOW_OFFSET / core::mem::size_of::<u32>())
+                .read_volatile()
+        },
+        || unsafe { crate::paging::unmap_kernel_page(IOAPIC_REGISTER_VIRTUAL_BASE) },
+    )?;
+
+    Ok(IoApicSnapshot {
+        descriptor,
+        hardware_id,
+        version,
+        last_global_system_interrupt,
+    })
+}
 
 fn probe_policy_with<M,S,R,U>(d:IoApicDescriptor,mut map:M,mut select:S,mut read:R,mut unmap:U)
     ->Result<(IoApicId,IoApicVersion,u32),ProbePolicyError>
