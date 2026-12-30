@@ -602,8 +602,10 @@ fn xapic_probe_callback_gate_self_test() -> bool {
                 && mode_flags & 2 != 0
                 && mode_flags & 4 == 0;
             let expected = features_ready && mode_ready;
-            if result.is_ok() != true
-                || result.ok().flatten().is_some() != expected
+            let Ok(snapshot) = result else {
+                return false;
+            };
+            if snapshot.is_some() != expected
                 || state_reads.get() != features_ready as usize
                 || maps.get() != expected as usize
                 || reads.get() != (expected as usize) * 2
@@ -615,12 +617,47 @@ fn xapic_probe_callback_gate_self_test() -> bool {
         }
         feature_flags += 1;
     }
+    // A failed guarded IA32_APIC_BASE snapshot must stop before MMIO.
+    let state_reads = Cell::new(0usize);
+    let maps = Cell::new(0usize);
+    let reads = Cell::new(0usize);
+    let unmaps = Cell::new(0usize);
+    let missing_state = probe_xapic_with(
+        true,
+        true,
+        true,
+        || {
+            state_reads.set(state_reads.get() + 1);
+            None
+        },
+        |_, _| {
+            maps.set(maps.get() + 1);
+            true
+        },
+        |_| {
+            reads.set(reads.get() + 1);
+            0
+        },
+        || {
+            unmaps.set(unmaps.get() + 1);
+            true
+        },
+    );
+    if missing_state != Err(ApicProbeError::InvalidBaseState)
+        || state_reads.get() != 1
+        || maps.get() != 0
+        || reads.get() != 0
+        || unmaps.get() != 0
+    {
+        return false;
+    }
+
     true
 }
 
 /// Read the ID and version registers of a firmware-enabled xAPIC.
 ///
-//// Returns Ok(None) when CPUID/APIC/MSR prerequisites are absent, this is
+/// Returns Ok(None) when CPUID/APIC/MSR prerequisites are absent, this is
 /// not the BSP, the local APIC is disabled, or firmware selected x2APIC mode.
 /// No APIC state is modified.
 ///
