@@ -3039,6 +3039,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[ OK ] PS/2 polling batches enforce a maximum 16-byte hardware-service budget\n");
+    if !arch::keyboard::keyboard_poll_batch_result_self_test() {
+        serial_write("[FAIL] Keyboard poll-batch result projection self-test failed\\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] Keyboard poll-batch result projection exhausts all stop reasons and counter-priority combinations\\n");
 
     // Polling is unavailable until reset, identification and Set 1 setup all
     // complete. Exercise both readiness states without making boot depend on

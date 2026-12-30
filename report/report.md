@@ -2778,3 +2778,8 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 ### Synchronize the PS/2 retry-budget QEMU assertion
 
 The exact-SHA QEMU run for `3a420bb283a1b6b1e2f8dd3d49072c905cf8f4b4` completed its kernel build, Multiboot2 validation, ISO packaging, and boot. The PS/2 retry-budget self-test itself passed and emitted the updated diagnostic, but the workflow still grepped for the previous diagnostic wording. Updated the required QEMU serial assertion to match the exact current message emitted by `src/main.rs`. This is a CI assertion correction only; no kernel runtime behavior changed. Kernel capability remains 19%; GUI scope is unchanged.
+
+
+### Validate keyboard poll-batch result projection
+
+Extracted the mapping from bounded PS/2 polling batch outcomes to the legacy single-poll result into a pure `const fn`, keeping the existing precedence for IRQ ownership failure, initialization state, queue overflow, controller errors, auxiliary bytes, and queued scancodes. Added a boot self-test covering all six stop reasons and all eight zero/nonzero combinations of scancode, auxiliary, and controller-error counters (48 combinations). The boot diagnostic and required QEMU serial assertion make this regression part of CI. This refactor preserves runtime result semantics while making the compatibility boundary directly testable. Capability estimate remains 19%; GUI scope is unchanged.

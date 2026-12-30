@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=579" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=580" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -307,3 +307,6 @@ The PS/2 multi-byte device-command sequence self-test now exhausts all 256 possi
 
 
 QEMU CI assertion synchronization: the PS/2 multi-byte command-sequence boot diagnostic was updated when the exhaustive 256-budget regression was added, but its workflow grep still expected the previous wording. The kernel self-test and QEMU execution completed successfully through that diagnostic; CI failed on the stale string assertion before running the remaining serial checks. The workflow now matches the exact current boot marker. No kernel runtime behavior changed; capability remains 19%.
+
+
+Keyboard polling result projection: extracted the batch-to-single-result precedence into a pure `const fn` and added a boot regression that checks all six stop reasons against all eight zero/nonzero counter combinations. QEMU CI now requires the exact diagnostic, guarding the compatibility API against precedence regressions. Kernel capability remains 19%; no GUI changes.

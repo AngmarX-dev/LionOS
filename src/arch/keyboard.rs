@@ -510,9 +510,10 @@ pub fn poll_keyboard_batch(requested: u8) -> KeyboardPollBatch {
     batch
 }
 
-/// Read at most one controller output byte without waiting.
-pub fn poll_keyboard() -> KeyboardPollResult {
-    let batch = poll_keyboard_batch(1);
+/// Convert batch accounting and stop reason into the legacy single-poll result.
+/// The order is intentional: ownership failures and queue overflow take
+/// precedence, while a consumed error or auxiliary byte remains observable.
+pub const fn poll_batch_result(batch: KeyboardPollBatch) -> KeyboardPollResult {
     match batch.stop {
         KeyboardPollBatchStop::IrqNotMasked => KeyboardPollResult::IrqNotMasked,
         KeyboardPollBatchStop::NotInitialized => KeyboardPollResult::NotInitialized,
@@ -526,6 +527,52 @@ pub fn poll_keyboard() -> KeyboardPollResult {
         KeyboardPollBatchStop::BudgetExhausted if batch.auxiliary_discarded != 0 => KeyboardPollResult::AuxiliaryDiscarded,
         KeyboardPollBatchStop::BudgetExhausted => KeyboardPollResult::NoData,
     }
+}
+
+/// Exhaustively validate the batch-to-single-result projection over every
+/// stop reason and every zero/nonzero combination of the three counters.
+pub fn keyboard_poll_batch_result_self_test() -> bool {
+    let stops = [
+        KeyboardPollBatchStop::IrqNotMasked,
+        KeyboardPollBatchStop::NotInitialized,
+        KeyboardPollBatchStop::OutputEmpty,
+        KeyboardPollBatchStop::BudgetExhausted,
+        KeyboardPollBatchStop::QueueFull,
+        KeyboardPollBatchStop::ControllerErrorWithoutData,
+    ];
+    for stop in stops {
+        for mask in 0u8..8 {
+            let batch = KeyboardPollBatch {
+                stop,
+                scancodes_queued: mask & 1,
+                auxiliary_discarded: (mask >> 1) & 1,
+                controller_errors: (mask >> 2) & 1,
+                output_bytes_consumed: 0,
+            };
+            let expected = match stop {
+                KeyboardPollBatchStop::IrqNotMasked => KeyboardPollResult::IrqNotMasked,
+                KeyboardPollBatchStop::NotInitialized => KeyboardPollResult::NotInitialized,
+                KeyboardPollBatchStop::QueueFull => KeyboardPollResult::QueueFull,
+                KeyboardPollBatchStop::ControllerErrorWithoutData => KeyboardPollResult::ControllerError,
+                KeyboardPollBatchStop::OutputEmpty if batch.controller_errors != 0 => KeyboardPollResult::ControllerError,
+                KeyboardPollBatchStop::OutputEmpty if batch.auxiliary_discarded != 0 => KeyboardPollResult::AuxiliaryDiscarded,
+                KeyboardPollBatchStop::OutputEmpty => KeyboardPollResult::NoData,
+                KeyboardPollBatchStop::BudgetExhausted if batch.scancodes_queued != 0 => KeyboardPollResult::ScancodeQueued,
+                KeyboardPollBatchStop::BudgetExhausted if batch.controller_errors != 0 => KeyboardPollResult::ControllerError,
+                KeyboardPollBatchStop::BudgetExhausted if batch.auxiliary_discarded != 0 => KeyboardPollResult::AuxiliaryDiscarded,
+                KeyboardPollBatchStop::BudgetExhausted => KeyboardPollResult::NoData,
+            };
+            if poll_batch_result(batch) != expected {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Read at most one controller output byte without waiting.
+pub fn poll_keyboard() -> KeyboardPollResult {
+    poll_batch_result(poll_keyboard_batch(1))
 }
 
 /// Whether a poll result permits draining already queued scancodes.
