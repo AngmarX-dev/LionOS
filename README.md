@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=658" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=659" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -368,3 +368,6 @@ The read-only xAPIC probe now uses one composed eligibility predicate for both C
 The xAPIC lifecycle regression now combines each forbidden address bit (36–63) with the highest architecturally valid page-aligned IA32_APIC_BASE value. Every mixed legal/reserved value must be rejected before mapping or register callbacks; the check remains synthetic and does not enable APIC or alter interrupt routing. Kernel capability remains 19%; GUI scope is unchanged.
 
 The read-only xAPIC lifecycle self-test now injects each reserved ID-register bit (0–23) independently through the complete temporary mapping sequence. Every sample must report `MalformedIdRegister` after the ID/version reads and exactly one unmap, extending the existing pure decoder sweep to the callback-driven cleanup boundary. No APIC activation, interrupt routing, or GUI behavior changes; overall kernel capability remains 19%.
+
+
+The scheduler dispatch-plan boot regression now invalidates a prepared task proposal after the selected task transitions from `Ready` to `Blocked`, while scheduler invariants remain valid. It also changes only the saved task `EFLAGS` to a different ABI-valid value and confirms the original proposal is rejected without changing task state or publishing a current task. This covers both lifecycle and saved-context snapshot revalidation; kernel capability remains 19%.

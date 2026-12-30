@@ -2401,6 +2401,60 @@ impl Scheduler {
             return false;
         }
 
+        // A Ready task can become Blocked after a proposal is prepared.
+        // The scheduler remains internally valid, but the stale proposal must
+        // not revive a task whose lifecycle state has changed.
+        let mut blocked_scheduler = Self::new();
+        let blocked_task = match blocked_scheduler.create_task(0x1040, 0x2400, 0x3400) {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        if unsafe { blocked_scheduler.set_initial_stack(blocked_task, 0x33E8) }.is_err() {
+            return false;
+        }
+        let blocked_plan = match blocked_scheduler.plan_next_runnable() {
+            Ok(plan) => plan,
+            Err(_) => return false,
+        };
+        let blocked_index = blocked_task.slot as usize;
+        blocked_scheduler.slots[blocked_index].state = TaskState::Blocked;
+        let blocked_plan_rejected = blocked_scheduler.invariants_hold()
+            && blocked_scheduler.commit_dispatch_plan(blocked_plan)
+                == Err(SchedulerError::InvalidTransition)
+            && blocked_scheduler.current.is_none()
+            && blocked_scheduler.state(blocked_task) == Some(TaskState::Blocked)
+            && blocked_scheduler.invariants_hold();
+        if !blocked_plan_rejected {
+            return false;
+        }
+
+        // EFLAGS is part of the saved-context snapshot too. Changing only IF
+        // to another ABI-valid value must invalidate the original proposal.
+        let mut flags_scheduler = Self::new();
+        let flags_task = match flags_scheduler.create_task(0x1060, 0x2600, 0x3600) {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        if unsafe { flags_scheduler.set_initial_stack(flags_task, 0x35E8) }.is_err() {
+            return false;
+        }
+        let flags_plan = match flags_scheduler.plan_next_runnable() {
+            Ok(plan) => plan,
+            Err(_) => return false,
+        };
+        let flags_index = flags_task.slot as usize;
+        flags_scheduler.slots[flags_index].context.eflags ^= 0x200;
+        if !flags_scheduler.invariants_hold()
+            || flags_scheduler.commit_dispatch_plan(flags_plan)
+                != Err(SchedulerError::InvalidTransition)
+            || flags_scheduler.current.is_some()
+            || flags_scheduler.state(flags_task) != Some(TaskState::Ready)
+            || flags_scheduler.context(flags_task).map_or(true, |context| context.eflags != 0x202)
+            || !flags_scheduler.invariants_hold()
+        {
+            return false;
+        }
+
         // A plan is bound to the round-robin cursor that selected it. If the
         // cursor advances after planning, the old proposal must not commit.
         let mut cursor_scheduler = Self::new();
