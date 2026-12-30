@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=682" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=683" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -55,7 +55,7 @@ This inventory confirms that no C translation units remain in the current branch
 ## Implemented Foundations
 
 - The 32-bit boot entry probes EFLAGS.ID before executing CPUID, verifies that basic leaf 1 exists, and requires both PAE and SSE2 before enabling the corresponding CR4 features.
-- ACPI MADT discovery now returns the validated I/O APIC descriptor count and a compact snapshot of the first controller (ID, physical MMIO base, and GSI base) from both the in-memory and bounded physical-table readers. This is metadata only: it does not map or access an I/O APIC or change interrupt routing. The two-controller regression now writes a complete 12-byte type-1 record with the exact little-endian MMIO and GSI fields. A callback-driven probe policy validates temporary map/select/read/unmap ordering, descriptor identity and GSI overflow without touching hardware; live MMIO access remains deferred.
+- ACPI MADT discovery returns validated I/O APIC descriptors from both the in-memory and bounded physical-table readers. After paging initialization, the BSP maps the first descriptor using writable, uncached RW|PWT|PCD flags (0x1A), selects and reads only IOAPICID/IOAPICVER, validates the hardware identity and inclusive GSI range, then removes the temporary mapping. The two-controller MADT regression and callback-driven map/select/read/unmap policy tests remain in place. No redirection entries or interrupt-routing state are changed.
 - ACPI MADT Local APIC Address Override records take precedence over the fixed 32-bit header address; both in-memory and physical-table readers validate the effective address after processing the override. Invalid header addresses still fail when no override is present.
 - MADT Type-7 Local SAPIC records decode the numeric ACPI Processor UID from bytes 12–15, separately from the legacy one-byte ACPI Processor ID at byte 2. Processor-topology duplicate checks use the numeric UID and the (SAPIC ID, EID) hardware pair. The QEMU regression fixture recomputes the MADT checksum after mutating record identities, so it tests topology semantics on a valid table. Local SAPIC UID-string validation exhausts all 256 byte values and every record length from 17 through 255, checking first/middle/final content positions for embedded-NUL and non-ASCII rejection; each assertion now emits a distinct serial subcode on failure. MADT processor-identity comparison now reuses the initial validated table bounds and starts each inner scan immediately after its current record, avoiding repeated whole-table validation.
 
@@ -414,7 +414,7 @@ The QEMU CI gate also requires representative early-boot checks for physical-fra
 
 ### I/O APIC read-only register discovery
 
-After paging initialization and validated MADT discovery, the BSP maps the first firmware-described I/O APIC page with the uncached PWT|PCD policy. It selects and reads only IOAPICID and IOAPICVER, validates the hardware ID against the MADT descriptor, computes the inclusive GSI upper bound with checked arithmetic, and removes the temporary mapping. The selector write is limited to register selection; no redirection entries, masks, delivery modes, APIC enable state, or interrupt routing are changed. QEMU CI requires the resulting serial marker. The kernel capability estimate remains 19% because this is a read-only bring-up primitive, not operational interrupt routing.
+After paging initialization and validated MADT discovery, the BSP maps the first firmware-described I/O APIC page with writable, uncached RW|PWT|PCD flags (`0x1A`). The RW bit is required because IOREGSEL is written to select IOAPICID and IOAPICVER; PWT|PCD preserve the device-memory cache policy. The data window is read only with volatile 32-bit accesses. The probe validates the hardware ID against the MADT descriptor, computes the inclusive GSI upper bound with checked arithmetic, and removes the temporary mapping. No redirection entries, masks, delivery modes, APIC enable state, or interrupt routing are changed. QEMU CI requires the resulting serial marker. The kernel capability estimate remains 19% because this is a read-only bring-up primitive, not operational interrupt routing.
 
 
 The new I/O APIC probe diagnostics use real Rust newline escapes. The public probe error enum derives its traits exactly once; this follow-up keeps the production read-only MMIO probe's build surface clean without changing its hardware-access policy. Overall kernel capability remains 19%.

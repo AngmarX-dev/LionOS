@@ -3776,3 +3776,12 @@ Legacy 8259 fail-closed recovery now uses one bounded two-attempt helper for bot
 - **Correction:** Removed the duplicate derive while retaining the enum's public `Clone`, `Copy`, `Debug`, `Eq`, and `PartialEq` contract. Changed both new serial diagnostic terminators to a single Rust newline escape.
 - **Validation:** Source inspection confirms exactly one derive attribute on the enum and both diagnostics use the same newline representation as neighboring boot messages. The original feature commit's CI remains in progress; the correction is committed as a child rather than rewriting history.
 - **Scope:** Only `src/arch/ioapic.rs`, `src/main.rs`, README, progress SVG, and this append-only report changed. Progress remains 19%; GUI and interrupt routing remain untouched.
+
+
+### Fix I/O APIC MMIO write-protection fault
+
+- **Failure evidence:** Exact-HEAD QEMU run [52852372177](https://github.com/AngmarX-dev/LionOS/actions/runs/52852372177) built the freestanding kernel, validated Multiboot2, and packaged the ISO successfully, but the boot probe faulted at CR2 `0xFEC00000`. The page-fault error was `0x3` (supervisor write to a present, read-only page), and the controlled-fault regression correctly rejected this unexpected protection fault.
+- **Root cause:** The probe requested flags `0x18`, which set PWT|PCD but omitted the PAE PTE RW bit. The page was therefore mapped present and uncached but read-only. The first required IOREGSEL selector write triggered the protection fault before either identification register could be sampled.
+- **Correction:** Changed the I/O APIC temporary mapping flags to `0x1A` (RW|PWT|PCD). Added compile-time assertions for the writable and cache bits, and tightened the callback-driven policy regression to require this exact flag contract. Updated the boot marker and CI assertion so the writable-uncached policy is part of the required test evidence.
+- **Validation:** Build and QEMU boot must be rerun against this exact commit. Success requires the existing controlled page-fault regression to pass and the live read-only I/O APIC probe to emit its ID/version/GSI marker; the test does not accept or suppress unexpected faults.
+- **Safety and scope:** RW applies only to the temporary page mapping so software can write IOREGSEL. The probe still reads only IOAPICID/IOAPICVER, writes no redirection entry, and does not activate APIC routing. Kernel capability remains 19%; GUI files and interrupt-routing policy are unchanged.

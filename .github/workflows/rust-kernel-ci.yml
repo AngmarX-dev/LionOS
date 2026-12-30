@@ -524,7 +524,7 @@ jobs:
           grep -F "[ OK ] PIT same-divisor initialization is idempotent and invalid frequency preserves the live epoch" build/rust-serial.log
           grep -F "[ OK ] PIT rejects timebase reconfiguration after the first accepted timer tick" build/rust-serial.log
           grep -F "[ OK ] I/O APIC ID/version decoding, GSI bounds, fixed-delivery entries, and reserved-bit rejection validated" build/rust-serial.log
-          grep -F "[ OK ] I/O APIC probe policy validates map/select/read/unmap ordering and fail-closed cleanup" build/rust-serial.log
+          grep -F "[ OK ] I/O APIC probe policy validates writable uncached mapping, map/select/read/unmap ordering and fail-closed cleanup" build/rust-serial.log
           grep -F "[ OK ] Read-only I/O APIC MMIO probe: ID=" build/rust-serial.log
 
       - name: Upload boot diagnostics

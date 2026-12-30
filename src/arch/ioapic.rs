@@ -299,8 +299,12 @@ pub struct IoApicSnapshot {
 const IOAPIC_REGISTER_VIRTUAL_BASE: u32 = 0xFEC0_0000;
 const IOAPIC_SELECTOR_OFFSET: usize = 0x00;
 const IOAPIC_WINDOW_OFFSET: usize = 0x10;
-const IOAPIC_UNCACHED_FLAGS: u32 = (1 << 3) | (1 << 4);
-const _: [(); 1] = [(); (IOAPIC_UNCACHED_FLAGS == 0x18) as usize];
+// IOREGSEL is a write-only selector from the software perspective, so the
+// temporary device mapping must include RW as well as uncached PWT|PCD.
+const IOAPIC_MMIO_FLAGS: u32 = (1 << 1) | (1 << 3) | (1 << 4);
+const _: [(); 1] = [(); (IOAPIC_MMIO_FLAGS == 0x1A) as usize];
+const _: [(); 1] = [(); (IOAPIC_MMIO_FLAGS & (1 << 1) != 0) as usize];
+const _: [(); 1] = [(); (IOAPIC_MMIO_FLAGS & ((1 << 3) | (1 << 4)) == 0x18) as usize];
 
 /// Probe the first register pair of one firmware-described I/O APIC.
 ///
@@ -312,7 +316,7 @@ const _: [(); 1] = [(); (IOAPIC_UNCACHED_FLAGS == 0x18) as usize];
 /// Paging must be active, this must run on the BSP before SMP startup, and no
 /// other code may claim `IOAPIC_REGISTER_VIRTUAL_BASE` during the operation.
 /// The descriptor must originate from validated firmware metadata. The
-/// temporary mapping uses the kernel's uncached PWT|PCD policy and is removed
+/// temporary mapping is writable for IOREGSEL and uses the kernel's uncached PWT|PCD policy; it is removed
 /// before returning whenever mapping succeeded.
 pub unsafe fn probe_ioapic(
     descriptor: IoApicDescriptor,
@@ -358,7 +362,7 @@ fn probe_policy_with<M,S,R,U>(d:IoApicDescriptor,mut map:M,mut select:S,mut read
     ->Result<(IoApicId,IoApicVersion,u32),ProbePolicyError>
 where M:FnMut(u64,u32)->bool,S:FnMut(u32)->bool,R:FnMut()->u32,U:FnMut()->bool {
     if d.id>15 || d.physical_address==0 || d.physical_address&0xFFF!=0 {return Err(ProbePolicyError::InvalidDescriptor);}
-    if !map(d.physical_address,0x18){return Err(ProbePolicyError::MappingFailed);}
+    if !map(d.physical_address,IOAPIC_MMIO_FLAGS){return Err(ProbePolicyError::MappingFailed);}
     let id=if select(0){Some(read())}else{None};
     let ver=if id.is_some()&&select(1){Some(read())}else{None};
     let failed=id.is_none()||ver.is_none();
@@ -375,7 +379,7 @@ fn probe_policy_self_test()->bool {
     let d=IoApicDescriptor{id:3,physical_address:0xFEC00000,global_system_interrupt_base:24};
     let maps=Cell::new(0usize);let sels=Cell::new(0usize);let reads=Cell::new(0usize);let unmaps=Cell::new(0usize);let trace=Cell::new(0u32);
     let out=probe_policy_with(d,
-        |base,flags|{maps.set(maps.get()+1);trace.set((trace.get()<<4)|1);base==d.physical_address&&flags==0x18},
+        |base,flags|{maps.set(maps.get()+1);trace.set((trace.get()<<4)|1);base==d.physical_address&&flags==IOAPIC_MMIO_FLAGS},
         |index|{sels.set(sels.get()+1);trace.set((trace.get()<<4)|if index==0{2}else{4});true},
         ||{let n=reads.get();reads.set(n+1);trace.set((trace.get()<<4)|if n==0{3}else{5});if n==0{3<<24}else{0x11|(23<<16)}},
         ||{unmaps.set(unmaps.get()+1);trace.set((trace.get()<<4)|6);true});
