@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=618" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=619" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -317,3 +317,6 @@ UART transmit newline-policy self-test now exhausts every input pattern of lengt
 
 
 UART receive-batch validation now exhausts every ternary event stream (valid byte, empty input, receive error) of length 0 through 5 across output capacities 0 through 6: 2,548 stream/capacity combinations. An independent oracle checks the preserved byte prefix, untouched output suffix, exact poll count, and stop reason. The check is included in the existing UART boot self-test and required by the existing QEMU serial assertion. Kernel capability remains 19%; no hardware policy or GUI behavior changed.
+
+
+UART receive validation now also composes the single-status poll policy with the batch engine for all 256 line-status byte values and four valid-prefix lengths (0–3): 1,024 combinations. An independent oracle verifies error precedence and flags, pending-byte discard reporting, data-register callback count, poll count, valid-prefix preservation, and untouched output suffix. Kernel capability remains 19%; GUI scope is unchanged.

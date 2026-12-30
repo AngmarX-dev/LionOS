@@ -3112,3 +3112,13 @@ Extracted the mapping from bounded PS/2 polling batch outcomes to the legacy sin
 - **Integration:** Added the matrix to the existing UART receive self-test, which is already exercised during kernel boot and covered by the existing QEMU serial marker. No UART hardware access is used by the matrix.
 - **Scope:** `src/arch/uart.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report. No GUI files changed; capability remains 19%.
 - **Validation:** Static review confirms 2,548 generated combinations and all four oracle dimensions. Exact-SHA CI will validate compilation, boot self-tests, and QEMU marker enforcement.
+
+
+### Verify UART status-to-batch composition
+
+- **Coverage:** Added an integration self-test for every possible 16550 line-status byte (`0..=255`) after each valid-prefix length from zero through three: 1,024 combinations.
+- **Oracle:** Independently derives the receive-error flags and checks batch stop reason, propagated error flags, discarded-byte state, valid-prefix bytes, untouched output suffix, exact status/data callback counts, and poll count.
+- **Behavior:** Confirms that valid bytes before an error remain available, corrupt pending bytes are drained but never exposed, empty input stops cleanly, and valid data is followed by a subsequent empty poll.
+- **Integration:** Added to `serial_rx_status_self_test`, the existing boot-time UART receive test covered by the QEMU serial marker. The new test uses callbacks only and performs no port I/O.
+- **Scope:** UART source, README progress reference, SVG description, and this append-only report. No GUI files changed; capability remains 19%.
+- **Validation:** Static review confirms 1,024 combinations and checks all six oracle dimensions. Exact-SHA CI is required to confirm compilation and QEMU boot behavior.

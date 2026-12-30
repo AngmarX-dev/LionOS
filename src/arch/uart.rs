@@ -326,6 +326,91 @@ fn serial_rx_batch_event_matrix_self_test() -> bool {
     true
 }
 
+
+/// Verify that the single-byte UART policy composes correctly with batching.
+///
+/// Every possible line-status byte is tested after each short valid prefix.
+/// The oracle independently checks error precedence, propagated flags,
+/// discarded-byte reporting, callback counts, and untouched output bytes.
+fn serial_rx_batch_status_composition_self_test() -> bool {
+    for raw_status in 0u16..=u8::MAX as u16 {
+        let status = raw_status as u8;
+        let expected_errors = (status & 0x02)
+            | (status & 0x04)
+            | (status & 0x08)
+            | (status & 0x10)
+            | (status & 0x80);
+        let data_pending = status & SERIAL_LSR_DATA_READY != 0;
+
+        for prefix_len in 0usize..=3 {
+            let mut output = [0xCCu8; 5];
+            let mut event_index = 0usize;
+            let mut poll_calls = 0usize;
+            let mut data_reads = 0usize;
+            let actual = serial_rx_batch_with(&mut output, || {
+                poll_calls += 1;
+                if event_index < prefix_len {
+                    let byte = 0x30 + event_index as u8;
+                    event_index += 1;
+                    return SerialRxPoll::Byte(byte);
+                }
+                if event_index == prefix_len {
+                    event_index += 1;
+                    return serial_rx_poll_with(status, || {
+                        data_reads += 1;
+                        0xA5
+                    });
+                }
+                event_index += 1;
+                SerialRxPoll::Empty
+            });
+
+            let mut expected_output = [0xCCu8; 5];
+            for index in 0..prefix_len {
+                expected_output[index] = 0x30 + index as u8;
+            }
+
+            let (expected_bytes, expected_stop, expected_reads, expected_calls) =
+                if expected_errors != 0 {
+                    (
+                        prefix_len,
+                        SerialRxBatchStop::ReceiveError {
+                            flags: expected_errors,
+                            discarded_byte: data_pending,
+                        },
+                        usize::from(data_pending),
+                        prefix_len + 1,
+                    )
+                } else if data_pending {
+                    expected_output[prefix_len] = 0xA5;
+                    (
+                        prefix_len + 1,
+                        SerialRxBatchStop::InputEmpty,
+                        1,
+                        prefix_len + 2,
+                    )
+                } else {
+                    (
+                        prefix_len,
+                        SerialRxBatchStop::InputEmpty,
+                        0,
+                        prefix_len + 1,
+                    )
+                };
+
+            if actual.bytes_read != expected_bytes
+                || actual.stop != expected_stop
+                || output != expected_output
+                || data_reads != expected_reads
+                || poll_calls != expected_calls
+            {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 /// Classify one 16550 line-status snapshot without touching the data register.
 /// Receive errors take precedence so a corrupt byte is never exposed as input.
 const fn classify_serial_rx_status(status: u8) -> SerialRxStatus {
@@ -374,6 +459,7 @@ pub(crate) fn serial_rx_status_self_test() -> bool {
         && serial_rx_batch_policy_self_test()
         && serial_rx_batch_engine_self_test()
         && serial_rx_batch_event_matrix_self_test()
+        && serial_rx_batch_status_composition_self_test()
 }
 
 /// Apply the receive-register read policy to one captured line-status value.
