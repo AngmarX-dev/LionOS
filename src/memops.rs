@@ -443,6 +443,13 @@ pub(crate) fn self_test() -> bool {
             }
         }
 
+        // Restore the original shared fixture: later bcmp and memchr cases
+        // intentionally rely on its known byte pattern.
+        for index in 0usize..4 {
+            left_ptr.add(index).write_volatile([0x10, 0x80, 0x20, 0x30][index]);
+            right_ptr.add(index).write_volatile([0x10, 0x7F, 0xFF, 0x30][index]);
+        }
+
         // Shared one-byte fixtures are initialized before the bcmp matrix and
         // reused by the following memcmp ordering matrix.
         let mut scalar_left = MaybeUninit::<[u8; 1]>::uninit();

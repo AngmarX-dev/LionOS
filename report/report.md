@@ -2938,3 +2938,12 @@ Extracted the mapping from bounded PS/2 polling batch outcomes to the legacy sin
 - **Integration:** Added a dedicated serial success marker and made the exact marker mandatory in the QEMU serial-log CI. No memory primitive implementation or runtime policy changed.
 - **Documentation and progress:** README cache-buster advances to `v598`; README and SVG describe the first-difference precedence matrix. Kernel capability remains 19% (168.72/888 SVG units), because this strengthens validation of an existing ABI primitive rather than adding a new subsystem. GUI files remain untouched.
 - **Validation status:** Source-level checks verify all four mismatch positions, high-bit unsigned ordering, reversed trailing bytes, prefix-boundary checks, stack/DF checks, and exact Rust/CI marker agreement. Freestanding compilation, Multiboot2 validation, ISO packaging, QEMU boot, and serial-log assertions are pending for this exact commit.
+
+
+
+### Fix shared-fixture corruption in the multi-byte `memcmp` regression
+
+- **CI diagnosis:** Commit `51382f5` compiled and packaged successfully, but the QEMU memory-ABI aggregate test failed. The new first-difference sweep reused the existing four-byte fixture and left its final contents changed. Later `memchr` regression cases rely on the original fixture pattern (`10 80 20 30`), so the test itself contaminated a subsequent independent test.
+- **Correction:** Restore both four-byte operands to their original deterministic patterns immediately after the four-position sweep and before the shared `bcmp`/`memchr` checks. The first-difference coverage, reverse-order suffix, prefix-boundary assertions, stack check, and DF check remain intact.
+- **Documentation and progress:** README cache-buster advances to `v599`; README and SVG document fixture restoration. Kernel capability remains 19% (168.72/888 SVG units). No GUI files changed.
+- **Validation status:** Source-level checks confirm the restoration occurs after all four mismatch positions and before later shared-fixture consumers, with exact original byte arrays on both operands. The previous CI reached freestanding compilation, Multiboot2 validation, and ISO packaging successfully; exact-SHA QEMU rerun is pending.
