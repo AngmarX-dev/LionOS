@@ -62,14 +62,19 @@ const _: [(); 1] = [(); divisor_matches(divisor_for_hz(1_000), Some(1_193)) as u
 const _: [(); 1] = [(); divisor_matches(divisor_for_hz(PIT_INPUT_HZ), Some(1)) as usize];
 const _: [(); 1] = [(); divisor_matches(divisor_for_hz(PIT_INPUT_HZ + 1), None) as usize];
 
-/// Whether the PIT reload divisor may still be changed without invalidating
-/// conversions over the monotonic tick epoch.
-const fn timebase_reconfiguration_allowed(epoch_started: bool) -> bool {
-    !epoch_started
+/// Whether a PIT request is compatible with the established monotonic tick epoch.
+/// Once ticks have begun, only the already-configured divisor remains valid.
+const fn timebase_reconfiguration_allowed(
+    epoch_started: bool,
+    configured_divisor: u16,
+    requested_divisor: u16,
+) -> bool {
+    !epoch_started || configured_divisor == requested_divisor
 }
 
-const _: [(); 1] = [(); timebase_reconfiguration_allowed(false) as usize];
-const _: [(); 0] = [(); timebase_reconfiguration_allowed(true) as usize];
+const _: [(); 1] = [(); timebase_reconfiguration_allowed(false, 11_932, 4_773) as usize];
+const _: [(); 1] = [(); timebase_reconfiguration_allowed(true, 11_932, 11_932) as usize];
+const _: [(); 0] = [(); timebase_reconfiguration_allowed(true, 11_932, 4_773) as usize];
 
 /// Program channel 0 in square-wave mode. Caller must keep IRQ0 masked.
 /// Reprogramming is allowed only before the first accepted timer interrupt.
@@ -90,11 +95,18 @@ pub(crate) unsafe fn init(hz: u32) -> Option<u16> {
         }
     };
     // The time conversion APIs assume one fixed reload divisor for every tick
-    // in the current epoch. Permit boot-time reprogramming while IRQ0 is still
-    // masked, but fail closed once any real tick has been accepted.
-    if !timebase_reconfiguration_allowed(TICK_EPOCH_STARTED.load(Ordering::Acquire)) {
+    // in the current epoch. Once a real tick has been accepted, reject changes.
+    // An idempotent request for the active divisor succeeds without touching
+    // the hardware, so it cannot reset the timer phase or lose elapsed time.
+    let epoch_started = TICK_EPOCH_STARTED.load(Ordering::Acquire);
+    let configured = CONFIGURED_DIVISOR.load(Ordering::Acquire) as u16;
+    if !timebase_reconfiguration_allowed(epoch_started, configured, divisor) {
         super::pic::irq_restore(flags);
         return None;
+    }
+    if epoch_started {
+        super::pic::irq_restore(flags);
+        return Some(divisor);
     }
     outb(PIT_COMMAND, PIT_MODE_SQUARE_WAVE);
     outb(PIT_CHANNEL0, divisor as u8);
