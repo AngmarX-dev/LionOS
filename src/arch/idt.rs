@@ -189,11 +189,11 @@ enum UnhandledIrqOutcome {
 fn quarantine_unhandled_irq_with<M, F>(
     irq: u8,
     mut mask: M,
-    mut finish: F,
+    finish: F,
 ) -> UnhandledIrqOutcome
 where
     M: FnMut(u8) -> bool,
-    F: FnMut() -> bool,
+    F: FnOnce() -> bool,
 {
     let masked = mask(irq);
     let completed = finish();

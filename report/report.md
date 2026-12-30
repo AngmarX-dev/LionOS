@@ -3644,3 +3644,11 @@ Legacy 8259 fail-closed recovery now uses one bounded two-attempt helper for bot
 - **Regression coverage:** Added an early IDT self-test for successful mask-before-EOI ordering, mask failure followed by mandatory EOI attempt, and completion failure taking precedence after both callbacks have run. The tests use injected callbacks and never touch PIC ports.
 - **Scope:** Only src/arch/idt.rs, README.md, assets/kernel-progress-clean.svg, and this report changed. No GUI files or other kernel subsystems changed. Overall kernel capability remains 19%; this hardens failure ordering in the existing legacy IRQ dispatcher.
 - **Validation:** The new regression is part of IDT initialization and must pass the exact-SHA freestanding build, Multiboot2 validation, ISO packaging, and QEMU boot.
+
+
+### Correct one-shot ownership semantics for unhandled IRQ completion callback
+
+- **CI finding:** The first build rejected moving the non-Copy IrqCompletion token into the injected completion closure because the generic callback was constrained as FnMut. The transaction invokes completion exactly once, so requiring a reusable callback was unnecessarily restrictive and incompatible with the token's ownership semantics.
+- **Correction:** Changed the completion callback bound to FnOnce and removed the unnecessary mutable binding. The completion token is now moved into one single-use callback, matching the actual transaction contract without cloning or weakening the one-shot token.
+- **Validation:** The first exact-SHA CI run failed during Rust compilation at this ownership mismatch; Multiboot2 validation, ISO packaging, and QEMU boot were skipped. A new exact-SHA run is required to verify the correction.
+- **Scope:** Only src/arch/idt.rs, README.md, assets/kernel-progress-clean.svg, and this append-only report changed. Kernel capability remains 19%; GUI remains untouched.
