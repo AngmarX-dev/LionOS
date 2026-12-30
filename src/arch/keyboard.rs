@@ -2903,6 +2903,7 @@ pub fn ascii_modifier_policy_domain_self_test() -> bool {
 }
 
 pub fn decoder_self_test() -> bool {
+    if !queue_loss_reset_self_test() { return false; }
     if !letter_ascii_modifier_matrix_self_test() { return false; }
     if !keypad_ascii_mode_matrix_self_test() { return false; }
     if !ascii_modifier_policy_domain_self_test() { return false; }

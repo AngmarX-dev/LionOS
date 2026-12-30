@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=626" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=627" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -341,3 +341,6 @@ The PS/2 single-byte ACK tracker now exhaustively verifies all 254 non-ACK/non-R
 
 
 Keyboard queue-loss recovery now has an isolated state-reset self-test. It seeds every modifier, lock-key, prefix, and Pause-sequence field, then verifies complete decoder reset, generation advancement, LED-cache invalidation, and clean decoding of the first post-loss key. Kernel capability remains 19%; GUI scope is unchanged.
+
+
+The keyboard decoder's aggregate boot self-test now invokes the queue-loss recovery regression, so the complete modifier/lock/prefix/Pause reset and first-key-after-overflow checks execute in the normal diagnostic path. The preceding QEMU CI run completed successfully; the new integration is awaiting its own exact-SHA CI validation. Kernel capability remains 19%; GUI scope is unchanged.

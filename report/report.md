@@ -3189,3 +3189,12 @@ Extracted the mapping from bounded PS/2 polling batch outcomes to the legacy sin
 - **Regression coverage:** Added `queue_loss_reset_self_test`. It seeds all decoder state fields as active, applies a new loss generation, and verifies that all modifier and lock states are cleared, both prefix states are reset, the observed generation advances, and the LED cache becomes unknown. It also verifies that the first subsequent ordinary key is decoded without inherited extended or modifier state.
 - **Scope:** Only `src/arch/keyboard.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. No GUI, hardware I/O, IRQ, or controller protocol behavior changed. Kernel capability remains 19% (168.72/888 SVG units).
 - **Validation:** Static review confirms every mutable decoder-state field is seeded and asserted after recovery, and the helper is invoked by the live queue-loss path. Exact-SHA CI must validate freestanding compilation, Multiboot2 validation, ISO packaging, QEMU boot, and required serial markers.
+
+
+### Integrate queue-loss recovery into the decoder boot self-test
+
+- **Validation finding:** The previous commit's `queue_loss_reset_self_test` covered the complete reset helper but was not called by `decoder_self_test`; consequently, the regression was compiled but not executed by the normal decoder diagnostic.
+- **Correction:** Added an explicit early check in `decoder_self_test` so queue-loss recovery is part of the existing aggregate decoder boot-test path. The test continues to seed and verify all modifier, lock-key, extended-prefix, Pause-sequence, generation, and LED-cache state, then checks clean decoding of the first ordinary key after recovery.
+- **Prior CI:** Commit `c4803b45d7f0af2565f62760d60463e8c1fcde4f` completed Rust freestanding build, Multiboot2 validation, ISO packaging, and QEMU boot successfully in workflow run 1771.
+- **Scope:** Only `src/arch/keyboard.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report are changed. No GUI, hardware I/O, IRQ, or PS/2 protocol behavior is modified. Kernel capability remains 19% (168.72/888 SVG units).
+- **Validation:** Static consistency checks confirm exactly one integration call, the regression definition remains present, README cache-buster advances to v627, and SVG progress geometry remains 168.72/888 (19%). Exact-SHA CI must validate freestanding compilation, Multiboot2 validation, ISO packaging, QEMU boot, and required serial markers before further development.
