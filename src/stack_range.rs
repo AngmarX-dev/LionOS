@@ -6,15 +6,19 @@
 
 /// Return whether two half-open intervals share at least one address.
 ///
-/// Callers must validate that both intervals are non-empty and representable
-/// before invoking this predicate. Adjacent intervals are disjoint because
-/// neither interval includes its upper endpoint.
+/// Empty or reversed intervals never overlap. Callers must still validate that
+/// their ranges are representable and otherwise valid for the resource they
+/// describe. Adjacent intervals are disjoint because neither interval includes
+/// its upper endpoint.
 pub(crate) const fn stack_ranges_overlap(
     first_bottom: u32,
     first_top: u32,
     second_bottom: u32,
     second_top: u32,
 ) -> bool {
+    if first_bottom >= first_top || second_bottom >= second_top {
+        return false;
+    }
     first_bottom < second_top && second_bottom < first_top
 }
 
@@ -24,3 +28,9 @@ const _: [(); 1] = [(); stack_ranges_overlap(0x1000, 0x2000, 0x1000, 0x2000) as 
 const _: [(); 0] = [(); stack_ranges_overlap(0x1000, 0x2000, 0x2000, 0x3000) as usize];
 const _: [(); 0] = [(); stack_ranges_overlap(0x2000, 0x3000, 0x1000, 0x2000) as usize];
 const _: [(); 0] = [(); stack_ranges_overlap(0x1000, 0x2000, 0x3000, 0x4000) as usize];
+const _: [(); 0] = [(); stack_ranges_overlap(0x1800, 0x1800, 0x1000, 0x2000) as usize];
+const _: [(); 0] = [(); stack_ranges_overlap(0x1000, 0x1000, 0x1000, 0x2000) as usize];
+const _: [(); 0] = [(); stack_ranges_overlap(0x2000, 0x2000, 0x1000, 0x2000) as usize];
+const _: [(); 0] = [(); stack_ranges_overlap(0x2000, 0x1000, 0x1000, 0x3000) as usize];
+const _: [(); 0] = [(); stack_ranges_overlap(0x1000, 0x3000, 0x2000, 0x1000) as usize];
+const _: [(); 0] = [(); stack_ranges_overlap(0x1800, 0x1800, 0x1800, 0x1800) as usize];

@@ -3564,3 +3564,12 @@ Strengthened the callback-driven xAPIC lifecycle boundary regression: each forbi
 - **Regression coverage:** The shared compile-time matrix covers partial overlap, containment, identical intervals, adjacency in both orders, and disjoint intervals. Both logical scheduler ownership and physical stack-pool storage validation now use this exact policy.
 - **Scope:** Changed only kernel Rust modules plus the required README/SVG progress presentation and this append-only report. No GUI files, architecture switch ABI, allocator lifecycle, or scheduler policy changed. Kernel capability remains 19%; this removes a cross-subsystem consistency hazard rather than claiming a new capability.
 - **Validation:** Exact-SHA CI must verify the new module compiles for the freestanding i686 target, then pass Multiboot2 validation, ISO packaging, and QEMU boot.
+
+
+### Reject empty and reversed kernel stack intervals in the shared overlap predicate
+
+- **Review finding:** The shared half-open overlap helper documented non-empty intervals as a caller precondition. Its raw endpoint formula could nevertheless report an empty interval located inside another interval as overlapping. Current scheduler and stack-pool callers validate their ranges first, so this was not an observed runtime fault, but the crate-wide helper remained easy to misuse during future kernel development.
+- **Change:** The shared predicate now rejects either empty or reversed interval before applying the overlap formula. Valid non-empty interval behavior is unchanged; adjacent ranges remain non-overlapping.
+- **Regression coverage:** Added compile-time assertions for empty intervals at the lower endpoint, upper endpoint, and interior of a valid range; two identical empty intervals; and reversed first/second intervals. Existing partial-overlap, containment, equality, adjacency, and disjoint assertions remain.
+- **Scope:** Only `src/stack_range.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. Scheduler policy, stack allocation, architecture handoff, and GUI code are unchanged. Overall kernel capability remains 19%; this closes a defensive API-contract gap rather than adding a kernel subsystem.
+- **Validation:** Compile-time assertions are evaluated by the freestanding Rust build. Exact-SHA CI must confirm the i686 build, Multiboot2 validation, ISO packaging, and QEMU boot.
