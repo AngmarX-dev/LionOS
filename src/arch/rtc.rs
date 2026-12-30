@@ -5,6 +5,7 @@
 //! updating continuously or reports an invalid calendar value.
 
 use core::arch::asm;
+use crate::sync::SpinLock;
 
 const CMOS_INDEX: u16 = 0x70;
 const CMOS_DATA: u16 = 0x71;
@@ -27,6 +28,9 @@ const UPDATE_INHIBIT: u8 = 0x80;
 const PM_FLAG: u8 = 0x80;
 const UIP_POLL_LIMIT: usize = 100_000;
 const SNAPSHOT_RETRIES: usize = 8;
+
+// Serialize CMOS index/data selection across ordinary kernel callers.
+static CMOS_ACCESS_LOCK: SpinLock<()> = SpinLock::new(());
 
 /// Calendar fields returned by the CMOS RTC. A valid optional CMOS century
 /// register extends the supported year range; absent century data falls back
@@ -140,6 +144,76 @@ fn stable_snapshot(first: Option<RawTime>, second: Option<RawTime>) -> Option<Ra
     }
 }
 
+/// Retry complete samples until two adjacent reads agree or the budget expires.
+fn read_stable_snapshot_with<F>(mut read_sample: F) -> Option<RawTime>
+where
+    F: FnMut() -> Option<RawTime>,
+{
+    let mut attempt = 0usize;
+    while attempt < SNAPSHOT_RETRIES {
+        let first = read_sample();
+        let second = read_sample();
+        if let Some(snapshot) = stable_snapshot(first, second) {
+            return Some(snapshot);
+        }
+        attempt += 1;
+    }
+    None
+}
+
+/// Verify bounded retry behavior with synthetic samples and no CMOS I/O.
+fn stable_snapshot_retry_self_test() -> bool {
+    use core::cell::Cell;
+
+    let sample = RawTime {
+        second: 0x58, minute: 0x59, hour: 0x23,
+        day: 0x29, month: 0x02, year: 0x00, century: 0x20,
+        status_b: HOUR_24_MODE, status_d: RTC_VALID_RAM,
+    };
+    let changed = RawTime { second: 0x59, ..sample };
+
+    let calls = Cell::new(0usize);
+    let immediate = read_stable_snapshot_with(|| {
+        calls.set(calls.get() + 1);
+        Some(sample)
+    });
+    if immediate != Some(sample) || calls.get() != 2 {
+        return false;
+    }
+
+    let calls = Cell::new(0usize);
+    let after_torn_pair = read_stable_snapshot_with(|| {
+        let call = calls.get();
+        calls.set(call + 1);
+        if call == 0 { Some(sample) } else if call == 1 { Some(changed) } else { Some(sample) }
+    });
+    if after_torn_pair != Some(sample) || calls.get() != 4 {
+        return false;
+    }
+
+    let calls = Cell::new(0usize);
+    let after_missing_sample = read_stable_snapshot_with(|| {
+        let call = calls.get();
+        calls.set(call + 1);
+        match call {
+            0 => None,
+            1..=3 => Some(sample),
+            _ => None,
+        }
+    });
+    if after_missing_sample != Some(sample) || calls.get() != 4 {
+        return false;
+    }
+
+    let calls = Cell::new(0usize);
+    let exhausted = read_stable_snapshot_with(|| {
+        let call = calls.get();
+        calls.set(call + 1);
+        Some(if call & 1 == 0 { sample } else { changed })
+    });
+    exhausted.is_none() && calls.get() == SNAPSHOT_RETRIES * 2
+}
+
 unsafe fn read_raw_time() -> Option<RawTime> {
     if !wait_for_update_end() { return None; }
     let raw = RawTime {
@@ -244,27 +318,22 @@ const fn decode_raw(raw: RawTime) -> Option<RtcTime> {
     Some(RtcTime { year: full_year, month, day, hour, minute, second })
 }
 
-/// Read a stable RTC snapshot. The operation disables local maskable IRQs while
-/// selecting CMOS registers, performs bounded UIP polling, and compares two
-/// complete samples to avoid returning a torn calendar update.
+/// Read a stable RTC snapshot using bounded UIP polling and paired samples.
+///
+/// CMOS index/data port selection is serialized across CPUs by a spin lock.
+/// Local maskable interrupts remain enabled while the RTC is polled; interrupt
+/// handlers must not call this routine because they could interrupt a caller
+/// that owns the non-IRQ lock. NMI handlers and other firmware/driver code
+/// using ports 0x70/0x71 must follow the same CMOS ownership policy.
 ///
 /// # Safety
-/// Requires x86 CMOS ports 0x70/0x71 and exclusive ownership of CMOS register
-/// selection. This is BSP/single-CPU code; it does not coordinate NMI handlers
-/// or remote CPUs. The driver's documented NMI-enabled selection policy applies.
+/// Requires ring-0 access to x86 CMOS ports 0x70/0x71. The driver selects
+/// registers with NMI enabled (index bit 7 clear); this does not coordinate
+/// an NMI handler that independently changes CMOS selection.
 pub unsafe fn read_time() -> Option<RtcTime> {
-    let flags = crate::arch::pic::irq_save_disable();
-    let mut result = None;
-    for _ in 0..SNAPSHOT_RETRIES {
-        let first = read_raw_time();
-        let second = read_raw_time();
-        if let Some(snapshot) = stable_snapshot(first, second) {
-            result = decode_raw(snapshot);
-            break;
-        }
-    }
-    crate::arch::pic::irq_restore(flags);
-    result
+    let _guard = CMOS_ACCESS_LOCK.lock();
+    let snapshot = read_stable_snapshot_with(|| read_raw_time())?;
+    decode_raw(snapshot)
 }
 
 /// Independent reference decoder for exhaustive year-byte domain checks.
@@ -624,7 +693,8 @@ fn calendar_cycle_boundary_self_test() -> bool {
 
 /// Pure decoder fixtures used by the boot-time self-test.
 pub(crate) fn self_test() -> bool {
-    if !full_year_byte_domain_self_test()
+    if !stable_snapshot_retry_self_test()
+        || !full_year_byte_domain_self_test()
         || !hour_byte_domain_self_test()
         || !clock_field_byte_domain_self_test()
         || !status_register_domain_self_test()
