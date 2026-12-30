@@ -3142,3 +3142,13 @@ Extracted the mapping from bounded PS/2 polling batch outcomes to the legacy sin
 - **Oracle:** Independently checks the stop reason, scancode/auxiliary/error counts, output-byte consumption, and exact number of status snapshots. The matrix is included in `keyboard_poll_batch_result_self_test`.
 - **Scope:** `src/arch/keyboard.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report. No GUI files changed; capability remains 19%.
 - **Validation:** Static review confirms 27,990 event-stream/request combinations. Exact-SHA CI is required to confirm compilation and QEMU boot-time self-test behavior.
+
+
+
+### Verify PS/2 polling action input-flag isolation
+
+- **Coverage gap:** The exhaustive polling stream matrix covered accepted and queue-rejected scancodes, auxiliary bytes, and controller errors, but supplied a false queue-result flag for every non-scancode action. The helper contract requires that this flag affect only `ReadScancode`.
+- **Regression coverage:** Added a focused table-driven self-test crossing both queue-result flag values with all five action variants (NoData, ReadScancode, auxiliary discard, controller error with pending data, and controller error without pending data): **10 combinations**. Each case checks the complete batch result and whether polling continues. The test is called by the existing state-machine self-test and therefore remains behind the already-required keyboard boot diagnostic.
+- **Documentation cleanup:** Replaced a stale, misplaced comment that described the removed hardware-facing batch routine above the pure per-event accounting helper.
+- **Scope:** Only `src/arch/keyboard.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. Hardware port I/O, IRQ masking, PS/2 protocol behavior, and GUI files are untouched. Kernel capability remains 19% (168.72/888 SVG units).
+- **Validation:** Source consistency checks verify all five action variants, both flag values, all ten expected outcomes, and integration into the existing exhaustive state-machine test. Exact-SHA freestanding compilation, Multiboot2 validation, ISO packaging, QEMU boot, and required serial markers are delegated to CI.

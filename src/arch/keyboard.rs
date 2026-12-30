@@ -342,12 +342,109 @@ pub enum KeyboardPollResult {
     QueueFull,
 }
 
+/// Exhaust both values of the queue-result flag for every poll action.
+/// Non-scancode actions must ignore that flag; only ReadScancode consumes it.
+fn keyboard_poll_batch_step_input_contract_self_test() -> bool {
+    let actions = [
+        KeyboardPollAction::NoData,
+        KeyboardPollAction::ReadScancode,
+        KeyboardPollAction::DiscardAuxiliary,
+        KeyboardPollAction::DiscardControllerError { output_pending: false },
+        KeyboardPollAction::DiscardControllerError { output_pending: true },
+    ];
+
+    for action in actions {
+        for scancode_queued in [false, true] {
+            let mut actual = KeyboardPollBatch {
+                stop: KeyboardPollBatchStop::BudgetExhausted,
+                scancodes_queued: 0,
+                auxiliary_discarded: 0,
+                controller_errors: 0,
+                output_bytes_consumed: 0,
+            };
+            let continues = keyboard_poll_batch_step(&mut actual, action, scancode_queued);
+
+            let (expected, expected_continues) = match action {
+                KeyboardPollAction::NoData => (
+                    KeyboardPollBatch {
+                        stop: KeyboardPollBatchStop::OutputEmpty,
+                        scancodes_queued: 0,
+                        auxiliary_discarded: 0,
+                        controller_errors: 0,
+                        output_bytes_consumed: 0,
+                    },
+                    false,
+                ),
+                KeyboardPollAction::ReadScancode if scancode_queued => (
+                    KeyboardPollBatch {
+                        stop: KeyboardPollBatchStop::BudgetExhausted,
+                        scancodes_queued: 1,
+                        auxiliary_discarded: 0,
+                        controller_errors: 0,
+                        output_bytes_consumed: 1,
+                    },
+                    true,
+                ),
+                KeyboardPollAction::ReadScancode => (
+                    KeyboardPollBatch {
+                        stop: KeyboardPollBatchStop::QueueFull,
+                        scancodes_queued: 0,
+                        auxiliary_discarded: 0,
+                        controller_errors: 0,
+                        output_bytes_consumed: 1,
+                    },
+                    false,
+                ),
+                KeyboardPollAction::DiscardAuxiliary => (
+                    KeyboardPollBatch {
+                        stop: KeyboardPollBatchStop::BudgetExhausted,
+                        scancodes_queued: 0,
+                        auxiliary_discarded: 1,
+                        controller_errors: 0,
+                        output_bytes_consumed: 1,
+                    },
+                    true,
+                ),
+                KeyboardPollAction::DiscardControllerError { output_pending: true } => (
+                    KeyboardPollBatch {
+                        stop: KeyboardPollBatchStop::BudgetExhausted,
+                        scancodes_queued: 0,
+                        auxiliary_discarded: 0,
+                        controller_errors: 1,
+                        output_bytes_consumed: 1,
+                    },
+                    true,
+                ),
+                KeyboardPollAction::DiscardControllerError { output_pending: false } => (
+                    KeyboardPollBatch {
+                        stop: KeyboardPollBatchStop::ControllerErrorWithoutData,
+                        scancodes_queued: 0,
+                        auxiliary_discarded: 0,
+                        controller_errors: 1,
+                        output_bytes_consumed: 0,
+                    },
+                    false,
+                ),
+            };
+
+            if actual != expected || continues != expected_continues {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 /// Exhaust short PS/2 polling streams across every bounded request size.
 ///
 /// The six event kinds cover empty output, accepted and rejected keyboard
 /// bytes, auxiliary data, pending controller errors, and errors without data.
 /// An independent oracle checks accounting and the exact number of snapshots.
 fn keyboard_poll_batch_state_machine_self_test() -> bool {
+    if !keyboard_poll_batch_step_input_contract_self_test() {
+        return false;
+    }
+
     for event_count in 0usize..=4 {
         let pattern_count = 6usize.pow(event_count as u32);
         for mut pattern in 0..pattern_count {
@@ -511,13 +608,7 @@ const _: [(); 1] = [(); (bounded_poll_batch_limit(1) == 1) as usize];
 const _: [(); MAX_KEYBOARD_POLL_BATCH as usize] =
     [(); bounded_poll_batch_limit(u8::MAX) as usize];
 
-/// Consume at most the requested number of controller output bytes.
-///
- /// IRQ1 must remain masked so this routine is the queue's only hardware
- /// producer. Local interrupts stay disabled across the mask check and the
- /// complete bounded batch. Callers must serialize against device-command
- /// transactions; this API is single-CPU only.
-/// Apply one classified controller event to the bounded batch accounting.
+/// Apply one classified controller event to bounded batch accounting.
 /// Returns false when the event requires the batch to stop immediately.
 fn keyboard_poll_batch_step(
     batch: &mut KeyboardPollBatch,

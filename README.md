@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=621" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=622" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -326,3 +326,6 @@ UART receive-batch boundary validation now crosses capacities 63, 64, and 65 wit
 
 
 The PS/2 keyboard polling batch now runs through a hardware-independent accounting state machine. A 27,990-case stream/request matrix covers empty output, accepted and queue-rejected scancodes, auxiliary bytes, pending controller errors, and errors without data across all bounded request sizes. It checks stop precedence, exact status-snapshot counts, and all batch counters; real port reads remain in the hardware adapter under the existing IRQ-disabled critical section. Kernel capability remains 19%; GUI scope is unchanged.
+
+
+The PS/2 polling batch accounting helper now has a focused input-contract test for both values of the queue-result flag across every action variant (10 combinations). It verifies that only scancode events use the flag, while empty, auxiliary, and controller-error actions retain their defined accounting and stop behavior. Kernel capability remains 19%; GUI scope is unchanged.
