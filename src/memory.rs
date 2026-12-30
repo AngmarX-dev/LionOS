@@ -648,6 +648,53 @@ pub fn free_run_word_scan_self_test() -> bool {
         }
         mask += 1;
     }
+    // Cross every 16-bit bitmap pattern in both half-word positions
+    // with representative incoming suffix lengths around the 16-bit and
+    // 32-bit boundaries. The per-frame oracle models the complete prior run;
+    // the optimized scan carries its suffix and accounts for the run start
+    // exactly once. This checks interactions that isolated masks and isolated
+    // byte-lane carry tests do not combine.
+    let carry_lengths = [0u32, 1, 15, 16, 17, 31, 32];
+    let mut mask = 0u32;
+    while mask <= u16::MAX as u32 {
+        let mut half = 0usize;
+        while half < 2 {
+            let word = (mask as u16 as u32) << (half * 16);
+            let mut carry_index = 0usize;
+            while carry_index < carry_lengths.len() {
+                let carry = carry_lengths[carry_index];
+                let mut expected = empty_free_run_scan();
+                let mut actual = empty_free_run_scan();
+                let mut seeded = 0u32;
+                while seeded < carry {
+                    expected = free_run_scan_step(expected, true);
+                    actual = free_run_scan_step(actual, true);
+                    seeded += 1;
+                }
+                if carry != 0 {
+                    actual.metrics.free_run_count += 1;
+                }
+
+                let mut bit = 0u32;
+                while bit < 32 {
+                    expected = free_run_scan_step(expected, word & (1u32 << bit) != 0);
+                    bit += 1;
+                }
+                actual = free_run_scan_word(actual, word);
+                let reference = finish_free_run_scan(expected);
+                let optimized = finish_free_run_word_scan(actual);
+                if optimized.free_frames != reference.free_frames
+                    || optimized.largest_contiguous_run != reference.largest_contiguous_run
+                    || optimized.free_run_count != reference.free_run_count
+                {
+                    return false;
+                }
+                carry_index += 1;
+            }
+            half += 1;
+        }
+        mask += 1;
+    }
     true
 }
 
