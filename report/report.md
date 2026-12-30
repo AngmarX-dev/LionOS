@@ -3198,3 +3198,11 @@ Extracted the mapping from bounded PS/2 polling batch outcomes to the legacy sin
 - **Prior CI:** Commit `c4803b45d7f0af2565f62760d60463e8c1fcde4f` completed Rust freestanding build, Multiboot2 validation, ISO packaging, and QEMU boot successfully in workflow run 1771.
 - **Scope:** Only `src/arch/keyboard.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report are changed. No GUI, hardware I/O, IRQ, or PS/2 protocol behavior is modified. Kernel capability remains 19% (168.72/888 SVG units).
 - **Validation:** Static consistency checks confirm exactly one integration call, the regression definition remains present, README cache-buster advances to v627, and SVG progress geometry remains 168.72/888 (19%). Exact-SHA CI must validate freestanding compilation, Multiboot2 validation, ISO packaging, QEMU boot, and required serial markers before further development.
+
+
+### Cover repeated keyboard queue loss and generation wraparound
+
+- **Coverage gap:** The integrated queue-loss regression previously exercised one recovery transition. It did not directly verify a second loss after decoder state had become active again, nor the dropped-generation wrap boundary from `u32::MAX` to zero.
+- **Regression coverage:** Extended `queue_loss_reset_self_test` with a second loss episode. The test re-seeds representative modifier, lock-key, extended-prefix, and Pause-sequence state, marks the LED cache as synchronized, sets the observed generation to `u32::MAX`, and applies generation zero. It verifies all relevant state is cleared again, the observed generation advances across wraparound, the LED cache becomes unknown, and the first subsequent ordinary key has no inherited prefix or modifiers.
+- **Scope:** Only `src/arch/keyboard.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report are changed. No GUI, hardware I/O, IRQ, or PS/2 protocol behavior is modified. Kernel capability remains 19% (168.72/888 SVG units).
+- **Validation:** Static consistency checks verify both loss episodes, the explicit `u32::MAX` to zero transition, both LED invalidation assertions, and clean post-recovery key decoding. Exact-SHA CI must validate freestanding compilation, Multiboot2 validation, ISO packaging, QEMU boot, and required serial markers.

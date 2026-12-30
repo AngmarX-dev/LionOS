@@ -3120,6 +3120,47 @@ fn queue_loss_reset_self_test() -> bool {
 
     // A key immediately following recovery must be decoded as an ordinary,
     // non-extended event with no inherited modifier state.
+    if !matches!(
+        decoder.feed(0x30),
+        Some(KeyEvent { scancode: 0x30, extended: false, pressed: true, modifiers })
+            if modifiers.bits() == 0
+    ) {
+        return false;
+    }
+
+    // Exercise a second loss after new state has accumulated, including the
+    // dropped-generation counter wrapping from u32::MAX to zero.
+    decoder.extended_pending = true;
+    decoder.pause_sequence_index = 3;
+    decoder.left_shift = true;
+    decoder.right_ctrl = true;
+    decoder.left_alt = true;
+    decoder.caps_down = true;
+    decoder.caps_lock = true;
+    decoder.num_lock_down = true;
+    decoder.num_lock = true;
+    decoder.scroll_lock_down = true;
+    decoder.scroll_lock = true;
+    decoder.observed_dropped = u32::MAX;
+    led_cache.store(0x07, Ordering::Release);
+    decoder.apply_queue_loss_reset(0, &led_cache);
+
+    if decoder.extended_pending
+        || decoder.pause_sequence_index != 0
+        || decoder.left_shift || decoder.right_shift
+        || decoder.left_ctrl || decoder.right_ctrl
+        || decoder.left_alt || decoder.right_alt
+        || decoder.caps_down || decoder.caps_lock
+        || decoder.num_lock_down || decoder.num_lock
+        || decoder.scroll_lock_down || decoder.scroll_lock
+        || decoder.observed_dropped != 0
+        || decoder.modifiers().bits() != 0
+        || decoder.lock_led_mask() != 0
+        || led_cache.load(Ordering::Acquire) != KEYBOARD_LED_MASK_UNKNOWN
+    {
+        return false;
+    }
+
     matches!(
         decoder.feed(0x30),
         Some(KeyEvent { scancode: 0x30, extended: false, pressed: true, modifiers })

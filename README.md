@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=627" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=628" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -344,3 +344,6 @@ Keyboard queue-loss recovery now has an isolated state-reset self-test. It seeds
 
 
 The keyboard decoder's aggregate boot self-test now invokes the queue-loss recovery regression, so the complete modifier/lock/prefix/Pause reset and first-key-after-overflow checks execute in the normal diagnostic path. The preceding QEMU CI run completed successfully; the new integration is awaiting its own exact-SHA CI validation. Kernel capability remains 19%; GUI scope is unchanged.
+
+
+Queue-loss decoder recovery now also exercises a second loss after decoder state is re-established, including the dropped-generation wrap boundary from `u32::MAX` to zero. The test verifies complete state and LED-cache invalidation again, then confirms the first post-wrap key is decoded without stale modifiers or prefix state. Kernel capability remains 19%; GUI scope is unchanged.
