@@ -25,6 +25,52 @@ const _: [(); 1] = [(); match aligned_frame_index(257, 4) { Some(260) => 1, _ =>
 const _: [(); 1] = [(); match aligned_frame_index(257, 3) { None => 1, _ => 0 }];
 const _: [(); 1] = [(); match aligned_frame_index(usize::MAX, 2) { None => 1, _ => 0 }];
 
+/// Check that a non-empty half-open frame range stays inside one power-of-two window.
+const fn frame_range_within_boundary(start: usize, end: usize, boundary: usize) -> bool {
+    if boundary == 0 || boundary & (boundary - 1) != 0 || start >= end {
+        return false;
+    }
+    start / boundary == (end - 1) / boundary
+}
+
+/// Exhaust every non-empty range in a 64-frame window against a per-frame oracle.
+const fn frame_boundary_domain_is_exact() -> bool {
+    let mut boundary = 1usize;
+    while boundary <= 64 {
+        let mut start = 0usize;
+        while start < 64 {
+            let mut end = start + 1;
+            while end <= 64 {
+                let actual = frame_range_within_boundary(start, end, boundary);
+                let window = start / boundary;
+                let mut expected = true;
+                let mut frame = start + 1;
+                while frame < end {
+                    if frame / boundary != window {
+                        expected = false;
+                        break;
+                    }
+                    frame += 1;
+                }
+                if actual != expected {
+                    return false;
+                }
+                end += 1;
+            }
+            start += 1;
+        }
+        boundary *= 2;
+    }
+    true
+}
+const _: [(); 1] = [(); frame_boundary_domain_is_exact() as usize];
+const _: [(); 0] = [(); frame_range_within_boundary(0, 0, 16) as usize];
+const _: [(); 0] = [(); frame_range_within_boundary(4, 3, 16) as usize];
+const _: [(); 0] = [(); frame_range_within_boundary(0, 2, 0) as usize];
+const _: [(); 0] = [(); frame_range_within_boundary(0, 2, 3) as usize];
+const _: [(); 1] = [(); frame_range_within_boundary(15, 16, 16) as usize];
+const _: [(); 0] = [(); frame_range_within_boundary(15, 17, 16) as usize];
+
 /// Return the bitmap bits intersecting the half-open frame range in one word.
 const fn bitmap_range_mask(word_index: usize, start: usize, end: usize) -> u32 {
     let word_start = word_index * 32;
@@ -1736,7 +1782,7 @@ fn allocate_contiguous_frames_bounded_with_boundary(
             if let Some(boundary) = boundary_frames {
                 // A device boundary applies to the complete byte range: the
                 // first and last frame must belong to the same boundary window.
-                if start / boundary != (end - 1) / boundary {
+                if !frame_range_within_boundary(start, end, boundary) {
                     let next_boundary = (start / boundary).checked_add(1)?.checked_mul(boundary)?;
                     if next_boundary >= max_frame_exclusive { return None; }
                     candidate = next_boundary;
@@ -1925,7 +1971,7 @@ fn allocate_zeroed_contiguous_frames_inner(
         boundary != 0
             && boundary.is_power_of_two()
             && count <= boundary
-            && first_frame / boundary == (last_frame_exclusive - 1) / boundary
+            && frame_range_within_boundary(first_frame, last_frame_exclusive, boundary)
     });
 
     if address == 0 || end > ceiling as u64 || end > IDENTITY_MAP_LIMIT || !boundary_valid {
