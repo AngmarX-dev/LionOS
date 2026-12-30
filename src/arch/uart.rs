@@ -768,7 +768,21 @@ fn serial_tx_lock_self_test() -> bool {
         true
     });
 
-    !contended && owner_preserved && released && calls == 1 && !lock.is_locked()
+    let Some(global_owner) = SERIAL_TX_LOCK.try_lock() else {
+        return false;
+    };
+    let empty_write_succeeded = serial_write("");
+    let empty_write_preserved_owner = SERIAL_TX_LOCK.is_locked();
+    drop(global_owner);
+
+    !contended
+        && owner_preserved
+        && released
+        && calls == 1
+        && !lock.is_locked()
+        && empty_write_succeeded
+        && empty_write_preserved_owner
+        && !SERIAL_TX_LOCK.is_locked()
 }
 
 /// Verify LF/CRLF normalization, empty input, and failure continuation without
@@ -896,6 +910,11 @@ pub(crate) fn serial_tx_timeout_count() -> u32 {
 
 /// Write a message and report whether every byte reached the UART register.
 pub(crate) fn serial_write(message: &str) -> bool {
+    // An empty message has no UART side effects and succeeds independently
+    // of lock contention, matching the "all zero bytes were written" contract.
+    if message.is_empty() {
+        return true;
+    }
     serial_tx_transaction(&SERIAL_TX_LOCK, || {
         serial_write_with(message, serial_byte)
     })
