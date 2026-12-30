@@ -2553,55 +2553,66 @@ pub fn zeroed_contiguous_release_self_test() -> bool {
         return false;
     }
 
-    let Some(address) = allocate_contiguous_frames(FRAME_COUNT, 1) else {
-        return false;
-    };
-    if !zeroed_contiguous_range_valid(address, FRAME_COUNT) {
-        let _ = free_contiguous_frames(address, FRAME_COUNT);
-        return false;
-    }
+    // A live mapping reference on any frame must reject the complete run.
+    // Sweep every position so edge frames receive the same all-or-nothing
+    // protection as interior frames.
+    for pinned_index in 0..FRAME_COUNT {
+        let Some(address) = allocate_contiguous_frames(FRAME_COUNT, 1) else {
+            return false;
+        };
+        if !zeroed_contiguous_range_valid(address, FRAME_COUNT) {
+            let _ = free_contiguous_frames(address, FRAME_COUNT);
+            return false;
+        }
 
-    let byte_len = FRAME_COUNT * PAGE_SIZE as usize;
-    unsafe { core::ptr::write_bytes(address as *mut u8, 0xA5, byte_len); }
-    let middle_frame = address as u64 + PAGE_SIZE as u64;
-    if pin_frame_mapping(middle_frame).is_none() {
-        let _ = free_contiguous_frames(address, FRAME_COUNT);
-        return false;
-    }
+        let byte_len = FRAME_COUNT * PAGE_SIZE as usize;
+        unsafe { core::ptr::write_bytes(address as *mut u8, 0xA5, byte_len); }
+        let pinned_frame = address as u64 + (pinned_index * PAGE_SIZE as usize) as u64;
+        if pin_frame_mapping(pinned_frame).is_none() {
+            let _ = free_contiguous_frames(address, FRAME_COUNT);
+            return false;
+        }
 
-    let pinned_release_rejected = !free_zeroed_contiguous_frames(address, FRAME_COUNT)
-        && free_frame_count() == free_before - FRAME_COUNT as u32
-        && allocated_frame_mapping_refs_match(middle_frame, 1)
-        && (0..byte_len).all(|offset| unsafe {
-            core::ptr::read_volatile((address as *const u8).add(offset)) == 0xA5
+        let pinned_release_rejected = !free_zeroed_contiguous_frames(address, FRAME_COUNT)
+            && free_frame_count() == free_before - FRAME_COUNT as u32
+            && allocated_frame_mapping_refs_match(pinned_frame, 1)
+            && (0..byte_len).all(|offset| unsafe {
+                core::ptr::read_volatile((address as *const u8).add(offset)) == 0xA5
+            });
+        let unpinned = unpin_frame_mapping(pinned_frame).is_some();
+        let released = unpinned && free_zeroed_contiguous_frames(address, FRAME_COUNT);
+        let recycled = if released {
+            allocate_contiguous_frames(FRAME_COUNT, 1)
+        } else {
+            None
+        };
+        let same_run_reused = recycled == Some(address);
+        let contents_are_zero = same_run_reused && (0..byte_len).all(|offset| unsafe {
+            core::ptr::read_volatile((address as *const u8).add(offset)) == 0
         });
-    let unpinned = unpin_frame_mapping(middle_frame).is_some();
-    let released = unpinned && free_zeroed_contiguous_frames(address, FRAME_COUNT);
-    let recycled = if released {
-        allocate_contiguous_frames(FRAME_COUNT, 1)
-    } else {
-        None
-    };
-    let same_run_reused = recycled == Some(address);
-    let contents_are_zero = same_run_reused && (0..byte_len).all(|offset| unsafe {
-        core::ptr::read_volatile((address as *const u8).add(offset)) == 0
-    });
-    let recycled_run_released = recycled.map_or(false, |run| {
-        free_contiguous_frames(run, FRAME_COUNT)
-    });
+        let recycled_run_released = recycled.map_or(false, |run| {
+            free_contiguous_frames(run, FRAME_COUNT)
+        });
+
+        if !(pinned_release_rejected
+            && unpinned
+            && released
+            && same_run_reused
+            && contents_are_zero
+            && recycled_run_released
+            && free_frame_count() == free_before
+            && invariants_hold())
+        {
+            return false;
+        }
+    }
 
     partial_fixture_restored
-        && pinned_release_rejected
-        && unpinned
-        && released
-        && same_run_reused
-        && contents_are_zero
-        && recycled_run_released
         && free_frame_count() == free_before
         && invariants_hold()
 }
 
-/// Pin an allocator-owned physical frame while a kernel mapping exposes it.
+/// Pin an allocator-owned physical frame/// Pin an allocator-owned physical frame while a kernel mapping exposes it.
 /// Free frames are rejected; reserved and out-of-window device frames need no
 /// allocator reference. Multiple virtual aliases are reference-counted.
 pub(crate) fn pin_frame_mapping(address: u64) -> Option<()> {

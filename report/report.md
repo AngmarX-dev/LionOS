@@ -3427,3 +3427,11 @@ Strengthened the callback-driven xAPIC lifecycle boundary regression: each forbi
 - **Change:** Added a compile-time sweep over every power-of-two boundary from one frame through the highest target-width boundary. For each boundary, it checks the final representable non-empty range and the final single-frame range, and rejects a two-frame range that straddles the final window boundary when such a predecessor exists.
 - **Scope:** Only `src/memory.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. Runtime allocator policy and GUI code are untouched. Kernel capability remains 19%; this is boundary-validation hardening, not a new subsystem.
 - **Validation:** Static review confirms the sweep uses representable endpoints and terminates before doubling the highest boundary. The compile-time assertion will run during the freestanding Rust build; exact-SHA CI must validate compilation, Multiboot2 validation, ISO packaging, and QEMU boot.
+
+
+### Exercise zeroed contiguous release with pins at every run position
+
+- **Review finding:** The runtime self-test previously placed a live mapping reference only on the middle frame of a three-frame allocation. The production release path scans every frame, but the regression did not independently prove that a pin on the first or final frame also blocks the whole transaction.
+- **Change:** Expanded the BSP boot self-test to repeat the pinned-release transaction with the mapping reference on each of the three frame positions. Every iteration verifies rejection leaves the entire byte range unchanged, preserves free-frame accounting, and retains exactly one mapping reference on the pinned frame. After unpinning, it verifies zero-before-release, exact-run reuse, zero contents, and restoration of allocator invariants.
+- **Scope:** Only `src/memory.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. Allocator runtime policy and GUI code are untouched. Kernel capability remains 19%; this strengthens runtime regression coverage without adding a subsystem.
+- **Validation:** The self-test executes during the existing QEMU boot validation. Exact-SHA CI must confirm freestanding compilation, Multiboot2 validation, ISO packaging, and QEMU boot with the expanded test.
