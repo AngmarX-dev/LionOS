@@ -360,3 +360,5 @@ The xAPIC probe now has a compile-time guard that pins its MMIO mapping flags to
 
 
 The read-only xAPIC probe now uses one composed eligibility predicate for both CPU discovery prerequisites (CPUID/APIC/MSR) and firmware-selected controller state (BSP, globally enabled, not x2APIC). Its boot self-test exhausts the full 8×8 Cartesian product of these independent inputs, ensuring every ineligible combination is rejected before the MMIO mapping lifecycle can begin. Existing focused feature and mode tests remain in place; kernel capability remains 19%.
+
+The xAPIC lifecycle regression now combines each forbidden address bit (36–63) with the highest architecturally valid page-aligned IA32_APIC_BASE value. Every mixed legal/reserved value must be rejected before mapping or register callbacks; the check remains synthetic and does not enable APIC or alter interrupt routing. Kernel capability remains 19%; GUI scope is unchanged.

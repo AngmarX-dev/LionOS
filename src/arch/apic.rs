@@ -431,7 +431,9 @@ fn probe_register_lifecycle_self_test() -> bool {
     // address bit must be rejected before the mapper can observe the base.
     let mut address_bit = 36u32;
     while address_bit < 64 {
-        let invalid_base = 1u64 << address_bit;
+        // Combine each forbidden high bit with the highest legal address field.
+        // This rejects mixed legal/reserved values, not only isolated high-bit samples.
+        let invalid_base = 0x0000_0F_FFFF_F000 | (1u64 << address_bit);
         let (invalid, maps, reads, unmaps, trace) =
             run_case(invalid_base, 0x2A00_0000, valid_version, true, true);
         if invalid != Err(ApicProbeError::InvalidBaseState)
