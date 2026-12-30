@@ -2393,7 +2393,11 @@ pub fn self_test_failure_code() -> u32 {
     // Distinct controllers are retained as a count plus the first descriptor,
     // without allocating a variable-length topology array during early boot.
     let mut multiple_io_apic = duplicate_io_apic;
-    multiple_io_apic[68..76].copy_from_slice(&[4, 0, 0, 0x10, 0xC0, 0xFE, 24, 0]);
+    // Write the complete 12-byte MADT type-1 record: type, length, ID,
+    // reserved byte, little-endian MMIO address, then little-endian GSI base.
+    multiple_io_apic[64..76].copy_from_slice(&[
+        1, 12, 4, 0, 0x00, 0x10, 0xC0, 0xFE, 24, 0, 0, 0,
+    ]);
     multiple_io_apic[9] = 0;
     multiple_io_apic[9] = 0u8.wrapping_sub(
         multiple_io_apic.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)),

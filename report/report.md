@@ -3729,3 +3729,12 @@ Legacy 8259 fail-closed recovery now uses one bounded two-attempt helper for bot
 - **Change:** The Local SAPIC UID-string regression now returns a distinct subcode for byte-domain mismatches, truncated-prefix acceptance, valid-length rejection, embedded-NUL acceptance, non-ASCII acceptance, and missing-terminator acceptance. The top-level boot self-test preserves a dedicated SAPIC failure namespace in its hexadecimal diagnostic, allowing the next CI serial log to identify the exact failing case without guessing.
 - **Validation status:** Source-level control-flow review confirms each subcode maps to one assertion family and includes the failing byte or record length where applicable. Exact-SHA QEMU CI is required to obtain the failing case and verify the eventual correction.
 - **Scope:** Kernel parser diagnostics and its self-test only, plus README, progress SVG and this append-only report. Progress remains 19%; GUI and interrupt-routing behavior are unchanged.
+
+
+### Correct the two-controller MADT I/O APIC regression fixture
+
+- **Failure:** Exact-HEAD QEMU CI run [52846581904](https://github.com/AngmarX-dev/LionOS/actions/runs/52846581904) reached the Multiboot2 parser self-test and halted with code `0x7A` (decimal 122), the assertion for a valid MADT containing two distinct I/O APIC descriptors.
+- **Root cause:** The second synthetic type-1 record was written starting at byte 68 with an eight-byte payload that omitted the first MMIO-address byte and shifted the remaining address/GSI bytes. The parser correctly rejected the malformed address; the production parser and metadata accumulator were not at fault.
+- **Correction:** Rebuilt the complete 12-byte record at offsets 64–75: type 1, length 12, ID 4, zero reserved byte, MMIO address `0xFEC01000` in little-endian form, and GSI base 24 in little-endian form. The fixture checksum is recalculated after the record update. Existing duplicate-ID, duplicate-MMIO, and duplicate-GSI regressions remain unchanged.
+- **Validation:** Byte-layout review confirms the second descriptor decodes to ID 4, physical address `0xFEC01000`, and GSI base 24, distinct from the first descriptor (`0xFEC00000`, GSI 0). Exact-SHA CI is required to validate compilation, Multiboot2 checks, ISO packaging, and the complete QEMU boot suite.
+- **Scope:** Only `src/bootinfo.rs`, README, the progress SVG, and this append-only report changed. Kernel capability remains 19%; no GUI files, APIC activation, MMIO access, or interrupt-routing behavior changed.
