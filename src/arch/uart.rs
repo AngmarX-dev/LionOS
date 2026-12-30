@@ -525,7 +525,72 @@ pub(crate) fn serial_tx_newline_policy_self_test() -> bool {
         length != 3
     });
 
-    !success && length == 4 && observed == [b'A', b'\r', b'\n', b'B']
+
+    // Exhaust short CR/LF boundary patterns against an independent byte oracle.
+    // The alphabet deliberately includes ordinary bytes around both controls.
+    const ALPHABET: [u8; 4] = [b'A', b'\\r', b'\\n', b'B'];
+    for input_len in 0usize..=5 {
+        let pattern_count = 4usize.pow(input_len as u32);
+        for mut pattern in 0..pattern_count {
+            let mut input_bytes = [0u8; 5];
+            for slot in input_bytes[..input_len].iter_mut() {
+                *slot = ALPHABET[pattern & 3];
+                pattern >>= 2;
+            }
+            let input = core::str::from_utf8(&input_bytes[..input_len]).unwrap();
+
+            let mut expected = [0u8; 10];
+            let mut expected_len = 0usize;
+            let mut previous_input_was_cr = false;
+            for byte in input_bytes[..input_len].iter().copied() {
+                if byte == b'\\n' && !previous_input_was_cr {
+                    expected[expected_len] = b'\\r';
+                    expected_len += 1;
+                }
+                expected[expected_len] = byte;
+                expected_len += 1;
+                previous_input_was_cr = byte == b'\\r';
+            }
+
+            let mut actual = [0u8; 10];
+            let mut actual_len = 0usize;
+            let complete = serial_write_with(input, |byte| {
+                actual[actual_len] = byte;
+                actual_len += 1;
+                true
+            });
+            if !complete
+                || actual_len != expected_len
+                || actual[..actual_len] != expected[..expected_len]
+            {
+                return false;
+            }
+
+            // Fail each output position in turn; the writer must still attempt
+            // the entire transformed stream and report an incomplete result.
+            for fail_at in 0..expected_len {
+                let mut observed = [0u8; 10];
+                let mut observed_len = 0usize;
+                let mut write_index = 0usize;
+                let complete = serial_write_with(input, |byte| {
+                    observed[observed_len] = byte;
+                    observed_len += 1;
+                    let accepted = write_index != fail_at;
+                    write_index += 1;
+                    accepted
+                });
+                if complete
+                    || observed_len != expected_len
+                    || write_index != expected_len
+                    || observed[..observed_len] != expected[..expected_len]
+                {
+                    return false;
+                }
+            }
+        }
+    }
+
+    !success && length == 4 && observed == [b'A', b'\\r', b'\\n', b'B']
 }
 
 fn serial_byte(byte: u8) -> bool {

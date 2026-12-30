@@ -3088,3 +3088,11 @@ Extracted the mapping from bounded PS/2 polling batch outcomes to the legacy sin
 - **Coverage accounting:** The matrix now checks 245 non-digit/decimal scancodes × 256 modifier-byte values × 2 extended states = **125,440 comparisons**. The previous report's 124,928 count was incorrect and has been corrected above.
 - **Scope:** Only the existing keyboard ASCII policy self-test and its documentation changed. PS/2 protocol behavior, runtime key translation, interrupt routing, and GUI files are untouched; capability remains 19% (168.72/888 SVG units).
 - **Validation:** Static source/document consistency checks verify the exact excluded scancode set, inclusion of both keypad operators, the Num Lock toggle, and the 125,440-case arithmetic. Exact-SHA CI is required to validate freestanding compilation and QEMU boot.
+
+
+### Exhaust UART newline normalization and sink-failure positions
+
+- **Coverage gap:** The UART transmit newline self-test covered representative LF, CRLF, repeated-CR, empty-input, and one failure-continuation case, but did not systematically cross short adjacent CR/LF patterns or failure positions.
+- **Regression coverage:** Added an exhaustive pattern sweep for lengths 0 through 5 over `{A, CR, LF, B}`: 1 + 4 + 16 + 64 + 256 + 1,024 = **1,365 input patterns**. Each transformed output is compared with an independent reference implementation. For every nonempty transformed output, the sink is then made to fail at each individual output position; the test verifies that all remaining bytes are still attempted, the complete byte sequence is preserved, and the final status is false.
+- **Scope:** Only the existing UART transmit policy self-test and its documentation changed. UART register programming, timeout behavior, receive logic, and GUI files are untouched. Kernel capability remains 19% (168.72/888 SVG units).
+- **Validation:** Static consistency checks confirm all 1,365 input patterns, independent output comparison, per-output-position failure injection, and full-write continuation assertions. Exact-SHA CI is required to validate freestanding compilation and QEMU boot.
