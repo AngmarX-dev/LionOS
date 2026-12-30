@@ -5297,6 +5297,18 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     serial_write("\n");
     serial_write("[ OK ] Non-IRQ0 legacy IRQ counters remained unchanged during PIT delivery\n");
 
+    // A changed reload divisor would invalidate elapsed-time conversions for
+    // ticks already recorded in this epoch. The live timebase must reject it.
+    let divisor_before_reconfiguration = arch::pit::configured_divisor();
+    if unsafe { arch::pit::init(250) }.is_some()
+        || divisor_before_reconfiguration != Some(PIT_TICK_DIVISOR)
+        || arch::pit::configured_divisor() != divisor_before_reconfiguration
+    {
+        serial_write("[FAIL] PIT accepted a reload-divisor change after the first timer tick\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] PIT rejects timebase reconfiguration after the first accepted timer tick\n");
+
     // Validate the IRQ stub's direction-flag contract end to end. The stub
     // must clear DF before entering Rust, while IRETD must restore the
     // interrupted DF bit. Capture EFLAGS immediately after HLT resumes and

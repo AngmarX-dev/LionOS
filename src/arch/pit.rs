@@ -5,7 +5,7 @@
 // PIT programming is ordered with kernel state and interrupt setup; keep the
 // default inline-assembly memory effects rather than declaring port I/O memory-free.
 use core::arch::asm;
-use core::sync::atomic::{AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 const PIT_INPUT_HZ: u32 = 1_193_182;
 const PIT_CHANNEL0: u16 = 0x40;
@@ -13,6 +13,10 @@ const PIT_COMMAND: u16 = 0x43;
 const PIT_MODE_SQUARE_WAVE: u8 = 0x36;
 
 static TICKS: AtomicU32 = AtomicU32::new(0);
+// Sticky once the first configured timer interrupt is accepted. Changing the
+// reload divisor after this point would make elapsed-time conversions across
+// the existing tick epoch mathematically incorrect, even if TICKS later wraps.
+static TICK_EPOCH_STARTED: AtomicBool = AtomicBool::new(false);
 // Zero means the PIT has not been successfully programmed by this kernel.
 static CONFIGURED_DIVISOR: AtomicU32 = AtomicU32::new(0);
 
@@ -58,7 +62,17 @@ const _: [(); 1] = [(); divisor_matches(divisor_for_hz(1_000), Some(1_193)) as u
 const _: [(); 1] = [(); divisor_matches(divisor_for_hz(PIT_INPUT_HZ), Some(1)) as usize];
 const _: [(); 1] = [(); divisor_matches(divisor_for_hz(PIT_INPUT_HZ + 1), None) as usize];
 
+/// Whether the PIT reload divisor may still be changed without invalidating
+/// conversions over the monotonic tick epoch.
+const fn timebase_reconfiguration_allowed(epoch_started: bool) -> bool {
+    !epoch_started
+}
+
+const _: [(); 1] = [(); timebase_reconfiguration_allowed(false) as usize];
+const _: [(); 0] = [(); timebase_reconfiguration_allowed(true) as usize];
+
 /// Program channel 0 in square-wave mode. Caller must keep IRQ0 masked.
+/// Reprogramming is allowed only before the first accepted timer interrupt.
 pub(crate) unsafe fn init(hz: u32) -> Option<u16> {
     // Keep the mask check and PIT port writes in one local critical section.
     // Otherwise an IRQ handler could unmask IRQ0 after the check but before
@@ -75,6 +89,13 @@ pub(crate) unsafe fn init(hz: u32) -> Option<u16> {
             return None;
         }
     };
+    // The time conversion APIs assume one fixed reload divisor for every tick
+    // in the current epoch. Permit boot-time reprogramming while IRQ0 is still
+    // masked, but fail closed once any real tick has been accepted.
+    if !timebase_reconfiguration_allowed(TICK_EPOCH_STARTED.load(Ordering::Acquire)) {
+        super::pic::irq_restore(flags);
+        return None;
+    }
     outb(PIT_COMMAND, PIT_MODE_SQUARE_WAVE);
     outb(PIT_CHANNEL0, divisor as u8);
     outb(PIT_CHANNEL0, (divisor >> 8) as u8);
@@ -89,6 +110,7 @@ pub(crate) fn handle_irq(irq: u8) {
     // premature delivery rather than advancing the monotonic epoch before PIT
     // initialization has established its reload divisor.
     if irq == 0 && CONFIGURED_DIVISOR.load(Ordering::Acquire) != 0 {
+        TICK_EPOCH_STARTED.store(true, Ordering::Release);
         TICKS.fetch_add(1, Ordering::Relaxed);
         // Defer scheduler work until a safe point; never switch stacks in the IRQ handler.
         crate::scheduler::request_reschedule();

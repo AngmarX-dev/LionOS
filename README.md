@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=662" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=663" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -378,3 +378,5 @@ The task-stack guard boot regression now flips each of the 32 bits in every guar
 The cooperative i686 ABI boot gate now verifies first-run task-stack construction end to end: all six saved-frame words, the exact ESP offset, the task entry register, initial EFLAGS, and trampoline address. It also rejects null entry/trampoline values, null or misaligned bounds, and undersized stacks while proving rejected inputs leave the supplied stack bytes untouched. This strengthens architecture handoff validation without changing the switch ABI or runtime scheduling policy; kernel capability remains 19%, and GUI scope is unchanged.
 
 The first-run stack-frame regression initially failed compilation because it called the unsafe frame-pointer validator outside an unsafe block. The test now documents and scopes that call with the exact safety argument: the ESP comes from the constructor and the complete bounds refer to the live aligned local stack fixture. This preserves the production safety contract and keeps unsafe scope limited to the memory-backed assertion.
+
+The PIT timebase now treats its reload divisor as immutable after the first accepted IRQ0 tick. Boot-time reprogramming remains available while the timer epoch is still dormant, but a later reconfiguration is rejected before port writes because elapsed-time conversions assume one divisor across the complete monotonic tick epoch. QEMU boot validation checks that the divisor remains unchanged after the first real tick; kernel capability remains 19%.

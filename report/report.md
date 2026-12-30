@@ -3494,3 +3494,12 @@ Strengthened the callback-driven xAPIC lifecycle boundary regression: each forbi
 - **Safety:** No lint suppression, compiler-option change, or production API relaxation was introduced. The unsafe operation remains confined to the boot self-test and is backed by the fixture's lifetime and bounds.
 - **Scope:** Only `src/arch/context.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this report changed. GUI remains untouched; kernel capability remains 19%.
 - **Validation:** The exact-SHA CI run for this corrective commit must confirm the freestanding build, Multiboot2 validation, ISO packaging, and QEMU boot before this correction is considered fully validated.
+
+
+### Keep the PIT reload divisor stable across the monotonic tick epoch
+
+- **Review finding:** The PIT initialization path allowed channel 0 to be reprogrammed at any time. The current boot sequence intentionally reprograms it while IRQ0 is still masked, but after the first delivered tick a divisor change would make elapsed-time and deadline-duration conversions inaccurate because those APIs interpret the complete wrapping tick delta using one reload divisor.
+- **Change:** Added a sticky atomic `TICK_EPOCH_STARTED` marker. The first accepted IRQ0 sets it permanently; `pit::init` now rejects subsequent divisor changes before issuing PIT port writes. Reconfiguration remains available during boot while the tick epoch is dormant, preserving the existing second initialization before live IRQ delivery.
+- **Regression coverage:** Added compile-time checks for the pure reconfiguration policy and a QEMU boot assertion that attempts a 250 Hz reconfiguration after the first real timer tick, then verifies the call is rejected and the configured divisor remains unchanged.
+- **Scope:** Only `src/arch/pit.rs`, `src/main.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. Timer IRQ delivery, the existing boot-time reprogramming sequence, tick arithmetic, and GUI code are otherwise unchanged. Kernel capability remains 19%; this preserves correctness of the existing timekeeping contract rather than adding a new subsystem.
+- **Validation:** Static review confirms the sticky marker is set only for configured IRQ0 delivery, not for premature or unrelated interrupt calls. The post-tick regression executes after IRQ0 is remasked. Exact-SHA CI must confirm freestanding compilation, Multiboot2 validation, ISO packaging, and QEMU execution of the new rejection assertion.
