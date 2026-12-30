@@ -928,7 +928,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         serial_write("[FAIL] PS/2 Set 1 decoder state-machine self-test failed\n");
         halt_forever();
     }
-    serial_write("[ OK ] PS/2 Set 1 decoder validates independent left/right modifiers, lock repeats, Print Screen framing and Pause recovery\n");
+    serial_write("[ OK ] PS/2 Set 1 decoder validates independent modifiers, lock repeats, Print Screen/Pause framing and the exhaustive 256-value ASCII modifier policy domain\n");
     if !arch::keyboard::command_ack_tracker_self_test() {
         serial_write("[FAIL] PS/2 device-command ACK/RESEND tracker self-test failed\n");
         halt_forever();

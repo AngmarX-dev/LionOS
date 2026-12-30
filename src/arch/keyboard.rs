@@ -2521,9 +2521,73 @@ pub fn keypad_ascii_mode_matrix_self_test() -> bool {
     true
 }
 
+/// Exhaust the full byte-sized modifier domain against every Set 1 scancode.
+///
+/// This verifies policy invariants independently of the named modifier matrices:
+/// Alt and releases never produce text, Ctrl on extended keys is rejected, all
+/// outputs remain seven-bit ASCII, Caps Lock cannot alter non-letter keys, and
+/// additional modifier bits cannot change Ctrl's control-code mapping.
+pub fn ascii_modifier_policy_domain_self_test() -> bool {
+    let mut scancode = 0u16;
+    while scancode <= u8::MAX as u16 {
+        let mut raw_modifiers = 0u16;
+        while raw_modifiers <= u8::MAX as u16 {
+            let modifiers = raw_modifiers as u8;
+            for extended in [false, true] {
+                let event = KeyEvent {
+                    scancode: scancode as u8,
+                    extended,
+                    pressed: true,
+                    modifiers: KeyModifiers(modifiers),
+                };
+                let actual = key_event_to_ascii(event);
+                if matches!(actual, Some(byte) if byte > 0x7F) {
+                    return false;
+                }
+                if (modifiers & MOD_ALT != 0 || (extended && modifiers & MOD_CTRL != 0))
+                    && actual.is_some()
+                {
+                    return false;
+                }
+                if key_event_to_ascii(KeyEvent { pressed: false, ..event }).is_some() {
+                    return false;
+                }
+
+                if !extended && modifiers & MOD_CTRL != 0 && modifiers & MOD_ALT == 0 {
+                    let canonical = KeyEvent {
+                        modifiers: KeyModifiers(MOD_CTRL),
+                        ..event
+                    };
+                    if actual != key_event_to_ascii(canonical) {
+                        return false;
+                    }
+                }
+
+                if modifiers & MOD_CTRL == 0 {
+                    let caps_toggled = KeyEvent {
+                        modifiers: KeyModifiers(modifiers ^ MOD_CAPS_LOCK),
+                        ..event
+                    };
+                    let letter_scancode = matches!(
+                        scancode as u8,
+                        0x10..=0x19 | 0x1E..=0x26 | 0x2C..=0x32
+                    );
+                    if !letter_scancode && actual != key_event_to_ascii(caps_toggled) {
+                        return false;
+                    }
+                }
+            }
+            raw_modifiers += 1;
+        }
+        scancode += 1;
+    }
+    true
+}
+
 pub fn decoder_self_test() -> bool {
     if !letter_ascii_modifier_matrix_self_test() { return false; }
     if !keypad_ascii_mode_matrix_self_test() { return false; }
+    if !ascii_modifier_policy_domain_self_test() { return false; }
     if !extended_prefix_precedence_self_test() {
         return false;
     }

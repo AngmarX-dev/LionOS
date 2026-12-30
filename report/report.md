@@ -2799,3 +2799,12 @@ Extracted the mapping from bounded PS/2 polling batch outcomes to the legacy sin
 - **Correction:** Changed the success diagnostic to a single Rust newline escape. Both poll-batch self-test diagnostics now follow the same serial-output convention; test behavior and the 48-case projection coverage are unchanged.
 - **Documentation and scope:** README and SVG now describe both corrected diagnostics; SVG cache-buster advances to `v582`. Kernel capability estimate remains 19%; no GUI changes.
 - **Validation:** Confirmed the malformed success diagnostic occurred exactly once before replacement and no longer occurs in the source after replacement. The latest commit's exact-SHA QEMU CI result is still required.
+
+
+### Exhaust the Set 1 ASCII modifier-policy domain
+
+- **Coverage gap:** The keyboard ASCII translator already had targeted letter/Caps/Shift, numeric-keypad, punctuation, control-key and extended-key tests. Those matrices did not cover every possible raw modifier byte against the complete scancode domain, leaving unknown/reserved modifier-bit combinations outside the explicit regression boundary.
+- **Regression coverage:** Added `ascii_modifier_policy_domain_self_test`, iterating all 256 scancodes, all 256 modifier-byte values and both extended states. It verifies seven-bit output, unconditional Alt and release rejection, extended-Ctrl rejection, Ctrl mapping invariance under all other modifier bits, and that Caps Lock cannot change non-letter output. The existing targeted mapping tests remain in place.
+- **Integration and CI:** The boot decoder self-test now includes the exhaustive policy check and emits a specific serial marker; the QEMU workflow requires that exact marker. No hardware-dependent keyboard behavior was added.
+- **Documentation and scope:** README and SVG describe the expanded domain; SVG cache-buster advances to `v583`. Capability estimate remains 19% because this is stronger validation of an existing input path, not a new kernel subsystem. GUI files are untouched.
+- **Validation:** Source and workflow marker updates were checked against unique anchors. The exact-SHA QEMU workflow for the resulting commit must complete before boot validation is claimed.
