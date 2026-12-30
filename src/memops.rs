@@ -621,6 +621,39 @@ pub(crate) fn self_test() -> bool {
             }
         }
 
+        // Move the sole mismatch through every byte position and verify
+        // equal prefixes, mismatch inclusion, and equal suffixes.
+        for mismatch_index in 0usize..4 {
+            for index in 0usize..4 {
+                let left_byte = if index < mismatch_index { 0x40 + index as u8 }
+                    else if index == mismatch_index { 0x80 } else { 0x01 };
+                let right_byte = if index < mismatch_index { 0x40 + index as u8 }
+                    else if index == mismatch_index { 0x7F } else { 0xFE };
+                left_ptr.add(index).write_volatile(left_byte);
+                right_ptr.add(index).write_volatile(right_byte);
+            }
+            let stack_before = current_stack_pointer();
+            let forward_full = bcmp(left_ptr.cast::<c_void>(), right_ptr.cast::<c_void>(), 4) != 0;
+            let reverse_full = bcmp(right_ptr.cast::<c_void>(), left_ptr.cast::<c_void>(), 4) != 0;
+            let equal_prefix = bcmp(left_ptr.cast::<c_void>(), right_ptr.cast::<c_void>(), mismatch_index) == 0;
+            let mismatch_included = bcmp(left_ptr.cast::<c_void>(), right_ptr.cast::<c_void>(), mismatch_index + 1) != 0;
+            let equal_suffix = bcmp(
+                left_ptr.add(mismatch_index + 1).cast::<c_void>(),
+                right_ptr.add(mismatch_index + 1).cast::<c_void>(),
+                3 - mismatch_index,
+            ) == 0;
+            if !forward_full || !reverse_full || !equal_prefix || !mismatch_included
+                || !equal_suffix || current_stack_pointer() != stack_before
+                || !direction_flag_is_clear()
+            { return false; }
+        }
+
+        // Restore the shared fixture before the exhaustive scalar bcmp matrix.
+        for index in 0usize..4 {
+            left_ptr.add(index).write_volatile([0x10, 0x80, 0x20, 0x30][index]);
+            right_ptr.add(index).write_volatile([0x10, 0x7F, 0xFF, 0x30][index]);
+        }
+
         // Exhaust bcmp's equality-only contract across every ordered byte pair.
         // The exact nonzero result is deliberately ignored; only zero/nonzero
         // and symmetry are part of the public contract.
