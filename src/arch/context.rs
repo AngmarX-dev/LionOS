@@ -507,6 +507,82 @@ pub(crate) unsafe fn prepare_idle_stack(
     Ok(frame_address)
 }
 
+/// Verify that first-run task construction writes the exact six-word switch ABI
+/// and rejects malformed inputs without touching the supplied stack.
+fn initial_stack_construction_self_test() -> bool {
+    #[repr(align(16))]
+    struct TestStack([u8; 128]);
+
+    let mut stack = TestStack([0xA5; 128]);
+    let bottom = stack.0.as_mut_ptr() as usize;
+    let Some(top) = bottom.checked_add(stack.0.len()) else {
+        return false;
+    };
+    if bottom == 0 || top > u32::MAX as usize
+        || bottom & 0xF != 0 || top & 0xF != 0
+    {
+        return false;
+    }
+
+    let entry = 0x1234_5678;
+    let trampoline = task_entry_trampoline();
+    let saved_esp = match unsafe {
+        prepare_initial_stack(bottom as u32, top as u32, entry, trampoline)
+    } {
+        Ok(address) => address,
+        Err(_) => return false,
+    };
+    let expected_esp = top as u32 - size_of::<InitialStackFrame>() as u32;
+    if saved_esp != expected_esp {
+        return false;
+    }
+    let frame = unsafe { (saved_esp as *const InitialStackFrame).read() };
+    let constructed_frame_valid = frame.edi == 0
+        && frame.esi == 0
+        && frame.ebx == entry
+        && frame.ebp == 0
+        && frame.eflags == 0x2
+        && frame.return_address == trampoline
+        && saved_frame_pointer_valid(saved_esp, bottom as u32, top as u32);
+
+    let mut untouched = TestStack([0x5A; 128]);
+    let before = untouched.0;
+    let invalid_bottom = untouched.0.as_mut_ptr() as usize;
+    let Some(invalid_top) = invalid_bottom.checked_add(untouched.0.len()) else {
+        return false;
+    };
+    let valid_bottom = invalid_bottom as u32;
+    let valid_top = invalid_top as u32;
+    let rejects_null_entry = unsafe {
+        prepare_initial_stack(valid_bottom, valid_top, 0, trampoline)
+            == Err(StackError::NullEntry)
+    };
+    let rejects_null_trampoline = unsafe {
+        prepare_initial_stack(valid_bottom, valid_top, entry, 0)
+            == Err(StackError::NullTrampoline)
+    };
+    let rejects_invalid_bounds = unsafe {
+        prepare_initial_stack(0, valid_top, entry, trampoline)
+            == Err(StackError::InvalidBounds)
+    };
+    let rejects_misaligned_bounds = unsafe {
+        prepare_initial_stack(valid_bottom.wrapping_add(1), valid_top, entry, trampoline)
+            == Err(StackError::MisalignedBounds)
+    };
+    let rejects_short_stack = unsafe {
+        prepare_initial_stack(valid_bottom, valid_bottom + 16, entry, trampoline)
+            == Err(StackError::TooSmall)
+    };
+
+    constructed_frame_valid
+        && rejects_null_entry
+        && rejects_null_trampoline
+        && rejects_invalid_bounds
+        && rejects_misaligned_bounds
+        && rejects_short_stack
+        && untouched.0 == before
+}
+
 /// Address of the assembly idle-loop trampoline.
 pub(crate) fn idle_entry_trampoline() -> u32 {
     core::ptr::addr_of!(lionos_idle_entry_trampoline) as u32
@@ -591,6 +667,7 @@ pub(crate) unsafe fn switch_task_stack(
 pub(crate) fn abi_is_linked() -> bool {
     lionos_context_switch as usize != 0
         && saved_frame_validation_self_test()
+        && initial_stack_construction_self_test()
         && idle_frame_validation_self_test()
         && interrupt_handler_guard_self_test()
 }
