@@ -104,6 +104,25 @@ const _: [(); 1] = [(); masks_fully_closed(0xFF, 0xFF) as usize];
 const _: [(); 0] = [(); masks_fully_closed(0xFE, 0xFF) as usize];
 const _: [(); 0] = [(); masks_fully_closed(0xFF, 0xFE) as usize];
 
+// A failed mask readback gets at most two ordered close-and-verify attempts.
+// The final observed pair is returned so callers never treat an unchecked
+// second write as proof that the controller reached the fail-closed state.
+const PIC_FAIL_CLOSED_RETRY_LIMIT: u8 = 2;
+const _: [(); 1] = [(); (PIC_FAIL_CLOSED_RETRY_LIMIT == 2) as usize];
+
+unsafe fn force_all_masked_with_retry() -> (u8, u8) {
+    let mut observed = (0, 0);
+    let mut attempt = 0;
+    while attempt < PIC_FAIL_CLOSED_RETRY_LIMIT {
+        observed = force_all_masked();
+        if masks_fully_closed(observed.0, observed.1) {
+            break;
+        }
+        attempt += 1;
+    }
+    observed
+}
+
 /// Exercise global PIC-port serialization without touching hardware.
 pub(crate) fn access_lock_self_test() -> bool {
     let flags = unsafe { irq_save_disable() };
@@ -166,7 +185,7 @@ pub(crate) unsafe fn init() -> bool {
     let retry_masks = if initially_closed {
         None
     } else {
-        Some(force_all_masked())
+        Some(force_all_masked_with_retry())
     };
 
     // Release the shared controller lock before potentially slow UART output.
@@ -740,11 +759,9 @@ pub(crate) unsafe fn set_irq_mask(irq: u8, masked: bool) -> bool {
             // Fail closed and verify the resulting controller state. If the
             // first closure attempt is not observed, retry the ordered writes
             // once more before returning failure to the caller.
-            let (closed_master, closed_slave) = force_all_masked();
-            if !masks_fully_closed(closed_master, closed_slave) {
-                // Retry once without emitting diagnostics inside the PIC lock.
-                let _ = force_all_masked();
-            }
+            // Retry only while readback remains open, and verify the final
+            // attempt before leaving the controller in a reported state.
+            let _ = force_all_masked_with_retry();
             false
         } else {
             true
