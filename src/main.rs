@@ -3142,7 +3142,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                 halt_forever();
             }
             serial_write("[ OK ] I/O APIC ID/version decoding, GSI bounds, fixed-delivery entries, and reserved-bit rejection validated\n");
-            serial_write("[ OK ] I/O APIC probe policy validates map/select/read/unmap ordering and fail-closed cleanup\\n");
+            serial_write("[ OK ] I/O APIC probe policy validates map/select/read/unmap ordering and fail-closed cleanup\n");
             match unsafe { arch::apic::probe_xapic(cpu) } {
                 Ok(Some(snapshot)) => {
                     serial_write("[ OK ] Read-only xAPIC MMIO probe: ID=");

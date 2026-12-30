@@ -3747,3 +3747,13 @@ Legacy 8259 fail-closed recovery now uses one bounded two-attempt helper for bot
 - Deterministic tests verify exact map/select/read/unmap order, selector-failure cleanup, unmap-failure precedence, invalid-descriptor rejection before mapping, ID mismatch, and GSI overflow.
 - This remains hardware-independent: no I/O APIC MMIO is accessed, no redirection entry is written, and the legacy PIC remains active. Live probing is deferred until the architecture mapping boundary is integrated.
 - Kernel capability remains 19%; no GUI files changed. Exact-SHA CI is required.
+
+
+### Repair I/O APIC probe-policy CI compilation and serial marker
+
+- **Failure:** Exact-HEAD CI run [52849909832](https://github.com/AngmarX-dev/LionOS/actions/runs/52849909832) stopped during the freestanding Rust build. The GSI-overflow regression passed six arguments to `probe_policy_with`, although its contract accepts one descriptor and four callbacks; the extra version-read closure also caused a `bool`/integer type mismatch.
+- **Root cause:** The test modeled the ID and version reads as two separate callbacks, while the production policy intentionally uses one mutable read callback invoked twice after selecting the corresponding register.
+- **Correction:** Reworked the overflow fixture to use a deterministic `Cell`-backed read sequence: the first invocation returns the valid controller ID and the second returns a version with a maximum redirection index that overflows the descriptor's GSI base. The callback count and cleanup semantics remain aligned with the helper contract.
+- **Diagnostic correction:** Changed the new boot success marker from a doubled backslash escape to a single Rust newline escape, ensuring it is emitted as a distinct serial-log line for the CI assertion.
+- **Validation:** Source-level signature review confirms the helper receives exactly the descriptor, mapper, selector, reader, and unmapper. The test's first sample decodes to ID 3; the second decodes to version 0x11 with maximum index 4, so the checked addition from `u32::MAX - 2` returns `GsiOverflow`. Exact-SHA CI must still confirm the freestanding build, ISO packaging, and QEMU boot markers.
+- **Scope:** Only kernel source, README, progress SVG description/cache version, and this append-only report are changed. Kernel capability remains 19%; no GUI files, real I/O APIC MMIO access, APIC activation, or interrupt routing changed.

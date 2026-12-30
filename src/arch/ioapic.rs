@@ -299,5 +299,16 @@ fn probe_policy_self_test()->bool {
     if fail!=Err(ProbePolicyError::InvalidDescriptor)||maps.get()!=0{return false;}
     if probe_policy_with(d,|_,_|true,|_|true,||4<<24,||true)!=Err(ProbePolicyError::IdMismatch){return false;}
     let over=IoApicDescriptor{global_system_interrupt_base:u32::MAX-2,..d};
-    probe_policy_with(over,|_,_|true,|_|true,||3<<24,||0x11|(4<<16),||true)==Err(ProbePolicyError::GsiOverflow)
+    let reads=Cell::new(0usize);
+    probe_policy_with(
+        over,
+        |_,_|true,
+        |_|true,
+        ||{
+            let index=reads.get();
+            reads.set(index+1);
+            if index==0 {3<<24} else {0x11|(4<<16)}
+        },
+        ||true,
+    )==Err(ProbePolicyError::GsiOverflow)
 }

@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=679" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=680" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -403,3 +403,10 @@ Idle-registration integrity now requires a nonzero generation for every live idl
 
 
 The QEMU CI gate also requires representative early-boot checks for physical-frame allocator lifecycle and DMA boundaries, spin-lock contention/IRQ-state preservation, task-stack generation and range ownership, scheduler dispatch-plan freshness and safe-point-only deferred rescheduling, TSS metadata/stack validation, interrupt-return frame ownership, and PIT live-timebase immutability. These assertions bind existing runtime regressions to the integrated boot pipeline; they do not imply timer preemption or APIC interrupt routing is complete.
+
+
+### I/O APIC probe-policy CI correction
+
+- Fixed the GSI-overflow regression fixture to provide sequential ID and version register samples through the single read callback, matching the probe helper's callback contract.
+- Corrected the boot success marker to emit a real newline so the QEMU serial-log assertion can match it.
+- These changes repair test compilation and diagnostic formatting only; no live I/O APIC mapping, MMIO access, routing activation, or GUI changes were introduced. Overall kernel capability remains 19%.
