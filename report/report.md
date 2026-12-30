@@ -2729,3 +2729,11 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Integration and CI:** The APIC module self-test now includes the lifecycle matrix. Added a dedicated boot serial marker and a required QEMU workflow assertion. Updated the README and SVG description; cache-buster advanced to `v573`.
 - **Validation:** Parent commit `9c96367d11a7cd63e245ca88a67af214cd6ca264` passed exact-SHA workflow `52659139029`, including freestanding Rust compilation, Multiboot2 validation, ISO packaging, and QEMU boot. The new commit requires its own exact-SHA workflow; no result is claimed until it completes. No physical APIC hardware-in-loop test is claimed.
 - **Scope and progress:** Kernel x86 MMIO lifecycle validation only. The probe remains read-only and BSP-only; no APIC enablement, register writes, LVT programming, IPI delivery, interrupt-routing change, SMP support, or GUI modification. Capability estimate remains 19% because this closes a testability/cleanup-verification gap rather than adding a new kernel subsystem.
+
+
+## 2026-12-30 — Fix xAPIC lifecycle boot diagnostic newline escape
+
+- **Failure evidence:** Exact-SHA workflow `52659848263` completed freestanding compilation, Multiboot2 validation, and ISO packaging, but the QEMU boot step failed. Its serial-diagnostic source audit identified the new lifecycle marker in `src/main.rs` as containing a doubled backslash before `n`, which would emit a literal backslash-n instead of a line terminator.
+- **Correction:** Reduced the marker string to the normal Rust newline escape (`\\n` in source representation), matching the established serial diagnostics. The existing CI source audit now guards this marker along with all other `serial_write` calls.
+- **Validation:** The failing workflow's build and Multiboot2 checks succeeded; QEMU boot reached the serial source audit and failed specifically on the doubled escape. This correction requires a new exact-SHA workflow; no passing result is claimed until it completes.
+- **Scope and progress:** One boot diagnostic string plus documentation. No APIC logic or GUI behavior changed. Kernel capability estimate remains 19%; README and SVG cache-buster updated to `v574`.
