@@ -3700,3 +3700,12 @@ Legacy 8259 fail-closed recovery now uses one bounded two-attempt helper for bot
 - **Correction:** Replaced both double-backslash sequences with a single Rust newline escape. README and progress SVG now explicitly describe the newline requirement; the existing QEMU marker assertion remains unchanged.
 - **Validation:** Confirmed the exact source strings now contain one escape character before `n`. The parent commit's CI run is still the validation gate for the new module; this correction commit also receives its own exact-SHA workflow run.
 - **Scope:** Only `src/main.rs`, README, the progress SVG, and this append-only report changed. Kernel capability remains 19%; no GUI files or interrupt-routing behavior changed.
+
+
+### Correct the I/O APIC GSI upper-bound regression
+
+- **Failure:** The exact-HEAD QEMU run `52840496123` halted in the I/O APIC hardware-independent self-test. The regression incorrectly expected GSI 48 to resolve to redirection index 24 for a fixture with base 24 and maximum redirection index 23.
+- **Root cause:** The maximum index is inclusive, so the fixture represents exactly 24 entries: GSI 24 maps to index 0 and GSI 47 maps to index 23. GSI 48 is outside the implemented range. The production `redirection_index` implementation correctly rejected 48; the test oracle was wrong.
+- **Correction:** Replaced the erroneous expectation with explicit lower-bound, first-valid, inclusive-last-valid, first-out-of-range, and subsequent-out-of-range assertions. The independent overflow cases remain intact. README and progress SVG descriptions now state the exact inclusive range.
+- **Validation:** Source-level consistency checks confirmed the corrected expectations: base 24 maps to index 0, GSI 47 maps to index 23, and GSI 23/48/49 are rejected. The new commit's exact-SHA QEMU run is required to confirm the full boot regression suite.
+- **Scope:** Only `src/arch/ioapic.rs`, README, the progress SVG, and this append-only report changed. Kernel capability remains 19%; no GUI files, MMIO access, APIC activation, or interrupt-routing behavior changed.

@@ -179,8 +179,9 @@ pub fn self_test() -> bool {
     }
 
     if redirection_index(24, 23, 23).is_some()
-        || redirection_index(24, 23, 48) != Some(24)
+        || redirection_index(24, 23, 24) != Some(0)
         || redirection_index(24, 23, 47) != Some(23)
+        || redirection_index(24, 23, 48).is_some()
         || redirection_index(24, 23, 49).is_some()
         || redirection_index(u32::MAX - 2, 4, u32::MAX).is_some()
         || redirection_index(u32::MAX - 2, 2, u32::MAX) != Some(2)
