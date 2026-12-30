@@ -2591,3 +2591,12 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Behavior:** No decoder or keymap behavior changed; this commit strengthens regression coverage for the existing US-ASCII contract. No physical keyboard or hardware-in-loop result is claimed.
 - **Validation:** The exact-SHA CI must pass the Rust-native source-tree guard, freestanding Rust compilation, Multiboot2 validation, ISO packaging, and QEMU boot, which executes the integrated decoder self-test. GUI files remain untouched.
 - **Scope and progress:** Keyboard ASCII keypad contract validation only. Kernel capability estimate remains 19%.
+
+
+## 2026-12-30 — Exhaust Set 1 letter ASCII modifier matrix
+
+- **Audit finding:** The US-ASCII keymap documents Shift XOR Caps Lock letter casing and Ctrl+A through Ctrl+Z control-byte translation, but the boot regression sampled only a small number of letters. The full letter domain and independence from Num Lock were not exhaustively covered.
+- **Implementation:** Added a hardware-independent matrix self-test for all 26 US Set 1 letter scancodes. Each letter is checked across all eight Shift/Caps Lock/Num Lock combinations for exact lowercase/uppercase output, and again with Ctrl for its corresponding 1–26 control byte. Alt-modified, released, and extended events must remain non-text.
+- **Behavior:** No production keymap or decoder behavior changed. The new self-test is integrated into the existing keyboard decoder boot test and runs during QEMU boot.
+- **Validation:** Exact-SHA CI is required to verify the Rust source-tree guard, freestanding Rust compilation, Multiboot2 validation, ISO packaging, and QEMU boot. No physical keyboard test is claimed.
+- **Scope and progress:** Set 1 letter-to-ASCII modifier contract validation only; GUI unchanged. Kernel capability estimate remains 19%.

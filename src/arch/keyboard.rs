@@ -2346,6 +2346,64 @@ pub fn extended_prefix_precedence_self_test() -> bool {
     true
 }
 
+/// Exhaust letter-case and Ctrl translation for every US Set 1 letter key.
+///
+/// Shift XOR Caps Lock selects uppercase; Ctrl maps A..Z to 1..=26
+/// independently of Shift, Caps Lock, and Num Lock. Releases, extended
+/// events, and Alt-modified events are never exposed as text.
+pub fn letter_ascii_modifier_matrix_self_test() -> bool {
+    const LETTERS: [(u8, u8); 26] = [
+        (0x1E, b'a'), (0x30, b'b'), (0x2E, b'c'), (0x20, b'd'),
+        (0x12, b'e'), (0x21, b'f'), (0x22, b'g'), (0x23, b'h'),
+        (0x17, b'i'), (0x24, b'j'), (0x25, b'k'), (0x26, b'l'),
+        (0x32, b'm'), (0x31, b'n'), (0x18, b'o'), (0x19, b'p'),
+        (0x10, b'q'), (0x13, b'r'), (0x1F, b's'), (0x14, b't'),
+        (0x16, b'u'), (0x2F, b'v'), (0x11, b'w'), (0x2D, b'x'),
+        (0x15, b'y'), (0x2C, b'z'),
+    ];
+
+    for (index, (scancode, lower)) in LETTERS.iter().enumerate() {
+        for shift in [false, true] {
+            for caps in [false, true] {
+                for num_lock in [false, true] {
+                    let mut modifiers = 0;
+                    if shift { modifiers |= MOD_SHIFT; }
+                    if caps { modifiers |= MOD_CAPS_LOCK; }
+                    if num_lock { modifiers |= MOD_NUM_LOCK; }
+                    let event = KeyEvent {
+                        scancode: *scancode,
+                        extended: false,
+                        pressed: true,
+                        modifiers: KeyModifiers(modifiers),
+                    };
+                    let expected = if shift ^ caps { *lower - 32 } else { *lower };
+                    if key_event_to_ascii(event) != Some(expected) {
+                        return false;
+                    }
+
+                    let control = KeyEvent {
+                        modifiers: KeyModifiers(modifiers | MOD_CTRL),
+                        ..event
+                    };
+                    if key_event_to_ascii(control) != Some(index as u8 + 1) {
+                        return false;
+                    }
+                    if key_event_to_ascii(KeyEvent {
+                        modifiers: KeyModifiers(modifiers | MOD_ALT),
+                        ..event
+                    }).is_some()
+                        || key_event_to_ascii(KeyEvent { pressed: false, ..event }).is_some()
+                        || key_event_to_ascii(KeyEvent { extended: true, ..event }).is_some()
+                    {
+                        return false;
+                    }
+                }
+            }
+        }
+    }
+    true
+}
+
 /// Exhaust the numeric-keypad mode matrix for every digit and decimal key.
 ///
 /// Num Lock XOR Shift selects numeric output; Caps Lock is irrelevant. The
@@ -2417,6 +2475,7 @@ pub fn keypad_ascii_mode_matrix_self_test() -> bool {
 }
 
 pub fn decoder_self_test() -> bool {
+    if !letter_ascii_modifier_matrix_self_test() { return false; }
     if !keypad_ascii_mode_matrix_self_test() { return false; }
     if !extended_prefix_precedence_self_test() {
         return false;

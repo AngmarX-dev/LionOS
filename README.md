@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=559" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=560" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -288,3 +288,6 @@ The ACPI MADT Platform Interrupt Source validator now uses explicit predicates f
 Physical ACPI MADT streaming now copies the complete fixed 8-byte prefix of Type-0 Processor Local APIC records into the shared record-semantic validator. The physical processor-identity pass already decodes Type-0 records and rejects invalid processor flags; the explicit prefix validation is defense in depth and keeps the general physical record-validation path aligned with the in-memory parser. The exhaustive type/length oracle checks the Type-0 copy boundary. Kernel capability estimate remains 19%.
 
 The Set 1 US-ASCII keypad regression now exhausts Num Lock, Shift, and Caps Lock combinations for every numeric keypad digit and decimal key. It verifies the Num Lock XOR Shift rule, invariant keypad arithmetic operators, and rejection of releases, extended navigation events, Ctrl, and Alt combinations. Kernel capability estimate remains 19%.
+
+
+The Set 1 US-ASCII letter regression now covers all 26 letter scancodes across Shift, Caps Lock, and Num Lock combinations. It verifies Shift XOR Caps Lock casing, Ctrl+A through Ctrl+Z control-byte values independent of those modifiers, and rejection of Alt, releases, and extended events. Kernel capability estimate remains 19%.
