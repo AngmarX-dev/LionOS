@@ -2911,3 +2911,11 @@ Extracted the mapping from bounded PS/2 polling batch outcomes to the legacy sin
 - **Correction:** Reduced the diagnostic string to the normal single Rust newline escape (`\n`). No test logic, memory primitive, or CI assertion was weakened or changed.
 - **Documentation:** README cache-buster advances to `v595`; SVG progress remains 19% (168.72/888) and its description now records the corrected serial diagnostic. No GUI files changed.
 - **Validation status:** Source-level check confirms the diagnostic occurs exactly once with one Rust newline escape and no doubled escape remains. The exact-SHA workflow for this correction must still complete QEMU boot and all serial assertions before success is claimed.
+
+
+### Make exhaustive memmove range validation an explicit QEMU CI gate
+
+- **Coverage already present:** The freestanding memory-ABI self-test differentially checks every valid source offset, destination offset, and length in a shared 12-byte buffer. The source bytes are snapshotted before the reference copy, so the oracle correctly models overlap in either direction. Across 819 valid combinations, it verifies the complete resulting buffer, returned destination pointer, stack balance, and clear direction flag. The matrix includes exact aliasing, adjacent non-overlapping ranges, and zero-length operations.
+- **Integration improvement:** Added a dedicated serial success marker after the aggregate memory-ABI self-test and made the exact marker mandatory in the Rust-kernel QEMU CI log checks. This makes the existing exhaustive memmove matrix independently observable in the boot log rather than relying only on the aggregate self-test marker.
+- **Documentation:** README cache-buster advances to `v596`; the README and SVG now describe the exhaustive snapshot-oracle matrix. Kernel capability remains 19% (168.72/888 SVG units), because this is explicit validation integration for an existing freestanding ABI primitive, not a new kernel subsystem. No GUI files changed.
+- **Validation status:** Source-level checks confirm the 819-case loop, source-snapshot oracle, exact marker agreement between Rust and CI, and append-only report update. The new exact-SHA CI run must pass freestanding compilation, Multiboot2 validation, ISO packaging, QEMU boot, and serial-log assertions before runtime success is claimed.

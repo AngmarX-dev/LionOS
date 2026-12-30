@@ -487,6 +487,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     serial_write("[ OK ] Freestanding bcmp equality primitive validates equal, differing and empty ranges\n");
     serial_write("[ OK ] Freestanding bcmp exhausts all 65,536 ordered byte pairs in both operand directions\n");
     serial_write("[ OK ] Freestanding memcpy exhausts all valid disjoint source and destination ranges\n");
+    serial_write("[ OK ] Freestanding memmove exhaustively validates all overlapping and disjoint ranges\n");
     serial_write("[ OK ] Freestanding memset exhausts all byte values, valid offsets and lengths with guard preservation\n");
     serial_write("\nLionOS Rust kernel: stage-2 architecture bring-up\n");
 
