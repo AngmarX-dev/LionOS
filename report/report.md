@@ -2532,3 +2532,11 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Implementation:** Added a single-consumer, nonblocking `serial_try_read_byte` API. It returns immediately when no byte is ready, returns one clean byte when available, and treats overrun, parity, framing, break, and FIFO error flags as invalid input. When an errored byte is pending, the receive register is drained before returning the error so the UART is not left blocked. The status decoder is pure and boot-self-tested across all 256 line-status values.
 - **Validation:** The exact-SHA workflow must pass the Rust-native source-tree guard, freestanding Rust build, Multiboot2 validation, ISO packaging, and QEMU boot. QEMU validates the boot-time status-domain self-test; no physical UART loopback or hardware-in-loop receive test is claimed.
 - **Scope and progress:** Kernel serial I/O only; no GUI changes. The receive path is polled and single-consumer, not an interrupt-driven serial subsystem. Kernel capability estimate remains 19%.
+
+
+## 2026-12-30 — Make UART receive-status oracle independent
+
+- **Audit finding:** The previous exhaustive UART line-status self-test computed its expected error flags using the same `SERIAL_LSR_RX_ERROR_MASK` constant as the production classifier. It covered all 256 inputs but could not detect an omitted or accidentally added error bit in that shared mask.
+- **Correction:** Replaced the test's expected-mask calculation with an explicit bit-by-bit reference for the 16550 overrun, parity, framing, break, and FIFO error positions. The production classifier remains unchanged; the full byte-domain sweep now independently checks the mask and error precedence.
+- **Validation:** The exact-SHA workflow will verify the Rust source-tree guard, freestanding build, Multiboot2 image, ISO packaging, and QEMU boot. The boot self-test executes all 256 status values. No physical UART loopback or hardware-in-loop result is claimed.
+- **Scope and progress:** UART receive-status test-oracle quality only; no GUI changes and no change to kernel capability estimate (19%).

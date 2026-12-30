@@ -463,10 +463,16 @@ const fn classify_serial_rx_status(status: u8) -> SerialRxStatus {
 fn serial_rx_status_self_test() -> bool {
     for raw in 0u16..=u8::MAX as u16 {
         let status = raw as u8;
-        let errors = status & SERIAL_LSR_RX_ERROR_MASK;
-        let expected = if errors != 0 {
+        // Keep this oracle independent of SERIAL_LSR_RX_ERROR_MASK so a
+        // missing or extra production mask bit is detected by the sweep.
+        let expected_errors = (status & 0x02)
+            | (status & 0x04)
+            | (status & 0x08)
+            | (status & 0x10)
+            | (status & 0x80);
+        let expected = if expected_errors != 0 {
             SerialRxStatus::Error {
-                flags: errors,
+                flags: expected_errors,
                 data_pending: status & SERIAL_LSR_DATA_READY != 0,
             }
         } else if status & SERIAL_LSR_DATA_READY != 0 {
