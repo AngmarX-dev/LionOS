@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=666" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=667" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -382,3 +382,6 @@ The first-run stack-frame regression initially failed compilation because it cal
 The PIT timebase now treats its reload divisor as immutable after the first accepted IRQ0 tick. Boot-time reprogramming remains available while the timer epoch is still dormant, but a later reconfiguration is rejected before port writes because elapsed-time conversions assume one divisor across the complete monotonic tick epoch. QEMU boot validation checks that the divisor remains unchanged after the first real tick; kernel capability remains 19%.
 
 PIT reconfiguration is now idempotent after the first accepted timer tick: requesting the already-active divisor succeeds without rewriting hardware, while a different divisor is rejected. This preserves the fixed-rate timebase and keeps the timer phase intact; the existing boot-time same-frequency initialization remains valid. The prior QEMU failure was caused by treating a same-divisor retry as a forbidden change. Kernel capability remains 19%.
+
+
+Idle dispatch proposals now carry a checked idle-registration generation. This rejects stale proposals across unregister/re-register cycles even when the replacement idle stack uses identical addresses and EFLAGS; the scheduler boot regression also verifies a fresh proposal succeeds. Kernel capability remains 19%; GUI scope is unchanged.

@@ -216,6 +216,8 @@ pub struct IdleDispatchPlan {
     stack_top: u32,
     /// Prevents committing an otherwise identical plan on another scheduler.
     expected_scheduler: usize,
+    /// Invalidates plans across idle-stack unregister/re-register cycles.
+    expected_idle_generation: u64,
 }
 
 impl IdleDispatchPlan {
@@ -269,6 +271,8 @@ pub struct Scheduler {
     generation_issued: [bool; MAX_TASKS],
     idle_context: Option<IdleContext>,
     idle_running: bool,
+    // Monotonic identity for each successfully registered idle-stack lifetime.
+    idle_generation: u64,
 }
 
 impl Scheduler {
@@ -282,6 +286,7 @@ impl Scheduler {
             generation_issued: [false; MAX_TASKS],
             idle_context: None,
             idle_running: false,
+            idle_generation: 0,
         }
     }
 
@@ -332,12 +337,16 @@ impl Scheduler {
             return Err(SchedulerError::StackOverlap);
         }
 
+        let next_idle_generation = self.idle_generation
+            .checked_add(1)
+            .ok_or(SchedulerError::GenerationExhausted)?;
         self.idle_context = Some(IdleContext {
             saved_esp,
             stack_bottom,
             stack_top,
             eflags,
         });
+        self.idle_generation = next_idle_generation;
         Ok(())
     }
 
@@ -363,6 +372,7 @@ impl Scheduler {
             saved_esp: idle.saved_esp, eflags: idle.eflags,
             stack_bottom: idle.stack_bottom, stack_top: idle.stack_top,
             expected_scheduler: self as *const Self as usize,
+            expected_idle_generation: self.idle_generation,
         })
     }
 
@@ -375,7 +385,9 @@ impl Scheduler {
         if self.current.is_some() || self.idle_running {
             return Err(SchedulerError::CurrentTaskActive);
         }
-        if self as *const Self as usize != plan.expected_scheduler {
+        if self as *const Self as usize != plan.expected_scheduler
+            || self.idle_generation != plan.expected_idle_generation
+        {
             return Err(SchedulerError::InvalidTransition);
         }
         let idle = self.idle_context.ok_or(SchedulerError::InvalidTransition)?;
@@ -2608,6 +2620,29 @@ impl Scheduler {
             || retired_idle_scheduler.commit_idle_dispatch_plan(retired_idle_plan)
                 != Err(SchedulerError::InvalidTransition)
             || retired_idle_scheduler.current.is_some()
+            || !retired_idle_scheduler.invariants_hold()
+        {
+            return false;
+        }
+        // Re-register the exact same metadata to exercise the ABA case: field
+        // equality and scheduler identity alone must not revive the old plan.
+        if unsafe {
+            retired_idle_scheduler.register_idle_context(0xE000, 0xF000, 0xEFE8, 0x202)
+        }.is_err()
+            || retired_idle_scheduler.commit_idle_dispatch_plan(retired_idle_plan)
+                != Err(SchedulerError::InvalidTransition)
+            || retired_idle_scheduler.idle_running
+            || retired_idle_scheduler.current.is_some()
+            || !retired_idle_scheduler.invariants_hold()
+        {
+            return false;
+        }
+        let replacement_idle_plan = match retired_idle_scheduler.plan_idle_dispatch() {
+            Ok(plan) => plan,
+            Err(_) => return false,
+        };
+        if retired_idle_scheduler.commit_idle_dispatch_plan(replacement_idle_plan) != Ok(0xEFE8)
+            || !retired_idle_scheduler.idle_running
             || !retired_idle_scheduler.invariants_hold()
         {
             return false;
