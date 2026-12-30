@@ -891,6 +891,52 @@ pub(crate) fn self_test() -> bool {
             }
         }
 
+        // Cross every byte-valued key with a cyclic set of adjacent byte
+        // pairs. Across the 65,536 combinations this covers first-byte
+        // matches, second-byte-only matches, and no-match cases for every key.
+        // The one-byte prefix must only observe the high byte.
+        for needle_value in 0u16..=u8::MAX as u16 {
+            let needle = needle_value as u8;
+            for high_value in 0u16..=u8::MAX as u16 {
+                let high = high_value as u8;
+                let low = high.wrapping_add(1);
+                memchr_pair_ptr.add(1).write_volatile(high);
+                memchr_pair_ptr.add(2).write_volatile(low);
+                let expected_full = if high == needle {
+                    memchr_pair_ptr.add(1) as *mut c_void
+                } else if low == needle {
+                    memchr_pair_ptr.add(2) as *mut c_void
+                } else {
+                    core::ptr::null_mut()
+                };
+                let expected_prefix = if high == needle {
+                    memchr_pair_ptr.add(1) as *mut c_void
+                } else {
+                    core::ptr::null_mut()
+                };
+                let stack_before = current_stack_pointer();
+                let full = memchr(
+                    memchr_pair_ptr.add(1).cast::<c_void>(),
+                    needle as c_int,
+                    2,
+                );
+                let prefix = memchr(
+                    memchr_pair_ptr.add(1).cast::<c_void>(),
+                    needle as c_int,
+                    1,
+                );
+                if full != expected_full
+                    || prefix != expected_prefix
+                    || current_stack_pointer() != stack_before
+                    || !direction_flag_is_clear()
+                    || memchr_pair_ptr.read_volatile() != 0xD3
+                    || memchr_pair_ptr.add(3).read_volatile() != 0x6C
+                {
+                    return false;
+                }
+            }
+        }
+
         // C memchr converts its int key to unsigned char before searching.
         // Probe negative and oversized values at signed and byte-wrap boundaries.
         let search_values: [c_int; 10] = [
