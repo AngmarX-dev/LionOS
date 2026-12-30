@@ -315,6 +315,28 @@ pub(crate) fn self_test() -> bool {
             return false;
         }
 
+        // Exhaust the unsigned-byte ordering domain independently of the
+        // implementation: C memcmp compares each byte as unsigned char.
+        let mut scalar_left = MaybeUninit::<[u8; 1]>::uninit();
+        let mut scalar_right = MaybeUninit::<[u8; 1]>::uninit();
+        let scalar_left_ptr = scalar_left.as_mut_ptr().cast::<u8>();
+        let scalar_right_ptr = scalar_right.as_mut_ptr().cast::<u8>();
+        for left in 0u16..=u8::MAX as u16 {
+            for right in 0u16..=u8::MAX as u16 {
+                scalar_left_ptr.write_volatile(left as u8);
+                scalar_right_ptr.write_volatile(right as u8);
+                let expected = left as c_int - right as c_int;
+                if memcmp(
+                    scalar_left_ptr.cast::<c_void>(),
+                    scalar_right_ptr.cast::<c_void>(),
+                    1,
+                ) != expected
+                {
+                    return false;
+                }
+            }
+        }
+
         // strlen counts bytes up to (but not including) the first NUL.
         let mut string_bytes = MaybeUninit::<[u8; 6]>::uninit();
         let string_ptr = string_bytes.as_mut_ptr().cast::<u8>();

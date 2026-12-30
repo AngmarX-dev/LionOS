@@ -2540,3 +2540,11 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Correction:** Replaced the test's expected-mask calculation with an explicit bit-by-bit reference for the 16550 overrun, parity, framing, break, and FIFO error positions. The production classifier remains unchanged; the full byte-domain sweep now independently checks the mask and error precedence.
 - **Validation:** The exact-SHA workflow will verify the Rust source-tree guard, freestanding build, Multiboot2 image, ISO packaging, and QEMU boot. The boot self-test executes all 256 status values. No physical UART loopback or hardware-in-loop result is claimed.
 - **Scope and progress:** UART receive-status test-oracle quality only; no GUI changes and no change to kernel capability estimate (19%).
+
+
+## 2026-12-30 — Exhaust unsigned-byte memcmp ordering
+
+- **Audit finding:** The freestanding `memcmp` implementation correctly compares bytes as unsigned values, but its boot regression sampled only a few representative inputs. A future signed-byte or ordering regression could therefore pass the existing examples.
+- **Implementation:** Extended the existing memory-ABI boot self-test to exhaust all 65,536 ordered pairs of one-byte operands. Each result is checked against an independent reference subtraction after widening both bytes to `c_int`, which verifies equality and the complete unsigned ordering domain, including values above 0x7F.
+- **Validation:** The exact-SHA CI must complete the Rust-native source-tree guard, freestanding Rust build, Multiboot2 validation, ISO packaging, and QEMU boot. The new exhaustive loop runs inside the existing QEMU memory-ABI self-test. No GUI changes.
+- **Scope and progress:** Freestanding memory ABI validation only; the memory primitive implementations are unchanged. Kernel capability estimate remains 19%.
