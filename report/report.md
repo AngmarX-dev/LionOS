@@ -2737,3 +2737,12 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Correction:** Reduced the marker string to the normal Rust newline escape (`\\n` in source representation), matching the established serial diagnostics. The existing CI source audit now guards this marker along with all other `serial_write` calls.
 - **Validation:** The failing workflow's build and Multiboot2 checks succeeded; QEMU boot reached the serial source audit and failed specifically on the doubled escape. This correction requires a new exact-SHA workflow; no passing result is claimed until it completes.
 - **Scope and progress:** One boot diagnostic string plus documentation. No APIC logic or GUI behavior changed. Kernel capability estimate remains 19%; README and SVG cache-buster updated to `v574`.
+
+
+## 2026-12-30 — Verify exact xAPIC register offsets in MMIO lifecycle tests
+
+- **Audit finding:** The callback-driven xAPIC lifecycle test distinguished the ID read from the version read by checking the requested offset, but its fallback branch treated every unexpected offset as a version-register access. A future incorrect offset could therefore preserve the expected event trace and escape this regression.
+- **Correction:** The synthetic read callback now emits a distinct invalid event for any offset other than the exact `APIC_ID_OFFSET` and `APIC_VERSION_OFFSET` constants. The existing expected trace accepts only map → ID → version → unmap, so a wrong register offset fails the self-test. The production read path and register access sequence are unchanged.
+- **Integration and CI:** Updated the boot success marker and required QEMU serial assertion to identify exact-offset coverage. README and SVG descriptions now state that the lifecycle test validates both register offsets and ordering; SVG cache-buster advanced to `v575`.
+- **Validation:** Parent commit `0da605d5451a5b5348df270baddc6d08a2e7e3ba` passed exact-SHA workflow `52661394841`, including source-tree verification, freestanding Rust compilation, Multiboot2 validation, ISO packaging, and QEMU boot. This commit requires its own exact-SHA workflow; no result is claimed until it completes. No physical APIC hardware-in-loop test is claimed.
+- **Scope and progress:** xAPIC test-contract hardening only. No APIC register writes, enablement, interrupt routing, SMP support, or GUI changes. Capability estimate remains 19%; this tightens an existing test rather than adding a kernel subsystem.

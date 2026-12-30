@@ -189,13 +189,13 @@ fn probe_register_lifecycle_self_test() -> bool {
             },
             |offset| {
                 read_calls.set(read_calls.get() + 1);
-                if offset == APIC_ID_OFFSET {
-                    trace.set((trace.get() << 4) | 2);
-                    id_raw
-                } else {
-                    trace.set((trace.get() << 4) | 3);
-                    version_raw
-                }
+                let event = match offset {
+                    APIC_ID_OFFSET => 2,
+                    APIC_VERSION_OFFSET => 3,
+                    _ => 0xF,
+                };
+                trace.set((trace.get() << 4) | event);
+                if offset == APIC_ID_OFFSET { id_raw } else { version_raw }
             },
             || {
                 unmap_calls.set(unmap_calls.get() + 1);
