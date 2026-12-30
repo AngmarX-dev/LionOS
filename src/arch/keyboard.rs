@@ -3230,6 +3230,41 @@ pub fn device_command_sequence_self_test() -> bool {
             break;
         }
     }
-    empty_is_complete && set1_ordered && set1.is_complete()
+    if !empty_is_complete || !set1_ordered || !set1.is_complete() {
+        return false;
+    }
+
+    // Exhaust every u8 retry budget. Exactly max_resends RESEND responses
+    // must be retryable; the next response must latch terminal failure.
+    for max_resends in 0u16..=u8::MAX as u16 {
+        let budget = max_resends as u8;
+        let mut bounded = DeviceCommandSequence::new(&[0xA5], budget);
+        let mut attempt = 1u16;
+        while attempt <= max_resends {
+            if bounded.observe(0xFE)
+                != (CommandSequenceProgress::Retry {
+                    index: 0,
+                    command: 0xA5,
+                    attempt: attempt as u8,
+                })
+                || bounded.resend_count() != attempt as u8
+                || bounded.current_command() != Some(0xA5)
+            {
+                return false;
+            }
+            attempt += 1;
+        }
+        if bounded.observe(0xFE)
+            != (CommandSequenceProgress::RetryLimitReached { index: 0 })
+            || !bounded.is_failed()
+            || bounded.current_command().is_some()
+            || bounded.observe(0xFA)
+                != (CommandSequenceProgress::RetryLimitReached { index: 0 })
+        {
+            return false;
+        }
+    }
+
+    true
 }
 
