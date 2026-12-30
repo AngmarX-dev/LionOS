@@ -3137,6 +3137,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
             serial_write("[ OK ] xAPIC decoders and probe policy validate feature gates, BSP identity, and firmware modes\n");
             serial_write("[ OK ] xAPIC version decoder preserves EOI-broadcast suppression capability and rejects reserved bits\n");
             serial_write("[ OK ] xAPIC MMIO probe validates exact register offsets, mapping/read/unmap order, cleanup, page-offset rejection, and the 36-bit base ceiling\n");
+            if !arch::ioapic::self_test() {
+                serial_write("[FAIL] I/O APIC register and redirection policy self-test failed\\n");
+                halt_forever();
+            }
+            serial_write("[ OK ] I/O APIC ID/version decoding, GSI bounds, fixed-delivery entries, and reserved-bit rejection validated\\n");
             match unsafe { arch::apic::probe_xapic(cpu) } {
                 Ok(Some(snapshot)) => {
                     serial_write("[ OK ] Read-only xAPIC MMIO probe: ID=");

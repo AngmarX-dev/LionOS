@@ -2,6 +2,7 @@
 pub mod context;
 pub mod cpu;
 pub mod apic;
+pub mod ioapic;
 pub mod gdt;
 pub mod idt;
 pub mod keyboard;
