@@ -43,6 +43,8 @@ const _: [(); 1] = [(); (STACK_USABLE_SIZE >= 256 && STACK_USABLE_SIZE % 16 == 0
 #[derive(Clone, Copy)]
 #[repr(align(16))]
 struct StackStorage([u8; STACK_SIZE]);
+const _: [(); 1] = [(); (STACK_SIZE % core::mem::size_of::<u32>() == 0) as usize];
+const _: [(); 1] = [(); (core::mem::align_of::<StackStorage>() >= core::mem::align_of::<u32>()) as usize];
 
 #[derive(Clone, Copy)]
 struct Slot {
@@ -187,9 +189,12 @@ impl StackPool {
         // still access this stack. Use volatile stores so optimization cannot
         // elide the scrub before the slot becomes available for reuse.
         unsafe {
-            let storage = self.storage[index].0.as_mut_ptr();
-            for offset in 0..STACK_SIZE {
-                storage.add(offset).write_volatile(0);
+            // StackStorage is 16-byte aligned and STACK_SIZE is a multiple of
+            // four, so aligned volatile word stores preserve the full scrub
+            // while reducing lock-held memory operations by 4x.
+            let storage = self.storage[index].0.as_mut_ptr().cast::<u32>();
+            for word in 0..(STACK_SIZE / core::mem::size_of::<u32>()) {
+                storage.add(word).write_volatile(0);
             }
         }
         slot.in_use = false;

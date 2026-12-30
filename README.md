@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=634" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=635" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -350,3 +350,6 @@ Queue-loss decoder recovery now also exercises a second loss after decoder state
 
 
 The heap reallocation boot regression now reuses one bitmap snapshot buffer across its failure-atomicity checks, keeping test-stack storage bounded without changing allocator behavior. Kernel capability remains 19%; GUI scope is unchanged.
+
+
+Task-stack retirement now scrubs each 4-byte word with an aligned volatile store instead of issuing one volatile store per byte. The stack storage's 16-byte alignment and size divisibility are compile-time checked; the existing full-byte scrub regression remains applicable. Kernel capability remains 19%; GUI scope is unchanged.
