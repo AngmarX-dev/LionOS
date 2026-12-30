@@ -346,6 +346,30 @@ pub(crate) fn self_test() -> bool {
             return false;
         }
 
+        // Exhaust bcmp's equality-only contract across every ordered byte pair.
+        // The exact nonzero result is deliberately ignored; only zero/nonzero
+        // and symmetry are part of the public contract.
+        for left in 0u16..=u8::MAX as u16 {
+            for right in 0u16..=u8::MAX as u16 {
+                scalar_left_ptr.write_volatile(left as u8);
+                scalar_right_ptr.write_volatile(right as u8);
+                let equal = left == right;
+                let forward_equal = bcmp(
+                    scalar_left_ptr.cast::<c_void>(),
+                    scalar_right_ptr.cast::<c_void>(),
+                    1,
+                ) == 0;
+                let reverse_equal = bcmp(
+                    scalar_right_ptr.cast::<c_void>(),
+                    scalar_left_ptr.cast::<c_void>(),
+                    1,
+                ) == 0;
+                if forward_equal != equal || reverse_equal != equal {
+                    return false;
+                }
+            }
+        }
+
         // Exhaust the unsigned-byte ordering domain independently of the
         // implementation: C memcmp compares each byte as unsigned char.
         let mut scalar_left = MaybeUninit::<[u8; 1]>::uninit();

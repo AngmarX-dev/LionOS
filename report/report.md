@@ -2867,3 +2867,12 @@ Extracted the mapping from bounded PS/2 polling batch outcomes to the legacy sin
 - **Regression and CI:** Extended the existing hardware-independent memory-ABI boot self-test to cover equal, differing, and empty ranges. Added a distinct boot diagnostic and made that exact marker mandatory in the QEMU serial-log CI checks.
 - **Documentation and progress:** README and SVG document the additional freestanding ABI primitive; README cache-buster advances to `v590`. The capability estimate remains 19% (168.72/888 SVG units), because this closes a runtime-link compatibility gap rather than adding a user-visible kernel subsystem. No GUI files changed.
 - **Validation status:** Source-level ABI/test/CI marker checks are performed before commit. The new exact-SHA workflow must still confirm linking, Multiboot2 validation, ISO packaging, and QEMU boot before success is claimed.
+
+
+### Exhaust the freestanding `bcmp` equality domain
+
+- **Coverage gap:** The newly added `bcmp` runtime symbol had focused checks for equal, differing, and empty ranges, but did not yet exhaust the complete one-byte equality domain. That left the zero/nonzero contract and operand-order symmetry less thoroughly checked than the adjacent `memcmp` ordering primitive.
+- **Regression coverage:** Extended the existing memory-ABI boot self-test across all 65,536 ordered pairs of byte values. Each pair is tested in both operand directions; the oracle checks only whether the return value is zero exactly when the bytes are equal, deliberately avoiding any assumption about the magnitude or sign of a nonzero result.
+- **Integration and CI:** Added a dedicated boot diagnostic and made that exact marker mandatory in the QEMU serial-log workflow. The test uses the existing initialized one-byte fixtures and volatile writes, with no hardware dependency or heap allocation.
+- **Documentation and progress:** README and the progress SVG describe the exhaustive equality matrix; the README cache-buster advances to `v591`. Kernel capability remains 19% (168.72/888 SVG units), because this is stronger validation of an existing freestanding ABI primitive, not a new kernel subsystem. GUI files are untouched.
+- **Validation status:** Source-level checks confirm the complete 256×256 ordered-pair matrix, both operand directions, the equality-only oracle, and exact main/CI marker agreement. Freestanding build, Multiboot2 validation, ISO packaging, and QEMU boot must pass on this exact commit before runtime success is claimed.
