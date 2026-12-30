@@ -372,16 +372,24 @@ pub(crate) fn self_test() -> bool {
         // The oracle scans the fixture independently and checks the exact
         // first-match pointer, including the no-match and empty-range cases.
         for needle in 0u16..=u8::MAX as u16 {
-            for length in 0usize..=4 {
-                let mut expected = core::ptr::null_mut();
-                for index in 0..length {
-                    if left_ptr.add(index).read_volatile() == needle as u8 {
-                        expected = left_ptr.add(index) as *mut c_void;
-                        break;
+            for offset in 0usize..=4 {
+                for length in 0usize..=(4 - offset) {
+                    let range_start = left_ptr.add(offset);
+                    let mut expected = core::ptr::null_mut();
+                    for index in 0..length {
+                        if range_start.add(index).read_volatile() == needle as u8 {
+                            expected = range_start.add(index) as *mut c_void;
+                            break;
+                        }
                     }
-                }
-                if memchr(left_ptr.cast::<c_void>(), needle as c_int, length) != expected {
-                    return false;
+                    if memchr(
+                        range_start.cast::<c_void>(),
+                        needle as c_int,
+                        length,
+                    ) != expected
+                    {
+                        return false;
+                    }
                 }
             }
         }

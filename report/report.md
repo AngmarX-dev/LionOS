@@ -2556,3 +2556,11 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Implementation:** Extended the existing memory-ABI boot self-test to exercise all 256 possible byte-valued search keys over every prefix length from zero through four. For each case, an independent volatile byte scan computes the expected first-match pointer (or null) and compares it with `memchr`. Existing coverage for values above 0xFF remains in place.
 - **Validation:** The exact-SHA workflow must complete the Rust-native source-tree guard, freestanding Rust build, Multiboot2 validation, ISO packaging, and QEMU boot. The exhaustive matrix executes in the existing memory-ABI boot self-test; no hardware-in-loop claim is made.
 - **Scope and progress:** Freestanding memory ABI validation only; the memory primitive implementations are unchanged. No GUI changes. Kernel capability estimate remains 19%.
+
+
+## 2026-12-30 — Exhaust memchr subrange and offset combinations
+
+- **Audit finding:** The preceding exhaustive memchr test covered every byte-valued key but only prefixes beginning at the fixture's first byte. It did not cover nonzero start offsets or all shorter interior ranges.
+- **Implementation:** Expanded the boot self-test to iterate all 256 byte-valued search keys across all 15 valid contiguous subranges of the four-byte fixture. An independent volatile scan computes the exact first-match pointer for each offset/length pair, including empty ranges and no-match cases. This checks first-match behavior when a matching byte exists before the selected range as well as when matches occur inside it.
+- **Validation:** The exact-SHA workflow must complete the Rust-native source-tree guard, freestanding Rust build, Multiboot2 validation, ISO packaging, and QEMU boot. The exhaustive matrix runs in the existing memory-ABI boot self-test; no hardware-in-loop result is claimed.
+- **Scope and progress:** Memory ABI regression coverage only; the `memchr` implementation is unchanged. No GUI changes. Kernel capability estimate remains 19%.
