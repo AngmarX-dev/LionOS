@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=681" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=682" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -415,3 +415,6 @@ The QEMU CI gate also requires representative early-boot checks for physical-fra
 ### I/O APIC read-only register discovery
 
 After paging initialization and validated MADT discovery, the BSP maps the first firmware-described I/O APIC page with the uncached PWT|PCD policy. It selects and reads only IOAPICID and IOAPICVER, validates the hardware ID against the MADT descriptor, computes the inclusive GSI upper bound with checked arithmetic, and removes the temporary mapping. The selector write is limited to register selection; no redirection entries, masks, delivery modes, APIC enable state, or interrupt routing are changed. QEMU CI requires the resulting serial marker. The kernel capability estimate remains 19% because this is a read-only bring-up primitive, not operational interrupt routing.
+
+
+The new I/O APIC probe diagnostics use real Rust newline escapes. The public probe error enum derives its traits exactly once; this follow-up keeps the production read-only MMIO probe's build surface clean without changing its hardware-access policy. Overall kernel capability remains 19%.

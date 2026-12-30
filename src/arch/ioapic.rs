@@ -257,7 +257,6 @@ pub fn self_test() -> bool {
 }
 
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 /// Failure modes for the staged I/O APIC register probe.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ProbePolicyError {

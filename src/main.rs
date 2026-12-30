@@ -3200,12 +3200,12 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                                     serial_hex(snapshot.version.max_redirection_entry as u32);
                                     serial_write(" GSI-last=");
                                     serial_hex(snapshot.last_global_system_interrupt);
-                                    serial_write("\\n");
+                                    serial_write("\n");
                                 }
                                 Err(error) => {
                                     serial_write("[WARN] Read-only I/O APIC MMIO probe unavailable: ");
                                     serial_write(error.as_str());
-                                    serial_write("\\n");
+                                    serial_write("\n");
                                 }
                             }
                         }

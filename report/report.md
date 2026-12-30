@@ -3768,3 +3768,11 @@ Legacy 8259 fail-closed recovery now uses one bounded two-attempt helper for bot
 - **Safety boundary:** The selector register is written only to choose the two identification registers. No IOAPIC redirection register, mask, delivery mode, interrupt destination, local APIC state, or PIC routing is modified. The temporary mapping is removed immediately; the legacy PIC remains active.
 - **Validation:** The callback-based lifecycle regression remains the hardware-independent oracle. The new exact-SHA CI run must confirm compilation, Multiboot2 validation, ISO packaging, actual QEMU MMIO reads, the identity/GSI checks, and successful teardown.
 - **Scope and progress:** Kernel source, boot diagnostics, the required CI marker, README, progress SVG, and this append-only report only. Kernel capability remains 19%; no GUI files changed and no operational APIC routing is claimed.
+
+
+### Correct the I/O APIC probe declaration and diagnostic escapes
+
+- **Review finding:** Immediate post-commit source inspection caught a duplicated derive attribute on the newly public `ProbePolicyError` enum and doubled newline escapes in the new success/failure serial diagnostics. These would respectively cause conflicting trait implementations at compile time and print literal backslash-n text.
+- **Correction:** Removed the duplicate derive while retaining the enum's public `Clone`, `Copy`, `Debug`, `Eq`, and `PartialEq` contract. Changed both new serial diagnostic terminators to a single Rust newline escape.
+- **Validation:** Source inspection confirms exactly one derive attribute on the enum and both diagnostics use the same newline representation as neighboring boot messages. The original feature commit's CI remains in progress; the correction is committed as a child rather than rewriting history.
+- **Scope:** Only `src/arch/ioapic.rs`, `src/main.rs`, README, progress SVG, and this append-only report changed. Progress remains 19%; GUI and interrupt routing remain untouched.
