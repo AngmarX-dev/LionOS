@@ -103,6 +103,50 @@ const fn xapic_probe_mode_is_eligible(state: ApicBaseState) -> bool {
     state.is_bsp && state.enabled && !state.x2apic_enabled
 }
 
+/// Combine CPU feature prerequisites with the firmware-selected local APIC mode.
+/// Keeping the full gate pure makes it possible to verify that no unsupported
+/// processor or controller mode can reach the MMIO probe.
+const fn xapic_probe_is_eligible(
+    cpuid: bool,
+    apic: bool,
+    msr: bool,
+    state: ApicBaseState,
+) -> bool {
+    xapic_probe_features_available(cpuid, apic, msr)
+        && xapic_probe_mode_is_eligible(state)
+}
+
+/// Exhaust all 64 feature/topology/mode combinations without hardware access.
+fn xapic_probe_gate_self_test() -> bool {
+    let mut feature_flags = 0u8;
+    while feature_flags < 8 {
+        let mut mode_flags = 0u8;
+        while mode_flags < 8 {
+            let state = ApicBaseState {
+                physical_base: 0xFEE0_0000,
+                is_bsp: mode_flags & 1 != 0,
+                enabled: mode_flags & 2 != 0,
+                x2apic_enabled: mode_flags & 4 != 0,
+            };
+            let expected = feature_flags == 7
+                && mode_flags & 1 != 0
+                && mode_flags & 2 != 0
+                && mode_flags & 4 == 0;
+            if xapic_probe_is_eligible(
+                feature_flags & 1 != 0,
+                feature_flags & 2 != 0,
+                feature_flags & 4 != 0,
+                state,
+            ) != expected {
+                return false;
+            }
+            mode_flags += 1;
+        }
+        feature_flags += 1;
+    }
+    true
+}
+
 /// Exhaustively validate the BSP/enable/x2APIC policy without hardware access.
 fn xapic_probe_mode_self_test() -> bool {
     let mut bsp = 0u8;
@@ -460,6 +504,7 @@ pub fn self_test() -> bool {
     }
     xapic_probe_mode_self_test()
         && xapic_probe_feature_self_test()
+        && xapic_probe_gate_self_test()
         && probe_register_lifecycle_self_test()
 }
 
@@ -483,7 +528,7 @@ pub unsafe fn probe_xapic(
 
     let state = unsafe { cpu::apic_base_state(features) }
         .ok_or(ApicProbeError::InvalidBaseState)?;
-    if !xapic_probe_mode_is_eligible(state) {
+    if !xapic_probe_is_eligible(features.cpuid, features.apic, features.msr, state) {
         return Ok(None);
     }
     let register_base = LOCAL_APIC_VIRTUAL_BASE as *const u32;

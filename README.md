@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=641" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=642" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -356,3 +356,6 @@ Task-stack retirement now scrubs each 4-byte word with an aligned volatile store
 
 
 The xAPIC probe now has a compile-time guard that pins its MMIO mapping flags to the documented PWT|PCD value (`0x18`), preventing the lifecycle fixture from masking an accidental change to the shared flag constant. The `ApicVersion` field documentation also correctly identifies bit 24 as belonging to the xAPIC version register, not IA32_APIC_BASE. Kernel capability remains 19%; GUI scope is unchanged.
+
+
+The read-only xAPIC probe now uses one composed eligibility predicate for both CPU discovery prerequisites (CPUID/APIC/MSR) and firmware-selected controller state (BSP, globally enabled, not x2APIC). Its boot self-test exhausts the full 8×8 Cartesian product of these independent inputs, ensuring every ineligible combination is rejected before the MMIO mapping lifecycle can begin. Existing focused feature and mode tests remain in place; kernel capability remains 19%.
