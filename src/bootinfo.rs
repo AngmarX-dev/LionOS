@@ -981,6 +981,8 @@ unsafe fn read_physical_acpi_madt(memory: &AcpiPhysicalMemory, address: u64) -> 
 
     let mut offset = 44usize;
     let mut entry_count = 0u32;
+    let mut io_apic_count = 0u32;
+    let mut first_io_apic = None;
     let mut address_override_seen = false;
     while offset < length {
         let remaining = length.checked_sub(offset)?;
@@ -1019,6 +1021,19 @@ unsafe fn read_physical_acpi_madt(memory: &AcpiPhysicalMemory, address: u64) -> 
             } || !acpi_madt_record_flags_valid(prefix[0], &record[..prefix_length]) {
                 return None;
             }
+            if prefix[0] == 1 {
+                let descriptor = AcpiMadtEntry {
+                    entry_type: prefix[0],
+                    record: &record[..prefix_length],
+                }.io_apic_info()?;
+                if !acpi_madt_io_apic_metadata_add(
+                    &mut io_apic_count,
+                    &mut first_io_apic,
+                    descriptor,
+                ) {
+                    return None;
+                }
+            }
         }
         if prefix[0] == 5 {
             if address_override_seen {
@@ -1048,7 +1063,7 @@ unsafe fn read_physical_acpi_madt(memory: &AcpiPhysicalMemory, address: u64) -> 
     {
         return None;
     }
-    Some(AcpiMadtInfo { local_apic_address, flags, entry_count })
+    Some(AcpiMadtInfo { local_apic_address, flags, entry_count, io_apic_count, first_io_apic })
 }
 
 /// Check processor UID/hardware-ID uniqueness while streaming a physical MADT.
@@ -1909,6 +1924,30 @@ pub struct AcpiMadtInfo {
     pub flags: u32,
     /// Number of structurally valid variable-length records.
     pub entry_count: u32,
+    /// Number of validated MADT type-1 I/O APIC descriptors.
+    pub io_apic_count: u32,
+    /// First validated I/O APIC descriptor, if one is present.
+    ///
+    /// The complete descriptor stream is validated, but this compact snapshot
+    /// retains only its first entry; it does not imply that every controller
+    /// has been probed or initialized.
+    pub first_io_apic: Option<AcpiMadtIoApicInfo>,
+}
+
+/// Add one already-validated I/O APIC descriptor to the compact MADT snapshot.
+fn acpi_madt_io_apic_metadata_add(
+    count: &mut u32,
+    first: &mut Option<AcpiMadtIoApicInfo>,
+    descriptor: AcpiMadtIoApicInfo,
+) -> bool {
+    let Some(next_count) = count.checked_add(1) else {
+        return false;
+    };
+    if first.is_none() {
+        *first = Some(descriptor);
+    }
+    *count = next_count;
+    true
 }
 
 /// Validate a MADT and account for its local-APIC address override, if present.
@@ -1931,9 +1970,20 @@ pub fn parse_acpi_madt(bytes: &[u8]) -> Option<AcpiMadtInfo> {
         return None;
     }
     let mut entry_count = 0u32;
+    let mut io_apic_count = 0u32;
+    let mut first_io_apic = None;
     let mut address_override_seen = false;
     for entry in entries {
         entry_count = entry_count.checked_add(1)?;
+        if let Some(descriptor) = entry.io_apic_info() {
+            if !acpi_madt_io_apic_metadata_add(
+                &mut io_apic_count,
+                &mut first_io_apic,
+                descriptor,
+            ) {
+                return None;
+            }
+        }
         if entry.entry_type == 5 {
             if address_override_seen {
                 return None;
@@ -1952,7 +2002,7 @@ pub fn parse_acpi_madt(bytes: &[u8]) -> Option<AcpiMadtInfo> {
     if !apic_mmio_address_valid(local_apic_address) {
         return None;
     }
-    Some(AcpiMadtInfo { local_apic_address, flags, entry_count })
+    Some(AcpiMadtInfo { local_apic_address, flags, entry_count, io_apic_count, first_io_apic })
 }
 
 /// Reject ambiguous I/O APIC identities and duplicate interrupt-source overrides.
@@ -2312,7 +2362,17 @@ pub fn self_test_failure_code() -> u32 {
     madt[56..60].copy_from_slice(&0xFEC0_0000u32.to_le_bytes());
     madt[60..64].copy_from_slice(&0u32.to_le_bytes());
     madt[9] = 0u8.wrapping_sub(madt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
-    if !matches!(parse_acpi_madt(&madt), Some(info) if info.local_apic_address == 0xFEE0_0000 && info.flags == 1 && info.entry_count == 2) { return 45; }
+    if !matches!(parse_acpi_madt(&madt), Some(info)
+        if info.local_apic_address == 0xFEE0_0000
+            && info.flags == 1
+            && info.entry_count == 2
+            && info.io_apic_count == 1
+            && info.first_io_apic == Some(AcpiMadtIoApicInfo {
+                id: 3,
+                physical_address: 0xFEC0_0000,
+                global_system_interrupt_base: 0,
+            }))
+    { return 45; }
     // Duplicate I/O APIC descriptors are ambiguous even when individually valid.
     let mut duplicate_io_apic = [0u8; 76];
     duplicate_io_apic[..64].copy_from_slice(&madt);
@@ -2324,6 +2384,22 @@ pub fn self_test_failure_code() -> u32 {
     );
     if acpi_madt_routing_unique(&duplicate_io_apic) != Some(false)
         || parse_acpi_madt(&duplicate_io_apic).is_some() { return 79; }
+    // Distinct controllers are retained as a count plus the first descriptor,
+    // without allocating a variable-length topology array during early boot.
+    let mut multiple_io_apic = duplicate_io_apic;
+    multiple_io_apic[68..76].copy_from_slice(&[4, 0, 0, 0x10, 0xC0, 0xFE, 24, 0]);
+    multiple_io_apic[9] = 0;
+    multiple_io_apic[9] = 0u8.wrapping_sub(
+        multiple_io_apic.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)),
+    );
+    if !matches!(parse_acpi_madt(&multiple_io_apic), Some(info)
+        if info.io_apic_count == 2
+            && info.first_io_apic == Some(AcpiMadtIoApicInfo {
+                id: 3,
+                physical_address: 0xFEC0_0000,
+                global_system_interrupt_base: 0,
+            }))
+    { return 122; }
     // Exercise each I/O APIC uniqueness key independently: controller ID,
     // physical MMIO base, and the first GSI handled by the controller.
     let mut duplicate_io_id = duplicate_io_apic;
@@ -2785,7 +2861,12 @@ pub fn self_test_failure_code() -> u32 {
     overridden_madt[36..40].copy_from_slice(&0xFEE0_0000u32.to_le_bytes());
     overridden_madt[44..56].copy_from_slice(&[5, 12, 0, 0, 0, 0, 0, 0xFE, 0, 0, 0, 0]);
     overridden_madt[9] = 0u8.wrapping_sub(overridden_madt.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)));
-    if !matches!(parse_acpi_madt(&overridden_madt), Some(info) if info.local_apic_address == 0xFE00_0000 && info.entry_count == 1) { return 52; }
+    if !matches!(parse_acpi_madt(&overridden_madt), Some(info)
+        if info.local_apic_address == 0xFE00_0000
+            && info.entry_count == 1
+            && info.io_apic_count == 0
+            && info.first_io_apic.is_none())
+    { return 52; }
     // A type-5 override supersedes the fixed 32-bit header address. The
     // obsolete header value must not invalidate an otherwise valid override.
     let mut overridden_zero_header = overridden_madt;

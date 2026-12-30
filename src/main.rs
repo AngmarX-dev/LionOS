@@ -3171,6 +3171,17 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                         serial_write(" LAPIC physical address=");
                         serial_hex((madt.local_apic_address >> 32) as u32);
                         serial_hex(madt.local_apic_address as u32);
+                        serial_write(" I/O APIC descriptors=");
+                        serial_hex(madt.io_apic_count);
+                        if let Some(io_apic) = madt.first_io_apic {
+                            serial_write(" first-ID=");
+                            serial_hex(io_apic.id as u32);
+                            serial_write(" MMIO=");
+                            serial_hex((io_apic.physical_address >> 32) as u32);
+                            serial_hex(io_apic.physical_address as u32);
+                            serial_write(" GSI-base=");
+                            serial_hex(io_apic.global_system_interrupt_base);
+                        }
                         serial_write("\n");
                     }
                     None => {

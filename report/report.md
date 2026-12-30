@@ -3709,3 +3709,13 @@ Legacy 8259 fail-closed recovery now uses one bounded two-attempt helper for bot
 - **Correction:** Replaced the erroneous expectation with explicit lower-bound, first-valid, inclusive-last-valid, first-out-of-range, and subsequent-out-of-range assertions. The independent overflow cases remain intact. README and progress SVG descriptions now state the exact inclusive range.
 - **Validation:** Source-level consistency checks confirmed the corrected expectations: base 24 maps to index 0, GSI 47 maps to index 23, and GSI 23/48/49 are rejected. The new commit's exact-SHA QEMU run is required to confirm the full boot regression suite.
 - **Scope:** Only `src/arch/ioapic.rs`, README, the progress SVG, and this append-only report changed. Kernel capability remains 19%; no GUI files, MMIO access, APIC activation, or interrupt-routing behavior changed.
+
+
+### Expose validated I/O APIC descriptors from ACPI MADT discovery
+
+- **Review finding:** MADT type-1 records were already validated, duplicate-checked, and decoded, but the final `AcpiMadtInfo` snapshot discarded all I/O APIC metadata. The boot path could report the MADT and Local APIC base but could not pass a firmware-validated I/O APIC descriptor to a later probe without rescanning the table.
+- **Change:** Extended the compact MADT result with a checked descriptor count and the first validated I/O APIC descriptor. Both the in-memory parser and bounded physical-table reader populate these fields through one shared overflow-checked accumulator. The physical reader still copies only the fixed 12-byte record prefix; no heap allocation or unbounded stack buffer was added.
+- **Regression coverage:** Extended the existing MADT fixture to assert the exact first descriptor, added a valid two-controller fixture to verify the count and stable first-entry selection, and verified MADTs without an I/O APIC return count zero and no descriptor. Existing duplicate-identity and physical-address checks remain in force.
+- **Boot diagnostics:** The ACPI discovery line now reports the validated descriptor count and, when present, the first controller's ID, physical MMIO base, and GSI base. This is metadata only; it does not map or read controller registers, activate an APIC, or alter interrupt routing.
+- **Validation:** Source-level review confirms both parser paths use the same checked accumulator and the existing MADT uniqueness validation remains mandatory. Exact-SHA CI will validate the freestanding build and QEMU boot regression suite.
+- **Scope:** Only `src/bootinfo.rs`, `src/main.rs`, README, the progress SVG, and this append-only report changed. Kernel capability remains 19%; GUI files and legacy PIC routing are unchanged.
