@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=625" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=626" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -338,3 +338,6 @@ The PS/2 multi-byte command sequence now exhaustively verifies that every non-AC
 
 
 The PS/2 single-byte ACK tracker now exhaustively verifies all 254 non-ACK/non-RESEND response values for every possible u8 resend budget (0–255). Unexpected bytes must preserve retry count and both terminal flags; each budget is then driven to its exact retry-limit boundary. This adds 65,536 budget/response-state combinations without changing device I/O or IRQ behavior. Kernel capability remains 19%; GUI scope is unchanged.
+
+
+Keyboard queue-loss recovery now has an isolated state-reset self-test. It seeds every modifier, lock-key, prefix, and Pause-sequence field, then verifies complete decoder reset, generation advancement, LED-cache invalidation, and clean decoding of the first post-loss key. Kernel capability remains 19%; GUI scope is unchanged.

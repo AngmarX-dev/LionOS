@@ -2427,6 +2427,14 @@ impl ScancodeDecoder {
         }
         let head = HEAD.load(Ordering::Acquire);
         TAIL.store(head, Ordering::Release);
+        self.apply_queue_loss_reset(dropped, &KEYBOARD_LED_MASK_SYNCED);
+    }
+
+    /// Reset decoder state after a lost-byte boundary.
+    ///
+    /// Kept separate from the atomic queue snapshot so the complete recovery
+    /// transition can be verified without mutating the live keyboard queue.
+    fn apply_queue_loss_reset(&mut self, dropped: u32, led_cache: &AtomicU8) {
         self.extended_pending = false;
         self.pause_sequence_index = 0;
         self.left_shift = false;
@@ -2441,7 +2449,7 @@ impl ScancodeDecoder {
         self.num_lock = false;
         self.scroll_lock_down = false;
         self.scroll_lock = false;
-        invalidate_keyboard_led_cache(&KEYBOARD_LED_MASK_SYNCED);
+        invalidate_keyboard_led_cache(led_cache);
         self.observed_dropped = dropped;
     }
 
@@ -3069,6 +3077,53 @@ pub fn decoder_self_test() -> bool {
     }
 
     true
+}
+
+/// Verify that queue-loss recovery clears every decoder state and invalidates LEDs.
+fn queue_loss_reset_self_test() -> bool {
+    let mut decoder = ScancodeDecoder::new();
+    decoder.extended_pending = true;
+    decoder.pause_sequence_index = 5;
+    decoder.left_shift = true;
+    decoder.right_shift = true;
+    decoder.left_ctrl = true;
+    decoder.right_ctrl = true;
+    decoder.left_alt = true;
+    decoder.right_alt = true;
+    decoder.caps_down = true;
+    decoder.caps_lock = true;
+    decoder.num_lock_down = true;
+    decoder.num_lock = true;
+    decoder.scroll_lock_down = true;
+    decoder.scroll_lock = true;
+    decoder.observed_dropped = 41;
+
+    let led_cache = AtomicU8::new(0x07);
+    decoder.apply_queue_loss_reset(42, &led_cache);
+
+    if decoder.extended_pending
+        || decoder.pause_sequence_index != 0
+        || decoder.left_shift || decoder.right_shift
+        || decoder.left_ctrl || decoder.right_ctrl
+        || decoder.left_alt || decoder.right_alt
+        || decoder.caps_down || decoder.caps_lock
+        || decoder.num_lock_down || decoder.num_lock
+        || decoder.scroll_lock_down || decoder.scroll_lock
+        || decoder.observed_dropped != 42
+        || decoder.modifiers().bits() != 0
+        || decoder.lock_led_mask() != 0
+        || led_cache.load(Ordering::Acquire) != KEYBOARD_LED_MASK_UNKNOWN
+    {
+        return false;
+    }
+
+    // A key immediately following recovery must be decoded as an ordinary,
+    // non-extended event with no inherited modifier state.
+    matches!(
+        decoder.feed(0x30),
+        Some(KeyEvent { scancode: 0x30, extended: false, pressed: true, modifiers })
+            if modifiers.bits() == 0
+    )
 }
 
 /// Compare the loss generation sampled before decoding with the generation
