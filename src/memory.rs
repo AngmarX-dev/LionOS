@@ -649,20 +649,17 @@ pub fn free_run_word_scan_self_test() -> bool {
         mask += 1;
     }
     // Cross every 16-bit bitmap pattern in both half-word positions
-    // with representative incoming suffix lengths around the 16-bit and
-    // 32-bit boundaries. The per-frame oracle models the complete prior run;
-    // the optimized scan carries its suffix and accounts for the run start
-    // exactly once. This checks interactions that isolated masks and isolated
-    // byte-lane carry tests do not combine.
-    let carry_lengths = [0u32, 1, 15, 16, 17, 31, 32];
+    // with every possible incoming suffix length (0 through 32). The
+    // per-frame oracle models the complete prior run; the optimized scan
+    // carries its suffix and accounts for the run start exactly once. This
+    // exhausts all carry states rather than sampling boundary representatives.
     let mut mask = 0u32;
     while mask <= u16::MAX as u32 {
         let mut half = 0usize;
         while half < 2 {
             let word = (mask as u16 as u32) << (half * 16);
-            let mut carry_index = 0usize;
-            while carry_index < carry_lengths.len() {
-                let carry = carry_lengths[carry_index];
+            let mut carry = 0u32;
+            while carry <= 32 {
                 let mut expected = empty_free_run_scan();
                 let mut actual = empty_free_run_scan();
                 let mut seeded = 0u32;
@@ -689,7 +686,7 @@ pub fn free_run_word_scan_self_test() -> bool {
                 {
                     return false;
                 }
-                carry_index += 1;
+                carry += 1;
             }
             half += 1;
         }
