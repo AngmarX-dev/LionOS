@@ -110,17 +110,56 @@ const _: [(); 0] = [(); masks_fully_closed(0xFF, 0xFE) as usize];
 const PIC_FAIL_CLOSED_RETRY_LIMIT: u8 = 2;
 const _: [(); 1] = [(); (PIC_FAIL_CLOSED_RETRY_LIMIT == 2) as usize];
 
-unsafe fn force_all_masked_with_retry() -> (u8, u8) {
+fn force_all_masked_with_retry_using<F>(mut close_and_read: F) -> (u8, u8)
+where
+    F: FnMut() -> (u8, u8),
+{
     let mut observed = (0, 0);
     let mut attempt = 0;
     while attempt < PIC_FAIL_CLOSED_RETRY_LIMIT {
-        observed = force_all_masked();
+        observed = close_and_read();
         if masks_fully_closed(observed.0, observed.1) {
             break;
         }
         attempt += 1;
     }
     observed
+}
+
+unsafe fn force_all_masked_with_retry() -> (u8, u8) {
+    force_all_masked_with_retry_using(|| unsafe { force_all_masked() })
+}
+
+/// Verify the bounded recovery state machine without touching PIC hardware.
+pub(crate) fn fail_closed_retry_self_test() -> bool {
+    use core::cell::Cell;
+
+    let calls = Cell::new(0u8);
+    let immediate = force_all_masked_with_retry_using(|| {
+        calls.set(calls.get() + 1);
+        (0xFF, 0xFF)
+    });
+    if immediate != (0xFF, 0xFF) || calls.get() != 1 {
+        return false;
+    }
+
+    calls.set(0);
+    let recovered = force_all_masked_with_retry_using(|| {
+        let attempt = calls.get();
+        calls.set(attempt + 1);
+        if attempt == 0 { (0xFE, 0xFF) } else { (0xFF, 0xFF) }
+    });
+    if recovered != (0xFF, 0xFF) || calls.get() != 2 {
+        return false;
+    }
+
+    calls.set(0);
+    let exhausted = force_all_masked_with_retry_using(|| {
+        let attempt = calls.get();
+        calls.set(attempt + 1);
+        if attempt == 0 { (0xFE, 0xFF) } else { (0xFF, 0xFE) }
+    });
+    exhausted == (0xFF, 0xFE) && calls.get() == PIC_FAIL_CLOSED_RETRY_LIMIT
 }
 
 /// Exercise global PIC-port serialization without touching hardware.

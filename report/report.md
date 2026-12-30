@@ -3600,3 +3600,12 @@ Strengthened the callback-driven xAPIC lifecycle boundary regression: each forbi
 
 
 Legacy 8259 fail-closed recovery now uses one bounded two-attempt helper for both PIC initialization and mask-transition readback failures. Each attempt writes the slave mask before the master cascade mask, then reads both registers; recovery stops immediately when both are verified as 0xFF. Previously, the final retry in the mask-transition path was a write-only attempt whose result was never read back, and initialization performed only one recovery attempt. The helper preserves the existing failure return contract and does not claim successful IRQ delivery when readback fails. The retry budget is compile-time pinned to two. Kernel capability remains 19%; GUI scope is unchanged.
+
+
+### Test the bounded PIC fail-closed recovery state machine without hardware I/O
+
+- **Review finding:** The preceding PIC hardening commit routed initialization and mask-transition failures through a shared two-attempt close-and-readback helper, but the retry control flow itself had no direct hardware-independent regression. Existing compile-time checks pinned the retry limit but did not prove early exit, second-attempt recovery, or the exact final observation after exhaustion.
+- **Change:** Extracted the bounded retry loop into a closure-driven helper. The production wrapper still performs the same ordered slave-then-master port writes and reads both mask registers on every attempt; the extraction changes no hardware ordering, retry count, or failure contract.
+- **Regression coverage:** Added a boot self-test for success on the first attempt (one callback), recovery on the second attempt (exactly two callbacks), and exhausted retries (exactly the configured limit, returning the final observed mask pair unchanged). The test uses synthetic observations and performs no PIC port I/O.
+- **Scope:** Only `src/arch/pic.rs`, `src/main.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this report changed. GUI remains untouched; overall kernel capability remains 19%. This is validation hardening for the existing legacy interrupt-controller path, not a new subsystem.
+- **Validation:** The boot self-test is wired into the early kernel regression gate and will be exercised by the exact-SHA freestanding build and QEMU CI run. No local compiler or emulator result is claimed.
