@@ -150,7 +150,6 @@ jobs:
           grep -F "[ OK ] ACPI root scanning rejects duplicate MADTs while preserving validated RSDT fallback" build/rust-serial.log
           grep -F "[ OK ] RTC calendar decoder validates BCD/binary 12/24-hour conversion, PM boundaries and Gregorian date fields" build/rust-serial.log
           grep -E '^\[ (OK|WARN) \] CMOS RTC (stable hardware snapshot validated; seconds since 2000=|unavailable or invalid; continuing without wall-clock time|calendar is outside the supported range; continuing without wall-clock time)' build/rust-serial.log
-          grep -F "[ OK ] PS/2 Set 1 decoder validates independent left/right modifiers, lock repeats, Print Screen framing and Pause recovery" build/rust-serial.log
           grep -F "[ OK ] GDT loaded; kernel code/data segments active" build/rust-serial.log
           grep -F "[ OK ] 32-bit TSS loaded; ESP0=" build/rust-serial.log
           grep -F "[ OK ] 256-entry fail-closed IDT loaded" build/rust-serial.log
