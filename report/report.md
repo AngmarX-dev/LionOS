@@ -3273,3 +3273,11 @@ Extracted the mapping from bounded PS/2 polling batch outcomes to the legacy sin
 - **Validation:** Expanded the pure decoder domain sweep to all 131,072 combinations of version byte, maximum-LVT byte, and EOI-suppression flag. The reserved-bit checks now cover bits 8–15 and 25–31, while bit 24 is explicitly accepted and reported. QEMU CI now requires a dedicated serial marker for this regression.
 - **Scope:** Only `src/arch/apic.rs`, `src/main.rs`, the Rust kernel CI workflow, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. No GUI changes and no APIC activation/routing changes. Kernel capability remains 19% (168.72/888 SVG units).
 - **Validation status:** Source-level review and exact fixture updates are complete. Exact-SHA CI must validate freestanding compilation, Multiboot2 validation, ISO packaging, QEMU boot, and the new required serial assertion.
+
+
+### Correct the xAPIC probe lifecycle test fixture
+
+- **Failure diagnosis:** Exact-SHA QEMU CI for `8fa1b285c0a538f97e3c5e5faf8f1f8193b4a263` completed the freestanding build, Multiboot2 validation, and ISO packaging, then stopped at the xAPIC ID/version register decoder self-test. The lifecycle fixture's raw version register contained version `0x14` and max-LVT `5`, but omitted bit 24 while its expected `ApicVersion` asserted EOI-broadcast-suppression support.
+- **Correction:** Set bit 24 in `valid_version` so the raw hardware-register fixture agrees with the expected decoded capability. The malformed-ID/version and map/read/unmap lifecycle cases continue to reuse the same valid sample; no production decoder or APIC hardware behavior changed.
+- **Validation:** Static fixture review confirms `valid_version` now includes `(1 << 24)`, matching `eoi_broadcast_suppression_supported: true`. The next exact-SHA CI run must pass the complete QEMU boot and required APIC serial markers.
+- **Scope:** Only `src/arch/apic.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. No GUI changes; kernel capability remains 19% (168.72/888 SVG units). README cache-buster advances to v637.

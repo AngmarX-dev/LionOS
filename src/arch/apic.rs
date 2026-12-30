@@ -219,7 +219,7 @@ fn probe_register_lifecycle_self_test() -> bool {
         )
     }
 
-    let valid_version = 0x14 | (5 << 16);
+    let valid_version = 0x14 | (5 << 16) | (1 << 24);
     let (success, maps, reads, unmaps, trace) =
         run_case(0xFEE0_0000, 0x2A00_0000, valid_version, true, true);
     if success

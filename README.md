@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=636" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=637" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -299,7 +299,7 @@ The Rust kernel QEMU smoke test now explicitly requires the xAPIC ID/version dec
 
 The xAPIC MMIO probe now enforces its BSP-only contract in executable code: a valid IA32_APIC_BASE snapshot from an application processor, disabled APIC mode, or x2APIC mode is skipped before any MMIO mapping. A hardware-independent policy test exhausts all eight combinations of BSP identity, global APIC enablement, and x2APIC selection, and QEMU CI requires the updated self-test marker. This closes a safety-contract gap without enabling APIC, changing routing, or adding SMP support; capability estimate remains 19%.
 
-The xAPIC probe self-test now also exhausts all eight combinations of CPUID instruction availability, architectural APIC support, and MSR support. A shared pure predicate gates the live probe, and the API documentation explicitly includes non-BSP processors among the skipped cases. x2APIC capability by itself remains compatible with a firmware-selected xAPIC mode; actual x2APIC enablement is still rejected by the IA32_APIC_BASE mode check. Capability estimate remains 19%.
+The xAPIC probe self-test now also exhausts all eight combinations of CPUID instruction availability, architectural APIC support, and MSR support. Its lifecycle fixture now sets bit 24 in the raw version-register sample whenever the expected decoded value reports EOI-broadcast-suppression support. A shared pure predicate gates the live probe, and the API documentation explicitly includes non-BSP processors among the skipped cases. x2APIC capability by itself remains compatible with a firmware-selected xAPIC mode; actual x2APIC enablement is still rejected by the IA32_APIC_BASE mode check. Capability estimate remains 19%.
 
 The xAPIC MMIO lifecycle helper now independently enforces the architectural 36-bit IA32_APIC_BASE address ceiling, even though the production caller already supplies a decoded and validated MSR snapshot. Its callback-driven regression sweeps address bits 36 through 63 and requires rejection before any map, read, or unmap callback. The QEMU serial assertion requires this boundary test; kernel capability estimate remains 19%.
 
