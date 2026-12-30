@@ -450,6 +450,39 @@ pub(crate) fn self_test() -> bool {
             right_ptr.add(index).write_volatile([0x10, 0x7F, 0xFF, 0x30][index]);
         }
 
+        // Check every contiguous range of the restored four-byte operands.
+        // This includes suffixes and empty ranges, not only prefixes beginning
+        // at byte zero. The independent oracle stops at the first mismatch
+        // and compares only the sign promised by the C memcmp contract.
+        for range_start in 0usize..=4 {
+            for range_length in 0usize..=(4 - range_start) {
+                let mut expected_sign = 0i8;
+                for index in 0usize..range_length {
+                    let left_byte = left_ptr.add(range_start + index).read_volatile();
+                    let right_byte = right_ptr.add(range_start + index).read_volatile();
+                    if left_byte != right_byte {
+                        expected_sign = if left_byte < right_byte { -1 } else { 1 };
+                        break;
+                    }
+                }
+
+                let stack_before = current_stack_pointer();
+                let actual = memcmp(
+                    left_ptr.add(range_start).cast::<c_void>(),
+                    right_ptr.add(range_start).cast::<c_void>(),
+                    range_length,
+                );
+                if (actual < 0 && expected_sign != -1)
+                    || (actual > 0 && expected_sign != 1)
+                    || (actual == 0 && expected_sign != 0)
+                    || current_stack_pointer() != stack_before
+                    || !direction_flag_is_clear()
+                {
+                    return false;
+                }
+            }
+        }
+
         // Shared one-byte fixtures are initialized before the bcmp matrix and
         // reused by the following memcmp ordering matrix.
         let mut scalar_left = MaybeUninit::<[u8; 1]>::uninit();

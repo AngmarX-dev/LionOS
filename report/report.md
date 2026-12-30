@@ -2947,3 +2947,12 @@ Extracted the mapping from bounded PS/2 polling batch outcomes to the legacy sin
 - **Correction:** Restore both four-byte operands to their original deterministic patterns immediately after the four-position sweep and before the shared `bcmp`/`memchr` checks. The first-difference coverage, reverse-order suffix, prefix-boundary assertions, stack check, and DF check remain intact.
 - **Documentation and progress:** README cache-buster advances to `v599`; README and SVG document fixture restoration. Kernel capability remains 19% (168.72/888 SVG units). No GUI files changed.
 - **Validation status:** Source-level checks confirm the restoration occurs after all four mismatch positions and before later shared-fixture consumers, with exact original byte arrays on both operands. The previous CI reached freestanding compilation, Multiboot2 validation, and ISO packaging successfully; exact-SHA QEMU rerun is pending.
+
+
+### Differentially validate every contiguous multi-byte `memcmp` range
+
+- **Coverage gap:** The four-position first-difference sweep exercised complete ranges and prefixes beginning at byte zero, but did not systematically check suffixes or every nonzero starting offset.
+- **Regression coverage:** Added an independent first-mismatch oracle across all 15 contiguous subranges of the restored four-byte operands. The matrix includes every start/length pair, empty ranges, equal suffixes, and ranges whose first differing byte is at a nonzero offset. It checks only the sign of nonzero results, matching the C `memcmp` contract rather than requiring a particular magnitude; each call also checks stack balance and a clear direction flag.
+- **Integration:** The test runs inside the existing freestanding memory-ABI boot self-test, so no new diagnostic or weaker CI condition is introduced.
+- **Documentation and progress:** README cache-buster advances to `v600`; README and SVG describe the 15-range differential matrix. Kernel capability remains 19% (168.72/888 SVG units), because this extends validation of an existing ABI primitive rather than adding a kernel subsystem. GUI files remain untouched.
+- **Validation status:** Source-level checks confirm all 15 ranges, independent byte-wise first-mismatch calculation, sign-only result validation, stack/DF checks, append-only report update, and unchanged SVG progress geometry. Freestanding compilation, Multiboot2 validation, ISO packaging, and QEMU boot remain pending for this exact commit.
