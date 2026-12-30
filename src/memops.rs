@@ -162,6 +162,27 @@ pub unsafe extern "C" fn memcmp(
     0
 }
 
+/// C ABI bcmp symbol used by LLVM when only equality, not ordering, is needed.
+///
+/// Unlike memcmp, bcmp only promises zero for equal ranges and nonzero for
+/// differing ranges. Volatile byte reads keep this implementation from being
+/// optimized into a recursive call to the symbol it provides.
+#[no_mangle]
+pub unsafe extern "C" fn bcmp(
+    lhs: *const c_void,
+    rhs: *const c_void,
+    len: usize,
+) -> c_int {
+    let left = lhs.cast::<u8>();
+    let right = rhs.cast::<u8>();
+    for index in 0..len {
+        if left.add(index).read_volatile() != right.add(index).read_volatile() {
+            return 1;
+        }
+    }
+    0
+}
+
 /// C ABI memchr symbol for freestanding byte searches emitted by compiler code.
 ///
 /// The search value is converted to an unsigned byte before comparison, and
@@ -311,6 +332,16 @@ pub(crate) fn self_test() -> bool {
             || memcmp(left_ptr.cast::<c_void>(), left_ptr.cast::<c_void>(), 4) != 0
             || memcmp(left_ptr.cast::<c_void>(), right_ptr.cast::<c_void>(), 1) != 0
             || memcmp(left_ptr.cast::<c_void>(), right_ptr.cast::<c_void>(), 0) != 0
+        {
+            return false;
+        }
+
+        // bcmp has equality-only semantics: the exact nonzero value is
+        // intentionally not part of its ABI contract.
+        if bcmp(left_ptr.cast::<c_void>(), right_ptr.cast::<c_void>(), 0) != 0
+            || bcmp(left_ptr.cast::<c_void>(), right_ptr.cast::<c_void>(), 1) != 0
+            || bcmp(left_ptr.cast::<c_void>(), right_ptr.cast::<c_void>(), 4) == 0
+            || bcmp(right_ptr.cast::<c_void>(), left_ptr.cast::<c_void>(), 4) == 0
         {
             return false;
         }

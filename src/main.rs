@@ -484,6 +484,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         halt_forever();
     }
     serial_write("[ OK ] Freestanding memory ABI self-test passed\n");
+    serial_write("[ OK ] Freestanding bcmp equality primitive validates equal, differing and empty ranges\n");
     serial_write("\nLionOS Rust kernel: stage-2 architecture bring-up\n");
 
     if boot_magic != MULTIBOOT2_BOOT_MAGIC {
