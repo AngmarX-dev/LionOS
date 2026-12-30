@@ -399,8 +399,8 @@ fn test_free_run_metrics_snapshot() -> bool {
 }
 
 pub(crate) use arch::uart::{
-    serial_hex, serial_rx_status_self_test, serial_tx_timeout_count, serial_try_read_byte,
-    serial_try_read_bytes, serial_write,
+    serial_hex, serial_rx_status_self_test, serial_tx_newline_policy_self_test,
+    serial_tx_timeout_count, serial_try_read_byte, serial_try_read_bytes, serial_write,
 };
 
 
@@ -424,6 +424,11 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
     {
         halt_forever();
     }
+    if !serial_tx_newline_policy_self_test() {
+        serial_write("[FAIL] UART transmit newline policy self-test failed\n");
+        halt_forever();
+    }
+    serial_write("[ OK ] UART transmit newline policy preserves CRLF, expands LF and continues after sink failure\n");
     if !serial_rx_status_self_test() {
         serial_write("[FAIL] UART receive-status self-test failed\n");
         halt_forever();

@@ -2848,3 +2848,12 @@ Extracted the mapping from bounded PS/2 polling batch outcomes to the legacy sin
 - **Correction:** Marked the aggregate UART receive-status self-test `pub(crate)` and added it to the existing crate-root compatibility re-exports. This keeps the implementation and all detailed receive-path regression helpers encapsulated in the UART architecture module while allowing the early boot gate in `rust_kernel_main` to invoke the same complete self-test sequence.
 - **Validation:** Confirmed the call site remains unchanged, the exported symbol resolves to the exact driver-owned function, and the complete 256-value status sweep plus receive policy/data/batch tests remain in that function. README and SVG cache-buster advance to `v588`; the progress bar remains 19% (168.72/888) because this is a build-correctness fix, not a new kernel capability. No GUI changes.
 - **CI status:** The failed build was isolated to this visibility error; the new commit requires a fresh exact-SHA build and QEMU run before success can be claimed.
+
+
+### Normalize UART text newlines without duplicating carriage returns
+
+- **Defect:** The UART text writer unconditionally inserted a carriage return before every line-feed byte. An input string already containing the conventional CRLF pair was therefore emitted as CRCRLF.
+- **Correction:** Centralized text-byte emission in a callback-driven, allocation-free writer. Bare LF is expanded to CRLF, an existing CRLF pair is preserved, and all later bytes are still attempted after an individual sink failure so the completion result reports failure without truncating the diagnostic suffix.
+- **Regression coverage:** Added a hardware-independent early-boot self-test for bare LF, existing CRLF, repeated carriage returns, empty input, and continuation after a deliberately failed byte write. The production UART writer now uses the same tested byte-emission policy.
+- **Integration and documentation:** The boot gate requires the new self-test and emits a CI-checked success marker. README and SVG describe the newline contract; the README cache-buster advances to `v589`. The capability estimate remains 19% (168.72/888 SVG units): this corrects serial diagnostics and strengthens validation without adding a kernel subsystem. No GUI files changed.
+- **Validation status:** Source-level invariants and exact CI marker integration are checked before commit. Freestanding compilation, Multiboot2 validation, ISO packaging, and QEMU boot must pass on the new exact commit before success is claimed.

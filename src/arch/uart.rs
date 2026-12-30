@@ -467,6 +467,67 @@ pub(crate) fn serial_try_read_bytes(output: &mut [u8]) -> SerialRxBatch {
     serial_rx_batch_with(output, serial_try_read_byte)
 }
 
+/// Apply the serial text newline policy through a byte sink.
+///
+/// Bare LF is expanded to CRLF; an existing CRLF pair is preserved rather
+/// than receiving a duplicate carriage return. Every byte is attempted even
+/// after a sink failure so diagnostics retain the longest possible suffix.
+fn serial_write_with<F>(message: &str, mut write_byte: F) -> bool
+where
+    F: FnMut(u8) -> bool,
+{
+    let mut complete = true;
+    let mut previous_was_cr = false;
+    for byte in message.bytes() {
+        if byte == b'\n' && !previous_was_cr {
+            complete &= write_byte(b'\r');
+        }
+        complete &= write_byte(byte);
+        previous_was_cr = byte == b'\r';
+    }
+    complete
+}
+
+/// Verify LF/CRLF normalization, empty input, and failure continuation without
+/// touching UART hardware or allocating memory.
+pub(crate) fn serial_tx_newline_policy_self_test() -> bool {
+    const CASES: [(&str, &[u8]); 4] = [
+        ("plain\nline", b"plain\r\nline"),
+        ("plain\r\nline", b"plain\r\nline"),
+        ("\r\r\n", b"\r\r\n"),
+        ("", b""),
+    ];
+
+    for (input, expected) in CASES {
+        let mut actual = [0u8; 32];
+        let mut length = 0usize;
+        let success = serial_write_with(input, |byte| {
+            if length >= actual.len() {
+                return false;
+            }
+            actual[length] = byte;
+            length += 1;
+            true
+        });
+        if !success || &actual[..length] != expected {
+            return false;
+        }
+    }
+
+    let mut observed = [0u8; 4];
+    let mut length = 0usize;
+    let success = serial_write_with("A\nB", |byte| {
+        if length >= observed.len() {
+            return false;
+        }
+        observed[length] = byte;
+        length += 1;
+        length != 3
+    });
+
+    !success && length == 4 && observed == [b'A', b'\r', b'\n', b'B']
+}
+
 fn serial_byte(byte: u8) -> bool {
     for _ in 0..100_000 {
         if unsafe { inb(SERIAL_COM1 + 5) } & 0x20 != 0 {
@@ -486,12 +547,7 @@ pub(crate) fn serial_tx_timeout_count() -> u32 {
 
 /// Write a message and report whether every byte reached the UART register.
 pub(crate) fn serial_write(message: &str) -> bool {
-    let mut complete = true;
-    for byte in message.bytes() {
-        if byte == b'\n' { complete &= serial_byte(b'\r'); }
-        complete &= serial_byte(byte);
-    }
-    complete
+    serial_write_with(message, serial_byte)
 }
 
 /// Write a fixed-width hexadecimal value and propagate UART timeout status.
