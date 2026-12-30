@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=667" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=668" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -385,3 +385,6 @@ PIT reconfiguration is now idempotent after the first accepted timer tick: reque
 
 
 Idle dispatch proposals now carry a checked idle-registration generation. This rejects stale proposals across unregister/re-register cycles even when the replacement idle stack uses identical addresses and EFLAGS; the scheduler boot regression also verifies a fresh proposal succeeds. Kernel capability remains 19%; GUI scope is unchanged.
+
+
+Idle-registration integrity now requires a nonzero generation for every live idle context. Boot self-tests also verify zero-generation corruption is rejected and that u64 generation exhaustion leaves registration unpublished and scheduler state unchanged. Kernel capability remains 19%; GUI scope is unchanged.

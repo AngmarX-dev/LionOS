@@ -1410,6 +1410,8 @@ impl Scheduler {
             }
         }
         if self.idle_running && self.idle_context.is_none() { return false; }
+        // Every live idle registration must carry a nonzero lifetime identity.
+        if self.idle_context.is_some() && self.idle_generation == 0 { return false; }
         if let Some(idle) = self.idle_context {
             if !Self::idle_frame_is_valid(&idle)
                 || !kernel_stack_bounds_valid(idle.stack_bottom, idle.stack_top)
@@ -2675,6 +2677,42 @@ impl Scheduler {
             || changed_idle_scheduler.current.is_some()
             || changed_idle_scheduler.idle_context.map_or(true, |idle| idle.saved_esp != 0xEFD8)
             || !changed_idle_scheduler.invariants_hold()
+        {
+            return false;
+        }
+
+        // A live registration with a zeroed generation is corrupted metadata:
+        // fail closed rather than allowing a plan to commit under the sentinel.
+        let mut zero_generation_scheduler = Self::new();
+        if unsafe {
+            zero_generation_scheduler.register_idle_context(0xE000, 0xF000, 0xEFE8, 0x202)
+        }.is_err() {
+            return false;
+        }
+        let zero_generation_plan = match zero_generation_scheduler.plan_idle_dispatch() {
+            Ok(plan) => plan,
+            Err(_) => return false,
+        };
+        zero_generation_scheduler.idle_generation = 0;
+        if zero_generation_scheduler.invariants_hold()
+            || zero_generation_scheduler.commit_idle_dispatch_plan(zero_generation_plan)
+                != Err(SchedulerError::InvalidTransition)
+            || zero_generation_scheduler.idle_running
+            || zero_generation_scheduler.current.is_some()
+        {
+            return false;
+        }
+
+        // Exhaustion must reject registration before publishing any context.
+        let mut exhausted_idle_scheduler = Self::new();
+        exhausted_idle_scheduler.idle_generation = u64::MAX;
+        if unsafe {
+            exhausted_idle_scheduler.register_idle_context(0xE000, 0xF000, 0xEFE8, 0x202)
+        } != Err(SchedulerError::GenerationExhausted)
+            || exhausted_idle_scheduler.idle_context.is_some()
+            || exhausted_idle_scheduler.idle_running
+            || exhausted_idle_scheduler.idle_generation != u64::MAX
+            || !exhausted_idle_scheduler.invariants_hold()
         {
             return false;
         }
