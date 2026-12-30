@@ -537,15 +537,9 @@ pub fn self_test() -> bool {
 /// No APIC state is modified.
 ///
 /// # Safety
-/// Paging must be active and initialized, this must run on the BSP before SMP
-/// startup, and no other code or CPU may concurrently claim the fixed temporary
-/// virtual page. `features` must be an authentic CPUID-derived snapshot for
-/// this same BSP logical processor; its CPUID, APIC, and MSR capability flags
-/// must not be synthesized or reused from another processor. The caller must
-/// keep execution on that processor through the probe. A false MSR capability
-/// assertion can permit an unsupported `RDMSR` instruction. The function maps
-/// one page with PWT|PCD, performs aligned volatile 32-bit reads, and removes
-/// the mapping before returning.
+/// The supplied callbacks must implement the probe's documented mapping and
+/// register-access contract. In particular, a successful map must make the
+/// requested register offsets readable until the matching unmap callback.
 fn probe_xapic_with<F, M, R, U>(
     cpuid: bool,
     apic: bool,
@@ -690,8 +684,13 @@ fn xapic_probe_callback_gate_self_test() -> bool {
 /// # Safety
 /// Paging must be active and initialized, this must run on the BSP before SMP
 /// startup, and no other code or CPU may concurrently claim the fixed temporary
-/// virtual page. The function maps one page with PWT|PCD, performs aligned
-/// volatile 32-bit reads, and removes the mapping before returning.
+/// virtual page. `features` must be an authentic CPUID-derived snapshot for
+/// this same BSP logical processor; its CPUID, APIC, and MSR capability flags
+/// must not be synthesized or reused from another processor. The caller must
+/// keep execution on that processor through the probe. A false MSR capability
+/// assertion can permit an unsupported `RDMSR` instruction. The function maps
+/// one page with PWT|PCD, performs aligned volatile 32-bit reads, and removes
+/// the mapping before returning.
 pub unsafe fn probe_xapic(
     features: CpuFeatures,
 ) -> Result<Option<LocalApicSnapshot>, ApicProbeError> {

@@ -3589,3 +3589,11 @@ Strengthened the callback-driven xAPIC lifecycle boundary regression: each forbi
 - **Change:** Expanded the public probe's `# Safety` contract to require an authentic CPUID-derived snapshot for the same BSP logical processor, accurate CPUID/APIC/MSR capability flags, and processor affinity throughout the probe. It explicitly warns that a fabricated MSR flag can permit an unsupported `RDMSR`. No runtime instructions, feature gates, MMIO mappings, or interrupt-controller behavior changed.
 - **Validation:** Documentation-only change; no runtime test oracle changed. The exact-SHA CI run must verify the freestanding Rust build, Multiboot2 image, ISO packaging, and QEMU boot.
 - **Scope:** Only `src/arch/apic.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. GUI files remain untouched. Overall kernel capability remains 19%.
+
+
+### Place the xAPIC feature-snapshot precondition on the public unsafe API
+
+- **Review finding:** A follow-up source inspection found that the previous documentation edit had matched the private callback orchestration helper, `probe_xapic_with`, rather than the public unsafe hardware entry point, `probe_xapic`. The README and report described the intended public contract, but the public function's own Rustdoc still omitted the CPU-local feature-snapshot precondition.
+- **Correction:** Restored the callback helper's documentation to describe its callback contract and moved the BSP-local CPUID snapshot requirement to the actual public unsafe `probe_xapic` API. The public contract now requires authentic CPUID/APIC/MSR flags from the same BSP logical processor and processor affinity throughout the probe.
+- **Validation:** Documentation-only correction; no executable code, instruction sequence, callback behavior, or runtime test oracle changed. Exact-SHA CI remains the validation gate for the freestanding build, Multiboot2 image, ISO, and QEMU boot.
+- **Scope:** Only `src/arch/apic.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. GUI remains untouched; overall kernel capability remains 19%.
