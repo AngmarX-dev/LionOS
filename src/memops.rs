@@ -476,6 +476,45 @@ pub(crate) fn self_test() -> bool {
             return false;
         }
 
+        // Exhaust every possible NUL position in a 13-byte fixture. All
+        // bytes before the terminator are nonzero, including high-bit values;
+        // bytes after it remain nonzero to prove the first NUL ends the scan.
+        let mut strlen_matrix = MaybeUninit::<[u8; 13]>::uninit();
+        let strlen_matrix_ptr = strlen_matrix.as_mut_ptr().cast::<u8>();
+        for nul_position in 0usize..13 {
+            for index in 0usize..13 {
+                let nonzero = (index as u8).wrapping_mul(37) | 1;
+                strlen_matrix_ptr.add(index).write_volatile(nonzero);
+            }
+            strlen_matrix_ptr.add(nul_position).write_volatile(0);
+            let stack_before = current_stack_pointer();
+            let measured = strlen(strlen_matrix_ptr.cast::<c_char>());
+            if measured != nul_position
+                || current_stack_pointer() != stack_before
+                || !direction_flag_is_clear()
+            {
+                return false;
+            }
+        }
+
+        // A signed c_char must not turn any nonzero byte into a terminator.
+        // Exhaust all 255 nonzero byte values, followed by an explicit NUL.
+        for byte in 1u16..=u8::MAX as u16 {
+            strlen_matrix_ptr.write_volatile(byte as u8);
+            strlen_matrix_ptr.add(1).write_volatile(0);
+            for index in 2usize..13 {
+                strlen_matrix_ptr.add(index).write_volatile(0xA7);
+            }
+            let stack_before = current_stack_pointer();
+            let measured = strlen(strlen_matrix_ptr.cast::<c_char>());
+            if measured != 1
+                || current_stack_pointer() != stack_before
+                || !direction_flag_is_clear()
+            {
+                return false;
+            }
+        }
+
         // memchr returns the first match, treats the value as an unsigned byte,
         // and returns null when no byte matches or the range is empty.
         if memchr(left_ptr.cast::<c_void>(), 0x180, 4) != left_ptr.add(1) as *mut c_void
