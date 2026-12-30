@@ -394,6 +394,44 @@ pub(crate) fn self_test() -> bool {
             }
         }
 
+        // C memchr converts its int key to unsigned char before searching.
+        // Probe negative and oversized values at signed and byte-wrap boundaries.
+        let search_values: [c_int; 10] = [
+            c_int::MIN,
+            -257,
+            -256,
+            -1,
+            0,
+            255,
+            256,
+            257,
+            511,
+            c_int::MAX,
+        ];
+        for search_value in search_values {
+            let needle = search_value as u8;
+            for offset in 0usize..=4 {
+                for length in 0usize..=(4 - offset) {
+                    let range_start = left_ptr.add(offset);
+                    let mut expected = core::ptr::null_mut();
+                    for index in 0..length {
+                        if range_start.add(index).read_volatile() == needle {
+                            expected = range_start.add(index) as *mut c_void;
+                            break;
+                        }
+                    }
+                    if memchr(
+                        range_start.cast::<c_void>(),
+                        search_value,
+                        length,
+                    ) != expected
+                    {
+                        return false;
+                    }
+                }
+            }
+        }
+
         // Overlapping moves must copy from the correct direction.
         let mut overlap = MaybeUninit::<[u8; 12]>::uninit();
         let overlap_ptr = overlap.as_mut_ptr().cast::<u8>();

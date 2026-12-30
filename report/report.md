@@ -2564,3 +2564,12 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Implementation:** Expanded the boot self-test to iterate all 256 byte-valued search keys across all 15 valid contiguous subranges of the four-byte fixture. An independent volatile scan computes the exact first-match pointer for each offset/length pair, including empty ranges and no-match cases. This checks first-match behavior when a matching byte exists before the selected range as well as when matches occur inside it.
 - **Validation:** The exact-SHA workflow must complete the Rust-native source-tree guard, freestanding Rust build, Multiboot2 validation, ISO packaging, and QEMU boot. The exhaustive matrix runs in the existing memory-ABI boot self-test; no hardware-in-loop result is claimed.
 - **Scope and progress:** Memory ABI regression coverage only; the `memchr` implementation is unchanged. No GUI changes. Kernel capability estimate remains 19%.
+
+
+## 2026-12-30 — Validate memchr signed and oversized search keys
+
+- **Audit finding:** The freestanding `memchr` implementation converts its `c_int` search key to `u8`, as required by the C memory-function contract. Existing exhaustive coverage tested all 256 byte-valued keys and retained one value above `0xFF`, but did not systematically cover negative keys or signed integer boundaries.
+- **Implementation:** Extended the existing memory-ABI boot self-test with negative, oversized, and signed-boundary `c_int` values (`INT_MIN`, `INT_MAX`, -257, -256, -1, 255, 256, 257, and 511). Each is checked over all 15 contiguous subranges of the four-byte fixture. The independent oracle first converts the key to `u8`, scans volatile fixture bytes, and compares the exact first-match pointer or null result.
+- **Behavior:** The production `memchr` implementation is unchanged. This adds regression coverage for modulo-256 conversion and ensures high/sign bits in the integer key do not alter byte-search semantics.
+- **Validation:** The exact-SHA workflow must complete the source-tree guard, freestanding Rust compilation, Multiboot2 validation, ISO packaging, and QEMU boot. The new cases run in the existing memory-ABI boot self-test; no hardware-in-loop result is claimed.
+- **Scope and progress:** Freestanding memory ABI test coverage only; no GUI changes. Kernel capability estimate remains 19%.
