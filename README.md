@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=620" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=621" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -323,3 +323,6 @@ UART receive validation now also composes the single-status poll policy with the
 
 
 UART receive-batch boundary validation now crosses capacities 63, 64, and 65 with every terminal position from 0 through the 64-snapshot limit, for both empty input and receive errors: 390 cases. It verifies final-poll handling, capacity-versus-budget stop reasons, exact callback counts, valid-prefix bytes, and untouched output suffixes. Kernel capability remains 19%; GUI scope is unchanged.
+
+
+The PS/2 keyboard polling batch now runs through a hardware-independent accounting state machine. A 27,990-case stream/request matrix covers empty output, accepted and queue-rejected scancodes, auxiliary bytes, pending controller errors, and errors without data across all bounded request sizes. It checks stop precedence, exact status-snapshot counts, and all batch counters; real port reads remain in the hardware adapter under the existing IRQ-disabled critical section. Kernel capability remains 19%; GUI scope is unchanged.

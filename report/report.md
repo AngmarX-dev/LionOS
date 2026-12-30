@@ -3132,3 +3132,13 @@ Extracted the mapping from bounded PS/2 polling batch outcomes to the legacy sin
 - **Integration:** Added the matrix to serial_rx_status_self_test, which is exercised by the existing boot-time UART self-test and QEMU serial marker. All cases use a callback and perform no UART port I/O.
 - **Scope:** src/arch/uart.rs, README.md, assets/kernel-progress-clean.svg, and this append-only report. No GUI files changed; capability remains 19%.
 - **Validation:** Static review confirms 390 capacity/terminal-position combinations and exact boundary oracle coverage. Exact-SHA CI is required to validate compilation and QEMU boot behavior.
+
+
+### Isolate and exhaust the PS/2 keyboard poll batch state machine
+
+- **Refactoring:** Extracted hardware-independent `keyboard_poll_batch_step` and `keyboard_poll_batch_with` helpers. The production adapter still performs status/data port I/O inside the existing local-IRQ-disabled critical section; the extracted state machine owns only bounded accounting and stop transitions.
+- **Coverage:** Added an exhaustive 27,990-case matrix over all event streams of length zero through four from six event kinds, crossed with every requested batch size from zero through one above the 16-byte maximum.
+- **Events:** Empty output, accepted scancode, queue-full scancode, auxiliary byte, controller error with pending data, and controller error without pending data.
+- **Oracle:** Independently checks the stop reason, scancode/auxiliary/error counts, output-byte consumption, and exact number of status snapshots. The matrix is included in `keyboard_poll_batch_result_self_test`.
+- **Scope:** `src/arch/keyboard.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report. No GUI files changed; capability remains 19%.
+- **Validation:** Static review confirms 27,990 event-stream/request combinations. Exact-SHA CI is required to confirm compilation and QEMU boot-time self-test behavior.

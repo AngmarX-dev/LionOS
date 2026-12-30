@@ -342,6 +342,88 @@ pub enum KeyboardPollResult {
     QueueFull,
 }
 
+/// Exhaust short PS/2 polling streams across every bounded request size.
+///
+/// The six event kinds cover empty output, accepted and rejected keyboard
+/// bytes, auxiliary data, pending controller errors, and errors without data.
+/// An independent oracle checks accounting and the exact number of snapshots.
+fn keyboard_poll_batch_state_machine_self_test() -> bool {
+    for event_count in 0usize..=4 {
+        let pattern_count = 6usize.pow(event_count as u32);
+        for mut pattern in 0..pattern_count {
+            let mut events = [0u8; 4];
+            for event in events[..event_count].iter_mut() {
+                *event = (pattern % 6) as u8;
+                pattern /= 6;
+            }
+
+            for requested in 0u8..=MAX_KEYBOARD_POLL_BATCH + 1 {
+                let budget = bounded_poll_batch_limit(requested);
+                let mut cursor = 0usize;
+                let actual = keyboard_poll_batch_with(requested, || {
+                    let event = if cursor < event_count { events[cursor] } else { 0 };
+                    cursor += 1;
+                    match event {
+                        0 => (KeyboardPollAction::NoData, false),
+                        1 => (KeyboardPollAction::ReadScancode, true),
+                        2 => (KeyboardPollAction::ReadScancode, false),
+                        3 => (KeyboardPollAction::DiscardAuxiliary, false),
+                        4 => (KeyboardPollAction::DiscardControllerError { output_pending: true }, false),
+                        _ => (KeyboardPollAction::DiscardControllerError { output_pending: false }, false),
+                    }
+                });
+
+                let mut expected = KeyboardPollBatch {
+                    stop: KeyboardPollBatchStop::BudgetExhausted,
+                    scancodes_queued: 0,
+                    auxiliary_discarded: 0,
+                    controller_errors: 0,
+                    output_bytes_consumed: 0,
+                };
+                let mut expected_calls = 0usize;
+                while expected.output_bytes_consumed < budget {
+                    let event = if expected_calls < event_count { events[expected_calls] } else { 0 };
+                    expected_calls += 1;
+                    match event {
+                        0 => {
+                            expected.stop = KeyboardPollBatchStop::OutputEmpty;
+                            break;
+                        }
+                        1 => {
+                            expected.output_bytes_consumed += 1;
+                            expected.scancodes_queued += 1;
+                        }
+                        2 => {
+                            expected.output_bytes_consumed += 1;
+                            expected.stop = KeyboardPollBatchStop::QueueFull;
+                            break;
+                        }
+                        3 => {
+                            expected.output_bytes_consumed += 1;
+                            expected.auxiliary_discarded += 1;
+                        }
+                        4 => {
+                            expected.output_bytes_consumed += 1;
+                            expected.controller_errors += 1;
+                        }
+                        _ => {
+                            expected.controller_errors += 1;
+                            expected.stop = KeyboardPollBatchStop::ControllerErrorWithoutData;
+                            break;
+                        }
+                    }
+                }
+
+                if actual != expected || cursor != expected_calls {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
+
 /// Read at most one controller output byte without waiting.
 ///
 /// This is the runtime polling counterpart to the IRQ handler. IRQ1 must remain
@@ -435,9 +517,53 @@ const _: [(); MAX_KEYBOARD_POLL_BATCH as usize] =
  /// producer. Local interrupts stay disabled across the mask check and the
  /// complete bounded batch. Callers must serialize against device-command
  /// transactions; this API is single-CPU only.
-pub fn poll_keyboard_batch(requested: u8) -> KeyboardPollBatch {
+/// Apply one classified controller event to the bounded batch accounting.
+/// Returns false when the event requires the batch to stop immediately.
+fn keyboard_poll_batch_step(
+    batch: &mut KeyboardPollBatch,
+    action: KeyboardPollAction,
+    scancode_queued: bool,
+) -> bool {
+    match action {
+        KeyboardPollAction::NoData => {
+            batch.stop = KeyboardPollBatchStop::OutputEmpty;
+            false
+        }
+        KeyboardPollAction::ReadScancode => {
+            batch.output_bytes_consumed += 1;
+            if scancode_queued {
+                batch.scancodes_queued += 1;
+                true
+            } else {
+                batch.stop = KeyboardPollBatchStop::QueueFull;
+                false
+            }
+        }
+        KeyboardPollAction::DiscardAuxiliary => {
+            batch.output_bytes_consumed += 1;
+            batch.auxiliary_discarded += 1;
+            true
+        }
+        KeyboardPollAction::DiscardControllerError { output_pending } => {
+            batch.controller_errors += 1;
+            if output_pending {
+                batch.output_bytes_consumed += 1;
+                true
+            } else {
+                batch.stop = KeyboardPollBatchStop::ControllerErrorWithoutData;
+                false
+            }
+        }
+    }
+}
+
+/// Run the controller-poll accounting state machine without hardware access.
+/// The callback performs one status snapshot and any required data-port read.
+fn keyboard_poll_batch_with<F>(requested: u8, mut poll: F) -> KeyboardPollBatch
+where
+    F: FnMut() -> (KeyboardPollAction, bool),
+{
     let budget = bounded_poll_batch_limit(requested);
-    let flags = unsafe { super::pic::irq_save_disable() };
     let mut batch = KeyboardPollBatch {
         stop: KeyboardPollBatchStop::BudgetExhausted,
         scancodes_queued: 0,
@@ -446,38 +572,46 @@ pub fn poll_keyboard_batch(requested: u8) -> KeyboardPollBatch {
         output_bytes_consumed: 0,
     };
 
-    if unsafe { super::pic::is_masked(1) } != Some(true) {
-        batch.stop = KeyboardPollBatchStop::IrqNotMasked;
+    while batch.output_bytes_consumed < budget {
+        let (action, scancode_queued) = poll();
+        if !keyboard_poll_batch_step(&mut batch, action, scancode_queued) {
+            break;
+        }
+    }
+    batch
+}
+
+pub fn poll_keyboard_batch(requested: u8) -> KeyboardPollBatch {
+    let budget = bounded_poll_batch_limit(requested);
+    let flags = unsafe { super::pic::irq_save_disable() };
+    let batch = if unsafe { super::pic::is_masked(1) } != Some(true) {
+        KeyboardPollBatch {
+            stop: KeyboardPollBatchStop::IrqNotMasked,
+            scancodes_queued: 0, auxiliary_discarded: 0, controller_errors: 0,
+            output_bytes_consumed: 0,
+        }
     } else if !keyboard_is_ready() {
-        batch.stop = KeyboardPollBatchStop::NotInitialized;
-    } else if budget == 0 {
-        batch.stop = KeyboardPollBatchStop::BudgetExhausted;
+        KeyboardPollBatch {
+            stop: KeyboardPollBatchStop::NotInitialized,
+            scancodes_queued: 0, auxiliary_discarded: 0, controller_errors: 0,
+            output_bytes_consumed: 0,
+        }
     } else {
-        while batch.output_bytes_consumed < budget {
+        keyboard_poll_batch_with(budget, || {
             let status: u8;
             unsafe {
                 asm!("in al, dx", in("dx") STATUS_COMMAND_PORT, out("al") status,
                     options(nostack, preserves_flags));
             }
-
-            match classify_keyboard_poll_status(status) {
-                KeyboardPollAction::NoData => {
-                    batch.stop = KeyboardPollBatchStop::OutputEmpty;
-                    break;
-                }
+            let action = classify_keyboard_poll_status(status);
+            let scancode_queued = match action {
                 KeyboardPollAction::ReadScancode => {
                     let scancode: u8;
                     unsafe {
                         asm!("in al, dx", in("dx") DATA_PORT, out("al") scancode,
                             options(nostack, preserves_flags));
                     }
-                    batch.output_bytes_consumed += 1;
-                    if enqueue_scancode(scancode) {
-                        batch.scancodes_queued += 1;
-                    } else {
-                        batch.stop = KeyboardPollBatchStop::QueueFull;
-                        break;
-                    }
+                    enqueue_scancode(scancode)
                 }
                 KeyboardPollAction::DiscardAuxiliary => {
                     let _discarded: u8;
@@ -485,27 +619,22 @@ pub fn poll_keyboard_batch(requested: u8) -> KeyboardPollBatch {
                         asm!("in al, dx", in("dx") DATA_PORT, out("al") _discarded,
                             options(nostack, preserves_flags));
                     }
-                    batch.output_bytes_consumed += 1;
-                    batch.auxiliary_discarded += 1;
+                    false
                 }
-                KeyboardPollAction::DiscardControllerError { output_pending } => {
-                    batch.controller_errors += 1;
-                    if output_pending {
-                        let _discarded: u8;
-                        unsafe {
-                            asm!("in al, dx", in("dx") DATA_PORT, out("al") _discarded,
-                                options(nostack, preserves_flags));
-                        }
-                        batch.output_bytes_consumed += 1;
-                    } else {
-                        batch.stop = KeyboardPollBatchStop::ControllerErrorWithoutData;
-                        break;
+                KeyboardPollAction::DiscardControllerError { output_pending: true } => {
+                    let _discarded: u8;
+                    unsafe {
+                        asm!("in al, dx", in("dx") DATA_PORT, out("al") _discarded,
+                            options(nostack, preserves_flags));
                     }
+                    false
                 }
-            }
-        }
-    }
-
+                KeyboardPollAction::NoData
+                | KeyboardPollAction::DiscardControllerError { output_pending: false } => false,
+            };
+            (action, scancode_queued)
+        })
+    };
     unsafe { super::pic::irq_restore(flags); }
     batch
 }
@@ -567,7 +696,7 @@ pub fn keyboard_poll_batch_result_self_test() -> bool {
             }
         }
     }
-    true
+    keyboard_poll_batch_state_machine_self_test()
 }
 
 /// Read at most one controller output byte without waiting.
