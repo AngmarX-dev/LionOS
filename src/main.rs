@@ -679,7 +679,65 @@ fn serial_rx_status_self_test() -> bool {
             return false;
         }
     }
-    serial_rx_batch_policy_self_test() && serial_rx_batch_engine_self_test()
+    serial_rx_poll_policy_self_test()
+        && serial_rx_batch_policy_self_test()
+        && serial_rx_batch_engine_self_test()
+}
+
+/// Apply the receive-register read policy to one captured line-status value.
+///
+/// The callback is invoked at most once: never for empty input, once for a
+/// valid byte, or once to drain a byte whose status reports a receive error.
+fn serial_rx_poll_with<F>(status: u8, read_data: F) -> SerialRxPoll
+where
+    F: FnOnce() -> u8,
+{
+    match classify_serial_rx_status(status) {
+        SerialRxStatus::Empty => SerialRxPoll::Empty,
+        SerialRxStatus::DataReady => SerialRxPoll::Byte(read_data()),
+        SerialRxStatus::Error { flags, data_pending } => {
+            if data_pending {
+                let _discarded = read_data();
+            }
+            SerialRxPoll::Error { flags, discarded_byte: data_pending }
+        }
+    }
+}
+
+/// Exhaustively verify the data-register read policy for every line-status byte.
+fn serial_rx_poll_policy_self_test() -> bool {
+    for raw in 0u16..=u8::MAX as u16 {
+        let status = raw as u8;
+        // Independent bit-by-bit oracle: do not reuse the production mask.
+        let expected_errors = (status & 0x02)
+            | (status & 0x04)
+            | (status & 0x08)
+            | (status & 0x10)
+            | (status & 0x80);
+        let data_pending = status & SERIAL_LSR_DATA_READY != 0;
+        let mut data_reads = 0usize;
+        let actual = serial_rx_poll_with(status, || {
+            data_reads += 1;
+            0xA5
+        });
+        let (expected, expected_reads) = if expected_errors != 0 {
+            (
+                SerialRxPoll::Error {
+                    flags: expected_errors,
+                    discarded_byte: data_pending,
+                },
+                usize::from(data_pending),
+            )
+        } else if data_pending {
+            (SerialRxPoll::Byte(0xA5), 1)
+        } else {
+            (SerialRxPoll::Empty, 0)
+        };
+        if actual != expected || data_reads != expected_reads {
+            return false;
+        }
+    }
+    true
 }
 
 /// Read at most one received byte without waiting for input or blocking boot.
@@ -689,16 +747,7 @@ fn serial_rx_status_self_test() -> bool {
 /// full, it is drained before returning the error to keep the UART unstalled.
 pub(crate) fn serial_try_read_byte() -> SerialRxPoll {
     let status = unsafe { inb(SERIAL_COM1 + 5) };
-    match classify_serial_rx_status(status) {
-        SerialRxStatus::Empty => SerialRxPoll::Empty,
-        SerialRxStatus::DataReady => SerialRxPoll::Byte(unsafe { inb(SERIAL_COM1) }),
-        SerialRxStatus::Error { flags, data_pending } => {
-            if data_pending {
-                let _discarded = unsafe { inb(SERIAL_COM1) };
-            }
-            SerialRxPoll::Error { flags, discarded_byte: data_pending }
-        }
-    }
+    serial_rx_poll_with(status, || unsafe { inb(SERIAL_COM1) })
 }
 
 

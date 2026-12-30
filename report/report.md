@@ -2627,3 +2627,12 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Correction:** Parenthesized the enum-variant value in the comparison. The expected error flags (`0x84`), discarded-byte state, poll count, and output-prefix assertions are unchanged; no production UART behavior was altered.
 - **Validation:** The failing diagnostic was confirmed from the workflow compiler output. The corrected expression was checked against the surrounding test structure. A new exact-SHA CI run is required to verify compilation, Multiboot2 validation, ISO packaging, and QEMU boot; those results are not yet claimed.
 - **Scope and progress:** Build-error correction in the kernel UART self-test only. No GUI changes and no capability-progress increase; estimate remains 19%.
+
+
+## 2026-12-30 — Exhaustively verify UART receive-register read policy
+
+- **Audit finding:** The UART line-status classifier was exhaustively checked for all 256 possible status bytes, but the production poller's side-effect policy was not independently exercised. In particular, prior tests did not prove that empty input avoids reading the data register, that valid input reads it exactly once, or that error handling drains a byte only when the status reports one pending.
+- **Refactor:** Extracted the status-to-poll decision into `serial_rx_poll_with`, which accepts a one-shot data-register callback. The hardware-facing `serial_try_read_byte` still reads the line-status register once and delegates to this shared helper; actual port access and the externally visible `SerialRxPoll` contract remain unchanged.
+- **Regression coverage:** Added a full 256-value status sweep with an independent bit-by-bit error oracle. For each status, the test verifies the exact poll result and callback count: zero reads for empty input and errors without data pending, one read for a valid byte, and one drain read for an errored pending byte. The test callback supplies a deterministic byte and performs no hardware I/O.
+- **Validation:** The preceding fix commit `0d2dd80e838db49a6fe6365fd3e7cdf925541988` passed its exact-SHA CI workflow, including freestanding compilation, Multiboot2 validation, ISO packaging, and QEMU boot. This new change requires its own exact-SHA CI run; no result is claimed before that run completes. No physical UART loopback or hardware-in-loop test is claimed.
+- **Scope and progress:** UART receive side-effect policy and boot self-test only. No GUI changes, no interrupt-driven serial path, and no capability-progress increase; estimate remains 19%.
