@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="140" viewBox="0 0 960 140" role="img" aria-labelledby="title desc">
   <title id="title">LionOS kernel capability progress</title>
-  <desc id="desc">Estimated overall kernel capability progress: 19 percent; this is not a Rust-conversion percentage. The BSP can perform a read-only xAPIC MMIO probe when firmware has enabled xAPIC mode. Its pure ID/version decoder self-test covers all 256 IDs, all 65,536 version/max-LVT combinations and reserved bits; the QEMU CI now explicitly requires the self-test serial marker. The optional hardware probe remains diagnostic and does not enable APIC or alter interrupt routing. GUI work is excluded.</desc>
+  <desc id="desc">Estimated overall kernel capability progress: 19 percent; this is not a Rust-conversion percentage. The BSP can perform a read-only xAPIC MMIO probe when firmware has enabled xAPIC mode. Its pure ID/version decoder self-test covers all 256 IDs, all 65,536 version/max-LVT combinations and reserved bits; the QEMU CI now explicitly requires the self-test serial marker. The optional hardware probe is BSP-only and skips non-BSP, disabled, and x2APIC states before MMIO mapping; it does not enable APIC or alter interrupt routing. GUI work is excluded.</desc>
   <defs>
     <linearGradient id="track" x1="0" x2="1"><stop offset="0" stop-color="#243247"/><stop offset="1" stop-color="#34445d"/></linearGradient>
     <linearGradient id="fill" x1="0" x2="1"><stop offset="0" stop-color="#42b883"/><stop offset="1" stop-color="#78d6a5"/></linearGradient>

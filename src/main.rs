@@ -3519,7 +3519,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                 serial_write("[FAIL] xAPIC ID/version register decoder self-test failed\n");
                 halt_forever();
             }
-            serial_write("[ OK ] xAPIC ID/version register decoders validate all ID values, field combinations and reserved bits\n");
+            serial_write("[ OK ] xAPIC ID/version decoders and BSP/firmware-mode probe policy validate all domains\n");
             match unsafe { arch::apic::probe_xapic(cpu) } {
                 Ok(Some(snapshot)) => {
                     serial_write("[ OK ] Read-only xAPIC MMIO probe: ID=");
@@ -3531,7 +3531,7 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
                     serial_write("\n");
                 }
                 Ok(None) => {
-                    serial_write("[INFO] Read-only xAPIC MMIO probe skipped; firmware mode is disabled, x2APIC, or unsupported\n");
+                    serial_write("[INFO] Read-only xAPIC MMIO probe skipped; current CPU is not BSP, firmware mode is disabled, x2APIC, or unsupported\n");
                 }
                 Err(error) => {
                     serial_write("[WARN] Read-only xAPIC MMIO probe unavailable: ");

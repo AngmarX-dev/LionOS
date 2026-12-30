@@ -2682,3 +2682,12 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Scope:** This does not require QEMU firmware or physical hardware to expose an enabled xAPIC. The live MMIO probe remains optional and diagnostic; only the hardware-independent decoder test is mandatory.
 - **Validation:** Parent commit `bce85da8e695f2cc3fdc5fb67dfe44bb3b0e093e` passed exact-SHA workflow `52655203247`, including freestanding Rust compilation, Multiboot2 validation, ISO packaging, and QEMU boot. This CI assertion change requires its own workflow run; no result is claimed until it completes.
 - **Progress:** Test-contract hardening only. No new kernel runtime capability, no GUI changes, and no progress increase; estimate remains 19%.
+
+## 2026-12-30 — Enforce BSP-only xAPIC MMIO probe policy
+
+- **Audit finding:** The read-only xAPIC probe documented a BSP-only execution precondition and captured the architectural BSP bit in `ApicBaseState`, but did not enforce that bit before creating its temporary MMIO mapping. A caller running on an application processor could therefore proceed into the xAPIC register read path despite the documented ownership restriction.
+- **Implementation:** Added a pure probe-eligibility predicate requiring BSP identity, global APIC enablement, and xAPIC (not x2APIC) mode. The hardware probe now returns `Ok(None)` before any MMIO mapping when the snapshot does not satisfy this policy. The existing physical-base alignment and nonzero checks remain fail-closed after the mode gate.
+- **Regression coverage:** Extended the APIC self-test with all eight combinations of BSP/non-BSP, enabled/disabled, and x2APIC off/on. Only BSP + enabled + x2APIC-off is eligible. The test is hardware-independent and performs no MSR or MMIO access.
+- **Integration and CI:** Updated the boot success marker, the optional-probe skip diagnostic, and the QEMU workflow's required serial assertion so this policy test is part of the exact-SHA CI contract.
+- **Validation:** Source changes and CI contract are prepared for the branch's normal freestanding build, Multiboot2 validation, ISO packaging, and QEMU boot workflow. No test result is claimed until the new commit's exact-SHA workflow completes. No physical APIC hardware-in-loop test is claimed.
+- **Scope and progress:** x86 kernel safety hardening only. No APIC enablement, LVT programming, IPI delivery, interrupt-routing change, SMP support, or GUI modification. Capability estimate remains 19%.

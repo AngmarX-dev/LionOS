@@ -5,7 +5,7 @@
 //! firmware-enabled xAPIC register page with an uncached mapping, reads the ID
 //! and version registers, and immediately removes the temporary mapping.
 
-use crate::arch::cpu::{self, CpuFeatures};
+use crate::arch::cpu::{self, ApicBaseState, CpuFeatures};
 use crate::paging;
 
 const LOCAL_APIC_VIRTUAL_BASE: u32 = 0xFEE0_0000;
@@ -71,7 +71,39 @@ pub const fn decode_apic_version_register(value: u32) -> Option<ApicVersion> {
     }
 }
 
-/// Exhaustively validate the register field decoders without touching hardware.
+/// A live xAPIC MMIO probe is permitted only on the BSP when firmware
+/// selected enabled xAPIC mode. Other modes must remain observationally untouched.
+const fn xapic_probe_mode_is_eligible(state: ApicBaseState) -> bool {
+    state.is_bsp && state.enabled && !state.x2apic_enabled
+}
+
+/// Exhaustively validate the BSP/enable/x2APIC policy without hardware access.
+fn xapic_probe_mode_self_test() -> bool {
+    let mut bsp = 0u8;
+    while bsp < 2 {
+        let mut enabled = 0u8;
+        while enabled < 2 {
+            let mut x2apic = 0u8;
+            while x2apic < 2 {
+                let state = ApicBaseState {
+                    physical_base: 0xFEE0_0000,
+                    is_bsp: bsp != 0,
+                    enabled: enabled != 0,
+                    x2apic_enabled: x2apic != 0,
+                };
+                if xapic_probe_mode_is_eligible(state) != (bsp != 0 && enabled != 0 && x2apic == 0) {
+                    return false;
+                }
+                x2apic += 1;
+            }
+            enabled += 1;
+        }
+        bsp += 1;
+    }
+    true
+}
+
+/// Exhaustively validate the register field decoders and probe policy without touching hardware.
 pub fn self_test() -> bool {
     let mut id = 0u32;
     while id <= u8::MAX as u32 {
@@ -121,7 +153,7 @@ pub fn self_test() -> bool {
         }
         reserved_bit += 1;
     }
-    true
+    xapic_probe_mode_self_test()
 }
 
 /// Read the ID and version registers of a firmware-enabled xAPIC.
@@ -143,7 +175,7 @@ pub unsafe fn probe_xapic(
 
     let state = unsafe { cpu::apic_base_state(features) }
         .ok_or(ApicProbeError::InvalidBaseState)?;
-    if !state.enabled || state.x2apic_enabled {
+    if !xapic_probe_mode_is_eligible(state) {
         return Ok(None);
     }
     if state.physical_base == 0 || state.physical_base & 0xFFF != 0 {
