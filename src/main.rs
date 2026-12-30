@@ -682,6 +682,7 @@ fn serial_rx_status_self_test() -> bool {
     serial_rx_poll_policy_self_test()
         && serial_rx_data_byte_self_test()
         && serial_rx_batch_data_byte_self_test()
+        && serial_rx_status_data_matrix_self_test()
         && serial_rx_batch_policy_self_test()
         && serial_rx_batch_engine_self_test()
 }
@@ -787,6 +788,49 @@ fn serial_rx_batch_data_byte_self_test() -> bool {
         && data_reads == 256
         && next_byte == 256
         && output.iter().enumerate().all(|(index, byte)| *byte == index as u8)
+}
+
+
+/// Exhaust the cross-product of UART line status and every possible data byte.
+fn serial_rx_status_data_matrix_self_test() -> bool {
+    for raw_status in 0u16..=u8::MAX as u16 {
+        let status = raw_status as u8;
+        // Independent status oracle: keep this separate from the production mask.
+        let expected_errors = (status & 0x02)
+            | (status & 0x04)
+            | (status & 0x08)
+            | (status & 0x10)
+            | (status & 0x80);
+        let data_pending = status & SERIAL_LSR_DATA_READY != 0;
+
+        for raw_data in 0u16..=u8::MAX as u16 {
+            let data = raw_data as u8;
+            let mut data_reads = 0usize;
+            let actual = serial_rx_poll_with(status, || {
+                data_reads += 1;
+                data
+            });
+
+            let (expected, expected_reads) = if expected_errors != 0 {
+                (
+                    SerialRxPoll::Error {
+                        flags: expected_errors,
+                        discarded_byte: data_pending,
+                    },
+                    usize::from(data_pending),
+                )
+            } else if data_pending {
+                (SerialRxPoll::Byte(data), 1)
+            } else {
+                (SerialRxPoll::Empty, 0)
+            };
+
+            if actual != expected || data_reads != expected_reads {
+                return false;
+            }
+        }
+    }
+    true
 }
 
 /// Read at most one received byte without waiting for input or blocking boot.
