@@ -3581,3 +3581,11 @@ Strengthened the callback-driven xAPIC lifecycle boundary regression: each forbi
 - **Change:** Added an explicit `# Safety` contract requiring an authentic, same-processor CPUID feature snapshot and forbidding synthesized flags or reuse across processors. The documentation explains that a false MSR capability assertion can cause an invalid-opcode exception. No instruction sequence, feature-detection logic, APIC state, or interrupt routing was changed.
 - **Validation:** This is a documentation-level safety-contract correction; no runtime behavior or test oracle changed. The next exact-SHA CI run must still pass the freestanding Rust build, Multiboot2 validation, ISO packaging, and QEMU boot.
 - **Scope:** Only `src/arch/cpu.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. GUI files remain untouched. Kernel capability remains 19%.
+
+
+### State the BSP-local CPUID snapshot contract at the xAPIC probe boundary
+
+- **Safety review:** The public unsafe `probe_xapic` API forwarded its caller-supplied `CpuFeatures` snapshot to the guarded IA32_APIC_BASE reader. The lower-level reader now documented that the snapshot must be genuine and local to the executing processor, but the public probe's own safety section only described paging and temporary-page ownership. That left an important precondition implicit at the API callers' entry point.
+- **Change:** Expanded the public probe's `# Safety` contract to require an authentic CPUID-derived snapshot for the same BSP logical processor, accurate CPUID/APIC/MSR capability flags, and processor affinity throughout the probe. It explicitly warns that a fabricated MSR flag can permit an unsupported `RDMSR`. No runtime instructions, feature gates, MMIO mappings, or interrupt-controller behavior changed.
+- **Validation:** Documentation-only change; no runtime test oracle changed. The exact-SHA CI run must verify the freestanding Rust build, Multiboot2 image, ISO packaging, and QEMU boot.
+- **Scope:** Only `src/arch/apic.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. GUI files remain untouched. Overall kernel capability remains 19%.
