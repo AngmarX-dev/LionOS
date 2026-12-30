@@ -327,6 +327,86 @@ fn serial_rx_batch_event_matrix_self_test() -> bool {
 }
 
 
+/// Exhaust receive termination exactly at the 64-snapshot boundary.
+///
+/// Capacity 63/64/65 is crossed with every terminal position from zero
+/// through 64, for both empty input and receive errors. This verifies that
+/// the final permitted poll is observed, while a terminal event immediately
+/// beyond capacity or budget is never polled.
+fn serial_rx_batch_boundary_matrix_self_test() -> bool {
+    const CAPACITIES: [usize; 3] = [63, 64, 65];
+
+    for capacity in CAPACITIES {
+        let limit = serial_rx_batch_limit(capacity);
+        for terminal_position in 0usize..=SERIAL_RX_BATCH_LIMIT {
+            for terminal_kind in 0u8..=1 {
+                let mut output = [0xCCu8; SERIAL_RX_BATCH_LIMIT + 1];
+                let mut poll_calls = 0usize;
+                let discarded_byte = terminal_position & 1 != 0;
+                let terminal = if terminal_kind == 0 {
+                    SerialRxPoll::Empty
+                } else {
+                    SerialRxPoll::Error {
+                        flags: 0x94,
+                        discarded_byte,
+                    }
+                };
+
+                let actual = serial_rx_batch_with(&mut output[..capacity], || {
+                    let poll_index = poll_calls;
+                    poll_calls += 1;
+                    if poll_index < terminal_position {
+                        SerialRxPoll::Byte(poll_index as u8)
+                    } else {
+                        terminal
+                    }
+                });
+
+                let expected_bytes = core::cmp::min(terminal_position, limit);
+                let terminal_observed = terminal_position < limit;
+                let expected_stop = if terminal_observed {
+                    if terminal_kind == 0 {
+                        SerialRxBatchStop::InputEmpty
+                    } else {
+                        SerialRxBatchStop::ReceiveError {
+                            flags: 0x94,
+                            discarded_byte,
+                        }
+                    }
+                } else {
+                    serial_rx_batch_capacity_stop(capacity)
+                };
+                let expected_calls = if terminal_observed {
+                    terminal_position + 1
+                } else {
+                    limit
+                };
+
+                if actual.bytes_read != expected_bytes
+                    || actual.stop != expected_stop
+                    || poll_calls != expected_calls
+                {
+                    return false;
+                }
+
+                for (index, byte) in output.iter().copied().enumerate() {
+                    let expected_byte = if index < expected_bytes {
+                        index as u8
+                    } else {
+                        0xCC
+                    };
+                    if byte != expected_byte {
+                        return false;
+                    }
+                }
+            }
+        }
+    }
+
+    true
+}
+
+
 /// Verify that the single-byte UART policy composes correctly with batching.
 ///
 /// Every possible line-status byte is tested after each short valid prefix.
@@ -459,6 +539,7 @@ pub(crate) fn serial_rx_status_self_test() -> bool {
         && serial_rx_batch_policy_self_test()
         && serial_rx_batch_engine_self_test()
         && serial_rx_batch_event_matrix_self_test()
+        && serial_rx_batch_boundary_matrix_self_test()
         && serial_rx_batch_status_composition_self_test()
 }
 

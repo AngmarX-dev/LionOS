@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=619" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=620" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -320,3 +320,6 @@ UART receive-batch validation now exhausts every ternary event stream (valid byt
 
 
 UART receive validation now also composes the single-status poll policy with the batch engine for all 256 line-status byte values and four valid-prefix lengths (0–3): 1,024 combinations. An independent oracle verifies error precedence and flags, pending-byte discard reporting, data-register callback count, poll count, valid-prefix preservation, and untouched output suffix. Kernel capability remains 19%; GUI scope is unchanged.
+
+
+UART receive-batch boundary validation now crosses capacities 63, 64, and 65 with every terminal position from 0 through the 64-snapshot limit, for both empty input and receive errors: 390 cases. It verifies final-poll handling, capacity-versus-budget stop reasons, exact callback counts, valid-prefix bytes, and untouched output suffixes. Kernel capability remains 19%; GUI scope is unchanged.

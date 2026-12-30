@@ -3122,3 +3122,13 @@ Extracted the mapping from bounded PS/2 polling batch outcomes to the legacy sin
 - **Integration:** Added to `serial_rx_status_self_test`, the existing boot-time UART receive test covered by the QEMU serial marker. The new test uses callbacks only and performs no port I/O.
 - **Scope:** UART source, README progress reference, SVG description, and this append-only report. No GUI files changed; capability remains 19%.
 - **Validation:** Static review confirms 1,024 combinations and checks all six oracle dimensions. Exact-SHA CI is required to confirm compilation and QEMU boot behavior.
+
+
+### Verify UART receive-batch boundary behavior
+
+- **Coverage:** Added a 390-case matrix crossing output capacities 63, 64, and 65 with every terminal position from zero through the 64-snapshot polling limit, for both empty input and receive errors.
+- **Boundary semantics:** Confirms that a terminal event on the last permitted poll is observed, while an event at or beyond a filled capacity or exhausted budget is not polled.
+- **Oracle:** Checks capacity-versus-budget stop reason, valid-prefix length and contents, untouched output suffix, exact poll callback count, and propagated receive-error flags/discard state.
+- **Integration:** Added the matrix to serial_rx_status_self_test, which is exercised by the existing boot-time UART self-test and QEMU serial marker. All cases use a callback and perform no UART port I/O.
+- **Scope:** src/arch/uart.rs, README.md, assets/kernel-progress-clean.svg, and this append-only report. No GUI files changed; capability remains 19%.
+- **Validation:** Static review confirms 390 capacity/terminal-position combinations and exact boundary oracle coverage. Exact-SHA CI is required to validate compilation and QEMU boot behavior.
