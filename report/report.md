@@ -3668,3 +3668,11 @@ Legacy 8259 fail-closed recovery now uses one bounded two-attempt helper for bot
 - **Change:** Added exact `grep -F` checks for both serial markers to the Rust Kernel CI workflow. Updated the README and progress SVG descriptions to state that both regressions are CI-required. The underlying PIC implementation and boot tests are unchanged.
 - **Validation basis:** The preceding exact-SHA run for `d69c115a6f656b22be3fe4acedb264ba02085767` (workflow run `52829534275`) completed successfully through freestanding build, Multiboot2 validation, ISO packaging, QEMU boot, and diagnostic upload. Its decoded job log contains both exact markers. The new commit's workflow must additionally prove the new assertions pass.
 - **Scope:** Only `.github/workflows/rust-kernel-ci.yml`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. Kernel capability remains 19%; no GUI files changed.
+
+
+### Require representative kernel subsystem regressions in QEMU CI
+
+- **Audit finding:** The early-boot path already executed hardware-independent regression suites for UART receive status, PS/2 command sequencing and typematic policy, freestanding memory ABI, physical-frame scanning, GDT/TSS boundaries, PIC interrupt-state and mask invariants, keyboard LED synchronization, and scheduler stale-generation/cross-instance handling. The successful QEMU log for the previous HEAD `e0629d7943292d092fc1916947fea3c74b25889a` contained these markers, but the workflow did not require them. A later refactor could disconnect individual regressions from boot without failing the existing, narrower marker set.
+- **Change:** Added exact `grep -F` assertions for 15 representative subsystem markers to the QEMU CI step. Updated the README and progress graphic description to document the expanded integrated-boot gate. No kernel runtime code or test implementation changed.
+- **Validation basis:** The previous HEAD completed workflow run `52833045503` successfully; its QEMU job log contains every newly required marker. The new commit's exact-SHA workflow must pass all added assertions before this CI hardening is considered validated.
+- **Scope:** Only `.github/workflows/rust-kernel-ci.yml`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. Overall kernel capability remains 19%; no GUI files changed.

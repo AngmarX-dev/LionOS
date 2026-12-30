@@ -491,6 +491,23 @@ jobs:
           grep -F "[ OK ] Non-IRQ0 legacy IRQ counters remained unchanged during PIT delivery" build/rust-serial.log
           grep -F "[ OK ] IRQ stub clears DF for Rust and IRETD restores interrupted DF" build/rust-serial.log
 
+          # Keep representative subsystem regressions connected to the real QEMU boot path.
+          grep -F "[ OK ] UART nonblocking receive status validates all 256 line-status values" build/rust-serial.log
+          grep -F "[ OK ] PS/2 device-command ACK/RESEND tracker validates unrelated data, bounded retries and terminal states" build/rust-serial.log
+          grep -F "[ OK ] PS/2 multi-byte command sequence validates ACK advancement, per-byte retry reset, all 256 retry budgets and terminal states" build/rust-serial.log
+          grep -F "[ OK ] PS/2 Set 1 configuration result preserves command, sequence and restart failures" build/rust-serial.log
+          grep -F "[ OK ] PS/2 typematic parameter validation covers all 256 byte values" build/rust-serial.log
+          grep -F "[ OK ] Freestanding memory ABI self-test passed" build/rust-serial.log
+          grep -F "[ OK ] Physical frame free-run word scanner matches the reference across exhaustive boundary patterns" build/rust-serial.log
+          grep -F "[ OK ] GDT busy-TSS descriptor validator rejects every single-bit mutation without touching the live descriptor" build/rust-serial.log
+          grep -F "[ OK ] TSS rejects every byte position below the first valid aligned ESP0 and preserves the published stack" build/rust-serial.log
+          grep -F "[ OK ] PIC critical section preserves disabled and enabled IF states" build/rust-serial.log
+          grep -F "[ OK ] PIC mask transitions preserve all unrelated bits and cascade invariants across all mask states" build/rust-serial.log
+          grep -F "[ OK ] Keyboard key-event polling synchronizes lock LEDs on state changes and skips redundant device commands" build/rust-serial.log
+          grep -F "[ OK ] Keyboard event batches synchronize the final lock-LED state once and preserve output bounds" build/rust-serial.log
+          grep -F "[ OK ] Scheduler wake rejects stale task generations after slot reuse" build/rust-serial.log
+          grep -F "[ OK ] Scheduler rejects cross-instance dispatch plans with matching task IDs" build/rust-serial.log
+
       - name: Upload boot diagnostics
         if: always()
         uses: actions/upload-artifact@v4

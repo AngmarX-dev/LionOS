@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=677" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=678" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -45,6 +45,8 @@ The DMA frame-range boundary predicate also checks the final representable half-
 The contiguous zero-before-release boot self-test now places a live mapping reference on each frame position in turn (first, interior, and last) and verifies that every rejected release preserves all bytes and allocator accounting before successful zeroed reuse.
 
 The IDT early-boot regression verifies that unregistered legacy IRQ lines are masked before EOI, that EOI is attempted even when mask readback fails, and that completion failure remains the dominant terminal error. CI requires the exact serial marker so this check cannot silently become disconnected from the boot path.
+
+The QEMU CI gate also requires exact serial markers for representative UART receive classification, PS/2 command/ACK sequencing and typematic validation, freestanding memory ABI checks, physical-frame scan validation, GDT/TSS boundary regressions, PIC interrupt-state and mask invariants, keyboard LED synchronization, and scheduler stale-generation/cross-instance rejection. These checks were already executed during boot; making their markers mandatory prevents accidental removal from the integrated diagnostic path.
 
 The current branch contains 22 Rust kernel source files under `src/` plus the Rust build script `build.rs`. A recursive repository-tree audit found no tracked C source (`.c`) or C header (`.h`) files. The only assembly source is `boot/boot.asm`, which provides the low-level boot entry; linker and Cargo files remain build configuration.
 
