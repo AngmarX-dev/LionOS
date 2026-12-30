@@ -336,6 +336,13 @@ pub(crate) fn self_test() -> bool {
             return false;
         }
 
+        // Shared one-byte fixtures are initialized before the bcmp matrix and
+        // reused by the following memcmp ordering matrix.
+        let mut scalar_left = MaybeUninit::<[u8; 1]>::uninit();
+        let mut scalar_right = MaybeUninit::<[u8; 1]>::uninit();
+        let scalar_left_ptr = scalar_left.as_mut_ptr().cast::<u8>();
+        let scalar_right_ptr = scalar_right.as_mut_ptr().cast::<u8>();
+
         // bcmp has equality-only semantics: the exact nonzero value is
         // intentionally not part of its ABI contract.
         if bcmp(left_ptr.cast::<c_void>(), right_ptr.cast::<c_void>(), 0) != 0
@@ -372,10 +379,6 @@ pub(crate) fn self_test() -> bool {
 
         // Exhaust the unsigned-byte ordering domain independently of the
         // implementation: C memcmp compares each byte as unsigned char.
-        let mut scalar_left = MaybeUninit::<[u8; 1]>::uninit();
-        let mut scalar_right = MaybeUninit::<[u8; 1]>::uninit();
-        let scalar_left_ptr = scalar_left.as_mut_ptr().cast::<u8>();
-        let scalar_right_ptr = scalar_right.as_mut_ptr().cast::<u8>();
         for left in 0u16..=u8::MAX as u16 {
             for right in 0u16..=u8::MAX as u16 {
                 scalar_left_ptr.write_volatile(left as u8);

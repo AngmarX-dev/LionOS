@@ -2876,3 +2876,12 @@ Extracted the mapping from bounded PS/2 polling batch outcomes to the legacy sin
 - **Integration and CI:** Added a dedicated boot diagnostic and made that exact marker mandatory in the QEMU serial-log workflow. The test uses the existing initialized one-byte fixtures and volatile writes, with no hardware dependency or heap allocation.
 - **Documentation and progress:** README and the progress SVG describe the exhaustive equality matrix; the README cache-buster advances to `v591`. Kernel capability remains 19% (168.72/888 SVG units), because this is stronger validation of an existing freestanding ABI primitive, not a new kernel subsystem. GUI files are untouched.
 - **Validation status:** Source-level checks confirm the complete 256×256 ordered-pair matrix, both operand directions, the equality-only oracle, and exact main/CI marker agreement. Freestanding build, Multiboot2 validation, ISO packaging, and QEMU boot must pass on this exact commit before runtime success is claimed.
+
+
+### Fix the `bcmp` exhaustive-test fixture initialization order
+
+- **Exact-SHA CI diagnosis:** Workflow `52674428137` for commit `152784263186d32aca9557a824af0cac91678c77` failed during the freestanding Rust build with six E0425 errors in `src/memops.rs`. The new `bcmp` matrix referenced `scalar_left_ptr` and `scalar_right_ptr` before those local pointers were declared.
+- **Root cause:** The one-byte `MaybeUninit` fixtures and their pointers were originally declared immediately before the adjacent exhaustive `memcmp` matrix. The `bcmp` matrix was inserted above that block without moving the fixture declarations with it.
+- **Correction:** Moved the two one-byte fixture declarations and pointer derivations above the `bcmp` matrix, then reused those same initialized-by-volatile-write fixtures for the following `memcmp` matrix. This avoids duplicate stack fixtures and preserves the existing independent exhaustive ordering test.
+- **Documentation and progress:** README cache-buster advances to `v592`; the SVG description now explicitly notes that the exhaustive matrix uses initialized fixtures. Capability progress remains 19% (168.72/888 SVG units), because this is a compile fix for test code, not a new kernel capability. No GUI files changed.
+- **Validation status:** Source checks verify that both pointer declarations precede their first use, occur exactly once, and remain shared with the `memcmp` matrix. The new exact-SHA workflow must pass compilation, Multiboot2 validation, ISO packaging, and QEMU boot before success is claimed.
