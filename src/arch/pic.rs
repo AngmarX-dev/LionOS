@@ -1227,7 +1227,7 @@ pub(crate) fn begin_irq_state_machine_self_test() -> bool {
     if !matches!(irq15_spurious, Some(ref token) if !token.requires_eoi())
         || reads != 1 || eoi_count != 1
         || eoi_ports[0] != MASTER_COMMAND
-        || eoi_plan(15, true) != (Some(MASTER_COMMAND), None)
+        || eoi_plan(15, true) != Some((Some(MASTER_COMMAND), None))
     {
         return false;
     }

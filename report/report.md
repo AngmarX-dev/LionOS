@@ -3618,3 +3618,11 @@ Legacy 8259 fail-closed recovery now uses one bounded two-attempt helper for bot
 - **Regression coverage:** Added an early-boot self-test proving spurious IRQ7 issues no EOI, spurious IRQ15 issues exactly the master-controller EOI, a real IRQ7 returns a token requiring deferred completion, ordinary IRQ lines skip ISR reads, and invalid IRQ values invoke neither injected I/O callback. All checks run without touching PIC ports.
 - **Scope:** Only src/arch/pic.rs, src/main.rs, README.md, assets/kernel-progress-clean.svg, and this report changed. GUI files and unrelated kernel subsystems remain untouched. Overall kernel capability remains 19%; this improves correctness evidence for the existing legacy interrupt path rather than claiming a new subsystem.
 - **Validation:** The regression is wired into the early boot gate. Exact-SHA CI must verify the freestanding i686 build, Multiboot2 image, ISO packaging, and QEMU boot before the change is considered validated.
+
+
+### Correct the PIC spurious-EOI self-test expectation type
+
+- **CI finding:** The first build of the new IRQ-entry regression rejected its direct tuple comparison because eoi_plan returns Option<(Option<u16>, Option<u16>)>, not a bare tuple. This was isolated to the test oracle; production PIC behavior and the extracted state machine were not implicated.
+- **Correction:** Wrapped the expected master-only EOI tuple in Some, matching the planner's actual return type. The test still requires exactly one master-controller EOI for spurious IRQ15.
+- **Validation:** The failed exact-SHA CI run stopped during Rust compilation before Multiboot2 validation or QEMU boot. A new exact-SHA CI run is required to establish the corrected build and runtime regression.
+- **Scope:** Only src/arch/pic.rs, README.md, assets/kernel-progress-clean.svg, and this report changed. No GUI files or production hardware behavior changed. Overall kernel capability remains 19%.
