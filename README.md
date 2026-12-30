@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=633" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=634" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -347,3 +347,6 @@ The keyboard decoder's aggregate boot self-test now invokes the queue-loss recov
 
 
 Queue-loss decoder recovery now also exercises a second loss after decoder state is re-established, including the dropped-generation wrap boundary from `u32::MAX` to zero. The test verifies complete state and LED-cache invalidation again, then confirms the first post-wrap key is decoded without stale modifiers or prefix state. Kernel capability remains 19%; GUI scope is unchanged.
+
+
+The heap reallocation boot regression now reuses one bitmap snapshot buffer across its failure-atomicity checks, keeping test-stack storage bounded without changing allocator behavior. Kernel capability remains 19%; GUI scope is unchanged.

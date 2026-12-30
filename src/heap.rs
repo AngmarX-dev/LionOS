@@ -562,6 +562,8 @@ fn reallocation_self_test() -> bool {
     };
     let original = unsafe { ALLOCATOR.alloc(old_layout) };
     if original.is_null() { return false; }
+    // Reuse one bitmap snapshot across rejection cases to bound boot-test stack use.
+    let mut bitmap_snapshot = [0u32; WORDS];
     for index in 0..old_layout.size() {
         unsafe { ptr::write_volatile(original.add(index), (index as u8).wrapping_mul(3) ^ 0xA7); }
     }
@@ -569,18 +571,17 @@ fn reallocation_self_test() -> bool {
     // The checked helper explicitly rejects a zero-sized resize. Verify that
     // rejection does not retire or mutate the caller's existing allocation.
     let occupied_before_zero_resize = allocated_bytes();
-    let mut bitmap_before_zero_resize = [0u32; WORDS];
     {
         let state = STATE.lock();
         for index in 0..WORDS {
-            bitmap_before_zero_resize[index] =
+            bitmap_snapshot[index] =
                 unsafe { ptr::read_volatile(state.bitmap.as_ptr().add(index)) };
         }
     }
     let zero_resize = unsafe { reallocate(original, old_layout, 0) };
     let bitmap_unchanged = {
         let state = STATE.lock();
-        bitmap_matches_snapshot(&state, &bitmap_before_zero_resize)
+        bitmap_matches_snapshot(&state, &bitmap_snapshot)
     };
     let zero_resize_preserved = zero_resize.is_null()
         && allocated_bytes() == occupied_before_zero_resize
@@ -593,18 +594,17 @@ fn reallocation_self_test() -> bool {
     // A size whose alignment rounding exceeds isize::MAX cannot form a Layout.
     // The rejection must happen before the original allocation or bitmap changes.
     let occupied_before_overflow_resize = allocated_bytes();
-    let mut bitmap_before_overflow_resize = [0u32; WORDS];
     {
         let state = STATE.lock();
         for index in 0..WORDS {
-            bitmap_before_overflow_resize[index] =
+            bitmap_snapshot[index] =
                 unsafe { ptr::read_volatile(state.bitmap.as_ptr().add(index)) };
         }
     }
     let overflow_resize = unsafe { reallocate(original, old_layout, usize::MAX) };
     let overflow_bitmap_unchanged = {
         let state = STATE.lock();
-        bitmap_matches_snapshot(&state, &bitmap_before_overflow_resize)
+        bitmap_matches_snapshot(&state, &bitmap_snapshot)
     };
     let overflow_resize_preserved = overflow_resize.is_null()
         && allocated_bytes() == occupied_before_overflow_resize
@@ -652,18 +652,17 @@ fn reallocation_self_test() -> bool {
     // Exercise the trait entry point's failure-atomic contract as well.
     // Snapshot ownership and accounting before requesting an impossible resize.
     let occupied_before_failure = allocated_bytes();
-    let mut bitmap_before_failure = [0u32; WORDS];
     {
         let state = STATE.lock();
         for index in 0..WORDS {
-            bitmap_before_failure[index] =
+            bitmap_snapshot[index] =
                 unsafe { ptr::read_volatile(state.bitmap.as_ptr().add(index)) };
         }
     }
     let failed = unsafe { ALLOCATOR.realloc(shrunk, shrunk_layout, HEAP_BYTES) };
     let failure_bitmap_unchanged = {
         let state = STATE.lock();
-        bitmap_matches_snapshot(&state, &bitmap_before_failure)
+        bitmap_matches_snapshot(&state, &bitmap_snapshot)
     };
     let failure_preserved = failed.is_null()
         && allocated_bytes() == occupied_before_failure
