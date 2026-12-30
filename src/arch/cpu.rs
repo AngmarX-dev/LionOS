@@ -127,6 +127,30 @@ fn apic_base_control_field_domain_is_exact() -> bool {
     true
 }
 
+/// Verify that the IA32_APIC_BASE address field obeys both the CPU-reported
+/// physical width and its architectural 36-bit ceiling. This sweeps every
+/// possible width byte and each address bit without executing RDMSR.
+fn apic_base_physical_width_domain_is_exact() -> bool {
+    for width in 0u16..=u8::MAX as u16 {
+        let bits = width as u8;
+        let valid_width = physical_address_width_valid(bits);
+        let baseline = decode_apic_base((1 << 11) | (1 << 8), bits, true);
+        if baseline.is_some() != valid_width {
+            return false;
+        }
+        let mut address_bit = 12u32;
+        while address_bit < 64 {
+            let raw = (1u64 << address_bit) | (1 << 11);
+            let expected = valid_width && address_bit < bits as u32 && address_bit < 36;
+            if decode_apic_base(raw, bits, true).is_some() != expected {
+                return false;
+            }
+            address_bit += 1;
+        }
+    }
+    true
+}
+
 /// Gate the IA32_APIC_BASE read before invoking the hardware access callback.
 /// Keeping the read behind this pure boundary makes unsupported-CPU behavior
 /// testable without executing RDMSR on hardware that may not implement it.
@@ -1113,6 +1137,7 @@ pub fn self_test() -> bool {
     if !physical_address_width_domain_is_exhaustive()
         || !apic_base_control_field_domain_is_exact()
         || !apic_base_reader_feature_gate_is_exact()
+        || !apic_base_physical_width_domain_is_exact()
         || !topology_level_count_domain_is_exact()
         || !topology_reserved_bits_domain_is_exact()
         || !topology_reserved_bits_rejected_by_enumerator()

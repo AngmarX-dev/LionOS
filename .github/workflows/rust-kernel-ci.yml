@@ -200,6 +200,7 @@ jobs:
           grep -F "[ OK ] CPUID vendor decoder recognizes Intel, AMD, Hygon, VIA, Zhaoxin and unknown IDs" build/rust-serial.log
           grep -F "[ OK ] CPUID physical-address-width discovery validates the 36-bit PAE baseline and rejects malformed widths" build/rust-serial.log
           grep -F "[ OK ] IA32_APIC_BASE reader gates RDMSR on CPUID, APIC and MSR support across all combinations" build/rust-serial.log
+          grep -F "[ OK ] IA32_APIC_BASE decoder enforces every physical-width boundary and the architectural 36-bit address ceiling" build/rust-serial.log
           grep -F "[ OK ] IDT exception-frame validation checks all vectors, error-code layouts, exhaustive 16-bit EFLAGS and CS selector domains, and malformed frames" build/rust-serial.log
           grep -F "[ OK ] IDT exception-frame bounds validation rejects frames outside trusted owner intervals before dereference" build/rust-serial.log
           grep -F "[ OK ] IDT return-frame validation rejects null EIP targets for IRQ and exception frames" build/rust-serial.log
