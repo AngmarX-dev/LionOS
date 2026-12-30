@@ -840,6 +840,45 @@ pub(crate) fn self_test() -> bool {
             }
         }
 
+        // Exhaust all two-byte haystacks against the fixed 0x80 search key.
+        // Check the full range and its first-byte prefix independently so a
+        // length-two search cannot read or report a match beyond length one.
+        // Unaligned operands and guard bytes make overreads observable.
+        let mut memchr_pair = MaybeUninit::<[u8; 4]>::uninit();
+        let memchr_pair_ptr = memchr_pair.as_mut_ptr().cast::<u8>();
+        memchr_pair_ptr.write_volatile(0xD3);
+        memchr_pair_ptr.add(3).write_volatile(0x6C);
+        for candidate in 0u32..=u16::MAX as u32 {
+            let high = (candidate >> 8) as u8;
+            let low = candidate as u8;
+            memchr_pair_ptr.add(1).write_volatile(high);
+            memchr_pair_ptr.add(2).write_volatile(low);
+            let expected_full = if high == 0x80 {
+                memchr_pair_ptr.add(1) as *mut c_void
+            } else if low == 0x80 {
+                memchr_pair_ptr.add(2) as *mut c_void
+            } else {
+                core::ptr::null_mut()
+            };
+            let expected_prefix = if high == 0x80 {
+                memchr_pair_ptr.add(1) as *mut c_void
+            } else {
+                core::ptr::null_mut()
+            };
+            let stack_before = current_stack_pointer();
+            let full = memchr(memchr_pair_ptr.add(1).cast::<c_void>(), 0x80, 2);
+            let prefix = memchr(memchr_pair_ptr.add(1).cast::<c_void>(), 0x80, 1);
+            if full != expected_full
+                || prefix != expected_prefix
+                || current_stack_pointer() != stack_before
+                || !direction_flag_is_clear()
+                || memchr_pair_ptr.read_volatile() != 0xD3
+                || memchr_pair_ptr.add(3).read_volatile() != 0x6C
+            {
+                return false;
+            }
+        }
+
         // C memchr converts its int key to unsigned char before searching.
         // Probe negative and oversized values at signed and byte-wrap boundaries.
         let search_values: [c_int; 10] = [

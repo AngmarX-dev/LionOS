@@ -3008,3 +3008,12 @@ Extracted the mapping from bounded PS/2 polling batch outcomes to the legacy sin
 - **ABI invariants:** The test reuses deliberately unaligned operands, verifies both guard bytes on each side, checks unchanged ESP and a clear direction flag, and retains the fixed reference bytes throughout the sweep.
 - **Documentation and progress:** README cache-buster advances to `v606`; README and SVG describe the complete two-byte `bcmp` equality matrix. Kernel capability remains 19% (168.72/888 SVG units), because this extends validation of an existing ABI primitive rather than adding a kernel subsystem. GUI files remain untouched.
 - **Validation status:** Source-level checks confirm the 65,536-candidate loop, both directions, one-byte-prefix and full-range equality oracles, guard/stack/DF assertions, and append-only report update. Exact-SHA freestanding compilation, Multiboot2 validation, ISO packaging, QEMU boot, and serial-log assertions are pending.
+
+
+### Exhaust the two-byte search domain for freestanding `memchr`
+
+- **Coverage gap:** Existing `memchr` coverage exhausted all 256 byte-valued keys over the 15 contiguous ranges of a four-byte fixture, but did not exercise a complete two-byte haystack domain or independently verify that a one-byte search prefix cannot observe its second byte.
+- **Regression coverage:** Added all 65,536 ordered two-byte haystacks against fixed key `0x80`. For each candidate, the test compares the exact first-match pointer over the full two-byte range and separately over the first-byte prefix. The oracle independently handles first-byte match, second-byte-only match, and no match.
+- **ABI invariants:** The test uses an intentionally unaligned two-byte range surrounded by guard bytes, and verifies unchanged ESP and a clear direction flag for each candidate.
+- **Documentation and progress:** README cache-buster advances to `v607`; README and SVG record the exhaustive two-byte `memchr` matrix. Kernel capability remains 19% (168.72/888 SVG units), because this extends validation of an existing memory primitive rather than adding a kernel subsystem. GUI files remain untouched.
+- **Validation status:** Source-level checks confirm all 65,536 candidates, independent full-range and prefix oracles, exact-pointer checks, guard/stack/DF assertions, and append-only report update. Exact-SHA freestanding compilation, Multiboot2 validation, ISO packaging, QEMU boot, and serial-log assertions are pending.
