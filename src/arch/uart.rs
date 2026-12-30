@@ -6,8 +6,11 @@
 use core::arch::asm;
 use core::sync::atomic::{AtomicU32, Ordering};
 
+use crate::sync::SpinLock;
+
 const SERIAL_COM1: u16 = 0x3F8;
 static SERIAL_TX_TIMEOUTS: AtomicU32 = AtomicU32::new(0);
+static SERIAL_TX_LOCK: SpinLock<()> = SpinLock::new(());
 
 unsafe fn outb(port: u16, value: u8) {
     // Port I/O is externally observable: retain the compiler memory barrier so
@@ -734,6 +737,40 @@ where
     complete
 }
 
+/// Run one complete transmit operation under a non-blocking UART lock.
+fn serial_tx_transaction<F>(lock: &SpinLock<()>, write: F) -> bool
+where
+    F: FnOnce() -> bool,
+{
+    let Some(_guard) = lock.try_lock() else {
+        return false;
+    };
+    write()
+}
+
+/// Verify transmit contention drops the competing operation without waiting.
+fn serial_tx_lock_self_test() -> bool {
+    let lock = SpinLock::new(());
+    let Some(owner) = lock.try_lock() else {
+        return false;
+    };
+
+    let mut calls = 0usize;
+    let contended = serial_tx_transaction(&lock, || {
+        calls += 1;
+        true
+    });
+    let owner_preserved = lock.is_locked() && calls == 0;
+    drop(owner);
+
+    let released = serial_tx_transaction(&lock, || {
+        calls += 1;
+        true
+    });
+
+    !contended && owner_preserved && released && calls == 1 && !lock.is_locked()
+}
+
 /// Verify LF/CRLF normalization, empty input, and failure continuation without
 /// touching UART hardware or allocating memory.
 pub(crate) fn serial_tx_newline_policy_self_test() -> bool {
@@ -837,6 +874,7 @@ pub(crate) fn serial_tx_newline_policy_self_test() -> bool {
     }
 
     !success && length == 4 && observed == [b'A', b'\r', b'\n', b'B']
+        && serial_tx_lock_self_test()
 }
 
 fn serial_byte(byte: u8) -> bool {
@@ -858,16 +896,20 @@ pub(crate) fn serial_tx_timeout_count() -> u32 {
 
 /// Write a message and report whether every byte reached the UART register.
 pub(crate) fn serial_write(message: &str) -> bool {
-    serial_write_with(message, serial_byte)
+    serial_tx_transaction(&SERIAL_TX_LOCK, || {
+        serial_write_with(message, serial_byte)
+    })
 }
 
-/// Write a fixed-width hexadecimal value and propagate UART timeout status.
+/// Write a fixed-width hexadecimal value as one serialized UART transaction.
 pub(crate) fn serial_hex(value: u32) -> bool {
     const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
-    let mut complete = serial_write("0x");
-    for shift in (0..8).rev() {
-        complete &= serial_byte(DIGITS[((value >> (shift * 4)) & 0xF) as usize]);
-    }
-    complete
+    serial_tx_transaction(&SERIAL_TX_LOCK, || {
+        let mut complete = serial_write_with("0x", serial_byte);
+        for shift in (0..8).rev() {
+            complete &= serial_byte(DIGITS[((value >> (shift * 4)) & 0xF) as usize]);
+        }
+        complete
+    })
 }
 
