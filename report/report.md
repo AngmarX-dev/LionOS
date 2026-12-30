@@ -2619,3 +2619,11 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Memory/bounds checks:** Each scenario verifies the initialized prefix and untouched suffix. The budget test verifies every byte in the 64-byte prefix and the sentinel immediately beyond it. No allocation, dynamic dispatch, or hardware I/O is used by the synthetic test path.
 - **Validation:** The test is integrated into the existing exhaustive UART receive self-test and therefore executes during kernel boot/QEMU. Exact-SHA CI must still verify freestanding compilation, Multiboot2 validation, ISO packaging, and QEMU boot. No physical UART loopback or hardware-in-loop receive test is claimed.
 - **Scope and progress:** UART batch state-machine verification only; no GUI changes, no interrupt-driven serial path, and no progress-percentage increase. Kernel capability estimate remains 19%.
+
+
+## 2026-12-30 — Fix UART batch receive self-test compilation
+
+- **CI finding:** Exact-SHA workflow for `e23e0475e26f5e75f2a869f1abb29ae5e8ac20b3` failed during the freestanding Rust build. Rust rejected the struct-like `SerialRxBatchStop::ReceiveError { .. }` enum variant used directly as the right operand of `!=` in the synthetic UART batch-state-machine self-test (`src/main.rs:608`).
+- **Correction:** Parenthesized the enum-variant value in the comparison. The expected error flags (`0x84`), discarded-byte state, poll count, and output-prefix assertions are unchanged; no production UART behavior was altered.
+- **Validation:** The failing diagnostic was confirmed from the workflow compiler output. The corrected expression was checked against the surrounding test structure. A new exact-SHA CI run is required to verify compilation, Multiboot2 validation, ISO packaging, and QEMU boot; those results are not yet claimed.
+- **Scope and progress:** Build-error correction in the kernel UART self-test only. No GUI changes and no capability-progress increase; estimate remains 19%.

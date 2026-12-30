@@ -605,10 +605,10 @@ fn serial_rx_batch_engine_self_test() -> bool {
         event
     });
     if error.bytes_read != 2
-        || error.stop != SerialRxBatchStop::ReceiveError {
+        || error.stop != (SerialRxBatchStop::ReceiveError {
             flags: 0x84,
             discarded_byte: true,
-        }
+        })
         || error_index != 3
         || error_output != [0x41, 0x42, 0xCC, 0xCC]
     {
