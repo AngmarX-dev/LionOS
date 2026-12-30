@@ -197,6 +197,15 @@ fn apic_base_reader_feature_gate_is_exact() -> bool {
 
 /// Read IA32_APIC_BASE only when CPUID advertises both APIC and MSR support.
 /// This routine is observational: it never writes the MSR or changes APIC mode.
+///
+/// # Safety
+/// `features` must be a genuine CPUID-derived snapshot for the logical
+/// processor executing this call, and its `cpuid`, `apic`, and `msr`
+/// fields must accurately describe that processor. In particular, callers
+/// must not synthesize these flags or reuse a snapshot from another processor:
+/// if the MSR feature is falsely reported, the `rdmsr` instruction can raise
+/// an invalid-opcode exception. The caller must also ensure that execution
+/// remains on the processor from which the snapshot was obtained.
 #[cfg(target_arch = "x86")]
 pub unsafe fn apic_base_state(features: CpuFeatures) -> Option<ApicBaseState> {
     apic_base_state_with(features, || {

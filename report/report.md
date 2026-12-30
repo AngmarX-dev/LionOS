@@ -3573,3 +3573,11 @@ Strengthened the callback-driven xAPIC lifecycle boundary regression: each forbi
 - **Regression coverage:** Added compile-time assertions for empty intervals at the lower endpoint, upper endpoint, and interior of a valid range; two identical empty intervals; and reversed first/second intervals. Existing partial-overlap, containment, equality, adjacency, and disjoint assertions remain.
 - **Scope:** Only `src/stack_range.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. Scheduler policy, stack allocation, architecture handoff, and GUI code are unchanged. Overall kernel capability remains 19%; this closes a defensive API-contract gap rather than adding a kernel subsystem.
 - **Validation:** Compile-time assertions are evaluated by the freestanding Rust build. Exact-SHA CI must confirm the i686 build, Multiboot2 validation, ISO packaging, and QEMU boot.
+
+
+### Document the CPU-local CPUID precondition for IA32_APIC_BASE reads
+
+- **Safety review:** `cpu::apic_base_state` is a public unsafe API that conditionally executes `RDMSR` based on the caller-supplied `CpuFeatures` value. The implementation gates the instruction on CPUID, APIC, and MSR flags, but the API documentation did not state that those flags must be a genuine snapshot for the logical processor currently executing the call.
+- **Change:** Added an explicit `# Safety` contract requiring an authentic, same-processor CPUID feature snapshot and forbidding synthesized flags or reuse across processors. The documentation explains that a false MSR capability assertion can cause an invalid-opcode exception. No instruction sequence, feature-detection logic, APIC state, or interrupt routing was changed.
+- **Validation:** This is a documentation-level safety-contract correction; no runtime behavior or test oracle changed. The next exact-SHA CI run must still pass the freestanding Rust build, Multiboot2 validation, ISO packaging, and QEMU boot.
+- **Scope:** Only `src/arch/cpu.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. GUI files remain untouched. Kernel capability remains 19%.
