@@ -1193,7 +1193,29 @@ where
     Some(IrqCompletion { irq, needs_eoi: !spurious })
 }
 
-/// Verify real and spurious IRQ completion policy without PIC port I/O.
+/// Finish an IRQ completion token with an injected EOI writer.
+fn finish_irq_with<E>(completion: IrqCompletion, mut send_eoi: E) -> bool
+where
+    E: FnMut(u16),
+{
+    if !completion.needs_eoi {
+        return true;
+    }
+
+    let (first, second) = match eoi_plan(completion.irq, false) {
+        Some(plan) => plan,
+        None => return false,
+    };
+    if let Some(port) = first {
+        send_eoi(port);
+    }
+    if let Some(port) = second {
+        send_eoi(port);
+    }
+    true
+}
+
+/// Verify IRQ entry and deferred completion policy without PIC port I/O.
 pub(crate) fn begin_irq_state_machine_self_test() -> bool {
     let mut reads = 0usize;
     let mut eoi_ports = [0u16; 2];
@@ -1207,8 +1229,13 @@ pub(crate) fn begin_irq_state_machine_self_test() -> bool {
             eoi_count += 1;
         },
     );
-    if !matches!(irq7_spurious, Some(ref token) if !token.requires_eoi())
-        || reads != 1 || eoi_count != 0
+    let irq7_spurious = match irq7_spurious {
+        Some(token) => token,
+        None => return false,
+    };
+    if irq7_spurious.requires_eoi() || reads != 1 || eoi_count != 0
+        || !finish_irq_with(irq7_spurious, |_| { eoi_count += 1; })
+        || eoi_count != 0
     {
         return false;
     }
@@ -1224,14 +1251,24 @@ pub(crate) fn begin_irq_state_machine_self_test() -> bool {
             eoi_count += 1;
         },
     );
-    if !matches!(irq15_spurious, Some(ref token) if !token.requires_eoi())
-        || reads != 1 || eoi_count != 1
+    let irq15_spurious = match irq15_spurious {
+        Some(token) => token,
+        None => return false,
+    };
+    if irq15_spurious.requires_eoi()
+        || reads != 1
+        || eoi_count != 1
         || eoi_ports[0] != MASTER_COMMAND
-        || eoi_plan(15, true) != Some((Some(MASTER_COMMAND), None))
+        || !finish_irq_with(irq15_spurious, |port| {
+            if eoi_count < eoi_ports.len() { eoi_ports[eoi_count] = port; }
+            eoi_count += 1;
+        })
+        || eoi_count != 1
     {
         return false;
     }
 
+    // A real IRQ7 defers its master EOI until the device handler completes.
     reads = 0;
     eoi_count = 0;
     let irq7_real = begin_irq_with(
@@ -1239,12 +1276,46 @@ pub(crate) fn begin_irq_state_machine_self_test() -> bool {
         |_| { reads += 1; 0x80 },
         |_| { eoi_count += 1; },
     );
-    if !matches!(irq7_real, Some(ref token) if token.requires_eoi())
-        || reads != 1 || eoi_count != 0
+    let irq7_real = match irq7_real {
+        Some(token) => token,
+        None => return false,
+    };
+    if !irq7_real.requires_eoi() || reads != 1 || eoi_count != 0
+        || !finish_irq_with(irq7_real, |port| {
+            if eoi_count < eoi_ports.len() { eoi_ports[eoi_count] = port; }
+            eoi_count += 1;
+        })
+        || eoi_count != 1
+        || eoi_ports[0] != MASTER_COMMAND
     {
         return false;
     }
 
+    // A real slave IRQ must complete slave-first, then cascade on the master.
+    reads = 0;
+    eoi_count = 0;
+    eoi_ports = [0; 2];
+    let irq15_real = begin_irq_with(
+        15,
+        |_| { reads += 1; 0x80 },
+        |_| { eoi_count += 1; },
+    );
+    let irq15_real = match irq15_real {
+        Some(token) => token,
+        None => return false,
+    };
+    if !irq15_real.requires_eoi() || reads != 1 || eoi_count != 0
+        || !finish_irq_with(irq15_real, |port| {
+            if eoi_count < eoi_ports.len() { eoi_ports[eoi_count] = port; }
+            eoi_count += 1;
+        })
+        || eoi_count != 2
+        || eoi_ports != [SLAVE_COMMAND, MASTER_COMMAND]
+    {
+        return false;
+    }
+
+    // Ordinary lines need no ISR probe but still receive their master EOI.
     reads = 0;
     eoi_count = 0;
     let ordinary = begin_irq_with(
@@ -1252,8 +1323,17 @@ pub(crate) fn begin_irq_state_machine_self_test() -> bool {
         |_| { reads += 1; 0xFF },
         |_| { eoi_count += 1; },
     );
-    if !matches!(ordinary, Some(ref token) if token.requires_eoi())
-        || reads != 0 || eoi_count != 0
+    let ordinary = match ordinary {
+        Some(token) => token,
+        None => return false,
+    };
+    if !ordinary.requires_eoi() || reads != 0 || eoi_count != 0
+        || !finish_irq_with(ordinary, |port| {
+            if eoi_count < eoi_ports.len() { eoi_ports[eoi_count] = port; }
+            eoi_count += 1;
+        })
+        || eoi_count != 1
+        || eoi_ports[0] != MASTER_COMMAND
     {
         return false;
     }
@@ -1266,7 +1346,6 @@ pub(crate) fn begin_irq_state_machine_self_test() -> bool {
         |_| { eoi_count += 1; },
     ).is_none() && reads == 0 && eoi_count == 0
 }
-
 /// Classify a pending legacy IRQ before running its device handler.
 ///
 /// # Safety
@@ -1304,14 +1383,8 @@ pub(crate) unsafe fn finish_irq(completion: IrqCompletion) -> bool {
     if !completion.needs_eoi {
         return true;
     }
-    let (first, second) = match eoi_plan(completion.irq, false) {
-        Some(plan) => plan,
-        None => return false,
-    };
     let _access_guard = PIC_ACCESS_LOCK.lock();
-    if let Some(port) = first { outb(port, 0x20); }
-    if let Some(port) = second { outb(port, 0x20); }
-    true
+    finish_irq_with(completion, |port| outb(port, 0x20))
 }
 
 /// Complete an IRQ immediately for callers without a separate handler phase.

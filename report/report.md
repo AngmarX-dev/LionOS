@@ -3626,3 +3626,12 @@ Legacy 8259 fail-closed recovery now uses one bounded two-attempt helper for bot
 - **Correction:** Wrapped the expected master-only EOI tuple in Some, matching the planner's actual return type. The test still requires exactly one master-controller EOI for spurious IRQ15.
 - **Validation:** The failed exact-SHA CI run stopped during Rust compilation before Multiboot2 validation or QEMU boot. A new exact-SHA CI run is required to establish the corrected build and runtime regression.
 - **Scope:** Only src/arch/pic.rs, README.md, assets/kernel-progress-clean.svg, and this report changed. No GUI files or production hardware behavior changed. Overall kernel capability remains 19%.
+
+
+### Verify deferred PIC EOI completion for master and slave IRQs
+
+- **Review finding:** The prior IRQ-entry regression verified whether a completion token required an EOI, but the separate production completion function still performed the EOI-plan traversal and port-write ordering directly. That left the complete entry-to-completion transition, especially the real slave IRQ cascade ordering, without a hardware-independent regression.
+- **Change:** Extracted the pure completion policy into finish_irq_with. The hardware-facing finish_irq wrapper still holds PIC_ACCESS_LOCK while invoking the callback that writes EOI commands; spurious tokens continue to return without acquiring the lock or issuing a write.
+- **Regression coverage:** Extended the boot self-test across paired entry/completion paths: spurious IRQ7 emits no EOI at either stage; spurious IRQ15 emits exactly one master EOI at entry and none at completion; real IRQ7 emits its master EOI only at completion; real IRQ15 emits slave then master at completion; ordinary IRQ6 avoids ISR sampling and emits its master EOI; invalid IRQ16 performs no injected I/O.
+- **Scope:** Only src/arch/pic.rs, README.md, assets/kernel-progress-clean.svg, and this report changed. GUI files and other kernel subsystems remain untouched. Overall kernel capability remains 19%; this increases verification of the existing 8259 interrupt lifecycle rather than claiming a new subsystem.
+- **Validation:** The new cases are part of the early-boot regression gate. Exact-SHA CI is required to validate the freestanding build, Multiboot2 image, ISO, and QEMU boot.
