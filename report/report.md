@@ -3281,3 +3281,12 @@ Extracted the mapping from bounded PS/2 polling batch outcomes to the legacy sin
 - **Correction:** Set bit 24 in `valid_version` so the raw hardware-register fixture agrees with the expected decoded capability. The malformed-ID/version and map/read/unmap lifecycle cases continue to reuse the same valid sample; no production decoder or APIC hardware behavior changed.
 - **Validation:** Static fixture review confirms `valid_version` now includes `(1 << 24)`, matching `eoi_broadcast_suppression_supported: true`. The next exact-SHA CI run must pass the complete QEMU boot and required APIC serial markers.
 - **Scope:** Only `src/arch/apic.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. No GUI changes; kernel capability remains 19% (168.72/888 SVG units). README cache-buster advances to v637.
+
+
+### Exercise every reserved xAPIC version bit through the MMIO lifecycle
+
+- **Review finding:** The pure xAPIC version decoder already rejected every reserved bit, but the callback-driven probe lifecycle regression sent only bit 8 through the full map/read/unmap path. That left the cleanup and error-propagation path less thoroughly covered than the decoder itself.
+- **Change:** Expanded the lifecycle self-test to inject each reserved version-register bit (8–15 and 25–31) independently into the sampled register. Every case must report `MalformedVersionRegister` and preserve the exact map → ID read → version read → unmap trace. Added a combined malformed-register/unmap-failure case to pin the existing contract that failed cleanup is surfaced as `UnmappingFailed`, rather than returning a decoder error while the temporary mapping may remain.
+- **Behavior:** Production APIC probing and decoding are unchanged. The defined EOI-broadcast-suppression bit 24 remains accepted; only reserved bits are rejected. No APIC activation, LVT programming, IPI, or interrupt-routing behavior was added.
+- **Validation:** Static review confirms both reserved-bit ranges are covered by the lifecycle loop, each case requires one map, two ordered reads, and one unmap, and the cleanup-failure precedence case requires the same complete trace. Exact-SHA CI must validate the freestanding build, Multiboot2 image, ISO, and QEMU boot self-test.
+- **Scope:** Only `src/arch/apic.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. No GUI changes; kernel capability remains 19% (168.72/888 SVG units). README cache-buster advances to v638.

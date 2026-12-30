@@ -245,12 +245,39 @@ fn probe_register_lifecycle_self_test() -> bool {
         return false;
     }
 
-    let (bad_version, maps, reads, unmaps, trace) =
-        run_case(0xFEE0_0000, 0x2A00_0000, valid_version | (1 << 8), true, true);
-    if bad_version != Err(ApicProbeError::MalformedVersionRegister)
-        || (maps, reads, unmaps, trace) != (1, 2, 1, 0x1234)
-    {
-        return false;
+    // Exercise every reserved version-register bit through the complete
+    // map/read/unmap lifecycle, not only through the pure decoder.
+    let mut reserved_bit = 8u32;
+    while reserved_bit < 16 {
+        let (bad_version, maps, reads, unmaps, trace) = run_case(
+            0xFEE0_0000,
+            0x2A00_0000,
+            valid_version | (1 << reserved_bit),
+            true,
+            true,
+        );
+        if bad_version != Err(ApicProbeError::MalformedVersionRegister)
+            || (maps, reads, unmaps, trace) != (1, 2, 1, 0x1234)
+        {
+            return false;
+        }
+        reserved_bit += 1;
+    }
+    reserved_bit = 25;
+    while reserved_bit < 32 {
+        let (bad_version, maps, reads, unmaps, trace) = run_case(
+            0xFEE0_0000,
+            0x2A00_0000,
+            valid_version | (1 << reserved_bit),
+            true,
+            true,
+        );
+        if bad_version != Err(ApicProbeError::MalformedVersionRegister)
+            || (maps, reads, unmaps, trace) != (1, 2, 1, 0x1234)
+        {
+            return false;
+        }
+        reserved_bit += 1;
     }
 
     let (map_failed, maps, reads, unmaps, trace) =
@@ -264,6 +291,20 @@ fn probe_register_lifecycle_self_test() -> bool {
     let (unmap_failed, maps, reads, unmaps, trace) =
         run_case(0xFEE0_0000, 0x2A00_0000, valid_version, true, false);
     if unmap_failed != Err(ApicProbeError::UnmappingFailed)
+        || (maps, reads, unmaps, trace) != (1, 2, 1, 0x1234)
+    {
+        return false;
+    }
+
+    // Cleanup failure takes precedence even when a sampled register is invalid.
+    let (invalid_and_unmap_failed, maps, reads, unmaps, trace) = run_case(
+        0xFEE0_0000,
+        0x2A00_0000,
+        valid_version | (1 << 25),
+        true,
+        false,
+    );
+    if invalid_and_unmap_failed != Err(ApicProbeError::UnmappingFailed)
         || (maps, reads, unmaps, trace) != (1, 2, 1, 0x1234)
     {
         return false;
