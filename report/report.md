@@ -3520,3 +3520,11 @@ Strengthened the callback-driven xAPIC lifecycle boundary regression: each forbi
 - **Change:** Extended the QEMU boot regression after the first real IRQ0 tick. It snapshots the tick counter and configured divisor, requests the existing 100 Hz frequency, then submits an invalid zero-Hz request. The test requires the same-divisor call to succeed, the invalid call to fail, and the tick count, divisor, and derived frequency to remain unchanged. The existing changed-frequency rejection remains a separate assertion.
 - **Scope:** Only `src/main.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. No production timer behavior or GUI files changed. Kernel capability remains 19%.
 - **Validation:** Static review confirms the regression runs after an accepted hardware IRQ0 and after IRQ0 is remasked. The exact-SHA CI run must pass the freestanding build, Multiboot2 validation, ISO packaging, and QEMU boot assertions before this regression is considered validated.
+
+
+### Exhaustively gate PIT epoch advancement on the configured IRQ0 source
+
+- **Review finding:** The IRQ handler's inline condition correctly required IRQ0 and a nonzero configured divisor, but this timebase-entry policy had no independent exhaustive regression across the full legacy IRQ byte domain. A future edit could accidentally let another IRQ advance the monotonic clock or allow an unconfigured IRQ0 to start the epoch.
+- **Change:** Extracted the pure `irq_advances_timebase` predicate and made the handler use it. A compile-time regression checks all 256 possible IRQ values with an unconfigured divisor and with both the minimum and maximum nonzero divisor values. It requires every unconfigured source to be rejected and only IRQ0 to advance the configured timebase.
+- **Scope:** Only `src/arch/pit.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. IRQ accounting, PIC routing, scheduler behavior, and GUI code are unchanged. Kernel capability remains 19%; this closes a time-source validation gap without claiming a new subsystem.
+- **Validation:** The policy sweep is evaluated by the Rust compiler during the freestanding build. Exact-SHA CI must still confirm kernel compilation, Multiboot2 validation, ISO packaging, and QEMU boot.

@@ -116,12 +116,35 @@ pub(crate) unsafe fn init(hz: u32) -> Option<u16> {
     Some(divisor)
 }
 
-/// Called by the IRQ dispatcher for IRQ0 only.
+/// Whether one legacy interrupt is allowed to advance the PIT timebase.
+const fn irq_advances_timebase(irq: u8, configured_divisor: u32) -> bool {
+    irq == 0 && configured_divisor != 0
+}
+
+/// Exhaust the complete legacy IRQ byte domain with both unconfigured and
+/// configured PIT states. Only configured IRQ0 may start the tick epoch.
+const fn irq_timebase_policy_self_test() -> bool {
+    let mut irq = 0u16;
+    while irq <= u8::MAX as u16 {
+        let value = irq as u8;
+        if irq_advances_timebase(value, 0)
+            || irq_advances_timebase(value, 1) != (value == 0)
+            || irq_advances_timebase(value, u32::MAX) != (value == 0)
+        {
+            return false;
+        }
+        irq += 1;
+    }
+    true
+}
+
+const _: [(); 1] = [(); irq_timebase_policy_self_test() as usize];
+
+/// Called by the IRQ dispatcher. Only configured IRQ0 advances the timebase.
 pub(crate) fn handle_irq(irq: u8) {
-    // IRQ0 is not a time source until channel 0 has been programmed. Ignore
-    // premature delivery rather than advancing the monotonic epoch before PIT
-    // initialization has established its reload divisor.
-    if irq == 0 && CONFIGURED_DIVISOR.load(Ordering::Acquire) != 0 {
+    // Ignore premature or unrelated delivery rather than advancing the
+    // monotonic epoch before PIT initialization establishes its reload divisor.
+    if irq_advances_timebase(irq, CONFIGURED_DIVISOR.load(Ordering::Acquire)) {
         TICK_EPOCH_STARTED.store(true, Ordering::Release);
         TICKS.fetch_add(1, Ordering::Relaxed);
         // Defer scheduler work until a safe point; never switch stacks in the IRQ handler.
