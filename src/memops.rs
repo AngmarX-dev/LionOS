@@ -616,6 +616,57 @@ pub(crate) fn self_test() -> bool {
             }
         }
 
+        // Cross every possible high-byte reference with every low-byte
+        // candidate. The one-byte prefix must remain equal for all 256 low
+        // bytes, while the full two-byte comparison is equal only at the
+        // adjacent-byte reference value. This complements the fixed 0x8080
+        // sweep with complete coverage of the high-byte key domain.
+        for high in 0u16..=u8::MAX as u16 {
+            let reference_low = (high as u8).wrapping_add(1);
+            pair_right_ptr.add(1).write_volatile(high as u8);
+            pair_right_ptr.add(2).write_volatile(reference_low);
+            for low in 0u16..=u8::MAX as u16 {
+                pair_left_ptr.add(1).write_volatile(high as u8);
+                pair_left_ptr.add(2).write_volatile(low as u8);
+                let expected_prefix_equal = true;
+                let expected_full_equal = low as u8 == reference_low;
+                let stack_before = current_stack_pointer();
+                let forward_prefix_equal = bcmp(
+                    pair_left_ptr.add(1).cast::<c_void>(),
+                    pair_right_ptr.add(1).cast::<c_void>(),
+                    1,
+                ) == 0;
+                let reverse_prefix_equal = bcmp(
+                    pair_right_ptr.add(1).cast::<c_void>(),
+                    pair_left_ptr.add(1).cast::<c_void>(),
+                    1,
+                ) == 0;
+                let forward_full_equal = bcmp(
+                    pair_left_ptr.add(1).cast::<c_void>(),
+                    pair_right_ptr.add(1).cast::<c_void>(),
+                    2,
+                ) == 0;
+                let reverse_full_equal = bcmp(
+                    pair_right_ptr.add(1).cast::<c_void>(),
+                    pair_left_ptr.add(1).cast::<c_void>(),
+                    2,
+                ) == 0;
+                if forward_prefix_equal != expected_prefix_equal
+                    || reverse_prefix_equal != expected_prefix_equal
+                    || forward_full_equal != expected_full_equal
+                    || reverse_full_equal != expected_full_equal
+                    || current_stack_pointer() != stack_before
+                    || !direction_flag_is_clear()
+                    || pair_left_ptr.read_volatile() != 0xD3
+                    || pair_left_ptr.add(3).read_volatile() != 0x6C
+                    || pair_right_ptr.read_volatile() != 0xD3
+                    || pair_right_ptr.add(3).read_volatile() != 0x6C
+                {
+                    return false;
+                }
+            }
+        }
+
         // Shared one-byte fixtures are initialized before the bcmp matrix and
         // reused by the following memcmp ordering matrix.
         let mut scalar_left = MaybeUninit::<[u8; 1]>::uninit();
