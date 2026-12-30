@@ -245,6 +245,21 @@ fn probe_register_lifecycle_self_test() -> bool {
         return false;
     }
 
+    // When both sampled registers are malformed, ID validation is reported
+    // first; the temporary mapping must still be released exactly once.
+    let (both_registers_bad, maps, reads, unmaps, trace) = run_case(
+        0xFEE0_0000,
+        1,
+        valid_version | (1 << 25),
+        true,
+        true,
+    );
+    if both_registers_bad != Err(ApicProbeError::MalformedIdRegister)
+        || (maps, reads, unmaps, trace) != (1, 2, 1, 0x1234)
+    {
+        return false;
+    }
+
     // Exercise every reserved version-register bit through the complete
     // map/read/unmap lifecycle, not only through the pure decoder.
     let mut reserved_bit = 8u32;
