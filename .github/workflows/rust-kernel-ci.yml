@@ -507,6 +507,22 @@ jobs:
           grep -F "[ OK ] Keyboard event batches synchronize the final lock-LED state once and preserve output bounds" build/rust-serial.log
           grep -F "[ OK ] Scheduler wake rejects stale task generations after slot reuse" build/rust-serial.log
           grep -F "[ OK ] Scheduler rejects cross-instance dispatch plans with matching task IDs" build/rust-serial.log
+          grep -F "[ OK ] Physical frame allocator rejects allocation and release before initialization" build/rust-serial.log
+          grep -F "[ OK ] DMA-style contiguous allocations honor power-of-two physical boundaries, skip occupied windows, and restore allocator accounting" build/rust-serial.log
+          grep -F "[ OK ] Plain spin-lock try-acquire contention and release self-test passed" build/rust-serial.log
+          grep -F "[ OK ] IRQ spin-lock preserves disabled state across contention and handoff" build/rust-serial.log
+          grep -F "[ OK ] Kernel task stack generation exhaustion rejects wraparound without mutating pool state" build/rust-serial.log
+          grep -F "[ OK ] Kernel task stack pool rejects cross-slot handles, mixed bounds and shifted/truncated/expanded intervals" build/rust-serial.log
+          grep -F "[ OK ] Scheduler task generation exhaustion is rejected before touching a full stack pool" build/rust-serial.log
+          grep -F "[ OK ] Scheduler dispatch plans reject changed frames and replayed commits" build/rust-serial.log
+          grep -F "[ OK ] TSS rejects inactive updates, malformed stack bounds and invalid cold-start ESP0 values" build/rust-serial.log
+          grep -F "[ OK ] TSS runtime metadata corruption rejected and original state restored" build/rust-serial.log
+          grep -F "[ OK ] Scheduler runnable task count includes only restorable Ready tasks" build/rust-serial.log
+          grep -F "[ OK ] Deferred scheduler reschedule requests coalesce and are consumed only at safe points" build/rust-serial.log
+          grep -F "[ OK ] Raw exception-frame address and vector validation passed" build/rust-serial.log
+          grep -F "[ OK ] Ring-0 interrupt return-context ABI and borrowed IRQ-frame validation passed" build/rust-serial.log
+          grep -F "[ OK ] PIT same-divisor initialization is idempotent and invalid frequency preserves the live epoch" build/rust-serial.log
+          grep -F "[ OK ] PIT rejects timebase reconfiguration after the first accepted timer tick" build/rust-serial.log
 
       - name: Upload boot diagnostics
         if: always()

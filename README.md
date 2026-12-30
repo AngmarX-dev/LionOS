@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=678" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=679" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -397,3 +397,6 @@ Idle dispatch proposals now carry a checked idle-registration generation. This r
 
 
 Idle-registration integrity now requires a nonzero generation for every live idle context. Boot self-tests also verify zero-generation corruption is rejected and that u64 generation exhaustion leaves registration unpublished and scheduler state unchanged. Kernel capability remains 19%; GUI scope is unchanged.
+
+
+The QEMU CI gate also requires representative early-boot checks for physical-frame allocator lifecycle and DMA boundaries, spin-lock contention/IRQ-state preservation, task-stack generation and range ownership, scheduler dispatch-plan freshness and safe-point-only deferred rescheduling, TSS metadata/stack validation, interrupt-return frame ownership, and PIT live-timebase immutability. These assertions bind existing runtime regressions to the integrated boot pipeline; they do not imply timer preemption or APIC interrupt routing is complete.

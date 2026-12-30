@@ -3676,3 +3676,11 @@ Legacy 8259 fail-closed recovery now uses one bounded two-attempt helper for bot
 - **Change:** Added exact `grep -F` assertions for 15 representative subsystem markers to the QEMU CI step. Updated the README and progress graphic description to document the expanded integrated-boot gate. No kernel runtime code or test implementation changed.
 - **Validation basis:** The previous HEAD completed workflow run `52833045503` successfully; its QEMU job log contains every newly required marker. The new commit's exact-SHA workflow must pass all added assertions before this CI hardening is considered validated.
 - **Scope:** Only `.github/workflows/rust-kernel-ci.yml`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. Overall kernel capability remains 19%; no GUI files changed.
+
+
+### Require critical memory, scheduler, TSS, and timebase regressions in QEMU CI
+
+- **Audit finding:** A comparison of the 199 success diagnostics emitted by `src/main.rs` against the QEMU workflow found additional critical boot regressions that were executed but not individually required by CI. The uncovered set included physical-frame allocation lifecycle and DMA boundary behavior, lock contention and interrupt-state preservation, task-stack generation/range ownership, scheduler stale-plan and deferred-reschedule rules, TSS metadata/stack bounds, interrupt-return frame ownership, and PIT live-timebase immutability.
+- **Change:** Added exact serial-log assertions for 16 selected markers covering those critical boundaries. The selection intentionally focuses on memory ownership, safe scheduler handoff, interrupt-frame validity, and timebase correctness rather than requiring every informational boot line. README and SVG descriptions were synchronized; the progress estimate remains 19%.
+- **Validation basis:** Each selected marker is emitted by an existing early-boot regression in `src/main.rs`; the preceding successful QEMU run validated the parent commit, not these new workflow assertions. The new exact-SHA run must prove all 16 checks pass.
+- **Scope:** Only `.github/workflows/rust-kernel-ci.yml`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. No kernel runtime code or GUI files changed. No timer preemption or APIC routing capability is claimed.
