@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=566" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=568" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -294,3 +294,5 @@ The Set 1 US-ASCII letter regression now covers all 26 letter scancodes across S
 
 
 The new xAPIC inspection layer adds a strictly read-only BSP probe for firmware-enabled xAPIC mode. It uses the existing transactional MMIO mapper with an uncached PWT|PCD mapping, reads only the ID and version registers through aligned volatile accesses, validates their reserved bits, and removes the temporary mapping before returning. Pure decoder tests exhaust all 256 APIC IDs and all 65,536 version/max-LVT field combinations, plus every reserved bit. Disabled APIC and x2APIC configurations are not modified; this does not add APIC interrupt routing, APIC activation, or SMP support. Kernel capability estimate remains 19%; no GUI files changed.
+
+The Rust kernel QEMU smoke test now explicitly requires the xAPIC ID/version decoder self-test marker in its serial log. This makes the new architecture self-test a required CI assertion rather than relying only on later boot markers to detect an early halt. The optional hardware probe remains diagnostic: CI does not require QEMU or physical firmware to expose an enabled xAPIC. Kernel capability estimate remains 19%; GUI scope is unchanged.

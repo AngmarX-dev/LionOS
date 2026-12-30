@@ -2673,3 +2673,12 @@ The CPU topology self-test now checks all 96 bit positions across the EAX, EBX, 
 - **Integration:** Registered the APIC module and invoked its decoder test and optional hardware probe after paging/MMIO self-tests, when the paging subsystem is active. Probe unavailability is diagnostic and does not prevent legacy PIC boot.
 - **Validation:** Parent commit 6b1961255483f682f00005b3f3ec57af781f6ea3 passed exact-SHA workflow 52654261436, including freestanding compilation, Multiboot2 validation, ISO packaging, and QEMU boot. This new change requires its own exact-SHA CI run; no result is claimed before completion. No physical hardware-in-loop test is claimed.
 - **Scope and progress:** Kernel x86 architecture only; no GUI changes. The probe is observational groundwork, not APIC interrupt routing or SMP support, so the capability estimate remains 19%.
+
+
+## 2026-12-30 — Require xAPIC decoder self-test in QEMU CI
+
+- **Audit finding:** The read-only xAPIC implementation emitted a dedicated serial success marker after its exhaustive pure decoder test, but the QEMU workflow did not assert that marker directly. Other later boot checks would often detect a fatal early halt, yet the new APIC regression itself was not an explicit CI contract.
+- **Implementation:** Added a required `grep -F` assertion for the exact xAPIC ID/version decoder self-test marker to the existing QEMU serial-log validation. The assertion runs alongside the paging/MMIO checks, after the kernel's APIC decoder test point.
+- **Scope:** This does not require QEMU firmware or physical hardware to expose an enabled xAPIC. The live MMIO probe remains optional and diagnostic; only the hardware-independent decoder test is mandatory.
+- **Validation:** Parent commit `bce85da8e695f2cc3fdc5fb67dfe44bb3b0e093e` passed exact-SHA workflow `52655203247`, including freestanding Rust compilation, Multiboot2 validation, ISO packaging, and QEMU boot. This CI assertion change requires its own workflow run; no result is claimed until it completes.
+- **Progress:** Test-contract hardening only. No new kernel runtime capability, no GUI changes, and no progress increase; estimate remains 19%.
