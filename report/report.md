@@ -3230,3 +3230,12 @@ Extracted the mapping from bounded PS/2 polling batch outcomes to the legacy sin
 - **Correction:** Replaced the doubled backslash in the two mixed scancode-ring failure strings with a single Rust newline escape, so failure messages terminate on a real line boundary. No queue logic or runtime behavior changed.
 - **Scope:** Only `src/main.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. GUI, keyboard queue implementation, hardware I/O, IRQ, and PS/2 protocol behavior remain untouched. Kernel capability remains 19% (168.72/888 SVG units).
 - **Validation:** Static source review confirms both corrected messages use a single Rust `\n` escape and no literal double-backslash-n remains in `src/main.rs`; README cache-buster advances to v631 and the SVG progress geometry remains 168.72/888. The exact-SHA CI run must confirm freestanding build, Multiboot2 validation, ISO packaging, QEMU boot, and serial-output checks.
+
+
+
+### Document keyboard queue-loss generation ordering
+
+- **Review finding:** The dropped-byte atomic is not merely a display statistic; its generation is the synchronization signal that tells the decoder to discard potentially stale queued input and reset modifier/prefix state after overflow.
+- **Clarification:** Documented the producer's Release increment and the decoder's Acquire snapshots at the queue-loss publication point. This records the ordering contract that must remain intact when changing the queue or recovery path; the atomic operation and runtime behavior are unchanged.
+- **Scope:** Only `src/arch/keyboard.rs`, `README.md`, `assets/kernel-progress-clean.svg`, and this append-only report changed. No GUI, PS/2 I/O, queue algorithm, or scheduler behavior changed. Kernel capability remains 19% (168.72/888 SVG units).
+- **Validation:** Static review confirms one Release increment and Acquire snapshots in decoder construction, pre-pop recovery, and post-decode race detection. README cache-buster advances to v632 and the SVG progress geometry remains 168.72/888. The preceding exact-SHA workflow run 1776 for `b15cc95c181ce27d33da1faf0e26e2a1ac150355` completed successfully, including freestanding build, Multiboot2 validation, ISO packaging, QEMU boot, and serial-output checks. The new commit requires its own exact-SHA CI validation.

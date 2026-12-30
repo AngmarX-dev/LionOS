@@ -219,6 +219,8 @@ pub(crate) fn enqueue_scancode(scancode: u8) -> bool {
     let head = HEAD.load(Ordering::Relaxed);
     let tail = TAIL.load(Ordering::Acquire);
     if head.wrapping_sub(tail) >= SCANCODE_QUEUE_CAPACITY {
+        // Publish the loss generation: decoder consumers take an Acquire snapshot
+        // before flushing queued bytes and resetting state after this overflow.
         DROPPED.fetch_add(1, Ordering::Release);
         return false;
     }
