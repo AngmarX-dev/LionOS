@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/kernel-progress-clean.svg?v=614" alt="LionOS kernel capability progress" width="900" height="131">
+  <img src="assets/kernel-progress-clean.svg?v=615" alt="LionOS kernel capability progress" width="900" height="131">
 </p>
 <p align="center"><strong>LionOS progress — 19%</strong></p>
 
@@ -313,5 +313,4 @@ Keyboard polling result projection: extracted the batch-to-single-result precede
 
 - The QEMU boot smoke-test allowance is 240 seconds so the expanded exhaustive keyboard and kernel boot self-tests can complete before CI evaluates the required serial markers; the workflow still fails if required markers are absent.
 
-
-The exhaustive Set 1 ASCII policy matrix now also toggles Num Lock for every modifier-byte, scancode, and extended-state combination outside the numeric keypad digit/decimal range. This verifies that Num Lock does not alter ordinary keys, keypad operators, or extended text keys; the numeric keypad digit/decimal keys remain governed by the existing Num-Lock/Shift inversion policy. The check is part of the keyboard decoder boot self-test. Kernel capability remains 19%; this strengthens validation of an existing input driver and does not add a subsystem.
+The exhaustive Set 1 ASCII policy matrix toggles Num Lock for all 245 scancodes outside the 11 numeric keypad digit/decimal scancodes (`0x47..=0x49`, `0x4B..=0x4D`, and `0x4F..=0x53`), across every modifier byte and both extended states: 125,440 comparisons. Keypad operators are included, while the existing Num-Lock/Shift inversion policy for digit/decimal keys is unchanged. The check runs through the keyboard decoder boot self-test. Kernel capability remains 19%; this corrects and tightens validation of an existing input driver without adding a subsystem.

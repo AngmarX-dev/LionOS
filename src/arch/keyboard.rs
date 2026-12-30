@@ -2580,7 +2580,10 @@ pub fn ascii_modifier_policy_domain_self_test() -> bool {
                 // Num Lock changes only numeric keypad digit/decimal keys.
                 // All other Set 1 keys, including keypad operators and E0
                 // extended text keys, must remain invariant across its state.
-                let numeric_keypad_scancode = matches!(scancode as u8, 0x47..=0x53);
+                let numeric_keypad_scancode = matches!(
+                    scancode as u8,
+                    0x47..=0x49 | 0x4B..=0x4D | 0x4F..=0x53
+                );
                 if !numeric_keypad_scancode {
                     let num_toggled = KeyEvent {
                         modifiers: KeyModifiers(modifiers ^ MOD_NUM_LOCK),
