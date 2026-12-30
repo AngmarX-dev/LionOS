@@ -399,7 +399,8 @@ fn test_free_run_metrics_snapshot() -> bool {
 }
 
 pub(crate) use arch::uart::{
-    serial_hex, serial_tx_timeout_count, serial_try_read_byte, serial_try_read_bytes, serial_write,
+    serial_hex, serial_rx_status_self_test, serial_tx_timeout_count, serial_try_read_byte,
+    serial_try_read_bytes, serial_write,
 };
 
 

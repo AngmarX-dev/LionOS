@@ -265,7 +265,7 @@ const fn classify_serial_rx_status(status: u8) -> SerialRxStatus {
 }
 
 /// Exhaust the complete line-status byte and verify receive-error precedence.
-fn serial_rx_status_self_test() -> bool {
+pub(crate) fn serial_rx_status_self_test() -> bool {
     for raw in 0u16..=u8::MAX as u16 {
         let status = raw as u8;
         // Keep this oracle independent of SERIAL_LSR_RX_ERROR_MASK so a
