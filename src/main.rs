@@ -1738,14 +1738,14 @@ pub extern "C" fn rust_kernel_main(boot_magic: u32, boot_info: u32) -> ! {
         }
         let occupancy = arch::keyboard::pending_scancodes();
         if occupancy != (model_head - model_tail) as u8 {
-            serial_write("[FAIL] Keyboard scancode queue mixed occupancy oracle failed\\n");
+            serial_write("[FAIL] Keyboard scancode queue mixed occupancy oracle failed\n");
             halt_forever();
         }
         saw_full |= occupancy == queue_capacity as u8;
         saw_empty |= occupancy == 0;
     }
     if !saw_full || !saw_empty || !saw_drop || model_head <= 255 || model_tail <= 255 {
-        serial_write("[FAIL] Keyboard scancode queue mixed schedule missed a required boundary\\n");
+        serial_write("[FAIL] Keyboard scancode queue mixed schedule missed a required boundary\n");
         halt_forever();
     }
     while model_tail < model_head {
