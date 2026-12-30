@@ -888,6 +888,7 @@ pub(crate) fn serial_tx_newline_policy_self_test() -> bool {
     }
 
     !success && length == 4 && observed == [b'A', b'\r', b'\n', b'B']
+        && serial_hex_format_self_test()
         && serial_tx_lock_self_test()
 }
 
@@ -920,15 +921,68 @@ pub(crate) fn serial_write(message: &str) -> bool {
     })
 }
 
+/// Format one u32 as an uppercase, fixed-width hexadecimal UART token.
+fn serial_hex_with<F>(value: u32, mut write_byte: F) -> bool
+where
+    F: FnMut(u8) -> bool,
+{
+    const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
+    let mut complete = serial_write_with("0x", &mut write_byte);
+    for shift in (0..8).rev() {
+        complete &= write_byte(DIGITS[((value >> (shift * 4)) & 0xF) as usize]);
+    }
+    complete
+}
+
+/// Verify fixed-width hexadecimal formatting and full-write failure reporting.
+fn serial_hex_format_self_test() -> bool {
+    const CASES: [(u32, &[u8]); 5] = [
+        (0, b"0x00000000"),
+        (1, b"0x00000001"),
+        (0x1234_ABCD, b"0x1234ABCD"),
+        (0x8000_0000, b"0x80000000"),
+        (u32::MAX, b"0xFFFFFFFF"),
+    ];
+
+    for (value, expected) in CASES {
+        let mut actual = [0u8; 10];
+        let mut length = 0usize;
+        if !serial_hex_with(value, |byte| {
+            actual[length] = byte;
+            length += 1;
+            true
+        }) || length != expected.len()
+            || &actual[..length] != expected
+        {
+            return false;
+        }
+
+        // Every output position must be attempted even when that byte fails.
+        for fail_at in 0..expected.len() {
+            let mut observed = [0u8; 10];
+            let mut observed_len = 0usize;
+            let mut write_index = 0usize;
+            let complete = serial_hex_with(value, |byte| {
+                observed[observed_len] = byte;
+                observed_len += 1;
+                let accepted = write_index != fail_at;
+                write_index += 1;
+                accepted
+            });
+            if complete
+                || observed_len != expected.len()
+                || write_index != expected.len()
+                || &observed[..observed_len] != expected
+            {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 /// Write a fixed-width hexadecimal value as one serialized UART transaction.
 pub(crate) fn serial_hex(value: u32) -> bool {
-    const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
-    serial_tx_transaction(&SERIAL_TX_LOCK, || {
-        let mut complete = serial_write_with("0x", serial_byte);
-        for shift in (0..8).rev() {
-            complete &= serial_byte(DIGITS[((value >> (shift * 4)) & 0xF) as usize]);
-        }
-        complete
-    })
+    serial_tx_transaction(&SERIAL_TX_LOCK, || serial_hex_with(value, serial_byte))
 }
 
