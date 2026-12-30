@@ -3738,3 +3738,12 @@ Legacy 8259 fail-closed recovery now uses one bounded two-attempt helper for bot
 - **Correction:** Rebuilt the complete 12-byte record at offsets 64–75: type 1, length 12, ID 4, zero reserved byte, MMIO address `0xFEC01000` in little-endian form, and GSI base 24 in little-endian form. The fixture checksum is recalculated after the record update. Existing duplicate-ID, duplicate-MMIO, and duplicate-GSI regressions remain unchanged.
 - **Validation:** Byte-layout review confirms the second descriptor decodes to ID 4, physical address `0xFEC01000`, and GSI base 24, distinct from the first descriptor (`0xFEC00000`, GSI 0). Exact-SHA CI is required to validate compilation, Multiboot2 checks, ISO packaging, and the complete QEMU boot suite.
 - **Scope:** Only `src/bootinfo.rs`, README, the progress SVG, and this append-only report changed. Kernel capability remains 19%; no GUI files, APIC activation, MMIO access, or interrupt-routing behavior changed.
+
+
+### Validate the I/O APIC read-only probe policy before hardware access
+
+- Added a callback-driven policy layer that validates MADT descriptor alignment/identity, requests the pinned PWT|PCD mapping policy, selects IOAPICID and IOAPICVER, reads their values, and requires one unmap after every successful map.
+- It validates reserved bits, matches hardware identity against the firmware descriptor, and computes the inclusive GSI upper bound with checked arithmetic.
+- Deterministic tests verify exact map/select/read/unmap order, selector-failure cleanup, unmap-failure precedence, invalid-descriptor rejection before mapping, ID mismatch, and GSI overflow.
+- This remains hardware-independent: no I/O APIC MMIO is accessed, no redirection entry is written, and the legacy PIC remains active. Live probing is deferred until the architecture mapping boundary is integrated.
+- Kernel capability remains 19%; no GUI files changed. Exact-SHA CI is required.

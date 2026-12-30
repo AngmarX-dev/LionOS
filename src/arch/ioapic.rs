@@ -253,5 +253,51 @@ pub fn self_test() -> bool {
         }
         bit += 1;
     }
-    true
+    probe_policy_self_test()
+}
+
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ProbePolicyError { InvalidDescriptor, MappingFailed, SelectorFailed, UnmappingFailed, MalformedId, IdMismatch, MalformedVersion, GsiOverflow }
+
+fn probe_policy_with<M,S,R,U>(d:IoApicDescriptor,mut map:M,mut select:S,mut read:R,mut unmap:U)
+    ->Result<(IoApicId,IoApicVersion,u32),ProbePolicyError>
+where M:FnMut(u64,u32)->bool,S:FnMut(u32)->bool,R:FnMut()->u32,U:FnMut()->bool {
+    if d.id>15 || d.physical_address==0 || d.physical_address&0xFFF!=0 {return Err(ProbePolicyError::InvalidDescriptor);}
+    if !map(d.physical_address,0x18){return Err(ProbePolicyError::MappingFailed);}
+    let id=if select(0){Some(read())}else{None};
+    let ver=if id.is_some()&&select(1){Some(read())}else{None};
+    let failed=id.is_none()||ver.is_none();
+    if !unmap(){return Err(ProbePolicyError::UnmappingFailed);}
+    if failed{return Err(ProbePolicyError::SelectorFailed);}
+    let id=decode_id_register(id.unwrap()).ok_or(ProbePolicyError::MalformedId)?;
+    if !descriptor_matches_hardware_id(d,id){return Err(ProbePolicyError::IdMismatch);}
+    let ver=decode_version_register(ver.unwrap()).ok_or(ProbePolicyError::MalformedVersion)?;
+    let last=d.global_system_interrupt_base.checked_add(ver.max_redirection_entry as u32).ok_or(ProbePolicyError::GsiOverflow)?;
+    Ok((id,ver,last))
+}
+fn probe_policy_self_test()->bool {
+    use core::cell::Cell;
+    let d=IoApicDescriptor{id:3,physical_address:0xFEC00000,global_system_interrupt_base:24};
+    let maps=Cell::new(0usize);let sels=Cell::new(0usize);let reads=Cell::new(0usize);let unmaps=Cell::new(0usize);let trace=Cell::new(0u32);
+    let out=probe_policy_with(d,
+        |base,flags|{maps.set(maps.get()+1);trace.set((trace.get()<<4)|1);base==d.physical_address&&flags==0x18},
+        |index|{sels.set(sels.get()+1);trace.set((trace.get()<<4)|if index==0{2}else{4});true},
+        ||{let n=reads.get();reads.set(n+1);trace.set((trace.get()<<4)|if n==0{3}else{5});if n==0{3<<24}else{0x11|(23<<16)}},
+        ||{unmaps.set(unmaps.get()+1);trace.set((trace.get()<<4)|6);true});
+    if out!=Ok((IoApicId{id:3},IoApicVersion{version:0x11,max_redirection_entry:23},47))
+        ||(maps.get(),sels.get(),reads.get(),unmaps.get(),trace.get())!=(1,2,2,1,0x123456){return false;}
+    let unmaps=Cell::new(0usize);
+    let fail=probe_policy_with(d,|_,_|true,|index|index==0,||3<<24,||{unmaps.set(unmaps.get()+1);true});
+    if fail!=Err(ProbePolicyError::SelectorFailed)||unmaps.get()!=1{return false;}
+    let unmaps=Cell::new(0usize);
+    let fail=probe_policy_with(d,|_,_|true,|_|true,||3<<24,||{unmaps.set(unmaps.get()+1);false});
+    if fail!=Err(ProbePolicyError::UnmappingFailed)||unmaps.get()!=1{return false;}
+    let bad=IoApicDescriptor{physical_address:d.physical_address+1,..d};
+    let maps=Cell::new(0usize);
+    let fail=probe_policy_with(bad,|_,_|{maps.set(maps.get()+1);true},|_|true,||0,||true);
+    if fail!=Err(ProbePolicyError::InvalidDescriptor)||maps.get()!=0{return false;}
+    if probe_policy_with(d,|_,_|true,|_|true,||4<<24,||true)!=Err(ProbePolicyError::IdMismatch){return false;}
+    let over=IoApicDescriptor{global_system_interrupt_base:u32::MAX-2,..d};
+    probe_policy_with(over,|_,_|true,|_|true,||3<<24,||0x11|(4<<16),||true)==Err(ProbePolicyError::GsiOverflow)
 }
